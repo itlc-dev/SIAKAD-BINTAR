@@ -1,0 +1,41 @@
+name: siakad-dev
+
+# Hanya untuk laptop developer. Jangan dipakai di server (lihat docs/DEPLOYMENT.md).
+services:
+  postgres:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: siakad
+      POSTGRES_PASSWORD: siakad_dev
+      POSTGRES_DB: siakad_dev
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Dijalankan sekali, saat volume pertama kali dibuat.
+      - ./deploy/dev/init-databases.sql:/docker-entrypoint-initdb.d/10-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U siakad -d siakad_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-bookworm
+    restart: unless-stopped
+    # noeviction sama dengan produksi: BullMQ tidak boleh kehilangan job.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  pgdata:
+  redis-data:
