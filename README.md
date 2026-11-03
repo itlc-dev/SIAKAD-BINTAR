@@ -146,6 +146,6 @@ Roles follow `docs/SPRINT_PLAN.md`. Peran mengikuti `docs/SPRINT_PLAN.md`.
 
 ## License / Lisensi
 
-No license has been chosen yet. Ask the team before reusing any part of this code.
+This project is released under the MIT License. See [LICENSE](LICENSE) for the full text. The name and logo of Yayasan Pendidikan Bina Taruna are not covered by this license.
 
-Lisensi belum ditentukan. Tanyakan tim sebelum menggunakan ulang bagian mana pun dari kode ini.
+Proyek ini dirilis di bawah Lisensi MIT. Teks lengkapnya ada di [LICENSE](LICENSE). Nama dan logo Yayasan Pendidikan Bina Taruna tidak termasuk dalam lisensi ini.
