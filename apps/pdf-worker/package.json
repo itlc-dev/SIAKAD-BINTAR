@@ -1,0 +1,6 @@
+{
+  "name": "@siakad/pdf-worker",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Consumer BullMQ + Puppeteer untuk PDF (VPS 1). Tanpa akses DB"
+}

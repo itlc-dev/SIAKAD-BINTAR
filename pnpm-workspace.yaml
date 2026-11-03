@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Postinstall Prisma hanya mengunduh binary query-engine resmi. Disetujui tanpa prompt interaktif.
+onlyBuiltDependencies:
+  - "@prisma/client"
+  - "@prisma/engines"
+  - prisma

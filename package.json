@@ -1,0 +1,26 @@
+{
+  "name": "siakad-bintar",
+  "version": "3.0.0",
+  "private": true,
+  "description": "SIAKAD-BINTAR v3.0 - monorepo pnpm (backend, pdf-worker, frontend, shared-types)",
+  "packageManager": "pnpm@10.23.0",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "bootstrap": "pnpm --filter @siakad/shared-types build && pnpm --filter @siakad/backend prisma:generate",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint",
+    "test": "pnpm -r --if-present test",
+    "db:deploy": "node database/scripts/deploy.mjs"
+  },
+  "devDependencies": {
+    "@prisma/client": "6.19.3",
+    "eslint": "^9.39.5",
+    "eslint-plugin-import": "^2.32.0",
+    "prisma": "6.19.3",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.72.1"
+  }
+}

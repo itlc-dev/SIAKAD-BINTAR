@@ -1,0 +1,16 @@
+{
+  "name": "@siakad/shared-types",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Enum, envelope API, dan tipe payload yang dipakai backend dan frontend",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name": "@siakad/backend",
+  "version": "3.0.0",
+  "private": true,
+  "description": "NestJS API SIAKAD-BINTAR (VPS 2)",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepare:deps": "pnpm --filter @siakad/shared-types build && pnpm run prisma:generate",
+    "build": "pnpm run prepare:deps && tsc -p tsconfig.json && node scripts/copy-generated.mjs",
+    "typecheck": "pnpm run prepare:deps && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.spec.json",
+    "dev": "tsc -w -p tsconfig.json --preserveWatchOutput",
+    "start": "node dist/main.js",
+    "start:dev": "node --env-file=../../.env --watch dist/main.js",
+    "prisma:generate": "prisma generate --schema ../../database/prisma/yayasan/schema.prisma && prisma generate --schema ../../database/prisma/jenjang/schema.prisma",
+    "lint": "eslint src test",
+    "test": "pnpm run prepare:deps && node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.3.2",
+    "@nestjs/core": "^12.3.2",
+    "@nestjs/platform-express": "^12.3.2",
+    "@prisma/client": "6.19.3",
+    "@siakad/shared-types": "workspace:*",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^12.3.2",
+    "@types/express": "^5.0.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^20.19.0",
+    "@types/supertest": "^6.0.3",
+    "jest": "^30.5.2",
+    "prisma": "6.19.3",
+    "supertest": "^7.3.1",
+    "ts-jest": "^29.4.15",
+    "typescript": "~5.9.3"
+  }
+}

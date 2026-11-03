@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "incremental": false,
+    "types": [
+      "jest",
+      "node"
+    ],
+    "module": "ESNext"
+  },
+  "include": [
+    "src",
+    "test"
+  ],
+  "exclude": []
+}

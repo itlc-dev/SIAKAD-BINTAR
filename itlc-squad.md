@@ -1,3 +1,5 @@
+> **Catatan (LP-13):** pembagian tugas di file ini sebagian sudah digantikan oleh `docs/SPRINT_PLAN.md` §3. "Sistem Ujian Daring" dihapus dari scope (diganti antrean BullMQ untuk PDF), dan "Google Classroom" dihapus (nilai diinput manual). Roster masuk sprint. Jangan menilai scope dari file ini.
+
 Nabil — Project Manager (PM) & Co-Documentation
 * Manajemen Proyek: Memimpin perencanaan, membagi target, dan mengawasi progress tim.
 * Pengujian Sistem: Memastikan semua fitur berjalan lancar dan bebas dari kendala teknis.
