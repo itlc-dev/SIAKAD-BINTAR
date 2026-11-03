@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# Output graphify dibuat ulang oleh Yosua setelah merge ke main. Jangan di-diff atau diedit manual.
+graphify-out/** -diff linguist-generated=true
