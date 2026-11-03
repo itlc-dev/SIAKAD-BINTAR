@@ -1,0 +1,13 @@
+// database/prisma/yayasan/schema.prisma — tanpa @@schema dan tanpa previewFeatures multiSchema.
+// Kerangka dari CLAUDE.md §2.2. Model 15 tabel yayasan + Delta D1-D5 diisi oleh Vasha (lihat erd.md).
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../apps/backend/src/generated/yayasan"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_YAYASAN") // Hanya untuk CLI. Runtime memakai datasourceUrl (lihat prisma-manager.service.ts)
+}
+
+// Model ditambahkan oleh Vasha. Kolom snake_case tanpa @map, sama dengan DB dan JSON API (CLAUDE.md §2.4).

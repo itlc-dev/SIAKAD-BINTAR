@@ -1,0 +1,15 @@
+// database/prisma/jenjang/schema.prisma — tanpa @@schema dan tanpa previewFeatures multiSchema.
+// Kerangka dari CLAUDE.md §2.2. Model 48 tabel jenjang diisi oleh Vasha (lihat erd.md).
+// Satu schema dipakai untuk kelima jenjang (SD, SMP, MTS, SMA, SMK); isolasi berasal dari parameter URL ?schema=.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../apps/backend/src/generated/jenjang"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_JENJANG") // Hanya untuk CLI (DB authoring). Runtime memakai datasourceUrl (lihat prisma-manager.service.ts)
+}
+
+// Model ditambahkan oleh Vasha. Kolom snake_case tanpa @map, sama dengan DB dan JSON API (CLAUDE.md §2.4).
+// Relasi lintas schema (siswa.id_user, *.id_storage_object_*) ditulis sebagai kolom skalar String @db.Uuid, tanpa @relation.

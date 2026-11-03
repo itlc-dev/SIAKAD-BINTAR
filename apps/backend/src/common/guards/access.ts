@@ -1,0 +1,64 @@
+import { CanActivate, createParamDecorator, ExecutionContext, ForbiddenException, Injectable, SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Jenjang, Role } from '@siakad/shared-types';
+import { tenantStorage } from '../../prisma/tenant.context';
+
+export interface AuthUser {
+  sub: string;
+  jenjang: Jenjang[];
+  /** jenjang null = role berlaku global (Delta D1 di API_AND_DB_LOGIC.md). */
+  roles: { role: Role; jenjang: Jenjang | null }[];
+}
+
+export const IS_PUBLIC = 'is_public';
+export const ROLES = 'roles';
+export const JENJANG_SCOPE = 'jenjang_scope';
+export const Public = () => SetMetadata(IS_PUBLIC, true);
+export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
+/** Tanpa argumen: wajib X-Jenjang + punya akses. Dengan argumen: hanya jenjang tersebut, mis. @JenjangScope('SMK'). */
+export const JenjangScope = (...allowed: Jenjang[]) => SetMetadata(JENJANG_SCOPE, allowed);
+export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser =>
+  ctx.switchToHttp().getRequest().user);
+
+export function hasRole(user: AuthUser, roles: Role[], jenjang?: Jenjang): boolean {
+  return user.roles.some((r) => roles.includes(r.role) && (r.jenjang === null || r.jenjang === jenjang));
+}
+
+/** Urutan global: JwtAuthGuard, JenjangScopeGuard, RolesGuard. */
+@Injectable()
+export class JenjangScopeGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(ctx: ExecutionContext): boolean {
+    const allowed = this.reflector.getAllAndOverride<Jenjang[] | undefined>(JENJANG_SCOPE, [ctx.getHandler(), ctx.getClass()]);
+    if (allowed === undefined) return true; // Route schema_yayasan
+    const store = tenantStorage.getStore();
+    if (!store) throw new ForbiddenException('Header X-Jenjang wajib dikirim');
+    const { jenjang } = store;
+    if (allowed.length && !allowed.includes(jenjang)) throw new ForbiddenException(`Fitur ini tidak tersedia untuk ${jenjang}`);
+    const user: AuthUser = ctx.switchToHttp().getRequest().user;
+    if (!hasRole(user, ['SUPER_ADMIN']) && !user.jenjang.includes(jenjang)) {
+      throw new ForbiddenException('Anda tidak memiliki akses ke jenjang ini');
+    }
+    store.verified = true;
+    return true;
+  }
+}
+
+/** Fail-closed: route tanpa @Roles() dan tanpa @Public() ditolak. */
+@Injectable()
+export class RolesGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(ctx: ExecutionContext): boolean {
+    const targets = [ctx.getHandler(), ctx.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+    const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES, targets);
+    if (!roles?.length) throw new ForbiddenException('Route belum mendeklarasikan @Roles()');
+    const user: AuthUser = ctx.switchToHttp().getRequest().user;
+    if (!hasRole(user, ['SUPER_ADMIN', ...roles], tenantStorage.getStore()?.jenjang)) {
+      throw new ForbiddenException('Role Anda tidak diizinkan');
+    }
+    return true;
+  }
+}

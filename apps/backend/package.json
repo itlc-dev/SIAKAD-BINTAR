@@ -2,5 +2,28 @@
   "name": "@siakad/backend",
   "version": "3.0.0",
   "private": true,
-  "description": "NestJS API SIAKAD-BINTAR (VPS 2)"
+  "description": "NestJS API SIAKAD-BINTAR (VPS 2)",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-generated.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js",
+    "prisma:generate": "prisma generate --schema ../../database/prisma/yayasan/schema.prisma && prisma generate --schema ../../database/prisma/jenjang/schema.prisma"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.3.2",
+    "@nestjs/core": "^12.3.2",
+    "@nestjs/platform-express": "^12.3.2",
+    "@prisma/client": "6.19.3",
+    "@siakad/shared-types": "workspace:*",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^20.19.0",
+    "prisma": "6.19.3",
+    "typescript": "~5.9.3"
+  }
 }
