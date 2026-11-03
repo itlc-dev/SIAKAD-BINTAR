@@ -1,0 +1,6 @@
+{
+  "name": "@siakad/backend",
+  "version": "3.0.0",
+  "private": true,
+  "description": "NestJS API SIAKAD-BINTAR (VPS 2)"
+}
