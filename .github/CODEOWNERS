@@ -1,0 +1,31 @@
+# Pemilik folder mengikuti docs/SPRINT_PLAN.md §4 dan CLAUDE.md §7.2. Aturan paling bawah yang cocok yang berlaku.
+# Akun: Yosua=yopalll, Nabil=DemonAITYX, Vasha=vshndrr-code, Bayu=byuubub.
+# TODO: akun GitHub Barik belum diketahui. Ganti @yopalll pada baris /apps/frontend/ dan /design/ setelah ada.
+
+*                                   @yopalll
+
+/CLAUDE.md                          @yopalll @DemonAITYX
+/AGENTS.md                          @yopalll @DemonAITYX
+/docs/                              @yopalll @DemonAITYX
+/docs/laporan/                      @byuubub
+/docs/qa/                           @DemonAITYX
+/docs/SPRINT_PLAN.md                @DemonAITYX @yopalll
+
+/apps/backend/test/                 @DemonAITYX
+/tests/                             @DemonAITYX
+
+/database/                          @vshndrr-code
+/database/seeds/                    @byuubub
+
+/apps/backend/src/modules/guru/          @byuubub
+/apps/backend/src/modules/jadwal/        @byuubub
+/apps/backend/src/modules/surat/         @byuubub
+/apps/backend/src/modules/arsip/         @byuubub
+/apps/backend/src/modules/perpustakaan/  @byuubub
+/apps/backend/src/modules/inventaris/    @byuubub
+/apps/backend/src/modules/pengaduan/     @byuubub
+
+/apps/frontend/                     @yopalll
+/design/                            @yopalll
+
+/.github/                           @yopalll
