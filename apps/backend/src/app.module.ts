@@ -1,23 +1,31 @@
-import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ResponseInterceptor } from './common/api-result';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { JenjangScopeGuard, RolesGuard } from './common/guards/access';
 import { JenjangMiddleware } from './common/middleware/jenjang.middleware';
+import { AuditModule } from './modules/audit/audit.module';
+import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
+import { HealthModule } from './modules/health/health.module';
+import { QueueModule } from './modules/queue/queue.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { PrismaModule } from './prisma/prisma.module';
 
-// TODO (H3, gate G1): tambahkan { provide: APP_GUARD, useClass: JwtAuthGuard }, JenjangScopeGuard, RolesGuard
-// begitu AuthModule ada. Urutan APP_GUARD menentukan urutan eksekusi (CLAUDE.md §3.1).
-// Tanpa JwtAuthGuard, JenjangScopeGuard/RolesGuard akan membaca `request.user` yang undefined,
-// jadi ketiganya dipasang bersamaan, bukan satu-satu.
+// Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
 @Module({
-  imports: [PrismaModule],
+  imports: [AuditModule, HealthModule, PrismaModule, QueueModule, StorageModule],
   providers: [
+    // Urutan APP_GUARD menentukan urutan eksekusi (CLAUDE.md §3.1). JwtAuthGuard saat ini fail-closed (H3 mengisinya).
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: JenjangScopeGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(JenjangMiddleware).forRoutes('*');
+    // '{*path}' (bukan '*'): path-to-regexp v8 di Nest 12 menolak wildcard polos (LP-11).
+    consumer.apply(JenjangMiddleware).forRoutes({ path: '{*path}', method: RequestMethod.ALL });
   }
 }
