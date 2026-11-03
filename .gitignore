@@ -14,3 +14,6 @@ graphify-out/cost.json
 graphify-out/.graphify_*
 !graphify-out/.graphify_labels.json
 graphify-out/.needs_update
+
+# Turunan dari docs/frontend-plan/ (pnpm docs:bundle-frontend), bukan sumber
+docs/frontend-plan-bundle/
