@@ -1,0 +1,47 @@
+// Berdasarkan CLAUDE.md §2.5 (LOG_PERBAIKAN.md LP-08). Dua penyimpangan:
+// 1. Folder sql/ yang belum ada dilewati dengan pesan, bukan error, supaya `pnpm db:deploy` bisa dijalankan
+//    sebelum Vasha membuat file SQL pertama.
+// 2. Prisma CLI dipanggil lewat execFileSync (tanpa shell). Versi `execSync` dengan string perintah rusak jika
+//    password di DATABASE_URL berisi tanda kutip atau `$`, dan membuka celah injeksi perintah.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
+
+const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smk'];
+const base = process.env.DATABASE_URL;
+if (!base) {
+  console.error('DATABASE_URL belum diisi. Salin .env.example ke .env, lalu jalankan: node --env-file=.env database/scripts/deploy.mjs');
+  process.exit(1);
+}
+const root = process.env.DB_DIR ?? 'database';
+const urlFor = (schema) => {
+  const url = new URL(base);
+  url.searchParams.set('schema', schema);
+  return url.toString();
+};
+const prisma = (args, env = {}) =>
+  execFileSync(process.execPath, [prismaCli, ...args], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, ...env },
+  });
+const applySql = (dir, schema) => {
+  if (!existsSync(dir)) {
+    console.log(`  ${schema}: ${dir} belum ada, dilewati`);
+    return;
+  }
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+    prisma(['db', 'execute', '--url', urlFor(schema), '--file', join(dir, file)]);
+    console.log(`  ${schema} <- ${file}`);
+  }
+};
+
+prisma(['migrate', 'deploy', '--schema', join(root, 'prisma/yayasan/schema.prisma')], { DATABASE_URL_YAYASAN: urlFor('schema_yayasan') });
+for (const j of JENJANG) {
+  prisma(['migrate', 'deploy', '--schema', join(root, 'prisma/jenjang/schema.prisma')], { DATABASE_URL_JENJANG: urlFor(`schema_${j}`) });
+}
+applySql(join(root, 'sql/yayasan'), 'schema_yayasan');
+for (const j of JENJANG) applySql(join(root, 'sql/jenjang'), `schema_${j}`);
+console.log('db:deploy selesai');
