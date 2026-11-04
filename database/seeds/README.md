@@ -1,0 +1,99 @@
+# database/seeds: seed referensi dan data sintetis (F1-08)
+
+Pemilik: Bayu. Review: Vasha. Runner `seed.ts` dan perintah `pnpm db:seed:sintetis` adalah F2-01 (Bayu dan Vasha).
+Berkas di sini murni SQL, dijalankan sebagai `siakad_owner` (bukan `siakad_app`, yang tidak boleh menulis uang dan rapor).
+
+```text
+seeds/
+├── referensi/            data wajib, bukan dummy (boleh di produksi)
+│   ├── yayasan/          pada schema_yayasan:  10_kurikulum  20_dimensi_profil  30_wilayah (dihasilkan tools/)
+│   └── jenjang/          pada tiap schema jenjang: 10_template_deskripsi  20_interval_predikat
+├── sintetis/             data dummy bervolume, HANYA dev dan uji
+│   ├── 05_superadmin     pada schema_yayasan
+│   └── 10 … 70           pada tiap schema jenjang
+└── tools/buat-wilayah-sql.mjs   membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
+```
+
+## Urutan
+
+Semua berkas idempoten (aman diulang). Jalankan setelah `pnpm db:deploy` di database yang sudah ter-bootstrap.
+
+| # | Berkas | Schema |
+|---|--------|--------|
+| 1 | `referensi/yayasan/10_kurikulum`, `20_dimensi_profil`, `30_wilayah` | `schema_yayasan` |
+| 2 | `sintetis/05_superadmin` | `schema_yayasan` |
+| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smk`), berurutan: `referensi/jenjang/10_template_deskripsi`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `70_keuangan` | tiap jenjang |
+
+`referensi/jenjang/20_interval_predikat` butuh semester, jadi dijalankan setelah `sintetis/10_akademik`. Di produksi, jalankan ulang setiap semester baru dibuat.
+Berkas `referensi/` memakai nama tabel tanpa prefiks schema: arahkan koneksi ke schema yang dituju (`search_path` atau `?schema=`, sama seperti `deploy.mjs`). Berkas `sintetis/` menulis ke `schema_yayasan.*` dengan nama lengkap.
+
+## Menjalankan dengan psql
+
+Berkas `sintetis/` menolak jalan tanpa `seed.lingkungan` bernilai `dev` atau `uji` (pengaman agar akun demo tidak masuk produksi). Parameter lewat konfigurasi sesi, jadi tidak butuh variabel psql:
+
+```bash
+export PGHOST=localhost PGUSER=siakad_owner PGPASSWORD=siakad_owner_dev PGDATABASE=siakad_dev
+for j in sd smp mts sma smk; do
+  PGOPTIONS="-c search_path=schema_$j -c seed.lingkungan=dev -c seed.skala=1" \
+    psql -v ON_ERROR_STOP=1 -q -f database/seeds/sintetis/10_akademik.sql      # dan seterusnya sesuai urutan di atas
+done
+```
+
+| Parameter | Nilai | Arti |
+|-----------|-------|------|
+| `seed.lingkungan` | `dev` atau `uji` | Wajib untuk `sintetis/` |
+| `seed.skala` | 1 sampai 30 (bawaan 1) | Pengali volume. Skala 1 = 280 siswa per jenjang (1.400 total), skala 10 = 14.000 |
+
+## Volume pada skala 1 (diukur di PostgreSQL 16, 5 jenjang)
+
+| Data | Baris | Target docs (`overhaul-msbd/10` §2) |
+|------|-------|-------------------------------------|
+| `siswa` | 1.400 | 1.400 |
+| `penilaian_sumatif` | 397.600 | ≈ 392.000 |
+| `penilaian_formatif` | 318.080 | ≈ 400.000 |
+| `absensi_harian` | 280.000 | 280.000 |
+| `tagihan_spp` | 16.800 | 16.800 |
+| `pembayaran` | ≈ 5.200 | ±15.000 (docs mengandaikan setahun penuh; seed hanya membayar bulan yang sudah lewat) |
+| `wilayah` | 91.599 | ±91.000 |
+
+Waktu: skala 1 untuk 5 jenjang ±1 menit. Skala 10 untuk satu jenjang ±2 menit (840.000 baris sumatif).
+`audit_log` tidak diisi (trigger audit `35_audit.sql` belum ada, F4).
+
+## Akun demo (sintetis)
+
+Kata sandi semua akun: **`Siakad#Dev2026`** (bcrypt cost 10, nilai tetap). `<j>` = `sd`, `smp`, `mts`, `sma`, `smk`.
+
+| Username | Role |
+|----------|------|
+| `superadmin` | SUPER_ADMIN (global) |
+| `<j>.admin`, `<j>.kepsek`, `<j>.wakasek`, `<j>.bk` | ADMIN_JENJANG, KEPALA_SEKOLAH, WAKIL_KEPALA_SEKOLAH, GURU_BK |
+| `<j>.tu1`, `<j>.tu2`, `<j>.kasir1`, `<j>.kasir2`, `<j>.bendahara` | STAF_TU, KASIR, BENDAHARA (punya baris `staf`) |
+| `<j>.guru001` … | GURU; guru ke-n juga WALI_KELAS rombel ke-n |
+| `<j>.s0001` … | SISWA |
+| `<j>.ortu001` … `<j>.ortu005` | ORANG_TUA (ibu siswa 1-5) |
+
+Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_app` berhasil, dengan role dan jenjang yang benar.
+
+## Sifat data
+
+- **Deterministik.** Nama, tanggal, nilai, status, dan nominal diturunkan dari `setseed(0.42)` atau md5 kunci baris. Dua database kosong yang diseed menghasilkan isi yang identik (checksum per tabel sama), dan menjalankan ulang tidak mengubah apa pun. Id baris juga deterministik (md5 → uuid).
+- **Tidak ada data asli.** Nama fiktif, NISN/NIS berawalan `99`, NIP/NUPTK berawalan `9999`, alamat jalan umum, nomor telepon acak. Desa/kelurahan memakai data wilayah publik Kota Medan (`12.71`). NIK tidak diisi.
+- **Satu tahun ajaran** `2026/2027`, 2 semester. Nilai dan absensi diisi untuk kedua semester (uji beban), termasuk yang belum berjalan.
+- Tingkat ditulis angka (`'1'` … `'12'`), fase `A`-`F`. SMK punya program `TR` dan `BM`; mapel kejuruan hanya diajar di program yang sama.
+- **Tidak dibuat:** rapor (`sp_hitung_rapor_rombel`, F4-01), kartu ujian (`fn_evaluasi_kartu`, F4-03), periode input nilai, jadwal, ujian, surat, perpustakaan, inventaris aset, PKL/UKK. Keuangan ditulis langsung ke tabel karena `sp_bayar_tagihan` belum ada; itu bukan contoh cara menulis uang di kode.
+
+## Data SEMENTARA (menunggu sekolah atau regulasi)
+
+| Hal | Berkas | Pemilik |
+|-----|--------|---------|
+| Nama unit jenjang | `sql/yayasan/10_referensi_dasar.sql` | Nabil |
+| Nama dan subdimensi 8 dimensi profil (belum dicocokkan regulasi; "membaca" di KOMUNIKASI?) | `referensi/yayasan/20_dimensi_profil.sql` | Vasha |
+| Frasa template deskripsi (INTRA, KOKURIKULER); EKSTRA dan CATATAN belum diisi | `referensi/jenjang/10_template_deskripsi.sql` | Nabil |
+| Rentang predikat A-D | `referensi/jenjang/20_interval_predikat.sql` | Nabil |
+| Pemetaan kurikulum per tingkat, daftar 14 mapel generik | `sintetis/10_akademik.sql` | Nabil |
+| Bobot nilai 60/40, KKM 75 | `sintetis/10_akademik.sql` | Nabil |
+| Nominal SPP per jenjang, format `tagihan_spp.bulan` (`YYYY-MM`) | `sintetis/70_keuangan.sql` | Nabil, Yosua (F4) |
+
+## Wilayah
+
+`referensi/yayasan/30_wilayah.sql` dihasilkan dari <https://github.com/cahyadsn/wilayah> (lisensi MIT; kode dan data wilayah administrasi menurut Kepmendagri No 300.2.2-2138 Tahun 2025): 38 provinsi, 514 kabupaten/kota, 7.285 kecamatan, 83.762 desa/kelurahan. Ini data publik, bukan data siswa. Perbarui dengan `node database/seeds/tools/buat-wilayah-sql.mjs <wilayah.sql>` (petunjuk di kepala skrip) dan commit hasilnya.
