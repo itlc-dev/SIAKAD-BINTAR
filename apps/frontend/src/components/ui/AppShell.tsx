@@ -5,11 +5,10 @@ import {
 import CIcon from '@coreui/icons-react';
 import { cilAccountLogout, cilBook, cilHome, cilMenu, cilPeople, cilSchool, cilUser, cilWallet } from '@coreui/icons';
 import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
+import { host, simpanJenjangDev } from '../../app/host';
 import { useState, type ReactNode } from 'react';
 
 export interface AppShellProps {
-  jenjang: Jenjang;
-  onJenjang: (j: Jenjang) => void;
   breadcrumb: string[];
   children: ReactNode;
 }
@@ -21,7 +20,8 @@ const MENU = [
 ];
 
 /** AppShell R1-R3: sidebar gelap 256 px, header solid aksen 56 px, breadcrumb putih, kanvas abu, footer satu baris. */
-export function AppShell({ jenjang, onJenjang, breadcrumb, children }: AppShellProps) {
+export function AppShell({ breadcrumb, children }: AppShellProps) {
+  const jenjang = host.jenjang ?? 'YAYASAN';
   const [sidebarTampil, setSidebarTampil] = useState(true);
 
   return (
@@ -52,12 +52,22 @@ export function AppShell({ jenjang, onJenjang, breadcrumb, children }: AppShellP
               <CIcon icon={cilMenu} size="lg" />
             </CHeaderToggler>
             <CHeaderNav className="ms-auto align-items-center gap-3">
-              {/* Hanya spike: di F1-11 pemilih ini hanya ada di dev dan jenjang dibaca dari host. */}
-              <CFormSelect size="sm" aria-label="Jenjang (dev)" value={jenjang} onChange={(e) => onJenjang(e.target.value as Jenjang)} style={{ width: 'auto' }}>
-                {JENJANG_LIST.map((j) => (
-                  <option key={j} value={j}>{j}</option>
-                ))}
-              </CFormSelect>
+              {import.meta.env.DEV && (
+                <CFormSelect
+                  size="sm"
+                  aria-label="Jenjang (dev)"
+                  value={jenjang}
+                  onChange={(e) => {
+                    simpanJenjangDev(e.target.value as Jenjang | 'YAYASAN');
+                    location.reload(); // host dibaca sekali saat boot (PLAN §4.1)
+                  }}
+                  style={{ width: 'auto' }}
+                >
+                  {[...JENJANG_LIST, 'YAYASAN'].map((j) => (
+                    <option key={j} value={j}>{j}</option>
+                  ))}
+                </CFormSelect>
+              )}
               <CBadge color="light" textColor="dark">TA 2026/2027 · Ganjil</CBadge>
               <CDropdown variant="nav-item" alignment="end">
                 <CDropdownToggle caret={false} className="text-white">

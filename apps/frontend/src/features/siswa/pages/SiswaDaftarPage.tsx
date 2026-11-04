@@ -1,24 +1,31 @@
-import { CBadge, CButton } from '@coreui/react';
-import { useMemo, useState } from 'react';
+import { CBadge, CButton, CSpinner } from '@coreui/react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { host } from '../../../app/host';
 import { DataTable, type Kolom } from '../../../components/ui/DataTable';
 import { PanelCard } from '../../../components/ui/PanelCard';
-import { SISWA_DUMMY, type SiswaBaris } from '../../../mocks/siswa';
+import { ApiError } from '../../../lib/api-client';
+import { daftarSiswa, type SiswaBaris } from '../api';
 
 const WARNA_STATUS = { AKTIF: 'success', LULUS: 'info', PINDAH: 'warning' } as const;
 
-/** Spike ADM-05. Paginasi dan pencarian dijalankan di "server" tiruan (mocks/siswa.ts). */
+/** ADM-05. SEMENTARA: bentuk respons `/siswa` menunggu F2-03 (mock MSW). */
 export function SiswaDaftarPage() {
   const [halaman, setHalaman] = useState(1);
   const [batas, setBatas] = useState(10);
   const [cari, setCari] = useState('');
+  const [cariTunda, setCariTunda] = useState('');
 
-  const { baris, total } = useMemo(() => {
-    const q = cari.trim().toLowerCase();
-    const cocok = q
-      ? SISWA_DUMMY.filter((s) => [s.nama_lengkap, s.nis, s.nisn].some((v) => v.toLowerCase().includes(q)))
-      : SISWA_DUMMY;
-    return { baris: cocok.slice((halaman - 1) * batas, halaman * batas), total: cocok.length };
-  }, [cari, halaman, batas]);
+  // Debounce 300 ms (PLAN §7.5).
+  useEffect(() => {
+    const t = setTimeout(() => setCariTunda(cari), 300);
+    return () => clearTimeout(t);
+  }, [cari]);
+
+  const query = useQuery({
+    queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', { halaman, batas, cari: cariTunda }],
+    queryFn: () => daftarSiswa({ page: halaman, limit: batas, search: cariTunda }),
+  });
 
   const kolom: Kolom<SiswaBaris>[] = [
     { judul: 'NIS / NISN', sel: (s) => `${s.nis} / ${s.nisn}` },
@@ -52,18 +59,29 @@ export function SiswaDaftarPage() {
           </>
         }
       >
-        <DataTable
-          kolom={kolom}
-          baris={baris}
-          total={total}
-          halaman={halaman}
-          batas={batas}
-          cari={cari}
-          kunci={(s) => s.id}
-          onHalaman={setHalaman}
-          onBatas={(n) => { setBatas(n); setHalaman(1); }}
-          onCari={(q) => { setCari(q); setHalaman(1); }}
-        />
+        {query.isError ? (
+          <div className="text-center py-4">
+            <p>{query.error instanceof ApiError ? query.error.message : 'Terjadi kesalahan pada server'}</p>
+            <CButton size="sm" color="primary" onClick={() => void query.refetch()}>Coba Lagi</CButton>
+          </div>
+        ) : (
+          <>
+            {query.isFetching && <CSpinner size="sm" className="mb-2" />}
+            <DataTable
+              kolom={kolom}
+              baris={query.data?.data ?? []}
+              total={query.data?.meta?.total ?? 0}
+              halaman={halaman}
+              batas={batas}
+              cari={cari}
+              loading={query.isFetching}
+              kunci={(s) => s.id}
+              onHalaman={setHalaman}
+              onBatas={(n) => { setBatas(n); setHalaman(1); }}
+              onCari={(q) => { setCari(q); setHalaman(1); }}
+            />
+          </>
+        )}
       </PanelCard>
     </>
   );
