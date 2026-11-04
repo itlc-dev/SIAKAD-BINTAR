@@ -1,0 +1,154 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Guru, Jenjang } from '@siakad/shared-types';
+import { ok, paged } from '../../common/api-result';
+import type { Prisma } from '../../generated/jenjang';
+import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
+import { AkunPegawaiService, PESAN_AKUN_BENTROK, ROLE_TURUNAN_GURU, bentrokUnik } from './akun-pegawai.service';
+import type { CreateGuruDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
+
+type Baris = Prisma.GuruGetPayload<object>;
+
+const tanggal = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null);
+/** Kolom DATE dikirim sebagai tengah malam UTC supaya tanggalnya tidak bergeser oleh zona waktu server. */
+const keDate = (s: string | undefined): Date | undefined => (s ? new Date(`${s}T00:00:00.000Z`) : undefined);
+
+export const keGuru = (g: Baris, username: string | null): Guru => ({
+  id: g.id,
+  id_user: g.id_user,
+  username,
+  nip: g.nip,
+  nuptk: g.nuptk,
+  nama_lengkap: g.nama_lengkap,
+  tempat_lahir: g.tempat_lahir,
+  tanggal_lahir: tanggal(g.tanggal_lahir),
+  jenis_kelamin: g.jenis_kelamin as Guru['jenis_kelamin'],
+  agama: g.agama,
+  pendidikan_terakhir: g.pendidikan_terakhir,
+  jabatan: g.jabatan,
+  status_kepegawaian: g.status_kepegawaian,
+  no_hp: g.no_hp,
+  email: g.email,
+  is_active: g.is_active,
+  created_at: g.created_at.toISOString(),
+  updated_at: g.updated_at.toISOString(),
+});
+
+@Injectable()
+export class GuruService {
+  constructor(private readonly tenant: TenantPrisma, private readonly akun: AkunPegawaiService) {}
+
+  /** Username ada di schema_yayasan: dibaca terpisah lewat id (CLAUDE.md §2.4, join data yayasan). */
+  private async usernames(ids: string[]): Promise<Map<string, string>> {
+    if (!ids.length) return new Map();
+    const rows = await this.tenant.yayasan.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true } });
+    return new Map(rows.map((r) => [r.id, r.username]));
+  }
+
+  async list(q: ListPegawaiQueryDto) {
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 20;
+    const where: Prisma.GuruWhereInput = {
+      deleted_at: null,
+      ...(q.is_active === undefined ? {} : { is_active: q.is_active }),
+      ...(q.q
+        ? { OR: [
+            { nama_lengkap: { contains: q.q, mode: 'insensitive' } },
+            { nip: { contains: q.q, mode: 'insensitive' } },
+            { nuptk: { contains: q.q, mode: 'insensitive' } },
+          ] }
+        : {}),
+    };
+    const db = this.tenant.db;
+    const [rows, total] = await Promise.all([
+      db.guru.findMany({ where, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      db.guru.count({ where }),
+    ]);
+    const nama = await this.usernames(rows.map((r) => r.id_user));
+    return paged(rows.map((r) => keGuru(r, nama.get(r.id_user) ?? null)), page, limit, total);
+  }
+
+  async get(id: string) {
+    const g = await this.tenant.db.guru.findFirst({ where: { id, deleted_at: null } });
+    if (!g) throw new NotFoundException('Guru tidak ditemukan');
+    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null));
+  }
+
+  async create(dto: CreateGuruDto, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
+    const password_hash = await this.akun.hash(dto.password);
+    try {
+      const { g, username } = await this.tenant.transaksi(aktor, async (tx) => {
+        if (dto.nip && (await tx.guru.findFirst({ where: { nip: dto.nip, deleted_at: null }, select: { id: true } }))) {
+          throw new ConflictException('NIP sudah dipakai');
+        }
+        const akun = await this.akun.buat(tx, {
+          jenjang, role: 'GURU', username: dto.username, email: dto.email, password_hash,
+          nama_lengkap: dto.nama_lengkap, no_hp: dto.no_hp,
+        });
+        const baru = await tx.guru.create({
+          data: {
+            id_user: akun.id_user,
+            nip: dto.nip ?? null,
+            nuptk: dto.nuptk ?? null,
+            nama_lengkap: dto.nama_lengkap,
+            tempat_lahir: dto.tempat_lahir ?? null,
+            tanggal_lahir: keDate(dto.tanggal_lahir) ?? null,
+            jenis_kelamin: dto.jenis_kelamin ?? null,
+            agama: dto.agama ?? null,
+            pendidikan_terakhir: dto.pendidikan_terakhir ?? null,
+            jabatan: dto.jabatan ?? null,
+            status_kepegawaian: dto.status_kepegawaian ?? null,
+            no_hp: dto.no_hp ?? null,
+            email: dto.email?.toLowerCase() ?? null,
+          },
+        });
+        return { g: baru, username: akun.username };
+      });
+      return ok(keGuru(g, username), 'Guru dibuat');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException(PESAN_AKUN_BENTROK);
+      throw e;
+    }
+  }
+
+  async update(id: string, dto: UpdateGuruDto, aktor: Aktor) {
+    try {
+      const { g, username } = await this.tenant.transaksi(aktor, async (tx) => {
+        const lama = await tx.guru.findFirst({ where: { id, deleted_at: null } });
+        if (!lama) throw new NotFoundException('Guru tidak ditemukan');
+        if (dto.nip && dto.nip !== lama.nip
+          && (await tx.guru.findFirst({ where: { nip: dto.nip, deleted_at: null, id: { not: id } }, select: { id: true } }))) {
+          throw new ConflictException('NIP sudah dipakai');
+        }
+        await this.akun.ubahProfil(tx, lama.id_user, { nama_lengkap: dto.nama_lengkap, email: dto.email, no_hp: dto.no_hp });
+        const baru = await tx.guru.update({
+          where: { id },
+          data: {
+            nip: dto.nip, nuptk: dto.nuptk, nama_lengkap: dto.nama_lengkap, tempat_lahir: dto.tempat_lahir,
+            tanggal_lahir: keDate(dto.tanggal_lahir), jenis_kelamin: dto.jenis_kelamin, agama: dto.agama,
+            pendidikan_terakhir: dto.pendidikan_terakhir, jabatan: dto.jabatan, status_kepegawaian: dto.status_kepegawaian,
+            no_hp: dto.no_hp, email: dto.email?.toLowerCase(), is_active: dto.is_active,
+          },
+        });
+        const [u] = await tx.$queryRaw<{ username: string }[]>`SELECT username FROM schema_yayasan.users WHERE id = ${lama.id_user}::uuid`;
+        return { g: baru, username: u?.username ?? null };
+      });
+      return ok(keGuru(g, username), 'Guru diperbarui');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException(PESAN_AKUN_BENTROK);
+      throw e;
+    }
+  }
+
+  /** Soft delete. Hak akun di jenjang ini dicabut; akun ikut di-soft-delete bila tidak punya hak lain. */
+  async remove(id: string, aktor: Aktor) {
+    const jenjang: Jenjang = this.tenant.jenjang;
+    await this.tenant.transaksi(aktor, async (tx) => {
+      const g = await tx.guru.findFirst({ where: { id, deleted_at: null } });
+      if (!g) throw new NotFoundException('Guru tidak ditemukan');
+      await tx.guru.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } });
+      await this.akun.cabut(tx, g.id_user, ROLE_TURUNAN_GURU, jenjang);
+    });
+    return ok(null, 'Guru dihapus');
+  }
+}
