@@ -16,7 +16,7 @@ export interface RouteDef {
   roles?: Role[];
   /** Meniru `@JenjangScope('SMK')`: menu disembunyikan di jenjang lain, URL langsung menampilkan 403. */
   hanyaJenjang?: Jenjang[];
-  menu?: { grup: string; label: string; ikon: readonly string[] | string };
+  menu?: { grup: string; label: string; ikon: string | string[] };
 }
 
 export const ROUTES: RouteDef[] = [

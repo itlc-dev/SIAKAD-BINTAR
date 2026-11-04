@@ -1,11 +1,15 @@
 import { CBadge, CButton, CSpinner } from '@coreui/react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { host } from '../../../app/host';
 import { DataTable, type Kolom } from '../../../components/ui/DataTable';
+import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
-import { daftarSiswa, type SiswaBaris } from '../api';
+import { hasRole } from '../../../lib/access';
+import { useSesi } from '../../auth/sesi';
+import { daftarSiswa, hapusSiswa, type SiswaBaris } from '../api';
+import { SiswaFormModal } from './SiswaFormModal';
 
 const WARNA_STATUS = { AKTIF: 'success', LULUS: 'info', PINDAH: 'warning' } as const;
 
@@ -15,6 +19,13 @@ export function SiswaDaftarPage() {
   const [batas, setBatas] = useState(10);
   const [cari, setCari] = useState('');
   const [cariTunda, setCariTunda] = useState('');
+  const [formTampil, setFormTampil] = useState(false);
+  const dialog = useDialog();
+  const qc = useQueryClient();
+  const me = useSesi((s) => s.me);
+
+  // Tombol aksi dicek terhadap role endpoint aksinya, bukan role halaman (PLAN §5.3): tambah/hapus hanya AJ dan TU.
+  const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'STAF_TU'], host.jenjang);
 
   // Debounce 300 ms (PLAN §7.5).
   useEffect(() => {
@@ -22,10 +33,25 @@ export function SiswaDaftarPage() {
     return () => clearTimeout(t);
   }, [cari]);
 
+  const kunci = [host.jenjang ?? 'YAYASAN', 'siswa'] as const;
   const query = useQuery({
-    queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', { halaman, batas, cari: cariTunda }],
+    queryKey: [...kunci, { halaman, batas, cari: cariTunda }],
     queryFn: () => daftarSiswa({ page: halaman, limit: batas, search: cariTunda }),
   });
+
+  const hapus = useMutation({
+    mutationFn: (id: string) => hapusSiswa(id),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kunci });
+      dialog.sukses('Data berhasil dihapus');
+    },
+    onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
+  });
+
+  async function konfirmasiHapus(s: SiswaBaris) {
+    const ya = await dialog.konfirmasi({ pesan: `Siswa ${s.nama_lengkap} tidak akan tampil lagi. NISN tetap tercatat.` });
+    if (ya) hapus.mutate(s.id);
+  }
 
   const kolom: Kolom<SiswaBaris>[] = [
     { judul: 'NIS / NISN', sel: (s) => `${s.nis} / ${s.nisn}` },
@@ -38,12 +64,12 @@ export function SiswaDaftarPage() {
     {
       judul: 'Aksi',
       rata: 'tengah',
-      sel: () => (
-        <>
-          <CButton size="sm" color="primary" className="me-1">Ubah</CButton>
-          <CButton size="sm" color="danger">Hapus</CButton>
-        </>
-      ),
+      sel: (s) =>
+        bolehUbah ? (
+          <CButton size="sm" color="danger" disabled={hapus.isPending} onClick={() => void konfirmasiHapus(s)}>Hapus</CButton>
+        ) : (
+          <span className="text-body-secondary">-</span>
+        ),
     },
   ];
 
@@ -53,10 +79,12 @@ export function SiswaDaftarPage() {
       <PanelCard
         judul="Data Siswa"
         aksi={
-          <>
-            <CButton size="sm" color="primary">+ Tambah</CButton>
-            <CButton size="sm" color="secondary" variant="outline">Import Excel</CButton>
-          </>
+          bolehUbah && (
+            <>
+              <CButton size="sm" color="primary" onClick={() => setFormTampil(true)}>+ Tambah</CButton>
+              <CButton size="sm" color="secondary" variant="outline" disabled>Import Excel</CButton>
+            </>
+          )
         }
       >
         {query.isError ? (
@@ -83,6 +111,7 @@ export function SiswaDaftarPage() {
           </>
         )}
       </PanelCard>
+      <SiswaFormModal tampil={formTampil} onTutup={() => setFormTampil(false)} />
     </>
   );
 }

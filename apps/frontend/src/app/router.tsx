@@ -1,28 +1,43 @@
-import { lazy, type ComponentType } from 'react';
-import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
+import { lazy } from 'react';
+import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { AppShell } from '../components/ui/AppShell';
+import { LoginPage } from '../features/auth/pages/LoginPage';
+import { HalamanSistemPage } from '../features/sistem/pages/HalamanSistemPage';
+import { Beranda, WajibLogin, WajibRole } from './guards';
+import { HALAMAN } from './halaman';
+import { host } from './host';
 import { ROUTES } from './routes.config';
 
-type Halaman = () => Promise<{ default: ComponentType }>;
-
-/** Kode halaman → komponen. Route di routes.config.ts tanpa entri di sini dilewati sampai halamannya dibangun. */
-const HALAMAN: Record<string, Halaman> = {
-  'ADM-05': () => import('../features/siswa/pages/SiswaDaftarPage').then((m) => ({ default: m.SiswaDaftarPage })),
-};
-
-const rute: RouteObject[] = ROUTES.filter((r) => HALAMAN[r.kode]).map((r) => {
+const halaman: RouteObject[] = ROUTES.filter((r) => r.portal !== 'publik' && HALAMAN[r.kode]).map((r) => {
   const Isi = lazy(HALAMAN[r.kode]);
   return {
     path: r.path,
     element: (
-      <AppShell breadcrumb={['Beranda', r.menu?.grup ?? r.kode, r.menu?.label ?? r.kode]}>
-        <Isi />
-      </AppShell>
+      <WajibRole def={r}>
+        <AppShell def={r}>
+          <Isi />
+        </AppShell>
+      </WajibRole>
     ),
   };
 });
 
-export const router = createBrowserRouter([
-  { path: '/', element: <Navigate to="/admin/siswa" replace /> },
-  ...rute,
-]);
+// Alamat di luar sd/smp/mts/sma/smk/admin (dan localhost di dev) hanya melihat PUB-06 (PLAN §4.1).
+const rute: RouteObject[] =
+  host.mode === 'invalid'
+    ? [{ path: '*', element: <HalamanSistemPage jenis="alamat-tidak-dikenal" /> }]
+    : [
+        { path: '/login', element: <LoginPage /> },
+        {
+          element: <WajibLogin />,
+          children: [
+            { path: '/', element: <Beranda /> },
+            { path: '/pilih-portal', element: <HalamanSistemPage jenis="pilih-portal" /> },
+            { path: '/belum-ada-halaman', element: <HalamanSistemPage jenis="belum-ada-halaman" /> },
+            ...halaman,
+          ],
+        },
+        { path: '*', element: <HalamanSistemPage jenis="404" /> },
+      ];
+
+export const router = createBrowserRouter(rute);
