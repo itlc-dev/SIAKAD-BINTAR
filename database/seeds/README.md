@@ -1,10 +1,10 @@
 # database/seeds: seed referensi dan data sintetis (F1-08)
 
-Pemilik: Bayu. Review: Vasha. Runner `seed.ts` dan perintah `pnpm db:seed:sintetis` adalah F2-01 (Bayu dan Vasha).
-Berkas di sini murni SQL, dijalankan sebagai `siakad_owner` (bukan `siakad_app`, yang tidak boleh menulis uang dan rapor).
+Pemilik: Bayu. Review: Vasha. Berkas di sini dijalankan sebagai `siakad_owner` (bukan `siakad_app`, yang tidak boleh menulis uang dan rapor). Runner: `seed.mjs` (F2-01).
 
 ```text
 seeds/
+├── seed.mjs              runner (pnpm db:seed, pnpm db:seed:sintetis)
 ├── referensi/            data wajib, bukan dummy (boleh di produksi)
 │   ├── yayasan/          pada schema_yayasan:  10_kurikulum  20_dimensi_profil  30_wilayah (dihasilkan tools/)
 │   └── jenjang/          pada tiap schema jenjang: 10_template_deskripsi  20_interval_predikat
@@ -13,6 +13,27 @@ seeds/
 │   └── 10 … 70           pada tiap schema jenjang
 └── tools/buat-wilayah-sql.mjs   membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
 ```
+
+## Menjalankan (runner)
+
+Sama seperti `pnpm db:deploy`: pakai `DATABASE_URL_DEPLOY` (role `siakad_owner`), jalankan setelah `db:deploy`, dan siapkan `.env` (`node --env-file=.env …`) atau variabelnya.
+
+```bash
+pnpm db:seed                                   # referensi saja: kurikulum, dimensi, wilayah, template deskripsi (aman di mana pun)
+pnpm db:seed:sintetis --skala 1                # + data sintetis 5 jenjang (hanya dev dan uji)
+node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smk --lingkungan uji
+node database/seeds/seed.mjs --sintetis --dry-run     # hanya menampilkan urutan berkas
+```
+
+| Opsi | Arti |
+|------|------|
+| `--sintetis` | Ikut menjalankan `sintetis/` dan `referensi/jenjang/20_interval_predikat` (butuh semester) |
+| `--skala N` | 1 sampai 30 (bawaan 1) |
+| `--jenjang sd,smk` | Hanya jenjang tertentu (bawaan semua) |
+| `--lingkungan dev\|uji` | Wajib eksplisit bila host bukan localhost; bawaan `dev` di laptop. Ditolak bila `NODE_ENV=production` |
+| `--dry-run` | Cetak urutan tanpa menyentuh database |
+
+Runner memakai Prisma CLI (`prisma db execute`), jadi tiap berkas ±3 detik lebih lambat daripada psql: skala 1 untuk 5 jenjang ±3,5 menit. Hasilnya identik dengan jalur psql di bawah (checksum per tabel sama). Tanpa `--sintetis`, interval predikat tidak dibuat karena belum ada semester: jalankan berkasnya saat semester dibuat.
 
 ## Urutan
 
@@ -27,7 +48,7 @@ Semua berkas idempoten (aman diulang). Jalankan setelah `pnpm db:deploy` di data
 `referensi/jenjang/20_interval_predikat` butuh semester, jadi dijalankan setelah `sintetis/10_akademik`. Di produksi, jalankan ulang setiap semester baru dibuat.
 Berkas `referensi/` memakai nama tabel tanpa prefiks schema: arahkan koneksi ke schema yang dituju (`search_path` atau `?schema=`, sama seperti `deploy.mjs`). Berkas `sintetis/` menulis ke `schema_yayasan.*` dengan nama lengkap.
 
-## Menjalankan dengan psql
+## Menjalankan dengan psql (alternatif, lebih cepat)
 
 Berkas `sintetis/` menolak jalan tanpa `seed.lingkungan` bernilai `dev` atau `uji` (pengaman agar akun demo tidak masuk produksi). Parameter lewat konfigurasi sesi, jadi tidak butuh variabel psql:
 
