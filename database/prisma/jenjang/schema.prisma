@@ -1,6 +1,19 @@
-// database/prisma/jenjang/schema.prisma — tanpa @@schema dan tanpa previewFeatures multiSchema.
-// Kerangka dari CLAUDE.md §2.2. Model 48 tabel jenjang diisi oleh Vasha (lihat erd.md).
+// database/prisma/jenjang/schema.prisma: 76 model schema jenjang (F1-02). Tanpa @@schema dan tanpa previewFeatures multiSchema.
 // Satu schema dipakai untuk kelima jenjang (SD, SMP, MTS, SMA, SMK); isolasi berasal dari parameter URL ?schema=.
+// Sumber kolom: erd.md §3, §4, §5.2, §8.4 dan API_AND_DB_LOGIC.md §2.1 (D1-D8). Pemilik: Vasha (KEP-17).
+//
+// Konvensi (CLAUDE.md §2.2, §2.4):
+// - Kolom snake_case tanpa @map. Nama model PascalCase dengan @@map ke nama tabel snake_case.
+// - Semua DateTime memakai @db.Timestamptz(6). DEFAULT ada di DB (D5), supaya INSERT dari fungsi SQL tidak gagal.
+// - Relasi lintas schema (siswa.id_user, id_kurikulum, id_subdimensi, kode_wilayah, id_storage_object_*, dst.) ditulis
+//   sebagai kolom skalar tanpa @relation. FK aslinya ada di database/sql/jenjang/90_fk_yayasan.sql (F1-03).
+// - KEP-04: UNIQUE pada tabel ber-deleted_at (siswa.nisn, siswa.nis, inventaris_aset.kode_aset, guru.id_user) TIDAK diberi
+//   @unique di sini. Indeksnya CREATE UNIQUE INDEX ... WHERE deleted_at IS NULL di sql/jenjang/05_constraints.sql.
+//   Kode memakai findFirst, bukan findUnique/upsert, pada kolom itu.
+// - KEP-03: unik penilaian (kolom boleh NULL) memakai UNIQUE ... NULLS NOT DISTINCT di 05_constraints.sql.
+// - Tidak ada di sini (DB authoring tidak menjalankan database/sql, jadi migrate dev tidak melihat drift):
+//   CHECK, domain nilai_angka/skor_capaian (02_types.sql), kolom range + EXCLUDE (06_kurikulum.sql), unique expression
+//   (COALESCE), trigger, FK lintas schema, indeks trigram/GIN/INCLUDE/WHERE.
 generator client {
   provider = "prisma-client-js"
   output   = "../../../apps/backend/src/generated/jenjang"
@@ -11,5 +24,1773 @@ datasource db {
   url      = env("DATABASE_URL_JENJANG") // Hanya untuk CLI (DB authoring). Runtime memakai datasourceUrl (lihat prisma-manager.service.ts)
 }
 
-// Model ditambahkan oleh Vasha. Kolom snake_case tanpa @map, sama dengan DB dan JSON API (CLAUDE.md §2.4).
-// Relasi lintas schema (siswa.id_user, *.id_storage_object_*) ditulis sebagai kolom skalar String @db.Uuid, tanpa @relation.
+// ─── 1. Data Master (erd.md §3.1) ────────────────────────────────────────────
+
+model Siswa {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user           String    @db.Uuid // Lintas schema: schema_yayasan.users (90_fk_yayasan.sql)
+  nisn              String?   @db.VarChar(20) // UNIQUE parsial (KEP-04) di 05_constraints.sql
+  nis               String    @db.VarChar(20) // UNIQUE parsial (KEP-04)
+  nama_lengkap      String    @db.VarChar(150)
+  nama_panggilan    String?   @db.VarChar(30) // D15: sapaan di deskripsi rapor
+  tempat_lahir      String?   @db.VarChar(100)
+  tanggal_lahir     DateTime? @db.Date
+  jenis_kelamin     String    @db.VarChar(1) // CHECK L | P
+  agama             String?   @db.VarChar(20)
+  alamat            String?
+  kode_wilayah      String?   @db.VarChar(13) // D15. Lintas schema: schema_yayasan.wilayah (tingkat desa)
+  no_hp             String?   @db.VarChar(20)
+  email             String?   @db.VarChar(255)
+  foto_url          String?   @db.VarChar(500)
+  status_siswa      String    @default("AKTIF") @db.VarChar(15)
+  tahun_masuk       String?   @db.VarChar(4)
+  id_ppdb_pendaftar String?   @db.Uuid // Lintas schema: schema_yayasan.ppdb_pendaftar
+  atribut_spesifik  Json      @default("{}") @db.JsonB // GIN di 05_constraints.sql
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at        DateTime? @db.Timestamptz(6)
+
+  siswa_ortu            SiswaOrtu[]
+  penempatan_siswa      PenempatanSiswa[]
+  penilaian_formatif    PenilaianFormatif[]
+  penilaian_sumatif     PenilaianSumatif[]
+  penilaian_k13         PenilaianK13[]
+  rapor_intrakurikuler  RaporIntrakurikuler[]
+  rapor_p5              RaporP5[]
+  rapor_ekstra          RaporEkstra[]
+  rapor_catatan         RaporCatatan[]
+  tagihan_spp           TagihanSpp[]
+  hak_akses_kartu_ujian HakAksesKartuUjian[]
+  absensi_harian        AbsensiHarian[]
+  rekap_absensi_bulanan RekapAbsensiBulanan[]
+  surat_digital         SuratDigital[]
+  peminjaman            Peminjaman[]
+  pkl_penempatan        PklPenempatan[]
+  ukk_peserta           UkkPeserta[]
+  peserta_ujian         PesertaUjian[]
+  penilaian_kokurikuler PenilaianKokurikuler[]
+  rapor_kokurikuler     RaporKokurikuler[]
+  mutasi_siswa          MutasiSiswa[]
+  prestasi_siswa        PrestasiSiswa[]
+  siswa_mapel_pilihan   SiswaMapelPilihan[]
+  rapor_sikap_k13       RaporSikapK13[]
+
+  @@index([id_user])
+  @@index([nama_lengkap])
+  @@index([status_siswa])
+  @@map("siswa")
+}
+
+model Guru {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user             String    @db.Uuid // Lintas schema: users. UNIQUE parsial (ux_guru_user, KEP-04) di 05_constraints.sql
+  nip                 String?   @db.VarChar(30)
+  nuptk               String?   @db.VarChar(30)
+  nama_lengkap        String    @db.VarChar(150)
+  tempat_lahir        String?   @db.VarChar(100)
+  tanggal_lahir       DateTime? @db.Date
+  jenis_kelamin       String?   @db.VarChar(1)
+  agama               String?   @db.VarChar(20)
+  pendidikan_terakhir String?   @db.VarChar(50)
+  jabatan             String?   @db.VarChar(100)
+  status_kepegawaian  String?   @db.VarChar(30)
+  no_hp               String?   @db.VarChar(20)
+  email               String?   @db.VarChar(255)
+  foto_url            String?   @db.VarChar(500)
+  is_active           Boolean   @default(true)
+  atribut_spesifik    Json      @default("{}") @db.JsonB
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at          DateTime? @db.Timestamptz(6)
+
+  rombel              Rombel[]             @relation("wali_kelas")
+  pengampu_mapel      PengampuMapel[]
+  tujuan_pembelajaran TujuanPembelajaran[] @relation("guru_pembuat")
+  absensi_harian      AbsensiHarian[]      @relation("guru_pencatat")
+  jadwal_pelajaran    JadwalPelajaran[]
+  pengawas_ujian      PengawasUjian[]
+  pkl_penempatan      PklPenempatan[]      @relation("guru_pembimbing")
+  ukk_peserta         UkkPeserta[]         @relation("penguji_internal")
+  ekstrakurikuler     Ekstrakurikuler[]    @relation("pembina")
+  rapor_catatan       RaporCatatan[]       @relation("wali_kelas_rapor")
+  pengaduan           Pengaduan[]          @relation("penanganan")
+  surat_digital       SuratDigital[]       @relation("penanda_tangan")
+
+  @@index([id_user])
+  @@index([nama_lengkap])
+  @@map("guru")
+}
+
+model Staf {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user            String    @db.Uuid // Lintas schema: users
+  nip                String?   @db.VarChar(30)
+  nama_lengkap       String    @db.VarChar(150)
+  jabatan            String?   @db.VarChar(100)
+  bagian             String?   @db.VarChar(100)
+  status_kepegawaian String?   @db.VarChar(30)
+  no_hp              String?   @db.VarChar(20)
+  is_active          Boolean   @default(true)
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at         DateTime? @db.Timestamptz(6)
+
+  shift_kasir            ShiftKasir[]
+  riwayat_override_kasir RiwayatOverrideKasir[]
+  peminjaman_pinjam      Peminjaman[]           @relation("petugas_pinjam")
+  peminjaman_kembali     Peminjaman[]           @relation("petugas_kembali")
+  pemeliharaan_aset      PemeliharaanAset[]
+
+  @@index([id_user])
+  @@map("staf")
+}
+
+// D29: NIK tidak pernah disimpan polos. nik_enc (pgcrypto) + nik_hash (HMAC) datang berpasangan, CHECK di 05_constraints.sql.
+model OrangTua {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user             String?  @db.Uuid // Lintas schema: users. NULL = orang tua belum punya akun
+  nik_enc             Bytes?   @db.ByteA
+  nik_hash            String?  @db.Char(64)
+  nama_lengkap        String   @db.VarChar(150)
+  hubungan            String?  @db.VarChar(20)
+  pekerjaan           String?  @db.VarChar(100)
+  pendidikan_terakhir String?  @db.VarChar(50)
+  no_hp               String?  @db.VarChar(20)
+  email               String?  @db.VarChar(255)
+  alamat              String?
+  penghasilan_bulanan Decimal? @db.Decimal(15, 2)
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa_ortu SiswaOrtu[]
+
+  @@index([id_user])
+  @@index([nik_hash])
+  @@map("orang_tua")
+}
+
+model SiswaOrtu {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa      String   @db.Uuid
+  id_orang_tua  String   @db.Uuid
+  hubungan      String?  @db.VarChar(20)
+  is_wali_utama Boolean  @default(false)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  siswa     Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Cascade)
+  orang_tua OrangTua @relation(fields: [id_orang_tua], references: [id], onDelete: Cascade)
+
+  @@unique([id_siswa, id_orang_tua])
+  @@index([id_orang_tua])
+  @@map("siswa_ortu")
+}
+
+// D23, D24 (boleh dipotong layarnya, tabel tetap dibuat)
+model MutasiSiswa {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa            String   @db.Uuid
+  id_semester         String?  @db.Uuid
+  jenis               String   @db.VarChar(6) // CHECK MASUK | KELUAR
+  tanggal             DateTime @db.Date
+  sekolah_asal_tujuan String?  @db.VarChar(200)
+  alasan              String?
+  no_surat            String?  @db.VarChar(100)
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa     @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester Semester? @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@index([id_siswa])
+  @@index([id_semester])
+  @@map("mutasi_siswa")
+}
+
+model PrestasiSiswa {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa    String   @db.Uuid
+  id_semester String   @db.Uuid
+  jenis       String   @db.VarChar(15) // CHECK AKADEMIK | NON_AKADEMIK
+  nama        String   @db.VarChar(200)
+  tingkat     String   @db.VarChar(15) // CHECK SEKOLAH ... INTERNASIONAL
+  keterangan  String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@index([id_siswa])
+  @@index([id_semester])
+  @@map("prestasi_siswa")
+}
+
+// ─── 2. Kelas & Rombongan Belajar (erd.md §3.2) ──────────────────────────────
+
+model TahunAjaran {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode        String   @unique @db.VarChar(20)
+  nama        String   @db.VarChar(100)
+  tgl_mulai   DateTime @db.Date
+  tgl_selesai DateTime @db.Date
+  is_active   Boolean  @default(false)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  semester          Semester[]
+  kurikulum_berlaku KurikulumBerlaku[]
+
+  @@map("tahun_ajaran")
+}
+
+model Semester {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_tahun_ajaran String   @db.Uuid
+  semester_ke     Int
+  nama            String   @db.VarChar(50)
+  tgl_mulai       DateTime @db.Date
+  tgl_selesai     DateTime @db.Date
+  is_active       Boolean  @default(false)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  tahun_ajaran TahunAjaran @relation(fields: [id_tahun_ajaran], references: [id], onDelete: Restrict)
+
+  rombel                  Rombel[]
+  pengampu_mapel          PengampuMapel[]
+  konfigurasi_bobot_nilai KonfigurasiBobotNilai[]
+  interval_predikat       IntervalPredikat[]
+  penilaian_formatif      PenilaianFormatif[]
+  penilaian_sumatif       PenilaianSumatif[]
+  penilaian_k13           PenilaianK13[]
+  periode_input_nilai     PeriodeInputNilai[]
+  rapor_intrakurikuler    RaporIntrakurikuler[]
+  rapor_p5                RaporP5[]
+  rapor_ekstra            RaporEkstra[]
+  rapor_catatan           RaporCatatan[]
+  rapor_sikap_k13         RaporSikapK13[]
+  tagihan_spp             TagihanSpp[]
+  periode_ujian           PeriodeUjian[]
+  rekap_absensi_bulanan   RekapAbsensiBulanan[]
+  pkl_penempatan          PklPenempatan[]
+  ukk_peserta             UkkPeserta[]
+  jadwal_pelajaran        JadwalPelajaran[]
+  kegiatan_kokurikuler    KegiatanKokurikuler[]
+  rapor_kokurikuler       RaporKokurikuler[]
+  mutasi_siswa            MutasiSiswa[]
+  prestasi_siswa          PrestasiSiswa[]
+  siswa_mapel_pilihan     SiswaMapelPilihan[]
+  pengaturan_cetak_rapor  PengaturanCetakRapor?
+
+  @@unique([id_tahun_ajaran, semester_ke])
+  @@map("semester")
+}
+
+// KEP-05: kelas.ruangan (varchar) diganti id_ruangan FK. Nama ruang tidak lagi diketik bebas.
+model Kelas {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_ruangan       String?  @db.Uuid
+  nama_kelas       String   @db.VarChar(50)
+  tingkat          String   @db.VarChar(10)
+  fase             String?  @db.VarChar(5)
+  program_keahlian String?  @db.VarChar(50) // Hanya schema_smk (TR | BM). NULL di jenjang lain
+  kapasitas        Int?
+  is_active        Boolean  @default(true)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  ruangan Ruangan? @relation(fields: [id_ruangan], references: [id], onDelete: Restrict)
+  rombel  Rombel[]
+
+  @@index([id_ruangan])
+  @@index([tingkat])
+  @@map("kelas")
+}
+
+// D6: id_ruangan = ruang induk (kelas tetap). D10: id_kurikulum diisi trigger trg_rombel_kurikulum_default bila klien
+// tidak mengirim. Kolom ditulis opsional di Prisma supaya INSERT tanpa nilai lolos ke trigger; NOT NULL dipasang
+// 06_kurikulum.sql setelah trigger ada.
+model Rombel {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_kelas      String   @db.Uuid
+  id_semester   String   @db.Uuid
+  id_wali_kelas String?  @db.Uuid
+  id_ruangan    String?  @db.Uuid
+  id_kurikulum  String?  @db.Uuid // Lintas schema: schema_yayasan.kurikulum (90_fk_yayasan.sql). NOT NULL di 06_kurikulum.sql
+  nama_rombel   String   @db.VarChar(50)
+  jumlah_siswa  Int      @default(0)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  kelas      Kelas    @relation(fields: [id_kelas], references: [id], onDelete: Restrict)
+  semester   Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  wali_kelas Guru?    @relation("wali_kelas", fields: [id_wali_kelas], references: [id], onDelete: Restrict)
+  ruangan    Ruangan? @relation(fields: [id_ruangan], references: [id], onDelete: Restrict)
+
+  penempatan_siswa      PenempatanSiswa[]
+  pengampu_mapel        PengampuMapel[]
+  tujuan_pembelajaran   TujuanPembelajaran[]
+  rapor_intrakurikuler  RaporIntrakurikuler[]
+  rapor_p5              RaporP5[]
+  rapor_catatan         RaporCatatan[]
+  absensi_harian        AbsensiHarian[]
+  rekap_absensi_bulanan RekapAbsensiBulanan[]
+  jadwal_pelajaran      JadwalPelajaran[]
+  periode_input_nilai   PeriodeInputNilai[]
+  kegiatan_kokurikuler  KegiatanKokurikuler[]
+  rapor_kokurikuler     RaporKokurikuler[]
+
+  @@index([id_kelas])
+  @@index([id_semester])
+  @@index([id_wali_kelas], map: "ix_rombel_wali") // Helper RLS (SK6)
+  @@index([id_ruangan])
+  @@index([id_kurikulum])
+  @@map("rombel")
+}
+
+// D34: CHECK status AKTIF | SELESAI | PINDAH | KELUAR di 05_constraints.sql
+model PenempatanSiswa {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa   String   @db.Uuid
+  id_rombel  String   @db.Uuid
+  nomor_urut Int?
+  status     String   @default("AKTIF") @db.VarChar(10)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa  Siswa  @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  rombel Rombel @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_rombel])
+  @@index([id_rombel])
+  @@map("penempatan_siswa")
+}
+
+// ─── 3. Kurikulum & Mata Pelajaran (erd.md §3.3) ─────────────────────────────
+
+// D16: hierarki (id_induk, kedalaman maksimal 2 dicek trigger di 06_kurikulum.sql), urutan_rapor, untuk_agama, nama_rapor.
+model MataPelajaran {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_induk         String?  @db.Uuid
+  kode_mapel       String   @unique @db.VarChar(30)
+  nama_mapel       String   @db.VarChar(150)
+  nama_rapor       String?  @db.VarChar(150)
+  kelompok_mapel   String   @default("UMUM") @db.VarChar(10) // CHECK UMUM | PILIHAN | MULOK | KEJURUAN
+  tingkat          String?  @db.VarChar(10)
+  fase             String?  @db.VarChar(5)
+  jam_per_minggu   Int?
+  program_keahlian String?  @db.VarChar(50)
+  urutan_rapor     Int      @default(0) @db.SmallInt
+  untuk_agama      String?  @db.VarChar(15)
+  is_muatan_lokal  Boolean  @default(false)
+  is_active        Boolean  @default(true)
+  atribut_spesifik Json     @default("{}") @db.JsonB // GIN di 05_constraints.sql
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  induk     MataPelajaran?  @relation("hierarki_mapel", fields: [id_induk], references: [id], onDelete: Restrict)
+  sub_mapel MataPelajaran[] @relation("hierarki_mapel")
+
+  pengampu_mapel          PengampuMapel[]
+  lingkup_materi          LingkupMateri[]
+  tujuan_pembelajaran     TujuanPembelajaran[]
+  konfigurasi_bobot_nilai KonfigurasiBobotNilai[]
+  interval_predikat       IntervalPredikat[]
+  template_deskripsi      TemplateDeskripsi[]
+  rapor_intrakurikuler    RaporIntrakurikuler[]
+  jadwal_ujian            JadwalUjian[]
+  siswa_mapel_pilihan     SiswaMapelPilihan[]
+
+  @@index([id_induk])
+  @@map("mata_pelajaran")
+}
+
+model PengampuMapel {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_guru           String   @db.Uuid
+  id_mata_pelajaran String   @db.Uuid
+  id_rombel         String   @db.Uuid
+  id_semester       String   @db.Uuid
+  is_active         Boolean  @default(true)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+
+  guru           Guru          @relation(fields: [id_guru], references: [id], onDelete: Restrict)
+  mata_pelajaran MataPelajaran @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+  rombel         Rombel        @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+  semester       Semester      @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  penilaian_formatif   PenilaianFormatif[]
+  penilaian_sumatif    PenilaianSumatif[]
+  penilaian_k13        PenilaianK13[]
+  rapor_intrakurikuler RaporIntrakurikuler[]
+  jadwal_pelajaran     JadwalPelajaran[]
+
+  @@unique([id_guru, id_mata_pelajaran, id_rombel, id_semester])
+  @@index([id_guru], map: "ix_pengampu_guru") // Helper RLS (SK6)
+  @@index([id_mata_pelajaran])
+  @@index([id_rombel, id_semester])
+  @@map("pengampu_mapel")
+}
+
+model LingkupMateri {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_mata_pelajaran   String   @db.Uuid
+  kode_lm             String   @db.VarChar(30)
+  nama_lingkup_materi String   @db.VarChar(255)
+  urutan              Int      @default(0)
+  tingkat             String?  @db.VarChar(10)
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  mata_pelajaran      MataPelajaran        @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+  tujuan_pembelajaran TujuanPembelajaran[]
+  penilaian_sumatif   PenilaianSumatif[]
+
+  @@index([id_mata_pelajaran])
+  @@map("lingkup_materi")
+}
+
+// Pola Nullable FK Scope: id_rombel NULL = TP terpusat; id_guru_pembuat NULL = TP dari pusat/kurikulum nasional.
+model TujuanPembelajaran {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_mata_pelajaran String   @db.Uuid
+  id_lingkup_materi String?  @db.Uuid
+  id_guru_pembuat   String?  @db.Uuid
+  id_rombel         String?  @db.Uuid
+  kode_tp           String   @db.VarChar(30)
+  deskripsi_tp      String
+  urutan            Int      @default(0)
+  tingkat           String?  @db.VarChar(10)
+  fase              String?  @db.VarChar(5)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  mata_pelajaran MataPelajaran  @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+  lingkup_materi LingkupMateri? @relation(fields: [id_lingkup_materi], references: [id], onDelete: Restrict)
+  guru_pembuat   Guru?          @relation("guru_pembuat", fields: [id_guru_pembuat], references: [id], onDelete: Restrict)
+  rombel         Rombel?        @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+
+  penilaian_formatif PenilaianFormatif[]
+  penilaian_sumatif  PenilaianSumatif[]
+  detail_tertinggi   RaporDetailMerdeka[] @relation("tp_tertinggi")
+  detail_terendah    RaporDetailMerdeka[] @relation("tp_terendah")
+
+  @@index([id_mata_pelajaran])
+  @@index([id_lingkup_materi])
+  @@index([id_rombel])
+  @@map("tujuan_pembelajaran")
+}
+
+// D18: metode_nilai_akhir, sumber_deskripsi, pembulatan. KEP-11: unique expression
+// (COALESCE(id_mata_pelajaran, nol), COALESCE(tingkat,''), COALESCE(fase,''), COALESCE(program_keahlian,''),
+// COALESCE(id_semester, nol)) di 05_constraints.sql. Kolom cakupan sengaja nullable (D3).
+model KonfigurasiBobotNilai {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_mata_pelajaran   String?  @db.Uuid
+  id_semester         String?  @db.Uuid
+  tingkat             String?  @db.VarChar(10)
+  fase                String?  @db.VarChar(5)
+  program_keahlian    String?  @db.VarChar(50)
+  bobot_sumatif_lm    Decimal  @db.Decimal(5, 2)
+  bobot_sumatif_akhir Decimal  @db.Decimal(5, 2)
+  kkm                 Decimal? @db.Decimal(5, 2)
+  bobot_tambahan      Json     @default("{}") @db.JsonB // K13: {"HARIAN": 2, "PTS": 1, "PAS": 1} (SEMENTARA)
+  metode_nilai_akhir  String   @default("RATA_LM_SAS") @db.VarChar(20) // CHECK RATA_LM_SAS | BOBOT_LM_SAS
+  sumber_deskripsi    String   @default("SUMATIF_TP") @db.VarChar(15) // CHECK SUMATIF_TP | FORMATIF_TP
+  pembulatan          Int      @default(0) @db.SmallInt
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  mata_pelajaran MataPelajaran? @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+  semester       Semester?      @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@index([id_mata_pelajaran])
+  @@index([id_semester])
+  @@map("konfigurasi_bobot_nilai")
+}
+
+// D10: kurikulum per angkatan. Unique expression (id_tahun_ajaran, tingkat, COALESCE(program_keahlian, '')) di SQL.
+model KurikulumBerlaku {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_tahun_ajaran  String   @db.Uuid
+  tingkat          String   @db.VarChar(10)
+  program_keahlian String?  @db.VarChar(50) // NULL = berlaku untuk semua program
+  id_kurikulum     String   @db.Uuid // Lintas schema: schema_yayasan.kurikulum (90_fk_yayasan.sql)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  tahun_ajaran TahunAjaran @relation(fields: [id_tahun_ajaran], references: [id], onDelete: Restrict)
+
+  @@index([id_tahun_ajaran])
+  @@index([id_kurikulum])
+  @@map("kurikulum_berlaku")
+}
+
+// D19: kolom rentang numrange (generated) dan EXCLUDE gist ditambah di 06_kurikulum.sql.
+model IntervalPredikat {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_semester       String   @db.Uuid
+  id_mata_pelajaran String?  @db.Uuid
+  tingkat           String?  @db.VarChar(10)
+  predikat          String   @db.VarChar(2)
+  nilai_min         Decimal  @db.Decimal(5, 2)
+  nilai_maks        Decimal  @db.Decimal(5, 2)
+  keterangan        String?  @db.VarChar(100)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  semester       Semester       @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  mata_pelajaran MataPelajaran? @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+
+  @@index([id_semester])
+  @@index([id_mata_pelajaran])
+  @@map("interval_predikat")
+}
+
+// D20: unique expression (COALESCE(id_mata_pelajaran, nol), jenis) di 05_constraints.sql.
+model TemplateDeskripsi {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_mata_pelajaran String?  @db.Uuid // NULL = default jenjang
+  jenis             String   @db.VarChar(12) // CHECK INTRA | KOKURIKULER | EKSTRA | CATATAN
+  frasa_tertinggi   String   @db.VarChar(150)
+  frasa_terendah    String   @db.VarChar(150)
+  pakai_sapaan      Boolean  @default(true)
+  sapaan            String   @default("Ananda") @db.VarChar(20)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  mata_pelajaran MataPelajaran? @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+
+  @@index([id_mata_pelajaran])
+  @@map("template_deskripsi")
+}
+
+// D25 (Potong-2). Trigger menolak mapel yang kelompok_mapel-nya bukan PILIHAN (06_kurikulum.sql).
+model SiswaMapelPilihan {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa          String   @db.Uuid
+  id_mata_pelajaran String   @db.Uuid
+  id_semester       String   @db.Uuid
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+
+  siswa          Siswa         @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  mata_pelajaran MataPelajaran @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+  semester       Semester      @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_mata_pelajaran, id_semester])
+  @@index([id_mata_pelajaran])
+  @@index([id_semester])
+  @@map("siswa_mapel_pilihan")
+}
+
+// ─── 4. Penilaian (erd.md §3.4, D14, D17, D21) ───────────────────────────────
+
+// KEP-03: UNIQUE NULLS NOT DISTINCT (id_siswa, id_pengampu, id_semester, id_tujuan_pembelajaran, teknik_penilaian)
+// di 05_constraints.sql. versi = optimistic lock grid nilai (trg_naikkan_versi). Domain nilai_angka dipasang 02_types.sql.
+model PenilaianFormatif {
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa               String    @db.Uuid
+  id_pengampu            String    @db.Uuid
+  id_tujuan_pembelajaran String    @db.Uuid
+  id_semester            String    @db.Uuid
+  nilai                  Decimal   @db.Decimal(5, 2) // Domain nilai_angka dipasang 02_types.sql
+  teknik_penilaian       String?   @db.VarChar(30)
+  catatan                String?
+  tanggal_penilaian      DateTime? @db.Date
+  versi                  Int       @default(1)
+  created_at             DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa               Siswa              @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  pengampu            PengampuMapel      @relation(fields: [id_pengampu], references: [id], onDelete: Restrict)
+  tujuan_pembelajaran TujuanPembelajaran @relation(fields: [id_tujuan_pembelajaran], references: [id], onDelete: Restrict)
+  semester            Semester           @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@index([id_siswa, id_tujuan_pembelajaran, id_semester])
+  @@index([id_pengampu])
+  @@index([id_semester])
+  @@map("penilaian_formatif")
+}
+
+// D17 + KEP-03: UNIQUE NULLS NOT DISTINCT (id_siswa, id_pengampu, id_semester, jenis_sumatif, id_lingkup_materi,
+// id_tujuan_pembelajaran, teknik) di 05_constraints.sql. CHECK jenis_sumatif SLM | SAS | STS dan konsistensi kolom di SQL.
+model PenilaianSumatif {
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa               String    @db.Uuid
+  id_pengampu            String    @db.Uuid
+  id_lingkup_materi      String?   @db.Uuid // D3: NULL untuk SAS/STS
+  id_tujuan_pembelajaran String?   @db.Uuid // D17: sumatif per TP
+  id_semester            String    @db.Uuid
+  jenis_sumatif          String    @db.VarChar(5)
+  teknik                 String    @default("TES") @db.VarChar(8) // CHECK TES | NON_TES
+  nilai                  Decimal   @db.Decimal(5, 2) // Domain nilai_angka dipasang 02_types.sql
+  catatan                String?
+  tanggal_penilaian      DateTime? @db.Date
+  versi                  Int       @default(1)
+  created_at             DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa               Siswa               @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  pengampu            PengampuMapel       @relation(fields: [id_pengampu], references: [id], onDelete: Restrict)
+  lingkup_materi      LingkupMateri?      @relation(fields: [id_lingkup_materi], references: [id], onDelete: Restrict)
+  tujuan_pembelajaran TujuanPembelajaran? @relation(fields: [id_tujuan_pembelajaran], references: [id], onDelete: Restrict)
+  semester            Semester            @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@index([id_semester, id_pengampu, jenis_sumatif], map: "ix_sumatif_semester") // SK4
+  @@index([id_siswa, id_pengampu, id_semester], map: "ix_sumatif_siswa") // SK7
+  @@index([id_lingkup_materi])
+  @@index([id_tujuan_pembelajaran])
+  @@map("penilaian_sumatif")
+}
+
+// D14: nilai K13 (pengetahuan/keterampilan). Bobot jenis ada di konfigurasi_bobot_nilai.bobot_tambahan (SEMENTARA).
+model PenilaianK13 {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa    String   @db.Uuid
+  id_pengampu String   @db.Uuid
+  id_semester String   @db.Uuid
+  aspek       String   @db.VarChar(15) // CHECK PENGETAHUAN | KETERAMPILAN
+  jenis       String   @db.VarChar(15) // CHECK HARIAN | PTS | PAS | PRAKTIK | PRODUK | PROYEK | PORTOFOLIO
+  urutan      Int      @default(1) @db.SmallInt // Nilai harian ke-n
+  nilai       Decimal  @db.Decimal(5, 2) // Domain nilai_angka dipasang 02_types.sql
+  versi       Int      @default(1)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa         @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  pengampu PengampuMapel @relation(fields: [id_pengampu], references: [id], onDelete: Restrict)
+  semester Semester      @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_pengampu, id_semester, aspek, jenis, urutan], map: "uq_penilaian_k13")
+  @@index([id_pengampu])
+  @@index([id_semester])
+  @@map("penilaian_k13")
+}
+
+// D21: kolom berlaku tstzrange (generated) dan EXCLUDE di 25_periode_input.sql.
+model PeriodeInputNilai {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_semester String   @db.Uuid
+  id_rombel   String?  @db.Uuid // NULL = semua rombel
+  jenis       String   @db.VarChar(12) // CHECK HARIAN | STS | SAS | KOKURIKULER
+  mulai       DateTime @db.Timestamptz(6)
+  selesai     DateTime @db.Timestamptz(6)
+  dibuat_oleh String?  @db.Uuid // Lintas schema: users
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  rombel   Rombel?  @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+
+  @@index([id_semester])
+  @@index([id_rombel])
+  @@map("periode_input_nilai")
+}
+
+// ─── 5. Rapor (erd.md §3.4, §8.2) ────────────────────────────────────────────
+
+// D11: SUPERTYPE rapor. Subtype rapor_detail_k13 / rapor_detail_merdeka memakai FK komposit (id_rapor, jenis_kurikulum).
+// Unik 1 (id_siswa, id_mata_pelajaran, id_semester, jenis_rapor) dan unik 2 (id, jenis_kurikulum) = target FK komposit.
+// id_tp_tertinggi/id_tp_terendah pindah ke rapor_detail_merdeka. CHECK jenis_kurikulum K13 | MERDEKA, jenis_rapor STS | SAS,
+// sumber HITUNG | IMPORT di SQL. Domain nilai_angka dipasang 02_types.sql.
+model RaporIntrakurikuler {
+  id                         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa                   String    @db.Uuid
+  id_mata_pelajaran          String    @db.Uuid
+  id_semester                String    @db.Uuid
+  id_rombel                  String    @db.Uuid
+  id_pengampu                String?   @db.Uuid
+  jenis_kurikulum            String    @db.VarChar(10)
+  jenis_rapor                String    @default("SAS") @db.VarChar(5)
+  sumber                     String    @default("HITUNG") @db.VarChar(10)
+  nilai_akhir_angka          Decimal?  @db.Decimal(5, 2) // D3: nullable
+  predikat                   String?   @db.VarChar(2)
+  deskripsi_capaian_otomatis String?
+  deskripsi_capaian_custom   String?
+  is_locked                  Boolean   @default(false)
+  id_storage_object_pdf      String?   @db.Uuid // Lintas schema: storage_objects
+  locked_at                  DateTime? @db.Timestamptz(6)
+  locked_by                  String?   @db.Uuid // Lintas schema: users
+  created_at                 DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa          Siswa          @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  mata_pelajaran MataPelajaran  @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+  semester       Semester       @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  rombel         Rombel         @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+  pengampu       PengampuMapel? @relation(fields: [id_pengampu], references: [id], onDelete: Restrict)
+
+  detail_k13     RaporDetailK13?
+  detail_merdeka RaporDetailMerdeka?
+
+  @@unique([id, jenis_kurikulum])
+  @@unique([id_siswa, id_mata_pelajaran, id_semester, jenis_rapor])
+  @@index([id_semester, jenis_rapor, id_siswa], map: "ix_rapor_leger") // SK3 (INCLUDE ditambah di 05_constraints.sql)
+  @@index([id_rombel])
+  @@index([id_mata_pelajaran])
+  @@index([id_pengampu])
+  @@map("rapor_intrakurikuler")
+}
+
+// D12 (subtype K13). FK komposit ke supertype; CHECK jenis_kurikulum = 'K13' di SQL. Tandai SEMENTARA sampai dikonfirmasi.
+model RaporDetailK13 {
+  id_rapor               String   @id @db.Uuid
+  jenis_kurikulum        String   @default("K13") @db.VarChar(10)
+  kkm                    Decimal? @db.Decimal(5, 2)
+  nilai_pengetahuan      Decimal? @db.Decimal(5, 2)
+  predikat_pengetahuan   String?  @db.VarChar(2)
+  deskripsi_pengetahuan  String?
+  nilai_keterampilan     Decimal? @db.Decimal(5, 2)
+  predikat_keterampilan  String?  @db.VarChar(2)
+  deskripsi_keterampilan String?
+  created_at             DateTime @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  rapor RaporIntrakurikuler @relation(fields: [id_rapor, jenis_kurikulum], references: [id, jenis_kurikulum], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([id_rapor, jenis_kurikulum]) // Prisma mewajibkan field relasi 1:1 unik
+  @@map("rapor_detail_k13")
+}
+
+// D13 (subtype Merdeka). CHECK jenis_kurikulum = 'MERDEKA' di SQL. Constraint trigger total {disjoint, total} di 06_kurikulum.sql.
+model RaporDetailMerdeka {
+  id_rapor           String   @id @db.Uuid
+  jenis_kurikulum    String   @default("MERDEKA") @db.VarChar(10)
+  rata_lm            Decimal? @db.Decimal(5, 2)
+  nilai_sas          Decimal? @db.Decimal(5, 2)
+  jumlah_lm          Int      @default(0)
+  id_tp_tertinggi    String?  @db.Uuid
+  id_tp_terendah     String?  @db.Uuid
+  metode_nilai_akhir String   @db.VarChar(20) // Salinan konfigurasi saat dihitung
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  rapor        RaporIntrakurikuler @relation(fields: [id_rapor, jenis_kurikulum], references: [id, jenis_kurikulum], onDelete: Cascade, onUpdate: Restrict)
+  tp_tertinggi TujuanPembelajaran? @relation("tp_tertinggi", fields: [id_tp_tertinggi], references: [id], onDelete: Restrict)
+  tp_terendah  TujuanPembelajaran? @relation("tp_terendah", fields: [id_tp_terendah], references: [id], onDelete: Restrict)
+
+  @@unique([id_rapor, jenis_kurikulum]) // Prisma mewajibkan field relasi 1:1 unik
+  @@index([id_tp_tertinggi])
+  @@index([id_tp_terendah])
+  @@map("rapor_detail_merdeka")
+}
+
+// Kurikulum KM_P5 (SMA kelas X 2026, MTs P5RA).
+model RaporP5 {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa          String   @db.Uuid
+  id_semester       String   @db.Uuid
+  id_rombel         String   @db.Uuid
+  nama_projek       String   @db.VarChar(200)
+  tema_projek       String?  @db.VarChar(200)
+  dimensi_nilai     Json     @default("{}") @db.JsonB
+  deskripsi_capaian String?
+  deskripsi_custom  String?
+  is_p5ra           Boolean  @default(false) // Khusus MTs
+  dimensi_ra        Json?    @db.JsonB // Khusus MTs
+  is_locked         Boolean  @default(false)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  rombel   Rombel   @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+
+  @@index([id_siswa, id_semester])
+  @@index([id_rombel])
+  @@map("rapor_p5")
+}
+
+// D24: id_ekstrakurikuler; nama_ekstrakurikuler tetap sebagai salinan saat dikunci.
+model RaporEkstra {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa             String   @db.Uuid
+  id_semester          String   @db.Uuid
+  id_ekstrakurikuler   String?  @db.Uuid
+  nama_ekstrakurikuler String   @db.VarChar(100)
+  predikat             String?  @db.VarChar(2)
+  deskripsi            String?
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa           Siswa            @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester        Semester         @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  ekstrakurikuler Ekstrakurikuler? @relation(fields: [id_ekstrakurikuler], references: [id], onDelete: Restrict)
+
+  @@index([id_siswa, id_semester])
+  @@index([id_ekstrakurikuler])
+  @@map("rapor_ekstra")
+}
+
+// D2: status_rapor DRAFT | DIAJUKAN | DISETUJUI (CHECK di SQL). D34: tinggi/berat numeric, kondisi_kesehatan JSONB bertipe object,
+// keputusan NAIK | TINGGAL | LULUS boleh NULL (CHECK di SQL).
+model RaporCatatan {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa           String   @db.Uuid
+  id_semester        String   @db.Uuid
+  id_rombel          String   @db.Uuid
+  id_wali_kelas      String?  @db.Uuid
+  catatan_wali_kelas String?
+  sakit              Int      @default(0)
+  izin               Int      @default(0)
+  alpha              Int      @default(0)
+  tinggi_badan       Decimal? @db.Decimal(5, 1)
+  berat_badan        Decimal? @db.Decimal(5, 1)
+  kondisi_kesehatan  Json     @default("{}") @db.JsonB
+  keputusan          String?  @db.VarChar(10)
+  status_rapor       String   @default("DRAFT") @db.VarChar(10)
+  is_locked          Boolean  @default(false)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa      Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester   Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  rombel     Rombel   @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+  wali_kelas Guru?    @relation("wali_kelas_rapor", fields: [id_wali_kelas], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_semester])
+  @@index([id_rombel])
+  @@index([id_wali_kelas])
+  @@map("rapor_catatan")
+}
+
+// D26 (Potong-1)
+model RaporSikapK13 {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa            String   @db.Uuid
+  id_semester         String   @db.Uuid
+  predikat_spiritual  String?  @db.VarChar(2)
+  deskripsi_spiritual String?
+  predikat_sosial     String?  @db.VarChar(2)
+  deskripsi_sosial    String?
+  is_locked           Boolean  @default(false)
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_semester])
+  @@index([id_semester])
+  @@map("rapor_sikap_k13")
+}
+
+// D24 (Potong-4)
+model Ekstrakurikuler {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama       String   @unique @db.VarChar(100)
+  is_wajib   Boolean  @default(false)
+  id_pembina String?  @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  pembina      Guru?         @relation("pembina", fields: [id_pembina], references: [id], onDelete: Restrict)
+  rapor_ekstra RaporEkstra[]
+
+  @@index([id_pembina])
+  @@map("ekstrakurikuler")
+}
+
+// D27 (Potong-5): kolom berlaku daterange (generated) dan EXCLUDE (jabatan =, berlaku &&) di 06_kurikulum.sql.
+model PejabatPenandatangan {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jabatan     String    @db.VarChar(30) // KEPALA_SEKOLAH, ...
+  nama        String    @db.VarChar(150)
+  nip         String?   @db.VarChar(30)
+  tgl_mulai   DateTime  @db.Date
+  tgl_selesai DateTime? @db.Date
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@map("pejabat_penandatangan")
+}
+
+// D28 (Potong-5)
+model PengaturanCetakRapor {
+  id_semester     String    @id @db.Uuid
+  tempat_cetak    String?   @db.VarChar(100)
+  tanggal_cetak   DateTime? @db.Date
+  pakai_watermark Boolean   @default(false)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@map("pengaturan_cetak_rapor")
+}
+
+// ─── 6. Kokurikuler 2025 (erd.md §8.3, D22) ──────────────────────────────────
+// id_subdimensi dan id_subdimensi_* adalah lintas schema ke schema_yayasan.subdimensi_profil (90_fk_yayasan.sql).
+
+// Unik: (id_semester, tingkat, COALESCE(id_rombel, nol), jenis, urutan_sumatif) sebagai unique expression di SQL.
+model KegiatanKokurikuler {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_semester    String   @db.Uuid
+  id_rombel      String?  @db.Uuid // NULL = semua rombel di tingkat
+  tingkat        String   @db.VarChar(10)
+  jenis          String   @db.VarChar(15) // CHECK LINTAS_DISIPLIN | KAIH | CARA_LAIN
+  urutan_sumatif Int      @db.SmallInt // 1-5 (CHECK di SQL)
+  nama           String   @db.VarChar(200)
+  deskripsi      String?
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  rombel   Rombel?  @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+
+  subdimensi KegiatanKokurikulerSubdimensi[]
+  penilaian  PenilaianKokurikuler[]
+
+  @@index([id_semester])
+  @@index([id_rombel])
+  @@map("kegiatan_kokurikuler")
+}
+
+model KegiatanKokurikulerSubdimensi {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_kegiatan   String   @db.Uuid
+  id_subdimensi String   @db.Uuid // Lintas schema: subdimensi_profil
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  kegiatan KegiatanKokurikuler @relation(fields: [id_kegiatan], references: [id], onDelete: Cascade)
+
+  @@unique([id_kegiatan, id_subdimensi])
+  @@index([id_subdimensi])
+  @@map("kegiatan_kokurikuler_subdimensi")
+}
+
+// skor memakai domain skor_capaian (1-4), dipasang 02_types.sql.
+model PenilaianKokurikuler {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_kegiatan   String   @db.Uuid
+  id_siswa      String   @db.Uuid
+  id_subdimensi String   @db.Uuid // Lintas schema: subdimensi_profil
+  skor          Int      @db.SmallInt // Domain skor_capaian dipasang 02_types.sql
+  catatan       String?
+  versi         Int      @default(1)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  kegiatan KegiatanKokurikuler @relation(fields: [id_kegiatan], references: [id], onDelete: Restrict)
+  siswa    Siswa               @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+
+  @@unique([id_kegiatan, id_siswa, id_subdimensi], map: "uq_penilaian_kokurikuler")
+  @@index([id_siswa])
+  @@index([id_subdimensi])
+  @@map("penilaian_kokurikuler")
+}
+
+model RaporKokurikuler {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa                String   @db.Uuid
+  id_semester             String   @db.Uuid
+  id_rombel               String   @db.Uuid
+  ringkasan               Json     @default("{}") @db.JsonB // Rata-rata per subdimensi. CHECK jsonb_typeof = 'object' di SQL
+  id_subdimensi_tertinggi String?  @db.Uuid // Lintas schema: subdimensi_profil
+  id_subdimensi_terendah  String?  @db.Uuid // Lintas schema: subdimensi_profil
+  deskripsi_otomatis      String?
+  deskripsi_custom        String?
+  is_locked               Boolean  @default(false)
+  created_at              DateTime @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  rombel   Rombel   @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_semester])
+  @@index([id_semester])
+  @@index([id_rombel])
+  @@map("rapor_kokurikuler")
+}
+
+// ─── 7. Keuangan (erd.md §3.5) ───────────────────────────────────────────────
+// Logika uang HANYA lewat fungsi SQL (CLAUDE.md §4). CHECK status dan saldo ada di 05_constraints.sql.
+
+model JenisTagihan {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode            String   @unique @db.VarChar(30)
+  nama            String   @db.VarChar(100)
+  kategori        String   @db.VarChar(15) // SPP | ...
+  nominal_default Decimal  @default(0) @db.Decimal(15, 2)
+  is_recurring    Boolean  @default(false)
+  frekuensi       String?  @db.VarChar(15)
+  is_active       Boolean  @default(true)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  tagihan_spp TagihanSpp[]
+
+  @@map("jenis_tagihan")
+}
+
+model TagihanSpp {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa         String   @db.Uuid
+  id_semester      String   @db.Uuid
+  id_jenis_tagihan String   @db.Uuid
+  bulan            String?  @db.VarChar(10)
+  nominal_tagihan  Decimal  @db.Decimal(15, 2)
+  nominal_diskon   Decimal  @default(0) @db.Decimal(15, 2)
+  total_tagihan    Decimal  @db.Decimal(15, 2)
+  total_dibayar    Decimal  @default(0) @db.Decimal(15, 2) // D4
+  sisa_tagihan     Decimal  @db.Decimal(15, 2)
+  tgl_jatuh_tempo  DateTime @db.Date
+  status_tagihan   String   @default("BELUM_BAYAR") @db.VarChar(15)
+  catatan          String?
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa         Siswa        @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  semester      Semester     @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  jenis_tagihan JenisTagihan @relation(fields: [id_jenis_tagihan], references: [id], onDelete: Restrict)
+
+  pembayaran Pembayaran[]
+
+  @@index([id_siswa, id_semester, status_tagihan])
+  @@index([id_semester])
+  @@index([id_jenis_tagihan])
+  @@map("tagihan_spp")
+}
+
+model ShiftKasir {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_petugas        String    @db.Uuid
+  waktu_buka        DateTime  @default(now()) @db.Timestamptz(6)
+  waktu_tutup       DateTime? @db.Timestamptz(6)
+  saldo_awal        Decimal   @default(0) @db.Decimal(15, 2)
+  saldo_akhir       Decimal?  @db.Decimal(15, 2)
+  total_penerimaan  Decimal   @default(0) @db.Decimal(15, 2) // D4
+  status_shift      String    @default("BUKA") @db.VarChar(10)
+  catatan_penutupan String?
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+
+  petugas Staf @relation(fields: [id_petugas], references: [id], onDelete: Restrict)
+
+  pembayaran              Pembayaran[]
+  laporan_keuangan_harian LaporanKeuanganHarian[]
+  riwayat_override_kasir  RiwayatOverrideKasir[]
+
+  @@index([id_petugas, status_shift])
+  @@map("shift_kasir")
+}
+
+model Pembayaran {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_tagihan              String   @db.Uuid
+  id_shift_kasir          String   @db.Uuid
+  no_kwitansi             String   @unique @db.VarChar(50)
+  nominal_bayar           Decimal  @db.Decimal(15, 2)
+  metode_pembayaran       String   @db.VarChar(20)
+  no_referensi            String?  @db.VarChar(100)
+  catatan                 String?
+  id_storage_object_bukti String?  @db.Uuid // Lintas schema: storage_objects
+  created_at              DateTime @default(now()) @db.Timestamptz(6)
+
+  tagihan     TagihanSpp @relation(fields: [id_tagihan], references: [id], onDelete: Restrict)
+  shift_kasir ShiftKasir @relation(fields: [id_shift_kasir], references: [id], onDelete: Restrict)
+
+  @@index([id_tagihan])
+  @@index([id_shift_kasir])
+  @@map("pembayaran")
+}
+
+model LaporanKeuanganHarian {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_shift_kasir      String   @db.Uuid
+  tanggal             DateTime @db.Date
+  total_tagihan_masuk Decimal  @default(0) @db.Decimal(15, 2)
+  total_pembayaran    Decimal  @default(0) @db.Decimal(15, 2)
+  jumlah_transaksi    Int      @default(0)
+  rincian_per_jenis   Json     @default("{}") @db.JsonB
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+
+  shift_kasir ShiftKasir @relation(fields: [id_shift_kasir], references: [id], onDelete: Restrict)
+
+  @@index([id_shift_kasir])
+  @@index([tanggal])
+  @@map("laporan_keuangan_harian")
+}
+
+// ─── 8. Kartu Ujian (erd.md §3.6) ────────────────────────────────────────────
+
+// D7: status_penempatan BELUM | DRAFT | DIUMUMKAN (CHECK di SQL).
+model PeriodeUjian {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_semester       String   @db.Uuid
+  jenis_ujian       String   @db.VarChar(15) // PTS | PAS | ... (dipakai di format nomor peserta)
+  tgl_mulai         DateTime @db.Date
+  tgl_selesai       DateTime @db.Date
+  is_active         Boolean  @default(false)
+  status_penempatan String   @default("BELUM") @db.VarChar(10)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  hak_akses_kartu_ujian HakAksesKartuUjian[]
+  sesi_ujian            SesiUjian[]
+  jadwal_ujian          JadwalUjian[]
+  ruang_ujian           RuangUjian[]
+  peserta_ujian         PesertaUjian[]
+  pengawas_ujian        PengawasUjian[]
+
+  @@index([id_semester])
+  @@map("periode_ujian")
+}
+
+// D4: status_akses 'BLOCKED', jenis_desain_kartu 'NONE', kali_pengajuan_override 0. CHECK kombinasi (ck_kartu_status) di SQL.
+model HakAksesKartuUjian {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa                String    @db.Uuid
+  id_periode_ujian        String    @db.Uuid
+  status_akses            String    @default("BLOCKED") @db.VarChar(20)
+  jenis_desain_kartu      String    @default("NONE") @db.VarChar(20)
+  batas_waktu_sementara   DateTime? @db.Timestamptz(6)
+  kali_pengajuan_override Int       @default(0)
+  created_at              DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa         Siswa        @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  periode_ujian PeriodeUjian @relation(fields: [id_periode_ujian], references: [id], onDelete: Restrict)
+
+  riwayat_override_kasir RiwayatOverrideKasir[]
+
+  @@unique([id_siswa, id_periode_ujian])
+  @@index([id_periode_ujian])
+  @@map("hak_akses_kartu_ujian")
+}
+
+model RiwayatOverrideKasir {
+  id                         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_hak_akses               String   @db.Uuid
+  id_shift_kasir             String   @db.Uuid
+  id_petugas_kasir           String   @db.Uuid
+  alasan_dispensasi          String
+  nominal_tunggakan_saat_itu Decimal  @db.Decimal(15, 2)
+  berlaku_mulai              DateTime @db.Timestamptz(6)
+  berlaku_sampai             DateTime @db.Timestamptz(6)
+  created_at                 DateTime @default(now()) @db.Timestamptz(6)
+
+  hak_akses   HakAksesKartuUjian @relation(fields: [id_hak_akses], references: [id], onDelete: Restrict)
+  shift_kasir ShiftKasir         @relation(fields: [id_shift_kasir], references: [id], onDelete: Restrict)
+  petugas     Staf               @relation(fields: [id_petugas_kasir], references: [id], onDelete: Restrict)
+
+  @@index([id_hak_akses])
+  @@index([id_shift_kasir])
+  @@index([id_petugas_kasir])
+  @@map("riwayat_override_kasir")
+}
+
+// ─── 9. Absensi (erd.md §3.7) ────────────────────────────────────────────────
+
+model AbsensiHarian {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa                String   @db.Uuid
+  id_rombel               String   @db.Uuid
+  id_guru_pencatat        String?  @db.Uuid
+  tanggal                 DateTime @db.Date
+  status_kehadiran        String   @db.VarChar(10) // CHECK HADIR | SAKIT | IZIN | ALPHA
+  jam_masuk               String?  @db.VarChar(5) // HH:MM
+  jam_pulang              String?  @db.VarChar(5)
+  keterangan              String?
+  id_storage_object_bukti String?  @db.Uuid // Lintas schema: storage_objects
+  created_at              DateTime @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa         Siswa  @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  rombel        Rombel @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+  guru_pencatat Guru?  @relation("guru_pencatat", fields: [id_guru_pencatat], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, tanggal])
+  @@index([id_rombel, tanggal])
+  @@index([tanggal, status_kehadiran], map: "ix_absensi_tanggal")
+  @@index([id_guru_pencatat])
+  @@map("absensi_harian")
+}
+
+model RekapAbsensiBulanan {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa             String   @db.Uuid
+  id_rombel            String   @db.Uuid
+  id_semester          String   @db.Uuid
+  bulan                Int
+  tahun                Int
+  total_hadir          Int      @default(0)
+  total_sakit          Int      @default(0)
+  total_izin           Int      @default(0)
+  total_alpha          Int      @default(0)
+  total_hari_efektif   Int      @default(0)
+  persentase_kehadiran Decimal  @default(0) @db.Decimal(5, 2)
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  rombel   Rombel   @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+  semester Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_semester, bulan, tahun])
+  @@index([id_rombel])
+  @@index([id_semester])
+  @@map("rekap_absensi_bulanan")
+}
+
+// ─── 10. Surat Digital & Arsip (erd.md §3.8) ─────────────────────────────────
+
+model TemplateSurat {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode_template      String   @unique @db.VarChar(50)
+  nama_template      String   @db.VarChar(150)
+  jenis_surat        String   @db.VarChar(30)
+  template_html      String
+  placeholder_fields Json     @default("[]") @db.JsonB
+  is_active          Boolean  @default(true)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  surat_digital SuratDigital[]
+
+  @@map("template_surat")
+}
+
+// no_surat diberikan saat penomoran (NULL selama DRAFT), jadi @unique tetap aman untuk banyak baris NULL.
+// id_penanda_tangan: SEMENTARA mengacu ke guru (Kepala Sekolah/Wakasek adalah guru). Ubah lewat usulan bila staf ikut menandatangani.
+model SuratDigital {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_template           String    @db.Uuid
+  no_surat              String?   @unique @db.VarChar(100)
+  id_siswa              String?   @db.Uuid
+  jenis_surat           String    @db.VarChar(30)
+  data_isian            Json      @default("{}") @db.JsonB
+  konten_final          String?
+  status_surat          String    @default("DRAFT") @db.VarChar(15)
+  id_penanda_tangan     String?   @db.Uuid
+  barcode_ttd           String?   @db.VarChar(100)
+  sha256_hash           String?   @db.VarChar(64)
+  id_storage_object_pdf String?   @db.Uuid // Lintas schema: storage_objects
+  is_locked             Boolean   @default(false)
+  signed_at             DateTime? @db.Timestamptz(6)
+  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  template       TemplateSurat @relation(fields: [id_template], references: [id], onDelete: Restrict)
+  siswa          Siswa?        @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  penanda_tangan Guru?         @relation("penanda_tangan", fields: [id_penanda_tangan], references: [id], onDelete: Restrict)
+
+  @@index([id_template])
+  @@index([id_siswa])
+  @@index([id_penanda_tangan])
+  @@map("surat_digital")
+}
+
+model ArsipDokumen {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  judul             String    @db.VarChar(255)
+  kategori          String    @db.VarChar(50)
+  nomor_dokumen     String?   @db.VarChar(100)
+  deskripsi         String?
+  id_storage_object String    @db.Uuid // Lintas schema: storage_objects
+  id_uploader       String    @db.Uuid // Lintas schema: users
+  tahun             String?   @db.VarChar(4)
+  metadata_tambahan Json      @default("{}") @db.JsonB
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at        DateTime? @db.Timestamptz(6)
+
+  @@index([kategori, tahun])
+  @@index([id_uploader])
+  @@map("arsip_dokumen")
+}
+
+// ─── 11. Perpustakaan (erd.md §3.9) ──────────────────────────────────────────
+
+model KategoriBuku {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_kategori String   @db.VarChar(100)
+  kode_kategori String   @unique @db.VarChar(20)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  buku Buku[]
+
+  @@map("kategori_buku")
+}
+
+model Buku {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_kategori      String   @db.Uuid
+  isbn             String?  @db.VarChar(20)
+  judul            String   @db.VarChar(255)
+  pengarang        String?  @db.VarChar(150)
+  penerbit         String?  @db.VarChar(150)
+  tahun_terbit     Int?
+  jumlah_eksemplar Int      @default(0)
+  jumlah_tersedia  Int      @default(0)
+  lokasi_rak       String?  @db.VarChar(50)
+  foto_url         String?  @db.VarChar(500)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  kategori KategoriBuku @relation(fields: [id_kategori], references: [id], onDelete: Restrict)
+
+  eksemplar_buku EksemplarBuku[]
+
+  @@index([id_kategori])
+  @@index([judul])
+  @@map("buku")
+}
+
+// kode_eksemplar @unique biasa: ERD tidak memberi deleted_at pada eksemplar_buku, jadi KEP-04 tidak berlaku.
+model EksemplarBuku {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_buku        String   @db.Uuid
+  kode_eksemplar String   @unique @db.VarChar(50)
+  kondisi        String   @default("BAIK") @db.VarChar(15)
+  status         String   @default("TERSEDIA") @db.VarChar(15)
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  buku Buku @relation(fields: [id_buku], references: [id], onDelete: Restrict)
+
+  peminjaman Peminjaman[]
+
+  @@index([id_buku])
+  @@map("eksemplar_buku")
+}
+
+model Peminjaman {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa           String    @db.Uuid
+  id_eksemplar       String    @db.Uuid
+  id_petugas_pinjam  String?   @db.Uuid
+  id_petugas_kembali String?   @db.Uuid
+  tgl_pinjam         DateTime  @db.Date
+  tgl_wajib_kembali  DateTime  @db.Date
+  tgl_kembali        DateTime? @db.Date
+  status_peminjaman  String    @default("DIPINJAM") @db.VarChar(15)
+  denda              Decimal   @default(0) @db.Decimal(15, 2)
+  catatan            String?
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa           Siswa         @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  eksemplar       EksemplarBuku @relation(fields: [id_eksemplar], references: [id], onDelete: Restrict)
+  petugas_pinjam  Staf?         @relation("petugas_pinjam", fields: [id_petugas_pinjam], references: [id], onDelete: Restrict)
+  petugas_kembali Staf?         @relation("petugas_kembali", fields: [id_petugas_kembali], references: [id], onDelete: Restrict)
+
+  @@index([id_siswa, status_peminjaman])
+  @@index([id_eksemplar])
+  @@index([id_petugas_pinjam])
+  @@index([id_petugas_kembali])
+  @@map("peminjaman")
+}
+
+// ─── 12. Inventaris/Aset (erd.md §3.10) ──────────────────────────────────────
+
+model KategoriAset {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_kategori String   @db.VarChar(100)
+  kode_kategori String   @unique @db.VarChar(20)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  inventaris_aset InventarisAset[]
+
+  @@map("kategori_aset")
+}
+
+model Ruangan {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode_ruangan  String   @unique @db.VarChar(20)
+  nama_ruangan  String   @db.VarChar(100)
+  jenis_ruangan String?  @db.VarChar(30)
+  kapasitas     Int?
+  lantai        String?  @db.VarChar(10)
+  kondisi       String?  @db.VarChar(15)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  kelas            Kelas[]
+  rombel           Rombel[]
+  inventaris_aset  InventarisAset[]
+  jadwal_pelajaran JadwalPelajaran[]
+  ruang_ujian      RuangUjian[]
+
+  @@map("ruangan")
+}
+
+model InventarisAset {
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_kategori            String    @db.Uuid
+  id_ruangan             String?   @db.Uuid
+  kode_aset              String    @db.VarChar(50) // UNIQUE parsial (KEP-04) di 05_constraints.sql
+  nama_aset              String    @db.VarChar(200)
+  merk                   String?   @db.VarChar(100)
+  tahun_perolehan        Int?
+  harga_perolehan        Decimal?  @db.Decimal(15, 2)
+  sumber_dana            String?   @db.VarChar(50)
+  kondisi                String    @default("BAIK") @db.VarChar(15)
+  status                 String    @default("AKTIF") @db.VarChar(15)
+  catatan                String?
+  id_storage_object_foto String?   @db.Uuid // Lintas schema: storage_objects
+  created_at             DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at             DateTime? @db.Timestamptz(6)
+
+  kategori KategoriAset @relation(fields: [id_kategori], references: [id], onDelete: Restrict)
+  ruangan  Ruangan?     @relation(fields: [id_ruangan], references: [id], onDelete: Restrict)
+
+  pemeliharaan_aset PemeliharaanAset[]
+
+  @@index([id_kategori])
+  @@index([id_ruangan])
+  @@map("inventaris_aset")
+}
+
+model PemeliharaanAset {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_aset             String   @db.Uuid
+  id_penanggung_jawab String?  @db.Uuid
+  tanggal             DateTime @db.Date
+  jenis_pemeliharaan  String   @db.VarChar(30)
+  deskripsi           String?
+  biaya               Decimal? @db.Decimal(15, 2)
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+
+  aset             InventarisAset @relation(fields: [id_aset], references: [id], onDelete: Restrict)
+  penanggung_jawab Staf?          @relation(fields: [id_penanggung_jawab], references: [id], onDelete: Restrict)
+
+  @@index([id_aset])
+  @@index([id_penanggung_jawab])
+  @@map("pemeliharaan_aset")
+}
+
+// ─── 13. Pengaduan (erd.md §3.11) ────────────────────────────────────────────
+
+// Jika is_anonim, id_pelapor tidak pernah dikirim ke penangan (aturan di service).
+model Pengaduan {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_pelapor       String   @db.Uuid // Lintas schema: users (90_fk_yayasan.sql)
+  id_penanganan    String?  @db.Uuid
+  jenis_pengaduan  String   @db.VarChar(30)
+  tujuan_pengaduan String   @db.VarChar(10) // CHECK BK | ADMIN | YAYASAN
+  subjek           String   @db.VarChar(200)
+  isi_pengaduan    String
+  prioritas        String   @default("NORMAL") @db.VarChar(10)
+  status           String   @default("BARU") @db.VarChar(15)
+  is_anonim        Boolean  @default(false)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  penanganan Guru? @relation("penanganan", fields: [id_penanganan], references: [id], onDelete: Restrict)
+
+  pengaduan_respon PengaduanRespon[]
+
+  @@index([id_pelapor])
+  @@index([id_penanganan])
+  @@index([tujuan_pengaduan, status])
+  @@map("pengaduan")
+}
+
+// id_responder: SEMENTARA skalar lintas schema (users) tanpa FK. Responder bisa guru BK atau admin, dan 90_fk_yayasan.sql
+// di API_AND_DB_LOGIC.md §2.1 tidak memuatnya. Tambahkan ke daftar itu lewat usulan bila FK diinginkan.
+model PengaduanRespon {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_pengaduan String   @db.Uuid
+  id_responder String   @db.Uuid
+  isi_respon   String
+  tipe_respon  String   @default("BALASAN") @db.VarChar(15)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  pengaduan Pengaduan @relation(fields: [id_pengaduan], references: [id], onDelete: Cascade)
+
+  @@index([id_pengaduan])
+  @@map("pengaduan_respon")
+}
+
+// ─── 14. SMK: PKL & UKK (erd.md §4). DDL ada di semua schema, data hanya di schema_smk ─────────────
+
+model PklMitra {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_perusahaan String   @db.VarChar(200)
+  alamat          String?  @db.VarChar(255)
+  bidang_usaha    String?  @db.VarChar(100)
+  contact_person  String?  @db.VarChar(150)
+  no_telepon      String?  @db.VarChar(20)
+  email           String?  @db.VarChar(255)
+  is_active       Boolean  @default(true)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  pkl_penempatan PklPenempatan[]
+
+  @@map("pkl_mitra")
+}
+
+model PklPenempatan {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa           String    @db.Uuid
+  id_pkl_mitra       String    @db.Uuid
+  id_guru_pembimbing String?   @db.Uuid
+  id_semester        String    @db.Uuid
+  program_keahlian   String?   @db.VarChar(50)
+  tgl_mulai          DateTime  @db.Date
+  tgl_selesai        DateTime? @db.Date
+  nilai_pkl          Decimal?  @db.Decimal(5, 2)
+  predikat           String?   @db.VarChar(2)
+  catatan_mitra      String?
+  catatan_pembimbing String?
+  status             String    @default("BERJALAN") @db.VarChar(15)
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa           Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  pkl_mitra       PklMitra @relation(fields: [id_pkl_mitra], references: [id], onDelete: Restrict)
+  guru_pembimbing Guru?    @relation("guru_pembimbing", fields: [id_guru_pembimbing], references: [id], onDelete: Restrict)
+  semester        Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+
+  @@index([id_siswa])
+  @@index([id_pkl_mitra])
+  @@index([id_guru_pembimbing])
+  @@index([id_semester])
+  @@map("pkl_penempatan")
+}
+
+model UkkSkema {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode_skema       String   @unique @db.VarChar(30)
+  nama_skema       String   @db.VarChar(200)
+  program_keahlian String   @db.VarChar(50)
+  tingkat          String?  @db.VarChar(10)
+  tahun            Int?
+  deskripsi        String?
+  is_active        Boolean  @default(true)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  ukk_peserta UkkPeserta[]
+
+  @@map("ukk_skema")
+}
+
+// id_penguji_eksternal: SEMENTARA skalar uuid tanpa FK. ERD hanya menulis "FK" dan tidak ada tabel penguji eksternal.
+// Tentukan targetnya lewat usulan (mis. pkl_mitra) sebelum menambah FK.
+model UkkPeserta {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa             String   @db.Uuid
+  id_ukk_skema         String   @db.Uuid
+  id_semester          String   @db.Uuid
+  id_penguji_internal  String?  @db.Uuid
+  id_penguji_eksternal String?  @db.Uuid
+  nilai_praktik        Decimal? @db.Decimal(5, 2)
+  nilai_teori          Decimal? @db.Decimal(5, 2)
+  nilai_akhir          Decimal? @db.Decimal(5, 2)
+  predikat             String?  @db.VarChar(2)
+  status               String   @default("TERDAFTAR") @db.VarChar(15)
+  catatan              String?
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa            Siswa    @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  ukk_skema        UkkSkema @relation(fields: [id_ukk_skema], references: [id], onDelete: Restrict)
+  semester         Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  penguji_internal Guru?    @relation("penguji_internal", fields: [id_penguji_internal], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, id_ukk_skema, id_semester])
+  @@index([id_ukk_skema])
+  @@index([id_semester])
+  @@index([id_penguji_internal])
+  @@map("ukk_peserta")
+}
+
+// ─── 15. Jadwal: roster pelajaran & ujian (erd.md §3.12, D8) ─────────────────
+// Unik jadwal (uq_jadwal_guru, uq_jadwal_rombel, uq_jadwal_ruang parsial, uq_jadwal_ujian_kohort ekspresi) ada di
+// 05_constraints.sql / 15_jadwal.sql, supaya galat bisa diterjemahkan menjadi BT409.
+
+// hari: 1 (Senin) sampai 6 (Sabtu), jenis PELAJARAN | ISTIRAHAT (CHECK di SQL).
+model SlotJam {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hari        Int      @db.SmallInt
+  jam_ke      Int      @db.SmallInt
+  jam_mulai   DateTime @db.Time(6)
+  jam_selesai DateTime @db.Time(6)
+  jenis       String   @default("PELAJARAN") @db.VarChar(10)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  jadwal_pelajaran JadwalPelajaran[]
+
+  @@unique([hari, jam_ke])
+  @@map("slot_jam")
+}
+
+// id_semester, id_guru, id_rombel disalin dari pengampu_mapel oleh trigger trg_jadwal_sinkron (15_jadwal.sql).
+// id_ruangan NULL = belum ditentukan (fungsi SQL memakai rombel.id_ruangan), tidak dicek bentrok.
+model JadwalPelajaran {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_semester String   @db.Uuid
+  id_pengampu String   @db.Uuid
+  id_guru     String   @db.Uuid
+  id_rombel   String   @db.Uuid
+  id_slot_jam String   @db.Uuid
+  id_ruangan  String?  @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  semester Semester      @relation(fields: [id_semester], references: [id], onDelete: Restrict)
+  pengampu PengampuMapel @relation(fields: [id_pengampu], references: [id], onDelete: Restrict)
+  guru     Guru          @relation(fields: [id_guru], references: [id], onDelete: Restrict)
+  rombel   Rombel        @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+  slot_jam SlotJam       @relation(fields: [id_slot_jam], references: [id], onDelete: Restrict)
+  ruangan  Ruangan?      @relation(fields: [id_ruangan], references: [id], onDelete: Restrict)
+
+  @@index([id_rombel, id_semester])
+  @@index([id_guru, id_semester])
+  @@index([id_pengampu])
+  @@index([id_slot_jam])
+  @@index([id_ruangan])
+  @@map("jadwal_pelajaran")
+}
+
+model SesiUjian {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_periode_ujian String   @db.Uuid
+  no_sesi          Int      @db.SmallInt
+  jam_mulai        DateTime @db.Time(6)
+  jam_selesai      DateTime @db.Time(6)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+
+  periode_ujian PeriodeUjian @relation(fields: [id_periode_ujian], references: [id], onDelete: Restrict)
+
+  jadwal_ujian   JadwalUjian[]
+  pengawas_ujian PengawasUjian[]
+
+  @@unique([id_periode_ujian, no_sesi])
+  @@map("sesi_ujian")
+}
+
+model JadwalUjian {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_periode_ujian  String   @db.Uuid
+  id_sesi_ujian     String   @db.Uuid
+  tanggal           DateTime @db.Date
+  id_mata_pelajaran String   @db.Uuid
+  tingkat           String   @db.VarChar(10)
+  program_keahlian  String?  @db.VarChar(50) // NULL kecuali SMK
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  periode_ujian  PeriodeUjian  @relation(fields: [id_periode_ujian], references: [id], onDelete: Restrict)
+  sesi_ujian     SesiUjian     @relation(fields: [id_sesi_ujian], references: [id], onDelete: Restrict)
+  mata_pelajaran MataPelajaran @relation(fields: [id_mata_pelajaran], references: [id], onDelete: Restrict)
+
+  @@index([id_periode_ujian])
+  @@index([id_sesi_ujian])
+  @@index([id_mata_pelajaran])
+  @@map("jadwal_ujian")
+}
+
+model RuangUjian {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_periode_ujian String   @db.Uuid
+  id_ruangan       String   @db.Uuid
+  kapasitas_ujian  Int // Boleh lebih kecil dari ruangan.kapasitas
+  urutan           Int      @default(0) @db.SmallInt
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+
+  periode_ujian PeriodeUjian @relation(fields: [id_periode_ujian], references: [id], onDelete: Restrict)
+  ruangan       Ruangan      @relation(fields: [id_ruangan], references: [id], onDelete: Restrict)
+
+  peserta_ujian  PesertaUjian[]
+  pengawas_ujian PengawasUjian[]
+
+  @@unique([id_periode_ujian, id_ruangan])
+  @@index([id_ruangan])
+  @@map("ruang_ujian")
+}
+
+model PesertaUjian {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_periode_ujian String   @db.Uuid
+  id_siswa         String   @db.Uuid
+  no_peserta       String   @db.VarChar(30)
+  id_ruang_ujian   String   @db.Uuid
+  no_kursi         Int      @db.SmallInt
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  periode_ujian PeriodeUjian @relation(fields: [id_periode_ujian], references: [id], onDelete: Restrict)
+  siswa         Siswa        @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  ruang_ujian   RuangUjian   @relation(fields: [id_ruang_ujian], references: [id], onDelete: Restrict)
+
+  @@unique([id_periode_ujian, id_siswa])
+  @@unique([id_periode_ujian, no_peserta])
+  @@unique([id_ruang_ujian, no_kursi])
+  @@index([id_siswa])
+  @@map("peserta_ujian")
+}
+
+model PengawasUjian {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_periode_ujian String   @db.Uuid
+  id_ruang_ujian   String   @db.Uuid
+  id_sesi_ujian    String   @db.Uuid
+  tanggal          DateTime @db.Date
+  id_guru          String   @db.Uuid
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+
+  periode_ujian PeriodeUjian @relation(fields: [id_periode_ujian], references: [id], onDelete: Restrict)
+  ruang_ujian   RuangUjian   @relation(fields: [id_ruang_ujian], references: [id], onDelete: Restrict)
+  sesi_ujian    SesiUjian    @relation(fields: [id_sesi_ujian], references: [id], onDelete: Restrict)
+  guru          Guru         @relation(fields: [id_guru], references: [id], onDelete: Restrict)
+
+  @@unique([id_periode_ujian, tanggal, id_sesi_ujian, id_guru])
+  @@index([id_ruang_ujian])
+  @@index([id_sesi_ujian])
+  @@index([id_guru])
+  @@map("pengawas_ujian")
+}
+
+// ─── 16. Impor staging & Outbox (D32, D33) ───────────────────────────────────
+
+// status DIUNGGAH | DIVALIDASI | DITERAPKAN | GAGAL (CHECK di SQL). id_pengunggah: lintas schema (users).
+model ImportBatch {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jenis         String   @db.VarChar(30)
+  nama_berkas   String   @db.VarChar(255)
+  status        String   @default("DIUNGGAH") @db.VarChar(12)
+  total_baris   Int      @default(0)
+  baris_gagal   Int      @default(0)
+  id_pengunggah String   @db.Uuid
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  import_baris ImportBaris[]
+
+  @@index([status])
+  @@map("import_batch")
+}
+
+model ImportBaris {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_batch   String   @db.Uuid
+  no_baris   Int
+  data       Json     @db.JsonB
+  galat      String[] @default([])
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  batch ImportBatch @relation(fields: [id_batch], references: [id], onDelete: Cascade)
+
+  @@unique([id_batch, no_baris])
+  @@map("import_baris")
+}
+
+// ix_outbox_belum (id) WHERE dikirim_at IS NULL ada di 05_constraints.sql. Prisma membuat BIGSERIAL (bukan IDENTITY).
+model OutboxEvent {
+  id             BigInt    @id @default(autoincrement())
+  jenis          String    @db.VarChar(30)
+  payload        Json      @db.JsonB
+  dibuat_at      DateTime  @default(now()) @db.Timestamptz(6)
+  diklaim_sampai DateTime? @db.Timestamptz(6)
+  dikirim_at     DateTime? @db.Timestamptz(6)
+  percobaan      Int       @default(0)
+
+  @@map("outbox_event")
+}
