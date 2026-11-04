@@ -1,0 +1,14 @@
+# Tanpa berkas ini, .env di laptop ikut masuk ke layer image (docs/DEPLOYMENT.md §3.1).
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+apps/backend/src/generated
+apps/backend/test
+tests
+docs
+design
+graphify-out
