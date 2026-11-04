@@ -5,7 +5,7 @@ Folder milik Barik (`.github/CODEOWNERS`). Isinya bahan desain yang dipakai bers
 | Berkas | Isi | Status |
 |--------|-----|--------|
 | `tokens.css` | **Satu-satunya** tempat warna dan token visual. Dibaca langsung oleh `apps/frontend/src/main.tsx` | Placeholder (`SEMENTARA:`) sampai sekolah memberi warna resmi (`PREREQUISITES_AND_ASSETS.md` §1.3, batas H2) |
-| `figma/` | Export Figma (PNG/SVG frame) tiap akhir minggu | Belum ada. Menunggu file Figma dibuat (lihat di bawah) |
+| `figma/2026-11-05/` | Export Figma (PNG) tiap akhir minggu: token, Button, StatusBadge, ADM-05, login desktop dan ponsel, dialog R11-R12 | Ada. File: https://www.figma.com/design/RelirXwmYPvLMvsno6ZM0N |
 | `logo/` | Logo yayasan dan 5 jenjang | Belum ada. Menunggu aset sekolah (batas H3). Sampai itu login memakai lingkaran berisi singkatan jenjang |
 
 ## Aturan token
@@ -15,14 +15,23 @@ Folder milik Barik (`.github/CODEOWNERS`). Isinya bahan desain yang dipakai bers
 - Mengganti warna resmi cukup mengubah nilai di `tokens.css`. Penimpa kelas CoreUI (tombol, `thead`, paginasi, fokus input) ada di `apps/frontend/src/styles/theme-jenjang.css` dan hanya membaca variabel itu.
 - Cek sisa placeholder sebelum gate G5: `grep -rn "SEMENTARA:" design apps/frontend`.
 
-## Figma (F1-10): belum dibuat
+## Figma (F1-10): sebagian
 
-Ruang lingkup yang dikerjakan di Figma, dari pustaka komponen CoreUI dan aturan R1-R20 (`docs/frontend-plan/PLAN.md` §9.5):
+File: <https://www.figma.com/design/RelirXwmYPvLMvsno6ZM0N> ("SIAKAD Bina Taruna - Design System"), dibuat 2026-11-05 di tim **ITLC's team** (akun `itlc012026@gmail.com`). Pindahkan ke tim Barik bila perlu.
 
-1. **Token** sebagai Figma variables: padanan `tokens.css` (aksen per jenjang, sidebar, kanvas, garis), tipografi dasar 14 px, radius 0,25 rem.
-2. **Komponen dasar** (PLAN §8): `AppShell` (sidebar 256 px, header 56 px, breadcrumb, footer; R1-R3), `PanelCard` (R4), `StatCard` (R5), tabel `thead` aksen + perangkat DataTables (R6-R7), form horizontal di modal `lg` (R8), `ConfirmDialog`/`AlertDialog` (R11-R12), `StatusBadge`, login terbelah (R15).
-3. **Wireframe** tiap portal: Publik, Siswa/Ortu (mobile 360 px), Admin/Guru, Kasir, Yayasan.
+**Sudah ada** (aturan R1-R20, `docs/frontend-plan/PLAN.md` §9.5):
 
-Yang sudah ada di kode dan bisa dijadikan acuan visual: login (`PUB-01`), `AppShell`, tabel dan form ADM-05, dialog sukses/gagal/konfirmasi.
+| Halaman Figma | Isi |
+|---------------|-----|
+| Foundations | Variabel `Warna` (31: aksen per jenjang `jenjang/<kode>/*`, alias `warna/aksen*`, netral, status) dan `Layout` (6), kode sintaks WEB sama dengan `tokens.css`. Gaya teks: Isi 14 px, Kecil, Judul Halaman 24 px, Judul Card, Header Tabel. Spesimen warna |
+| Komponen | `Button` (3 gaya x 2 bentuk), `StatusBadge` (4 status), terikat ke variabel |
+| Layar | ADM-05 (AppShell R1-R3, PanelCard R4, tabel R6-R7), PUB-01 login desktop dan ponsel 360 px (R15), dialog Konfirmasi/Berhasil/Gagal (R11-R12) |
+
+**Batasan dan sisa F1-10:**
+
+- **Paket Figma Starter hanya 1 mode per koleksi**, jadi tidak ada mode per jenjang. `warna/aksen`, `warna/aksen-gelap`, `warna/aksen-muda` beralias ke Yayasan. Ubah tujuan alias untuk melihat file dalam warna jenjang lain, atau naikkan paket agar bisa memakai mode.
+- Dibangun dari token repo, **bukan** dari Figma Kit CoreUI resmi (tidak terhubung). Ikon sidebar dan input masih kotak penanda (`Ikon (placeholder cil*)`), belum ikon `@coreui/icons`.
+- Belum ada: `StatCard` (R5), form modal `lg` (R8), `NilaiGrid` (R9), halaman wali kelas (R10), wireframe portal Siswa/Ortu, Kasir, dan Yayasan.
+- Warna masih placeholder (`SEMENTARA:`) sampai sekolah memberi warna resmi.
 
 Export tiap akhir minggu ke `design/figma/<tanggal>/` (PNG per frame penting). Final export H21 (`SPRINT_PLAN.md`).
