@@ -17,7 +17,9 @@
     "docs:bundle-frontend": "node scripts/bundle-frontend-plan.mjs",
     "tracker:sync": "node scripts/sync-tracker.mjs",
     "tracker:sync:apply": "node scripts/sync-tracker.mjs --apply",
-    "tracker:check": "node scripts/cek-tracker.mjs"
+    "tracker:check": "node scripts/cek-tracker.mjs",
+    "tracker:progress": "node scripts/hitung-progress.mjs",
+    "tracker:progress:tulis": "node scripts/hitung-progress.mjs --tulis"
   },
   "devDependencies": {
     "@prisma/client": "6.19.3",

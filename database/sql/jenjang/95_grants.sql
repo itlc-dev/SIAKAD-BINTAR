@@ -1,7 +1,9 @@
 -- database/sql/jenjang/95_grants.sql (F1-03, tahap 1, Yosua). Rancangan: overhaul-msbd/08 §2. IDEMPOTEN.
 -- Dijalankan untuk tiap schema jenjang oleh deploy.mjs (search_path dari ?schema= pada URL, jadi current_schema()).
--- Wajib nomor terakhir. Tahap 1 hanya hak dasar. TAHAP 2 (F4-01, H8) menambah di berkas ini: privilese kolom tabel uang
--- dan rapor (REVOKE INSERT/UPDATE/DELETE + GRANT UPDATE kolom) dan loop SECURITY DEFINER (overhaul-msbd/08 §3).
+-- Wajib nomor terakhir. Tahap 1 = hak dasar. TAHAP 1b (G1, feat/db-grants-g1) = irisan privilese kolom yang dituntut uji keamanan
+-- no. 1-2 (overhaul-msbd/08 §9): tabel uang dan rapor tidak bisa ditulis siakad_app. TAHAP 2 (F4-01, H8) menambah di berkas ini:
+-- sisa privilese kolom (rapor_catatan, rapor_kokurikuler, dst.) dan loop SECURITY DEFINER beserta fungsi penulisnya
+-- (sp_bayar_tagihan, sp_hitung_rapor_*, dst.; overhaul-msbd/08 §3, menunggu KEP-10).
 -- Jika role siakad_app belum ada (bootstrap belum dijalankan), berkas dilewati dengan NOTICE.
 DO $grants$
 DECLARE
@@ -18,5 +20,15 @@ BEGIN
   EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO siakad_replikasi', s);
   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE siakad_owner IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO siakad_app', s);
   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE siakad_owner IN SCHEMA %I REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC', s);
+
+  -- TAHAP 1b. HARUS setelah GRANT ... ON ALL TABLES di atas (berkas ini dijalankan ulang tiap db:deploy dan GRANT itu
+  -- mengembalikan DML penuh). Pola: cabut hak tabel dulu, baru beri hak per kolom; REVOKE UPDATE (kolom) tidak berpengaruh
+  -- selama hak UPDATE tingkat tabel masih ada, dan REVOKE tingkat tabel ikut mencabut hak kolomnya.
+  -- Tabel uang dan status kartu: aplikasi hanya membaca (CLAUDE.md §7.3 no. 8). Semua tulisan lewat fungsi SECURITY DEFINER
+  -- (F4-01). Belum ada modul kasir yang menulis ke tabel ini. Seed dan data impor dijalankan sebagai siakad_owner (db:deploy).
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.tagihan_spp, %I.pembayaran, %I.hak_akses_kartu_ujian, %I.riwayat_override_kasir FROM siakad_app', s, s, s, s);
+  -- Rapor: nilai, predikat, dan lock hanya lewat sp_hitung_* dan sp_setujui_rapor. Aplikasi hanya boleh mengubah deskripsi custom.
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.rapor_intrakurikuler, %I.rapor_detail_merdeka, %I.rapor_detail_k13 FROM siakad_app', s, s, s);
+  EXECUTE format('GRANT UPDATE (deskripsi_capaian_custom, updated_at) ON %I.rapor_intrakurikuler TO siakad_app', s);
 END
 $grants$;
