@@ -23,8 +23,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_user_jenjang_access_primary
 CREATE INDEX IF NOT EXISTS ix_storage_objects_belum_terpasang
   ON storage_objects (created_at) WHERE status_berkas <> 'ATTACHED';
 
--- Pencarian subtree wilayah: kode LIKE '12.71.%' (D31). Indeks trigram pada nama menyusul bersama 00_extensions (F1-03).
+-- Pencarian subtree wilayah: kode LIKE '12.71.%' (D31) dan picker alamat dengan nama ILIKE '%...%' (SK1, trigram).
+-- Trigram butuh ekstensi dari 00_extensions.sql (berkas itu berjalan lebih dulu).
 CREATE INDEX IF NOT EXISTS ix_wilayah_kode_prefix ON wilayah (kode varchar_pattern_ops);
+CREATE INDEX IF NOT EXISTS ix_wilayah_nama_trgm ON wilayah USING gin (nama ext.gin_trgm_ops);
 
 -- ─── CHECK ───────────────────────────────────────────────────────────────────────────────────────────────────────
 -- Pola: DROP IF EXISTS lalu ADD, karena ADD CONSTRAINT tidak punya IF NOT EXISTS.
