@@ -14,8 +14,19 @@
 /apps/backend/test/                 @DemonAITYX
 /tests/                             @DemonAITYX
 
+# Database dibagi per schema PostgreSQL (KEP-17, USL-005, 2026-11-04): Vasha = jenjang + laporan, Yosua = yayasan + keamanan/role.
 /database/                          @vshndrr
+/database/prisma/yayasan/           @yopalll
+/database/sql/yayasan/              @yopalll
+/database/sql/yayasan/70_publikasi.sql  @vshndrr
+/database/bootstrap/                @yopalll
+/database/scripts/                  @yopalll
+/database/sql/*/95_grants.sql       @yopalll
+/database/sql/jenjang/52_rls.sql    @yopalll
+/database/sql/jenjang/55_nik.sql    @yopalll
+/database/sql/jenjang/70_import.sql @byuubub
 /database/seeds/                    @byuubub
+/database/tests/                    @DemonAITYX
 
 /apps/backend/src/modules/guru/          @byuubub
 /apps/backend/src/modules/jadwal/        @byuubub
@@ -24,6 +35,7 @@
 /apps/backend/src/modules/perpustakaan/  @byuubub
 /apps/backend/src/modules/inventaris/    @byuubub
 /apps/backend/src/modules/pengaduan/     @byuubub
+/apps/backend/src/modules/import/        @byuubub
 
 /apps/frontend/                     @albariqitarigan
 /design/                            @albariqitarigan
