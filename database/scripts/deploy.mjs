@@ -11,11 +11,14 @@ import { join } from 'node:path';
 const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
 
 const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smk'];
-const base = process.env.DATABASE_URL;
+// Role siakad_owner (pemilik objek) lewat DATABASE_URL_DEPLOY. Fallback ke DATABASE_URL (role siakad_app, tanpa hak
+// DDL) hanya untuk laptop yang belum menjalankan database/bootstrap/00_bootstrap.sql. String kosong dianggap belum diisi.
+const base = process.env.DATABASE_URL_DEPLOY || process.env.DATABASE_URL;
 if (!base) {
-  console.error('DATABASE_URL belum diisi. Salin .env.example ke .env, lalu jalankan: node --env-file=.env database/scripts/deploy.mjs');
+  console.error('DATABASE_URL_DEPLOY (atau DATABASE_URL) belum diisi. Salin .env.example ke .env, lalu jalankan: node --env-file=.env database/scripts/deploy.mjs');
   process.exit(1);
 }
+console.log(`db:deploy sebagai ${decodeURIComponent(new URL(base).username)}${process.env.DATABASE_URL_DEPLOY ? '' : ' (fallback DATABASE_URL)'}`);
 const root = process.env.DB_DIR ?? 'database';
 const urlFor = (schema) => {
   const url = new URL(base);
