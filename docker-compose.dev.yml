@@ -21,6 +21,42 @@ services:
       timeout: 5s
       retries: 12
 
+  # Bootstrap 5 role database (F1-15). Superuser `siakad` menjalankan database/bootstrap/00_bootstrap.sql SEKALI,
+  # di luar `pnpm db:deploy`. Idempoten, aman diulang. Tidak ikut `docker compose up`:
+  #   docker compose --profile bootstrap run --rm db-bootstrap
+  # Kata sandi di bawah hanya untuk laptop dev dan harus sama dengan DATABASE_URL* di .env.example.
+  db-bootstrap:
+    image: postgres:16-bookworm
+    profiles: ["bootstrap"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: siakad
+      PGPASSWORD: siakad_dev
+      PGDATABASE: postgres
+    volumes:
+      - ./database/bootstrap:/bootstrap:ro
+    entrypoint:
+      - psql
+      - -v
+      - ON_ERROR_STOP=1
+      - -v
+      - db=siakad_dev
+      - -v
+      - pw_owner=siakad_owner_dev
+      - -v
+      - pw_app=siakad_app_dev
+      - -v
+      - pw_laporan=siakad_laporan_dev
+      - -v
+      - pw_replikasi=siakad_replikasi_dev
+      - -v
+      - pw_backup=siakad_backup_dev
+      - -f
+      - /bootstrap/00_bootstrap.sql
+
   redis:
     image: redis:7-bookworm
     restart: unless-stopped
