@@ -1,5 +1,15 @@
-// database/prisma/yayasan/schema.prisma — tanpa @@schema dan tanpa previewFeatures multiSchema.
-// Kerangka dari CLAUDE.md §2.2. Model 15 tabel yayasan + Delta D1-D5 diisi oleh Vasha (lihat erd.md).
+// database/prisma/yayasan/schema.prisma: 19 model schema_yayasan (F1-01). Tanpa @@schema dan tanpa previewFeatures multiSchema.
+// Sumber kolom: erd.md §2 + §8.4 (D9, D22, D29-D31) dan API_AND_DB_LOGIC.md §2.1 (D1, D3, D4, D5). Pemilik: Yosua (KEP-17).
+//
+// Konvensi (CLAUDE.md §2.2, §2.4):
+// - Kolom snake_case tanpa @map. Nama model PascalCase dengan @@map ke nama tabel snake_case.
+// - Semua DateTime memakai @db.Timestamptz(6). DEFAULT ada di DB (D5), supaya INSERT dari fungsi SQL tidak gagal.
+// - KEP-04: UNIQUE pada tabel ber-deleted_at (users) memakai partial index WHERE deleted_at IS NULL. Prisma tidak
+//   bisa menulisnya, jadi tidak ada @unique di users.username/email/google_id. Indeksnya ada di
+//   database/sql/yayasan/05_constraints.sql. Kode memakai findFirst, bukan findUnique/upsert, pada kolom itu.
+// - CHECK, partial index, dan UNIQUE NULLS NOT DISTINCT juga di 05_constraints.sql (DB authoring tidak menjalankan sql/).
+// - audit_log (D30) dipartisi per bulan. Prisma tidak bisa membuatnya, jadi migration.sql awal diedit tangan
+//   (lihat komentar di migrasi). Model tetap memakai @@id([id, created_at]).
 generator client {
   provider = "prisma-client-js"
   output   = "../../../apps/backend/src/generated/yayasan"
@@ -10,4 +20,360 @@ datasource db {
   url      = env("DATABASE_URL_YAYASAN") // Hanya untuk CLI. Runtime memakai datasourceUrl (lihat prisma-manager.service.ts)
 }
 
-// Model ditambahkan oleh Vasha. Kolom snake_case tanpa @map, sama dengan DB dan JSON API (CLAUDE.md §2.4).
+// ─── Auth ────────────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username      String    @db.VarChar(50) // UNIQUE parsial (KEP-04) di 05_constraints.sql
+  email         String?   @db.VarChar(255) // UNIQUE parsial. NULL boleh: siswa/ortu bisa login dengan username
+  password_hash String?   @db.VarChar(255) // NULL untuk akun yang hanya login Google
+  nama_lengkap  String    @db.VarChar(150)
+  no_hp         String?   @db.VarChar(20)
+  avatar_url    String?   @db.VarChar(500)
+  google_id     String?   @db.VarChar(64) // UNIQUE parsial
+  auth_provider String    @default("LOCAL") @db.VarChar(10) // CHECK LOCAL | GOOGLE
+  is_active     Boolean   @default(true)
+  last_login_at DateTime? @db.Timestamptz(6)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at    DateTime? @db.Timestamptz(6)
+
+  user_roles          UserRole[]
+  user_jenjang_access UserJenjangAccess[]
+  refresh_tokens      RefreshToken[]
+  audit_log           AuditLog[]
+  berkas_diverifikasi PpdbBerkas[]        @relation("verifikator")
+  seleksi_dinilai     PpdbSeleksi[]       @relation("penilai")
+
+  @@index([nama_lengkap])
+  @@map("users")
+}
+
+model Role {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_role      String   @unique @db.VarChar(30) // Nilai = ROLE_LIST di packages/shared-types
+  deskripsi      String?  @db.VarChar(255)
+  level_hierarki Int      @default(0)
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  user_roles       UserRole[]
+  role_permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode_permission String   @unique @db.VarChar(100)
+  modul           String   @db.VarChar(50)
+  aksi            String   @db.VarChar(30)
+  deskripsi       String?  @db.VarChar(255)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  role_permissions RolePermission[]
+
+  @@index([modul])
+  @@map("permissions")
+}
+
+// D1: id_unit_jenjang NULL = peran global. Unik (id_user, id_role, id_unit_jenjang) ditulis di SQL dengan
+// NULLS NOT DISTINCT (Prisma @@unique memperlakukan NULL sebagai berbeda, sehingga peran global bisa ganda).
+model UserRole {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user         String   @db.Uuid
+  id_role         String   @db.Uuid
+  id_unit_jenjang String?  @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  user         User         @relation(fields: [id_user], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [id_role], references: [id], onDelete: Restrict)
+  unit_jenjang UnitJenjang? @relation(fields: [id_unit_jenjang], references: [id], onDelete: Restrict)
+
+  @@index([id_user])
+  @@index([id_role])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_role       String   @db.Uuid
+  id_permission String   @db.Uuid
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  role       Role       @relation(fields: [id_role], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [id_permission], references: [id], onDelete: Cascade)
+
+  @@unique([id_role, id_permission])
+  @@index([id_permission])
+  @@map("role_permissions")
+}
+
+model RefreshToken {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user     String   @db.Uuid
+  token_hash  String   @unique // Hash token, bukan token mentah
+  device_info String?  @db.VarChar(255)
+  expires_at  DateTime @db.Timestamptz(6)
+  is_revoked  Boolean  @default(false)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [id_user], references: [id], onDelete: Cascade)
+
+  @@index([id_user])
+  @@index([expires_at])
+  @@map("refresh_tokens")
+}
+
+// ─── Master yayasan ──────────────────────────────────────────────────────────
+
+model UnitJenjang {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode_jenjang       String   @unique @db.VarChar(10) // SD | SMP | MTS | SMA | SMK
+  nama_jenjang       String   @db.VarChar(100)
+  npsn               String?  @db.VarChar(20)
+  alamat             String?  @db.VarChar(255)
+  kode_kementerian   String?  @db.VarChar(30)
+  kepala_sekolah     String?  @db.VarChar(150)
+  nip_kepala_sekolah String?  @db.VarChar(30)
+  atribut_spesifik   Json     @default("{}") @db.JsonB
+  is_active          Boolean  @default(true)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  user_roles          UserRole[]
+  user_jenjang_access UserJenjangAccess[]
+  ppdb_periode        PpdbPeriode[]
+
+  @@map("unit_jenjang")
+}
+
+model UserJenjangAccess {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user         String   @db.Uuid
+  id_unit_jenjang String   @db.Uuid
+  is_primary      Boolean  @default(false) // Satu jenjang utama per user: partial unique di 05_constraints.sql
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  user         User        @relation(fields: [id_user], references: [id], onDelete: Cascade)
+  unit_jenjang UnitJenjang @relation(fields: [id_unit_jenjang], references: [id], onDelete: Cascade)
+
+  @@unique([id_user, id_unit_jenjang])
+  @@index([id_unit_jenjang])
+  @@map("user_jenjang_access")
+}
+
+model MasterYayasan {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_yayasan  String   @db.VarChar(200)
+  npy           String?  @db.VarChar(30)
+  alamat        String?  @db.VarChar(255)
+  telepon       String?  @db.VarChar(20)
+  email         String?  @db.VarChar(255)
+  website       String?  @db.VarChar(255)
+  ketua_yayasan String?  @db.VarChar(150)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@map("master_yayasan")
+}
+
+// ─── Audit (D30) ─────────────────────────────────────────────────────────────
+
+// Tabel berpartisi RANGE (created_at). Hanya diisi lewat AuditService (INSERT, tanpa UPDATE/DELETE).
+// id_user tidak boleh berubah diam-diam, jadi relasi memakai NoAction (bukan SetNull).
+model AuditLog {
+  id               String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user          String?  @db.Uuid // NULL = aksi sistem tanpa user (mis. job terjadwal)
+  aksi             String   @db.VarChar(20)
+  modul            String?  @db.VarChar(50)
+  tabel_target     String?  @db.VarChar(63)
+  id_record_target String?  @db.Uuid
+  data_sebelum     Json?    @db.JsonB
+  data_sesudah     Json?    @db.JsonB
+  ip_address       String?  @db.VarChar(45)
+  user_agent       String?  @db.VarChar(255)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+
+  user User? @relation(fields: [id_user], references: [id], onDelete: NoAction)
+
+  @@id([id, created_at])
+  @@index([tabel_target, id_record_target, created_at], map: "ix_audit_record")
+  @@index([id_user, created_at])
+  @@map("audit_log")
+}
+
+// ─── Storage ─────────────────────────────────────────────────────────────────
+
+// D3: sha256_hash dan size_bytes NULL sampai unggahan selesai (status PENDING).
+model StorageObject {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jenjang_unit            String?  @db.VarChar(10)
+  r2_bucket               String   @db.VarChar(63)
+  r2_object_key           String   @unique @db.VarChar(512)
+  original_filename       String   @db.VarChar(255)
+  mime_type               String   @db.VarChar(100)
+  size_bytes              BigInt?
+  sha256_hash             String?  @db.Char(64)
+  status_berkas           String   @default("PENDING") @db.VarChar(10) // CHECK PENDING | ATTACHED | ORPHANED
+  is_immutable_signed_pdf Boolean  @default(false)
+  modul_asal              String?  @db.VarChar(50)
+  id_record_asal          String?  @db.Uuid
+  created_at              DateTime @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  ppdb_berkas PpdbBerkas[]
+
+  @@index([modul_asal, id_record_asal])
+  @@map("storage_objects")
+}
+
+// ─── PPDB ────────────────────────────────────────────────────────────────────
+
+model PpdbPeriode {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_unit_jenjang String   @db.Uuid
+  tahun_ajaran    String   @db.VarChar(9) // 2026/2027
+  nama_periode    String   @db.VarChar(100)
+  tgl_buka        DateTime @db.Date
+  tgl_tutup       DateTime @db.Date
+  kuota           Int      @default(0)
+  status          String   @default("DRAFT") @db.VarChar(15) // CHECK DRAFT | DIBUKA | DITUTUP | SELESAI
+  persyaratan     Json     @default("[]") @db.JsonB
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  unit_jenjang UnitJenjang     @relation(fields: [id_unit_jenjang], references: [id], onDelete: Restrict)
+  pendaftar    PpdbPendaftar[]
+
+  @@index([id_unit_jenjang, tahun_ajaran])
+  @@map("ppdb_periode")
+}
+
+// D29: NIK tidak disimpan polos. nik_enc = pgp_sym_encrypt (AES-256), nik_hash = HMAC-SHA256 (hex, 64 karakter)
+// untuk pencarian dan unik. Kunci hanya di .env VPS 2.
+model PpdbPendaftar {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_ppdb_periode    String    @db.Uuid
+  no_pendaftaran     String    @unique @db.VarChar(30)
+  nama_lengkap       String    @db.VarChar(150)
+  nisn               String?   @db.VarChar(10)
+  nik_enc            Bytes?
+  nik_hash           String?   @db.Char(64)
+  tempat_lahir       String?   @db.VarChar(100)
+  tanggal_lahir      DateTime? @db.Date
+  jenis_kelamin      String?   @db.VarChar(1) // CHECK L | P
+  agama              String?   @db.VarChar(20)
+  alamat             String?
+  no_hp_ortu         String?   @db.VarChar(20)
+  nama_ayah          String?   @db.VarChar(150)
+  nama_ibu           String?   @db.VarChar(150)
+  pekerjaan_ayah     String?   @db.VarChar(100)
+  pekerjaan_ibu      String?   @db.VarChar(100)
+  asal_sekolah       String?   @db.VarChar(150)
+  id_alumni_internal String?   @db.Uuid // Tanpa FK: targetnya siswa di schema jenjang mana pun
+  status_pendaftaran String    @default("DAFTAR") @db.VarChar(20) // CHECK DAFTAR | VERIFIKASI | DITERIMA | DITOLAK | DAFTAR_ULANG | MUNDUR
+  data_tambahan      Json      @default("{}") @db.JsonB
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  periode PpdbPeriode   @relation(fields: [id_ppdb_periode], references: [id], onDelete: Restrict)
+  berkas  PpdbBerkas[]
+  seleksi PpdbSeleksi[]
+
+  @@unique([id_ppdb_periode, nik_hash]) // Satu NIK satu pendaftaran per periode (NULL tidak bentrok)
+  @@index([id_ppdb_periode, status_pendaftaran])
+  @@index([nisn])
+  @@map("ppdb_pendaftar")
+}
+
+model PpdbBerkas {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_ppdb_pendaftar  String    @db.Uuid
+  id_storage_object  String    @db.Uuid
+  jenis_berkas       String    @db.VarChar(30)
+  status_verifikasi  String    @default("PENDING") @db.VarChar(15) // CHECK PENDING | VALID | DITOLAK
+  catatan_verifikasi String?   @db.VarChar(255)
+  id_verifikator     String?   @db.Uuid
+  verified_at        DateTime? @db.Timestamptz(6)
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+
+  pendaftar      PpdbPendaftar @relation(fields: [id_ppdb_pendaftar], references: [id], onDelete: Cascade)
+  storage_object StorageObject @relation(fields: [id_storage_object], references: [id], onDelete: Restrict)
+  verifikator    User?         @relation("verifikator", fields: [id_verifikator], references: [id], onDelete: SetNull)
+
+  @@unique([id_ppdb_pendaftar, jenis_berkas]) // Satu berkas aktif per jenis. Unggah ulang mengganti baris
+  @@index([id_storage_object])
+  @@map("ppdb_berkas")
+}
+
+model PpdbSeleksi {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_ppdb_pendaftar String   @db.Uuid
+  nilai_seleksi     Decimal? @db.Decimal(5, 2)
+  hasil             String   @db.VarChar(15) // CHECK DITERIMA | DITOLAK | CADANGAN
+  catatan           String?
+  id_penilai        String?  @db.Uuid
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+
+  pendaftar PpdbPendaftar @relation(fields: [id_ppdb_pendaftar], references: [id], onDelete: Cascade)
+  penilai   User?         @relation("penilai", fields: [id_penilai], references: [id], onDelete: SetNull)
+
+  @@index([id_ppdb_pendaftar])
+  @@map("ppdb_seleksi")
+}
+
+// ─── Referensi (D9, D22, D31) ────────────────────────────────────────────────
+
+// D9: kode = K13 | KM_P5 | KM_2025. jenis_penilaian menjadi nilai rapor_intrakurikuler.jenis_kurikulum.
+// `nama` ditambahkan di luar erd.md §8.4 sebagai label tampilan.
+model Kurikulum {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode              String   @unique @db.VarChar(10)
+  nama              String   @db.VarChar(100)
+  jenis_penilaian   String   @db.VarChar(10) // CHECK K13 | MERDEKA
+  komponen_karakter String   @db.VarChar(15) // CHECK SIKAP | P5 | KOKURIKULER
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@map("kurikulum")
+}
+
+// D22: 8 dimensi profil lulusan. kode = IMAN | WARGA | NALAR | KREATIF | KOLAB | MANDIRI | SEHAT | KOMUNIKASI.
+model DimensiProfil {
+  kode       String   @id @db.VarChar(15)
+  nama       String   @db.VarChar(100)
+  urutan     Int
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  subdimensi SubdimensiProfil[]
+
+  @@map("dimensi_profil")
+}
+
+model SubdimensiProfil {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kode_dimensi String   @db.VarChar(15)
+  nama         String   @db.VarChar(150)
+  urutan       Int
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  dimensi DimensiProfil @relation(fields: [kode_dimensi], references: [kode], onDelete: Restrict)
+
+  @@unique([kode_dimensi, urutan])
+  @@map("subdimensi_profil")
+}
+
+// D31: kode wilayah Kemendagri bertitik (12 / 12.71 / 12.71.21 / 12.71.21.1004), ±91 ribu baris, adjacency list.
+// Indeks trigram pada nama dan text_pattern_ops pada kode ditulis di SQL (butuh opclass ekstensi).
+model Wilayah {
+  kode       String  @id @db.VarChar(13)
+  nama       String  @db.VarChar(100)
+  tingkat    Int     @db.SmallInt // 1 provinsi, 2 kabupaten/kota, 3 kecamatan, 4 desa/kelurahan
+  kode_induk String? @db.VarChar(13)
+
+  induk Wilayah?  @relation("hierarki", fields: [kode_induk], references: [kode], onDelete: Restrict)
+  anak  Wilayah[] @relation("hierarki")
+
+  @@index([kode_induk])
+  @@map("wilayah")
+}
