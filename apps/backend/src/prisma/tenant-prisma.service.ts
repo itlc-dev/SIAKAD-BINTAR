@@ -1,5 +1,6 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
+import type { Prisma } from '../generated/jenjang';
 import { PrismaManager } from './prisma-manager.service';
 import { tenantStorage } from './tenant.context';
 
@@ -20,4 +21,21 @@ export class TenantPrisma {
   get yayasan() {
     return this.manager.yayasan;
   }
+
+  /**
+   * Semua penulisan dan semua bacaan tabel ber-RLS WAJIB lewat sini (USL-005, `overhaul-msbd/08` §4).
+   * Identitas aktor dipasang per transaksi dengan set_config(..., true), jadi tidak menempel di koneksi pool.
+   */
+  transaksi<T>(aktor: Aktor, fn: (tx: Prisma.TransactionClient) => Promise<T>,
+               opsi?: { isolationLevel?: Prisma.TransactionIsolationLevel; timeout?: number }) {
+    return this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.actor_id', ${aktor.id}, true),
+                                  set_config('app.actor_roles', ${aktor.roles.join(',')}, true),
+                                  set_config('app.actor_ip', ${aktor.ip ?? ''}, true)`;
+      return fn(tx);
+    }, opsi);
+  }
 }
+
+/** Dibuat decorator @Aktor() dari AuthUser + req.ip. Role difilter ke jenjang aktif. Job memakai SYSTEM_USER_ID. */
+export interface Aktor { id: string; roles: string[]; ip?: string }

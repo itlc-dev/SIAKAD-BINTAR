@@ -1,0 +1,34 @@
+-- database/sql/yayasan/10_referensi_dasar.sql (F1-05, Yosua). IDEMPOTEN: INSERT ... ON CONFLICT DO NOTHING.
+-- Data referensi yang WAJIB ada di setiap lingkungan (dev, uji, produksi): 12 role, 5 unit jenjang, dan aktor SYSTEM.
+-- Bukan data dummy. Data sintetis dan akun demo ada di database/seeds/ (F1-08, Bayu).
+-- Nilai role mengikuti ROLE_LIST di packages/shared-types/src/tenant.ts. Jangan ubah nama tanpa mengubah ROLE_LIST.
+
+INSERT INTO roles (nama_role, deskripsi, level_hierarki) VALUES
+  ('SUPER_ADMIN',          'Administrator yayasan, semua jenjang',         100),
+  ('ADMIN_JENJANG',        'Administrator satu atau beberapa jenjang',      90),
+  ('KEPALA_SEKOLAH',       'Kepala sekolah',                                80),
+  ('WAKIL_KEPALA_SEKOLAH', 'Wakil kepala sekolah',                          70),
+  ('STAF_TU',              'Staf tata usaha',                               50),
+  ('BENDAHARA',            'Bendahara',                                     50),
+  ('KASIR',                'Kasir pembayaran',                              40),
+  ('GURU_BK',              'Guru bimbingan konseling',                      40),
+  ('WALI_KELAS',           'Wali kelas',                                    40),
+  ('GURU',                 'Guru mata pelajaran',                           30),
+  ('SISWA',                'Siswa',                                         10),
+  ('ORANG_TUA',            'Orang tua atau wali siswa',                     10)
+ON CONFLICT (nama_role) DO NOTHING;
+
+-- SEMENTARA: nama resmi unit belum diterima dari yayasan (PREREQUISITES). Pemilik: Nabil. Ganti lewat PATCH /unit-jenjang/:id.
+INSERT INTO unit_jenjang (kode_jenjang, nama_jenjang) VALUES
+  ('SD',  'Sekolah Dasar'),
+  ('SMP', 'Sekolah Menengah Pertama'),
+  ('MTS', 'Madrasah Tsanawiyah'),
+  ('SMA', 'Sekolah Menengah Atas'),
+  ('SMK', 'Sekolah Menengah Kejuruan')
+ON CONFLICT (kode_jenjang) DO NOTHING;
+
+-- Aktor SYSTEM (scheduler, trigger, job): id tetap, SYSTEM_USER_ID di apps/backend/src/common/decorators/aktor.decorator.ts.
+-- Tidak bisa login: password_hash NULL, is_active false.
+INSERT INTO users (id, username, nama_lengkap, auth_provider, is_active) VALUES
+  ('00000000-0000-0000-0000-000000000001', 'system', 'SYSTEM', 'LOCAL', false)
+ON CONFLICT (id) DO NOTHING;

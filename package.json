@@ -14,7 +14,10 @@
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test",
     "db:deploy": "node database/scripts/deploy.mjs",
-    "docs:bundle-frontend": "node scripts/bundle-frontend-plan.mjs"
+    "docs:bundle-frontend": "node scripts/bundle-frontend-plan.mjs",
+    "tracker:sync": "node scripts/sync-tracker.mjs",
+    "tracker:sync:apply": "node scripts/sync-tracker.mjs --apply",
+    "tracker:check": "node scripts/cek-tracker.mjs"
   },
   "devDependencies": {
     "@prisma/client": "6.19.3",

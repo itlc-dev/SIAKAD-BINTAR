@@ -1,0 +1,60 @@
+import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Jenjang, Role } from '@siakad/shared-types';
+import { tenantStorage } from '../../prisma/tenant.context';
+import { JenjangScopeGuard, RolesGuard, type AuthUser } from './access';
+
+const ctx = (user: AuthUser) => ({
+  getHandler: () => function handler() {},
+  getClass: () => class Kelas {},
+  switchToHttp: () => ({ getRequest: () => ({ user }) }),
+}) as unknown as ExecutionContext;
+
+const refl = (meta: Record<string, unknown>) => ({ getAllAndOverride: (k: string) => meta[k] }) as unknown as Reflector;
+const guru: AuthUser = { sub: 'u', jenjang: ['SD'], roles: [{ role: 'GURU', jenjang: 'SD' }] };
+const sa: AuthUser = { sub: 'a', jenjang: ['SD', 'SMP', 'MTS', 'SMA', 'SMK'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
+const di = <T>(jenjang: Jenjang, fn: () => T) => tenantStorage.run({ jenjang, verified: false }, fn);
+
+describe('JenjangScopeGuard', () => {
+  it('route yayasan (tanpa @JenjangScope) lolos tanpa X-Jenjang', () => {
+    expect(new JenjangScopeGuard(refl({})).canActivate(ctx(guru))).toBe(true);
+  });
+
+  it('route berjenjang tanpa header X-Jenjang = 403', () => {
+    expect(() => new JenjangScopeGuard(refl({ jenjang_scope: [] })).canActivate(ctx(guru))).toThrow(ForbiddenException);
+  });
+
+  it('X-Jenjang jenjang yang tidak diakses user = 403', () => {
+    expect(() => di('SMK', () => new JenjangScopeGuard(refl({ jenjang_scope: [] })).canActivate(ctx(guru)))).toThrow(/akses ke jenjang/);
+  });
+
+  it('jenjang yang diakses lolos dan menandai verified', () => {
+    di('SD', () => {
+      expect(new JenjangScopeGuard(refl({ jenjang_scope: [] })).canActivate(ctx(guru))).toBe(true);
+      expect(tenantStorage.getStore()?.verified).toBe(true);
+    });
+  });
+
+  it('SUPER_ADMIN lolos ke jenjang mana pun, tetapi @JenjangScope(SMK) tetap membatasi fitur', () => {
+    expect(di('SMA', () => new JenjangScopeGuard(refl({ jenjang_scope: [] })).canActivate(ctx(sa)))).toBe(true);
+    expect(() => di('SD', () => new JenjangScopeGuard(refl({ jenjang_scope: ['SMK'] })).canActivate(ctx(sa)))).toThrow(/tidak tersedia/);
+  });
+});
+
+describe('RolesGuard (fail-closed)', () => {
+  it('menolak route tanpa @Roles() dan tanpa @Public()', () => {
+    expect(() => new RolesGuard(refl({})).canActivate(ctx(guru))).toThrow(/@Roles/);
+  });
+
+  it('role yang tidak terdaftar ditolak, SUPER_ADMIN selalu lolos', () => {
+    const roles: Role[] = ['KASIR'];
+    expect(() => new RolesGuard(refl({ roles })).canActivate(ctx(guru))).toThrow(ForbiddenException);
+    expect(new RolesGuard(refl({ roles })).canActivate(ctx(sa))).toBe(true);
+  });
+
+  it('role jenjang hanya berlaku di jenjangnya', () => {
+    const g = new RolesGuard(refl({ roles: ['GURU'] }));
+    expect(di('SD', () => g.canActivate(ctx(guru)))).toBe(true);
+    expect(() => di('SMK', () => g.canActivate(ctx(guru)))).toThrow(ForbiddenException);
+  });
+});
