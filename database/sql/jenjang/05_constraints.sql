@@ -1,0 +1,207 @@
+-- database/sql/jenjang/05_constraints.sql (F1-03 jenjang, Vasha). Sumber: API_AND_DB_LOGIC.md §2.2, erd.md §6.1 dan §8.4.
+-- Dijalankan `pnpm db:deploy` SETELAH migrasi Prisma dan 02_types.sql, untuk tiap schema jenjang (nama tabel tanpa prefiks).
+-- IDEMPOTEN. Isi: hal yang tidak bisa ditulis Prisma. DB authoring tidak menjalankan berkas ini, jadi `migrate dev` tidak
+-- melihat drift. Tidak termasuk (berkas lain): unik/CHECK jadwal dan slot_jam (15_jadwal.sql), range + EXCLUDE dan trigger
+-- (06_kurikulum.sql), FK lintas schema (90_fk_yayasan.sql), hak akses (95_grants.sql).
+-- Pola CHECK: DROP IF EXISTS lalu ADD, karena ADD CONSTRAINT tidak punya IF NOT EXISTS.
+
+CREATE SEQUENCE IF NOT EXISTS seq_no_kwitansi;
+
+-- ─── KEP-04: UNIQUE parsial pada tabel ber-deleted_at ─────────────────────────────────────────────────────────────
+-- Data yang di-soft-delete tidak boleh memblokir NISN/NIS/kode aset yang sama untuk data baru. Kode memakai
+-- findFirst({ where: { nisn, deleted_at: null } }), bukan findUnique/upsert, pada kolom-kolom ini.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_siswa_nisn ON siswa (nisn) WHERE deleted_at IS NULL AND nisn IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_siswa_nis ON siswa (nis) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_inventaris_aset_kode_aset ON inventaris_aset (kode_aset) WHERE deleted_at IS NULL;
+-- Satu akun, satu guru (helper RLS SK6).
+CREATE UNIQUE INDEX IF NOT EXISTS ux_guru_user ON guru (id_user) WHERE deleted_at IS NULL;
+
+-- ─── KEP-03: unik penilaian dengan NULLS NOT DISTINCT (PostgreSQL 15+) ────────────────────────────────────────────
+-- UNIQUE biasa menganggap NULL berbeda, sehingga nilai ganda untuk sel yang sama lolos diam-diam dan bulk upsert
+-- (ON CONFLICT) tidak mungkin dibuat. Kolom id_lingkup_materi, id_tujuan_pembelajaran, teknik_penilaian boleh NULL.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_penilaian_formatif_sel ON penilaian_formatif
+  (id_siswa, id_pengampu, id_semester, id_tujuan_pembelajaran, teknik_penilaian) NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_penilaian_sumatif_sel ON penilaian_sumatif
+  (id_siswa, id_pengampu, id_semester, jenis_sumatif, id_lingkup_materi, id_tujuan_pembelajaran, teknik) NULLS NOT DISTINCT;
+
+-- ─── Unique expression (COALESCE) ─────────────────────────────────────────────────────────────────────────────────
+-- KEP-11 / D18: tidak ada dua konfigurasi bobot yang sama spesifiknya.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_konfigurasi_bobot_cakupan ON konfigurasi_bobot_nilai (
+  COALESCE(id_mata_pelajaran, '00000000-0000-0000-0000-000000000000'::uuid),
+  COALESCE(tingkat, ''), COALESCE(fase, ''), COALESCE(program_keahlian, ''),
+  COALESCE(id_semester, '00000000-0000-0000-0000-000000000000'::uuid));
+-- D10: satu kurikulum per (tahun ajaran, tingkat, program keahlian). NULL = berlaku untuk semua program.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_kurikulum_berlaku_cakupan ON kurikulum_berlaku
+  (id_tahun_ajaran, tingkat, COALESCE(program_keahlian, ''));
+-- D20: satu template per (mapel atau default jenjang, jenis).
+CREATE UNIQUE INDEX IF NOT EXISTS ux_template_deskripsi_cakupan ON template_deskripsi
+  (COALESCE(id_mata_pelajaran, '00000000-0000-0000-0000-000000000000'::uuid), jenis);
+-- erd.md §8.3: satu kegiatan kokurikuler per (semester, tingkat, rombel atau semua, jenis, urutan sumatif).
+CREATE UNIQUE INDEX IF NOT EXISTS ux_kegiatan_kokurikuler_cakupan ON kegiatan_kokurikuler
+  (id_semester, tingkat, COALESCE(id_rombel, '00000000-0000-0000-0000-000000000000'::uuid), jenis, urutan_sumatif);
+
+-- ─── Indeks di luar Prisma (erd.md §6.1) ──────────────────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS ix_siswa_atribut_gin ON siswa USING gin (atribut_spesifik);
+CREATE INDEX IF NOT EXISTS ix_mata_pelajaran_atribut_gin ON mata_pelajaran USING gin (atribut_spesifik);
+-- SK1: cari siswa dengan ILIKE '%...%'. Opclass dari schema ext (yayasan/00_extensions.sql berjalan lebih dulu).
+CREATE INDEX IF NOT EXISTS ix_siswa_nama_trgm ON siswa USING gin (nama_lengkap ext.gin_trgm_ops);
+-- SK2: fn_tunggakan_spp dan KSR-08 hanya membaca tagihan yang belum lunas.
+CREATE INDEX IF NOT EXISTS ix_tagihan_tunggak ON tagihan_spp (id_siswa, tgl_jatuh_tempo)
+  INCLUDE (sisa_tagihan, id_jenis_tagihan) WHERE status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN');
+-- SK3: fn_leger_rombel (index-only scan).
+CREATE INDEX IF NOT EXISTS ix_rapor_leger ON rapor_intrakurikuler (id_semester, jenis_rapor, id_siswa)
+  INCLUDE (id_mata_pelajaran, nilai_akhir_angka);
+-- Publisher outbox hanya membaca event yang belum terkirim.
+CREATE INDEX IF NOT EXISTS ix_outbox_belum ON outbox_event (id) WHERE dikirim_at IS NULL;
+
+-- ─── CHECK: jenis kelamin, tanggal, kapasitas ────────────────────────────────────────────────────────────────────
+ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_jk;
+ALTER TABLE siswa ADD  CONSTRAINT ck_siswa_jk CHECK (jenis_kelamin IN ('L', 'P'));
+ALTER TABLE guru DROP CONSTRAINT IF EXISTS ck_guru_jk;
+ALTER TABLE guru ADD  CONSTRAINT ck_guru_jk CHECK (jenis_kelamin IS NULL OR jenis_kelamin IN ('L', 'P'));
+
+-- D29: NIK polos dilarang. nik_enc dan nik_hash datang berpasangan.
+ALTER TABLE orang_tua DROP CONSTRAINT IF EXISTS ck_orang_tua_nik_pasangan;
+ALTER TABLE orang_tua ADD  CONSTRAINT ck_orang_tua_nik_pasangan CHECK ((nik_enc IS NULL) = (nik_hash IS NULL));
+
+ALTER TABLE tahun_ajaran DROP CONSTRAINT IF EXISTS ck_tahun_ajaran_tanggal;
+ALTER TABLE tahun_ajaran ADD  CONSTRAINT ck_tahun_ajaran_tanggal CHECK (tgl_selesai >= tgl_mulai);
+ALTER TABLE semester DROP CONSTRAINT IF EXISTS ck_semester_ke;
+ALTER TABLE semester ADD  CONSTRAINT ck_semester_ke CHECK (semester_ke IN (1, 2));
+ALTER TABLE semester DROP CONSTRAINT IF EXISTS ck_semester_tanggal;
+ALTER TABLE semester ADD  CONSTRAINT ck_semester_tanggal CHECK (tgl_selesai >= tgl_mulai);
+ALTER TABLE kelas DROP CONSTRAINT IF EXISTS ck_kelas_kapasitas;
+ALTER TABLE kelas ADD  CONSTRAINT ck_kelas_kapasitas CHECK (kapasitas IS NULL OR kapasitas > 0);
+
+-- D34
+ALTER TABLE penempatan_siswa DROP CONSTRAINT IF EXISTS ck_penempatan_status;
+ALTER TABLE penempatan_siswa ADD  CONSTRAINT ck_penempatan_status CHECK (status IN ('AKTIF', 'SELESAI', 'PINDAH', 'KELUAR'));
+
+-- D23, D24 (Potong). SEMENTARA: erd.md hanya menulis "SEKOLAH … INTERNASIONAL" untuk tingkat prestasi; jenjang di
+-- tengahnya disusun dari tingkat lomba umum di Indonesia. Pemilik: Vasha. Ganti lewat usulan bila sekolah punya daftar sendiri.
+ALTER TABLE mutasi_siswa DROP CONSTRAINT IF EXISTS ck_mutasi_jenis;
+ALTER TABLE mutasi_siswa ADD  CONSTRAINT ck_mutasi_jenis CHECK (jenis IN ('MASUK', 'KELUAR'));
+ALTER TABLE prestasi_siswa DROP CONSTRAINT IF EXISTS ck_prestasi_jenis;
+ALTER TABLE prestasi_siswa ADD  CONSTRAINT ck_prestasi_jenis CHECK (jenis IN ('AKADEMIK', 'NON_AKADEMIK'));
+ALTER TABLE prestasi_siswa DROP CONSTRAINT IF EXISTS ck_prestasi_tingkat;
+ALTER TABLE prestasi_siswa ADD  CONSTRAINT ck_prestasi_tingkat
+  CHECK (tingkat IN ('SEKOLAH', 'KECAMATAN', 'KABUPATEN', 'PROVINSI', 'NASIONAL', 'INTERNASIONAL'));
+
+-- ─── CHECK: kurikulum dan penilaian ──────────────────────────────────────────────────────────────────────────────
+-- D16: nilai kelompok_mapel dikunci.
+ALTER TABLE mata_pelajaran DROP CONSTRAINT IF EXISTS ck_mapel_kelompok;
+ALTER TABLE mata_pelajaran ADD  CONSTRAINT ck_mapel_kelompok CHECK (kelompok_mapel IN ('UMUM', 'PILIHAN', 'MULOK', 'KEJURUAN'));
+
+ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_positif;
+ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_positif
+  CHECK (bobot_sumatif_lm >= 0 AND bobot_sumatif_akhir >= 0 AND bobot_sumatif_lm + bobot_sumatif_akhir > 0);
+-- D18
+ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_metode;
+ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_metode CHECK (metode_nilai_akhir IN ('RATA_LM_SAS', 'BOBOT_LM_SAS'));
+ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_sumber_deskripsi;
+ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_sumber_deskripsi CHECK (sumber_deskripsi IN ('SUMATIF_TP', 'FORMATIF_TP'));
+-- Nilai disimpan dua desimal, jadi pembulatan cetak tidak melebihi 2.
+ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_pembulatan;
+ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_pembulatan CHECK (pembulatan BETWEEN 0 AND 2);
+
+-- D19 (rentang 0-100, min <= maks; tumpang tindih ditolak EXCLUDE di 06_kurikulum.sql)
+ALTER TABLE interval_predikat DROP CONSTRAINT IF EXISTS ck_interval_rentang;
+ALTER TABLE interval_predikat ADD  CONSTRAINT ck_interval_rentang CHECK (nilai_min >= 0 AND nilai_maks <= 100 AND nilai_min <= nilai_maks);
+-- D20
+ALTER TABLE template_deskripsi DROP CONSTRAINT IF EXISTS ck_template_deskripsi_jenis;
+ALTER TABLE template_deskripsi ADD  CONSTRAINT ck_template_deskripsi_jenis CHECK (jenis IN ('INTRA', 'KOKURIKULER', 'EKSTRA', 'CATATAN'));
+-- D21
+ALTER TABLE periode_input_nilai DROP CONSTRAINT IF EXISTS ck_periode_input_jenis;
+ALTER TABLE periode_input_nilai ADD  CONSTRAINT ck_periode_input_jenis CHECK (jenis IN ('HARIAN', 'STS', 'SAS', 'KOKURIKULER'));
+ALTER TABLE periode_input_nilai DROP CONSTRAINT IF EXISTS ck_periode_input_waktu;
+ALTER TABLE periode_input_nilai ADD  CONSTRAINT ck_periode_input_waktu CHECK (selesai > mulai);
+
+-- D17: SLM wajib id_lingkup_materi. SAS/STS wajib tanpa LM dan tanpa TP. Trigger trg_sumatif_isi_lm (06_kurikulum.sql)
+-- mengisi LM dari TP sebelum CHECK ini dievaluasi.
+ALTER TABLE penilaian_sumatif DROP CONSTRAINT IF EXISTS ck_sumatif_jenis;
+ALTER TABLE penilaian_sumatif ADD  CONSTRAINT ck_sumatif_jenis CHECK (jenis_sumatif IN ('SLM', 'SAS', 'STS'));
+ALTER TABLE penilaian_sumatif DROP CONSTRAINT IF EXISTS ck_sumatif_teknik;
+ALTER TABLE penilaian_sumatif ADD  CONSTRAINT ck_sumatif_teknik CHECK (teknik IN ('TES', 'NON_TES'));
+ALTER TABLE penilaian_sumatif DROP CONSTRAINT IF EXISTS ck_sumatif_konsistensi;
+ALTER TABLE penilaian_sumatif ADD  CONSTRAINT ck_sumatif_konsistensi CHECK (
+  (jenis_sumatif = 'SLM' AND id_lingkup_materi IS NOT NULL) OR
+  (jenis_sumatif IN ('SAS', 'STS') AND id_lingkup_materi IS NULL AND id_tujuan_pembelajaran IS NULL));
+-- D14
+ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_aspek;
+ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_aspek CHECK (aspek IN ('PENGETAHUAN', 'KETERAMPILAN'));
+ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_jenis;
+ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_jenis
+  CHECK (jenis IN ('HARIAN', 'PTS', 'PAS', 'PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO'));
+-- Kokurikuler (erd.md §8.3)
+ALTER TABLE kegiatan_kokurikuler DROP CONSTRAINT IF EXISTS ck_kegiatan_jenis;
+ALTER TABLE kegiatan_kokurikuler ADD  CONSTRAINT ck_kegiatan_jenis CHECK (jenis IN ('LINTAS_DISIPLIN', 'KAIH', 'CARA_LAIN'));
+ALTER TABLE kegiatan_kokurikuler DROP CONSTRAINT IF EXISTS ck_kegiatan_urutan;
+ALTER TABLE kegiatan_kokurikuler ADD  CONSTRAINT ck_kegiatan_urutan CHECK (urutan_sumatif BETWEEN 1 AND 5);
+ALTER TABLE rapor_kokurikuler DROP CONSTRAINT IF EXISTS ck_rapor_kokurikuler_ringkasan;
+ALTER TABLE rapor_kokurikuler ADD  CONSTRAINT ck_rapor_kokurikuler_ringkasan CHECK (jsonb_typeof(ringkasan) = 'object');
+
+-- ─── CHECK: rapor ────────────────────────────────────────────────────────────────────────────────────────────────
+-- D11
+ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_jenis_kurikulum;
+ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_jenis_kurikulum CHECK (jenis_kurikulum IN ('K13', 'MERDEKA'));
+ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_jenis_rapor;
+ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_jenis_rapor CHECK (jenis_rapor IN ('STS', 'SAS'));
+ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_sumber;
+ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_sumber CHECK (sumber IN ('HITUNG', 'IMPORT'));
+-- Rapor historis hasil impor selalu terkunci.
+ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_import_terkunci;
+ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_import_terkunci CHECK (sumber <> 'IMPORT' OR is_locked);
+
+-- D2, D34
+ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_status;
+ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_status CHECK (status_rapor IN ('DRAFT', 'DIAJUKAN', 'DISETUJUI'));
+ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_keputusan;
+ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_keputusan CHECK (keputusan IS NULL OR keputusan IN ('NAIK', 'TINGGAL', 'LULUS'));
+ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_kesehatan;
+ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_kesehatan CHECK (jsonb_typeof(kondisi_kesehatan) = 'object');
+ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_absen;
+ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_absen CHECK (sakit >= 0 AND izin >= 0 AND alpha >= 0);
+ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_badan;
+ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_badan
+  CHECK ((tinggi_badan IS NULL OR tinggi_badan > 0) AND (berat_badan IS NULL OR berat_badan > 0));
+
+-- D27, D26 dan D12-D13 (CHECK diskriminator) ada di 06_kurikulum.sql.
+
+-- ─── CHECK: keuangan dan kartu ujian ────────────────────────────────────────────────────────────────────────────
+ALTER TABLE tagihan_spp DROP CONSTRAINT IF EXISTS ck_tagihan_status;
+ALTER TABLE tagihan_spp ADD  CONSTRAINT ck_tagihan_status CHECK (status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN', 'LUNAS', 'BATAL'));
+ALTER TABLE tagihan_spp DROP CONSTRAINT IF EXISTS ck_tagihan_saldo;
+ALTER TABLE tagihan_spp ADD  CONSTRAINT ck_tagihan_saldo
+  CHECK (sisa_tagihan >= 0 AND total_dibayar >= 0 AND sisa_tagihan = total_tagihan - total_dibayar);
+ALTER TABLE pembayaran DROP CONSTRAINT IF EXISTS ck_pembayaran_nominal;
+ALTER TABLE pembayaran ADD  CONSTRAINT ck_pembayaran_nominal CHECK (nominal_bayar > 0);
+ALTER TABLE shift_kasir DROP CONSTRAINT IF EXISTS ck_shift_status;
+ALTER TABLE shift_kasir ADD  CONSTRAINT ck_shift_status CHECK (status_shift IN ('BUKA', 'TUTUP'));
+
+-- D7
+ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_penempatan;
+ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_penempatan CHECK (status_penempatan IN ('BELUM', 'DRAFT', 'DIUMUMKAN'));
+ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_tanggal;
+ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_tanggal CHECK (tgl_selesai >= tgl_mulai);
+ALTER TABLE hak_akses_kartu_ujian DROP CONSTRAINT IF EXISTS ck_kartu_status;
+ALTER TABLE hak_akses_kartu_ujian ADD  CONSTRAINT ck_kartu_status CHECK (
+  (status_akses = 'BLOCKED'            AND jenis_desain_kartu = 'NONE') OR
+  (status_akses = 'REGULAR_UNLOCKED'   AND jenis_desain_kartu = 'KARTU_REGULER') OR
+  (status_akses = 'TEMPORARY_OVERRIDE' AND jenis_desain_kartu = 'KARTU_SEMENTARA' AND batas_waktu_sementara IS NOT NULL) OR
+  (status_akses = 'EXPIRED_OVERRIDE'   AND jenis_desain_kartu = 'NONE'));
+ALTER TABLE ruang_ujian DROP CONSTRAINT IF EXISTS ck_ruang_ujian_kapasitas;
+ALTER TABLE ruang_ujian ADD  CONSTRAINT ck_ruang_ujian_kapasitas CHECK (kapasitas_ujian > 0);
+ALTER TABLE peserta_ujian DROP CONSTRAINT IF EXISTS ck_peserta_ujian_kursi;
+ALTER TABLE peserta_ujian ADD  CONSTRAINT ck_peserta_ujian_kursi CHECK (no_kursi > 0);
+
+-- ─── CHECK: absensi, surat, pengaduan, impor ─────────────────────────────────────────────────────────────────────
+ALTER TABLE absensi_harian DROP CONSTRAINT IF EXISTS ck_absensi_status;
+ALTER TABLE absensi_harian ADD  CONSTRAINT ck_absensi_status CHECK (status_kehadiran IN ('HADIR', 'SAKIT', 'IZIN', 'ALPHA'));
+ALTER TABLE rekap_absensi_bulanan DROP CONSTRAINT IF EXISTS ck_rekap_absensi_bulan;
+ALTER TABLE rekap_absensi_bulanan ADD  CONSTRAINT ck_rekap_absensi_bulan CHECK (bulan BETWEEN 1 AND 12);
+ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_status;
+ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_status CHECK (status_surat IN ('DRAFT', 'DIAJUKAN', 'DITANDATANGANI'));
+ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_tujuan;
+ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_tujuan CHECK (tujuan_pengaduan IN ('BK', 'ADMIN', 'YAYASAN'));
+ALTER TABLE import_batch DROP CONSTRAINT IF EXISTS ck_import_status;
+ALTER TABLE import_batch ADD  CONSTRAINT ck_import_status CHECK (status IN ('DIUNGGAH', 'DIVALIDASI', 'DITERAPKAN', 'GAGAL'));
