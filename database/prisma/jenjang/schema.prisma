@@ -724,7 +724,7 @@ model RaporIntrakurikuler {
 
   @@unique([id, jenis_kurikulum])
   @@unique([id_siswa, id_mata_pelajaran, id_semester, jenis_rapor])
-  @@index([id_semester, jenis_rapor, id_siswa], map: "ix_rapor_leger") // SK3 (INCLUDE ditambah di 05_constraints.sql)
+  // ix_rapor_leger (SK3) tidak ditulis di sini: butuh INCLUDE (id_mata_pelajaran, nilai_akhir_angka), jadi dibuat di 05_constraints.sql.
   @@index([id_rombel])
   @@index([id_mata_pelajaran])
   @@index([id_pengampu])

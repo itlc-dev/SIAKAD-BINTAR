@@ -1402,9 +1402,6 @@ CREATE INDEX "periode_input_nilai_id_semester_idx" ON "periode_input_nilai"("id_
 CREATE INDEX "periode_input_nilai_id_rombel_idx" ON "periode_input_nilai"("id_rombel");
 
 -- CreateIndex
-CREATE INDEX "ix_rapor_leger" ON "rapor_intrakurikuler"("id_semester", "jenis_rapor", "id_siswa");
-
--- CreateIndex
 CREATE INDEX "rapor_intrakurikuler_id_rombel_idx" ON "rapor_intrakurikuler"("id_rombel");
 
 -- CreateIndex
