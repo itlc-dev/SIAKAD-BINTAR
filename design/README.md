@@ -24,14 +24,15 @@ File: <https://www.figma.com/design/RelirXwmYPvLMvsno6ZM0N> ("SIAKAD Bina Taruna
 | Halaman Figma | Isi |
 |---------------|-----|
 | Foundations | Variabel `Warna` (31: aksen per jenjang `jenjang/<kode>/*`, alias `warna/aksen*`, netral, status) dan `Layout` (6), kode sintaks WEB sama dengan `tokens.css`. Gaya teks: Isi 14 px, Kecil, Judul Halaman 24 px, Judul Card, Header Tabel. Spesimen warna |
-| Komponen | `Button` (3 gaya x 2 bentuk), `StatusBadge` (4 status), terikat ke variabel |
-| Layar | ADM-05 (AppShell R1-R3, PanelCard R4, tabel R6-R7), PUB-01 login desktop dan ponsel 360 px (R15), dialog Konfirmasi/Berhasil/Gagal (R11-R12) |
+| Komponen | `Button` (3 gaya x 2 bentuk), `StatusBadge` (4 status), `StatCard` (4 warna, R5), terikat ke variabel |
+| Layar | ADM-05 (AppShell R1-R3, PanelCard R4, tabel R6-R7), ADM-05 form modal `lg` (R8), ADM-01 dashboard jenjang (R5), ADM-19 `NilaiGrid` (R9), YAY-01 dashboard yayasan, PUB-01 login desktop dan ponsel 360 px (R15), dialog Konfirmasi/Berhasil/Gagal (R11-R12) |
 
 **Batasan dan sisa F1-10:**
 
 - **Paket Figma Starter hanya 1 mode per koleksi**, jadi tidak ada mode per jenjang. `warna/aksen`, `warna/aksen-gelap`, `warna/aksen-muda` beralias ke Yayasan. Ubah tujuan alias untuk melihat file dalam warna jenjang lain, atau naikkan paket agar bisa memakai mode.
 - Dibangun dari token repo, **bukan** dari Figma Kit CoreUI resmi (tidak terhubung). Ikon sidebar dan input masih kotak penanda (`Ikon (placeholder cil*)`), belum ikon `@coreui/icons`.
-- Belum ada: `StatCard` (R5), form modal `lg` (R8), `NilaiGrid` (R9), halaman wali kelas (R10), wireframe portal Siswa/Ortu, Kasir, dan Yayasan.
+- **Opacity paint yang terikat variabel tidak tersimpan** (terbaca 1): backdrop modal, baris belang tabel, header card, dan panel login tampil lebih pekat dari rencana (backdrop 55%, belang 45%, header card 40%, panel login 55%). Perbaikan (set `opacity` pada salinan `fills` setelah dibind, atau pakai opacity tingkat node untuk backdrop) belum sempat diuji karena kuota tool Figma Starter habis.
+- Belum ada: halaman wali kelas (R10), wireframe portal Siswa/Ortu (SO-01, 360 px) dan Kasir (KSR-01). PNG ADM-01 belum diekspor ulang setelah tabel "Pintasan Tugas" diperbaiki.
 - Warna masih placeholder (`SEMENTARA:`) sampai sekolah memberi warna resmi.
 
 Export tiap akhir minggu ke `design/figma/<tanggal>/` (PNG per frame penting). Final export H21 (`SPRINT_PLAN.md`).
