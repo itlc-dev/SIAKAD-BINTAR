@@ -1,0 +1,84 @@
+import { BadRequestException, type INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { AccessTokenPayload } from '@siakad/shared-types';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { TokenService } from '../src/modules/auth/token.service';
+
+// Sama dengan validationPipe di src/main.ts (main.ts tidak bisa diimpor di Jest ESM karena memakai require.main).
+const validationPipe = new ValidationPipe({
+  whitelist: true,
+  forbidNonWhitelisted: true,
+  transform: true,
+  exceptionFactory: (errors) => new BadRequestException(errors.map((e) => ({
+    field: e.property,
+    message: Object.values(e.constraints ?? {}).join(', ') || 'Tidak valid',
+  }))),
+});
+
+const token = (p: Partial<AccessTokenPayload>) =>
+  new TokenService().signAccess({ sub: 'u-1', jenjang: ['SD'], roles: [], ...p }).token;
+const ID = '11111111-1111-4111-8111-111111111111';
+
+describe('modul siswa: gerbang akses (tanpa database)', () => {
+  let app: INestApplication;
+  const aj = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] });
+  const guru = token({ roles: [{ role: 'GURU', jenjang: 'SD' }] });
+  const sis = token({ roles: [{ role: 'SISWA', jenjang: 'SD' }] });
+  const kasir = token({ roles: [{ role: 'KASIR', jenjang: 'SD' }] });
+  const auth = (t: string) => ({ Authorization: `Bearer ${t}`, 'X-Jenjang': 'SD' });
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(validationPipe);
+    await app.init();
+  });
+  afterAll(async () => app.close());
+
+  it.each(['/siswa', '/siswa/me', '/orang-tua', `/siswa/${ID}`])('%s tanpa token: 401', async (url) => {
+    await request(app.getHttpServer()).get(`/api/v1${url}`).set('X-Jenjang', 'SD').expect(401);
+  });
+
+  it('tanpa X-Jenjang: 403', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/siswa').set('Authorization', `Bearer ${aj}`).expect(403);
+    expect(res.body.message).toBe('Header X-Jenjang wajib dikirim');
+  });
+
+  it('KASIR tidak boleh membaca siswa; SISWA tidak boleh daftar siswa tetapi boleh /siswa/me (lolos gerbang)', async () => {
+    await request(app.getHttpServer()).get('/api/v1/siswa').set(auth(kasir)).expect(403);
+    await request(app.getHttpServer()).get('/api/v1/siswa').set(auth(sis)).expect(403);
+    await request(app.getHttpServer()).get('/api/v1/siswa/me').set(auth(kasir)).expect(403);
+  });
+
+  it('GURU boleh GET tetapi tidak POST, PATCH, DELETE, dan PUT orang tua', async () => {
+    const h = auth(guru);
+    await request(app.getHttpServer()).post('/api/v1/siswa').set(h).send({}).expect(403);
+    await request(app.getHttpServer()).patch(`/api/v1/siswa/${ID}`).set(h).send({}).expect(403);
+    await request(app.getHttpServer()).delete(`/api/v1/siswa/${ID}`).set(h).expect(403);
+    await request(app.getHttpServer()).put(`/api/v1/siswa/${ID}/orang-tua`).set(h).send({ orang_tua: [] }).expect(403);
+    await request(app.getHttpServer()).get('/api/v1/orang-tua').set(h).expect(403);
+  });
+
+  it('jenjang yang bukan hak admin: 403', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/siswa').set({ Authorization: `Bearer ${aj}`, 'X-Jenjang': 'SMK' }).expect(403);
+    expect(res.body.message).toBe('Anda tidak memiliki akses ke jenjang ini');
+  });
+
+  it('POST /siswa tidak valid: 400 dengan errors per field, tanpa menyentuh database', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/siswa').set(auth(aj))
+      .send({ nisn: '123', nis: '', nama_lengkap: 'A', tanggal_lahir: '16-09-2013', jenis_kelamin: 'X', atribut_spesifik: [1], status_siswa: 'LULUS' }).expect(400);
+    expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nisn', 'nis', 'tanggal_lahir', 'jenis_kelamin', 'atribut_spesifik', 'status_siswa']));
+  });
+
+  it('PATCH tidak boleh mengubah nisn atau status_siswa (field asing 400)', async () => {
+    const res = await request(app.getHttpServer()).patch(`/api/v1/siswa/${ID}`).set(auth(aj)).send({ nisn: '0012345678', status_siswa: 'LULUS' }).expect(400);
+    expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nisn', 'status_siswa']));
+  });
+
+  it('id bukan UUID 400; PUT orang tua dengan badan salah 400', async () => {
+    await request(app.getHttpServer()).get('/api/v1/siswa/bukan-uuid').set(auth(aj)).expect(400);
+    await request(app.getHttpServer()).put(`/api/v1/siswa/${ID}/orang-tua`).set(auth(aj)).send({ orang_tua: [{ id_orang_tua: 'x', hubungan: 'PAMAN' }] }).expect(400);
+  });
+});
