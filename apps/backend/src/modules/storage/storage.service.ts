@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Prisma as JenjangPrisma } from '../../generated/jenjang';
+import type { Prisma as YayasanPrisma } from '../../generated/yayasan';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { BERKAS_STORE, type BerkasStore } from './berkas-store';
 
@@ -27,6 +28,21 @@ export function deteksiMime(head: Buffer): string | null {
   return null;
 }
 
+/**
+ * Transaksi mana pun yang punya `$executeRaw`: record pemilik berkas bisa di schema jenjang (siswa, surat) atau di
+ * schema_yayasan (PPDB). `storage_objects` selalu ada di schema_yayasan dan ditulis dengan nama schema lengkap.
+ */
+export type TxRaw = Pick<JenjangPrisma.TransactionClient, '$executeRaw'> | Pick<YayasanPrisma.TransactionClient, '$executeRaw'>;
+
+export interface OpsiUnggah {
+  /**
+   * Dipanggil saat bagian `file` ditemukan, SEBELUM baris `storage_objects` dibuat dan sebelum satu byte pun diunggah.
+   * `bidang` berisi field multipart yang dikirim SEBELUM file (urutan multipart menentukan; klien wajib mengirim field dulu).
+   * Melempar = unggahan dibatalkan tanpa meninggalkan objek.
+   */
+  sebelumSimpan?: (bidang: Readonly<Record<string, string>>) => void | Promise<void>;
+}
+
 @Injectable()
 export class StorageService {
   private readonly log = new Logger(StorageService.name);
@@ -39,14 +55,14 @@ export class StorageService {
   }
 
   /** Terima `jenjang` sebagai argumen: event stream busboy dapat keluar dari konteks AsyncLocalStorage. */
-  upload(req: Request, jenjang: Jenjang | 'YAYASAN', modul: string): Promise<{ id: string }> {
+  upload(req: Request, jenjang: Jenjang | 'YAYASAN', modul: string, opsi?: OpsiUnggah): Promise<{ id: string }> {
     const store = this.butuhStore();
     if (!POLA_MODUL.test(modul)) throw new Error(`Nama modul penyimpanan tidak valid: ${modul}`);
     return new Promise((resolve, reject) => {
       let bb: busboy.Busboy;
       try {
         // +1: busboy menandai terpotong saat mencapai batas, jadi berkas tepat 10 MB lolos dan 10 MB + 1 byte terpotong (413).
-        bb = busboy({ headers: req.headers, limits: { files: 1, fileSize: MAKS_BYTE + 1 } });
+        bb = busboy({ headers: req.headers, limits: { files: 1, fileSize: MAKS_BYTE + 1, fields: 10, fieldSize: 1024 } });
       } catch {
         reject(new UnsupportedMediaTypeException('Kirim berkas sebagai multipart/form-data'));
         return;
@@ -59,9 +75,24 @@ export class StorageService {
           reject(e);
         }
       };
+      const bidang: Record<string, string> = {};
+      bb.on('field', (nama, nilai) => {
+        bidang[nama] = nilai;
+      });
       bb.on('file', (_field, file, info) => {
         adaFile = true;
-        this.proses(store, file, info, jenjang, modul).then((r) => {
+        const jalan = async () => {
+          if (opsi?.sebelumSimpan) {
+            try {
+              await opsi.sebelumSimpan(bidang);
+            } catch (e) {
+              file.resume();
+              throw e;
+            }
+          }
+          return this.proses(store, file, info, jenjang, modul);
+        };
+        jalan().then((r) => {
           selesai = true;
           resolve(r);
         }, gagal);
@@ -146,8 +177,8 @@ export class StorageService {
     return { id };
   }
 
-  /** Dipanggil di dalam `$transaction` client jenjang agar atomik dengan record pemilik. */
-  async attachStorage(tx: JenjangPrisma.TransactionClient, id: string, modul: string, idRecord: string): Promise<void> {
+  /** Dipanggil di dalam `$transaction` (client jenjang atau yayasan) agar atomik dengan record pemilik. */
+  async attachStorage(tx: TxRaw, id: string, modul: string, idRecord: string): Promise<void> {
     const n = await tx.$executeRaw`
       UPDATE schema_yayasan.storage_objects
       SET status_berkas = 'ATTACHED', modul_asal = ${modul}, id_record_asal = ${idRecord}::uuid, updated_at = now()
