@@ -1,26 +1,183 @@
-import { Injectable, NotImplementedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
+import busboy from 'busboy';
 import type { Request } from 'express';
+import { createHash, randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
+import { Readable } from 'node:stream';
 import type { Prisma as JenjangPrisma } from '../../generated/jenjang';
+import { PrismaManager } from '../../prisma/prisma-manager.service';
+import { BERKAS_STORE, type BerkasStore } from './berkas-store';
+
+export const MIME_DIIZINKAN: ReadonlySet<string> = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+export const MAKS_BYTE = 10 * 1024 * 1024;
+/** `modul` masuk ke kunci objek, jadi dibatasi ke huruf kecil, angka, garis bawah, dan strip. */
+const POLA_MODUL = /^[a-z0-9_-]{1,50}$/;
+
+const TANDA_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /**
- * ANTARMUKA FINAL, ISI MENYUSUL (LP-07). Signature mengikuti API_AND_DB_LOGIC.md §4.1. Modul fitur boleh
- * menulis kode terhadap kelas ini sekarang. Implementasi R2 (S3Client, busboy, file-type) dibuat Yosua di H5.
+ * Tipe berkas dari byte pertamanya (magic bytes), bukan dari klaim klien. Hanya tiga tipe yang diizinkan, jadi tanda tangannya
+ * dicek langsung tanpa paket `file-type` (v19+ hanya ESM, sedangkan backend dikompilasi ke CommonJS).
  */
+export function deteksiMime(head: Buffer): string | null {
+  if (head.length >= 5 && head.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+  if (head.length >= TANDA_PNG.length && head.subarray(0, TANDA_PNG.length).equals(TANDA_PNG)) return 'image/png';
+  return null;
+}
+
 @Injectable()
 export class StorageService {
+  private readonly log = new Logger(StorageService.name);
+
+  constructor(private readonly prisma: PrismaManager, @Inject(BERKAS_STORE) private readonly store: BerkasStore | null) {}
+
+  private butuhStore(): BerkasStore {
+    if (!this.store) throw new ServiceUnavailableException('Penyimpanan berkas (R2) belum dikonfigurasi');
+    return this.store;
+  }
+
   /** Terima `jenjang` sebagai argumen: event stream busboy dapat keluar dari konteks AsyncLocalStorage. */
-  upload(_req: Request, _jenjang: Jenjang | 'YAYASAN', _modul: string): Promise<{ id: string }> {
-    throw new NotImplementedException('StorageService belum diimplementasikan (H5)');
+  upload(req: Request, jenjang: Jenjang | 'YAYASAN', modul: string): Promise<{ id: string }> {
+    const store = this.butuhStore();
+    if (!POLA_MODUL.test(modul)) throw new Error(`Nama modul penyimpanan tidak valid: ${modul}`);
+    return new Promise((resolve, reject) => {
+      let bb: busboy.Busboy;
+      try {
+        // +1: busboy menandai terpotong saat mencapai batas, jadi berkas tepat 10 MB lolos dan 10 MB + 1 byte terpotong (413).
+        bb = busboy({ headers: req.headers, limits: { files: 1, fileSize: MAKS_BYTE + 1 } });
+      } catch {
+        reject(new UnsupportedMediaTypeException('Kirim berkas sebagai multipart/form-data'));
+        return;
+      }
+      let adaFile = false;
+      let selesai = false;
+      const gagal = (e: unknown) => {
+        if (!selesai) {
+          selesai = true;
+          reject(e);
+        }
+      };
+      bb.on('file', (_field, file, info) => {
+        adaFile = true;
+        this.proses(store, file, info, jenjang, modul).then((r) => {
+          selesai = true;
+          resolve(r);
+        }, gagal);
+      });
+      bb.on('error', gagal);
+      bb.on('close', () => {
+        if (!adaFile) gagal(new BadRequestException('File wajib dikirim'));
+      });
+      req.pipe(bb);
+    });
+  }
+
+  private async proses(
+    store: BerkasStore,
+    file: NodeJS.ReadableStream & { truncated?: boolean },
+    info: { filename?: string; mimeType: string },
+    jenjang: string,
+    modul: string,
+  ): Promise<{ id: string }> {
+    const mime = info.mimeType;
+    if (!MIME_DIIZINKAN.has(mime)) {
+      file.resume();
+      throw new BadRequestException(`Tipe file ${mime} tidak diizinkan`);
+    }
+
+    // Intip byte pertama sebelum membuat baris: klaim klien bisa dipalsukan.
+    const iter = file[Symbol.asyncIterator]();
+    let head: Buffer = Buffer.alloc(0);
+    while (head.length < 16) {
+      const r = await iter.next();
+      if (r.done) break;
+      head = Buffer.concat([head, r.value as Buffer]);
+    }
+    if (deteksiMime(head) !== mime) {
+      file.resume();
+      throw new BadRequestException('Isi berkas tidak cocok dengan tipe yang dikirim');
+    }
+
+    const db = this.prisma.yayasan;
+    const id = randomUUID();
+    const key = `${jenjang.toLowerCase()}/${modul}/${new Date().getUTCFullYear()}/${id}`;
+    const nama = (basename(info.filename ?? '') || 'berkas').slice(0, 255);
+    await db.$executeRaw`
+      INSERT INTO storage_objects (id, jenjang_unit, r2_bucket, r2_object_key, original_filename, mime_type,
+                                   status_berkas, is_immutable_signed_pdf, modul_asal, updated_at)
+      VALUES (${id}::uuid, ${jenjang}, ${store.bucket}, ${key}, ${nama}, ${mime}, 'PENDING', FALSE, ${modul}, now())`;
+
+    // SHA-256 dan ukuran dihitung sambil mengalir. Aliran yang melempar membatalkan unggahan (tidak ada objek utuh).
+    const hash = createHash('sha256');
+    let ukuran = 0;
+    // `file.truncated` (bukan event 'limit'): busboy bisa memotong dan memancarkan 'limit' sebelum pendengar terpasang,
+    // mis. saat menunggu INSERT di atas, sehingga event saja terlewat.
+    const terpotong = () => file.truncated === true;
+    const lewat = (c: Buffer) => {
+      ukuran += c.length;
+      hash.update(c);
+      if (terpotong() || ukuran > MAKS_BYTE) throw new PayloadTooLargeException('Ukuran file melebihi 10 MB');
+    };
+    async function* isi(): AsyncGenerator<Buffer> {
+      lewat(head);
+      yield head;
+      for (;;) {
+        const r = await iter.next();
+        if (r.done) break;
+        lewat(r.value as Buffer);
+        yield r.value as Buffer;
+      }
+      if (terpotong()) throw new PayloadTooLargeException('Ukuran file melebihi 10 MB');
+    }
+
+    try {
+      await store.simpan(key, Readable.from(isi()), mime);
+    } catch (err) {
+      file.resume();
+      await db.$executeRaw`UPDATE storage_objects SET status_berkas = 'ORPHANED', updated_at = now() WHERE id = ${id}::uuid`;
+      throw err;
+    }
+
+    await db.$executeRaw`
+      UPDATE storage_objects SET sha256_hash = ${hash.digest('hex')}, size_bytes = ${ukuran}, updated_at = now()
+      WHERE id = ${id}::uuid`;
+    return { id };
   }
 
   /** Dipanggil di dalam `$transaction` client jenjang agar atomik dengan record pemilik. */
-  attachStorage(_tx: JenjangPrisma.TransactionClient, _id: string, _modul: string, _idRecord: string): Promise<void> {
-    throw new NotImplementedException('StorageService belum diimplementasikan (H5)');
+  async attachStorage(tx: JenjangPrisma.TransactionClient, id: string, modul: string, idRecord: string): Promise<void> {
+    const n = await tx.$executeRaw`
+      UPDATE schema_yayasan.storage_objects
+      SET status_berkas = 'ATTACHED', modul_asal = ${modul}, id_record_asal = ${idRecord}::uuid, updated_at = now()
+      WHERE id = ${id}::uuid AND status_berkas = 'PENDING' AND sha256_hash IS NOT NULL`;
+    if (n !== 1) throw new BadRequestException('Berkas tidak valid atau sudah dipakai');
   }
 
-  /** Job scheduler 02:00 WIB. Mengembalikan jumlah objek yang dihapus. */
-  garbageCollect(): Promise<number> {
-    throw new NotImplementedException('StorageService belum diimplementasikan (H5)');
+  /**
+   * Job scheduler 02:00 WIB. Baris dihapus dulu: FK RESTRICT mencegah hapus berkas yang masih dirujuk, dan objek R2 hanya
+   * dihapus untuk baris yang benar-benar terhapus. Tanpa R2 terkonfigurasi, tidak ada yang dihapus (objek tidak boleh yatim).
+   */
+  async garbageCollect(): Promise<number> {
+    if (!this.store) {
+      this.log.warn('GC dilewati: R2 belum dikonfigurasi');
+      return 0;
+    }
+    const db = this.prisma.yayasan;
+    await db.$queryRaw`SELECT fn_gc_tandai_orphan()`;
+    const kandidat = await db.$queryRaw<{ id: string; r2_object_key: string }[]>`SELECT id, r2_object_key FROM fn_gc_kandidat(500)`;
+
+    const keys: string[] = [];
+    for (const k of kandidat) {
+      try {
+        await db.$executeRaw`DELETE FROM storage_objects WHERE id = ${k.id}::uuid AND status_berkas = 'ORPHANED'`;
+        keys.push(k.r2_object_key);
+      } catch (err) {
+        this.log.warn(`GC melewati ${k.id}, masih dirujuk: ${(err as Error).message}`);
+      }
+    }
+    await this.store.hapus(keys);
+    return keys.length;
   }
 }
