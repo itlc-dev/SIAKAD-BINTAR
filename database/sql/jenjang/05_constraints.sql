@@ -15,6 +15,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_siswa_nis ON siswa (nis) WHERE deleted_at I
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inventaris_aset_kode_aset ON inventaris_aset (kode_aset) WHERE deleted_at IS NULL;
 -- Satu akun, satu guru (helper RLS SK6).
 CREATE UNIQUE INDEX IF NOT EXISTS ux_guru_user ON guru (id_user) WHERE deleted_at IS NULL;
+-- NIP unik per jenjang di antara baris yang belum dihapus (USL-009 butir c, di-ACC Yosua 2026-11-07). NIP boleh kosong
+-- (honorer, GTY tanpa NIP), dan banyak baris kosong tidak saling bentrok. Sebelumnya hanya dicek di service (409), yang
+-- tidak aman terhadap dua permintaan bersamaan. Kode memakai findFirst({ where: { nip, deleted_at: null } }).
+-- Bila database yang sudah berisi data memuat NIP ganda, indeks ini gagal dibuat dan db:deploy berhenti: bereskan dulu
+-- dengan SELECT nip, count(*) FROM guru WHERE deleted_at IS NULL AND nip IS NOT NULL GROUP BY nip HAVING count(*) > 1.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_guru_nip ON guru (nip) WHERE deleted_at IS NULL AND nip IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_staf_nip ON staf (nip) WHERE deleted_at IS NULL AND nip IS NOT NULL;
 
 -- ─── KEP-03: unik penilaian dengan NULLS NOT DISTINCT (PostgreSQL 15+) ────────────────────────────────────────────
 -- UNIQUE biasa menganggap NULL berbeda, sehingga nilai ganda untuk sel yang sama lolos diam-diam dan bulk upsert
