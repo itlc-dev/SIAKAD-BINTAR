@@ -30,5 +30,10 @@ BEGIN
   -- Rapor: nilai, predikat, dan lock hanya lewat sp_hitung_* dan sp_setujui_rapor. Aplikasi hanya boleh mengubah deskripsi custom.
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.rapor_intrakurikuler, %I.rapor_detail_merdeka, %I.rapor_detail_k13 FROM siakad_app', s, s, s);
   EXECUTE format('GRANT UPDATE (deskripsi_capaian_custom, updated_at) ON %I.rapor_intrakurikuler TO siakad_app', s);
+
+  -- F3-05: finalisasi PPDB (users + siswa + orang tua dalam satu transaksi). Pembatasan aktor ada di dalam fungsi (BT403).
+  -- Fungsi lain ditambahkan oleh loop SECURITY DEFINER tahap 2 (F4-01); satu baris ini berdiri sendiri sampai saat itu.
+  EXECUTE format('REVOKE ALL ON FUNCTION %I.sp_finalisasi_ppdb(uuid, text, text) FROM PUBLIC', s);
+  EXECUTE format('GRANT EXECUTE ON FUNCTION %I.sp_finalisasi_ppdb(uuid, text, text) TO siakad_app', s);
 END
 $grants$;

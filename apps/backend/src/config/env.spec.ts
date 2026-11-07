@@ -13,6 +13,15 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ DATABASE_URL: 'postgresql://a:b@h:5432/d', NODE_ENV: 'production' })).toThrow(/JWT_ACCESS_SECRET/);
   });
 
+  it('di produksi mewajibkan kunci enkripsi NIK (D29)', () => {
+    const dasar = {
+      DATABASE_URL: 'postgresql://a:b@h:5432/d', NODE_ENV: 'production', REDIS_URL: 'r', JWT_ACCESS_SECRET: 'a', JWT_REFRESH_SECRET: 'b',
+      HMAC_SIGNATURE_SECRET: 'c', CORS_ORIGINS: 'x', PUBLIC_API_URL: 'y',
+    };
+    expect(() => validateEnv(dasar)).toThrow(/NIK_ENCRYPTION_KEY, NIK_HMAC_KEY/);
+    expect(() => validateEnv({ ...dasar, NIK_ENCRYPTION_KEY: 'k1', NIK_HMAC_KEY: 'k2' })).not.toThrow();
+  });
+
   it('lolos jika lengkap', () => {
     expect(() => validateEnv({ DATABASE_URL: 'postgresql://a:b@h:5432/d' })).not.toThrow();
   });

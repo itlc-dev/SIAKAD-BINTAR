@@ -171,3 +171,44 @@ describe('StorageService.garbageCollect', () => {
     expect(sql).toHaveLength(0);
   });
 });
+
+/** Multipart dengan field bernama sebelum atau sesudah file (urutan field menentukan apa yang terlihat hook). */
+async function multipartBidang(bidangSebelum: Record<string, string>, bidangSesudah: Record<string, string> = {}): Promise<Request> {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(bidangSebelum)) fd.append(k, v);
+  fd.append('file', new Blob([new Uint8Array(PNG)], { type: 'image/png' }), 'a.png');
+  for (const [k, v] of Object.entries(bidangSesudah)) fd.append(k, v);
+  const res = new Response(fd);
+  const buf = Buffer.from(await res.arrayBuffer());
+  return Object.assign(Readable.from([buf]), { headers: { 'content-type': res.headers.get('content-type')! } }) as unknown as Request;
+}
+
+describe('StorageService.upload: sebelumSimpan', () => {
+  it('menerima field yang dikirim SEBELUM file, dan hanya itu', async () => {
+    const { svc, disimpan } = siapkan();
+    let terlihat: Record<string, string> = {};
+    await svc.upload(await multipartBidang({ jenis_berkas: 'KK' }, { terlambat: 'x' }), 'SD', 'ppdb', {
+      sebelumSimpan: (b) => { terlihat = { ...b }; },
+    });
+    expect(terlihat).toEqual({ jenis_berkas: 'KK' });
+    expect(disimpan).toHaveLength(1);
+  });
+
+  it('hook melempar: galat diteruskan, tidak ada baris dan tidak ada objek', async () => {
+    const { svc, sql, disimpan } = siapkan();
+    await expect(svc.upload(await multipartBidang({ jenis_berkas: 'XX' }), 'SD', 'ppdb', {
+      sebelumSimpan: () => { throw new BadRequestException('jenis tidak diminta'); },
+    })).rejects.toThrow('jenis tidak diminta');
+    expect(sql).toHaveLength(0);
+    expect(disimpan).toHaveLength(0);
+  });
+
+  it('hook asinkron ditunggu sebelum apa pun disimpan', async () => {
+    const { svc, sql } = siapkan();
+    const urutan: string[] = [];
+    await svc.upload(await multipartBidang({ jenis_berkas: 'KK' }), 'SD', 'ppdb', {
+      sebelumSimpan: async () => { await new Promise((r) => setTimeout(r, 20)); urutan.push(`hook; sql=${sql.length}`); },
+    });
+    expect(urutan).toEqual(['hook; sql=0']);
+  });
+});

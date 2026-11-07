@@ -2,4 +2,5 @@
 export * from './api';
 export * from './auth';
 export * from './jadwal';
+export * from './ppdb';
 export * from './tenant';
