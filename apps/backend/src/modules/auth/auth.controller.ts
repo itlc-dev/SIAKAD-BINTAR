@@ -1,7 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
-import { ROLE_LIST } from '@siakad/shared-types';
 import type { Request } from 'express';
-import { CurrentUser, Public, Roles, type AuthUser } from '../../common/guards/access';
+import { Authenticated, CurrentUser, Public, type AuthUser } from '../../common/guards/access';
 import { ok } from '../../common/api-result';
 import { LoginDto, RefreshDto } from './auth.dto';
 import { AuthService } from './auth.service';
@@ -21,13 +20,13 @@ export class AuthController {
     return ok(await this.auth.refresh(dto.refresh_token, req.header('user-agent')));
   }
 
-  @Roles(...ROLE_LIST) @Post('logout') @HttpCode(200)
+  @Authenticated() @Post('logout') @HttpCode(200)
   async logout(@Body() dto: RefreshDto, @CurrentUser() user: AuthUser) {
     await this.auth.logout(user.sub, dto.refresh_token);
     return ok(null, 'Logout berhasil');
   }
 
-  @Roles(...ROLE_LIST) @Get('me')
+  @Authenticated() @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     return ok(await this.auth.me(user.sub));
   }
