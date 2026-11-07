@@ -146,6 +146,7 @@ export class GuruService {
     await this.tenant.transaksi(aktor, async (tx) => {
       const g = await tx.guru.findFirst({ where: { id, deleted_at: null } });
       if (!g) throw new NotFoundException('Guru tidak ditemukan');
+      // TODO(USL-009 b, DI-ACC): tolak 409 bila guru masih wali kelas atau pengampu semester aktif. Dikerjakan setelah F2-06 (rombel) ada.
       await tx.guru.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } });
       await this.akun.cabut(tx, g.id_user, ROLE_TURUNAN_GURU, jenjang);
     });

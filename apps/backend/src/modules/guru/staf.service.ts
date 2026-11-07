@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ROLE_STAF_LIST, type Jenjang, type RoleStaf, type Staf } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
@@ -11,6 +11,25 @@ type Baris = Prisma.StafGetPayload<object>;
 interface Akun { username: string | null; email: string | null; role: RoleStaf | null }
 
 const AKUN_KOSONG: Akun = { username: null, email: null, role: null };
+
+/** Role yang memberi hak atas tabel uang (kasir, tagihan). Diberikan dan diubah hanya oleh admin (USL-009, review #118). */
+const ROLE_KEUANGAN: readonly RoleStaf[] = ['KASIR', 'BENDAHARA'];
+
+const adalahAdmin = (aktor: Aktor): boolean => aktor.roles.some((r) => r === 'ADMIN_JENJANG' || r === 'SUPER_ADMIN');
+
+/** STAF_TU hanya boleh memberi role STAF_TU. KASIR dan BENDAHARA hanya dari ADMIN_JENJANG atau SUPER_ADMIN. */
+export function pastikanBolehMemberiRole(aktor: Aktor, role: RoleStaf): void {
+  if (ROLE_KEUANGAN.includes(role) && !adalahAdmin(aktor)) {
+    throw new ForbiddenException('Hanya admin jenjang yang boleh memberi role KASIR atau BENDAHARA');
+  }
+}
+
+/** Staf yang sudah berperan KASIR atau BENDAHARA tidak boleh diubah atau dihapus oleh STAF_TU. */
+export function pastikanBolehMengelola(aktor: Aktor, roleSekarang: RoleStaf | null): void {
+  if (roleSekarang && ROLE_KEUANGAN.includes(roleSekarang) && !adalahAdmin(aktor)) {
+    throw new ForbiddenException('Hanya admin jenjang yang boleh mengubah atau menghapus staf berperan KASIR atau BENDAHARA');
+  }
+}
 
 const keStaf = (s: Baris, a: Akun): Staf => ({
   id: s.id,
@@ -53,6 +72,17 @@ export class StafService {
     return hasil;
   }
 
+  /** Role staf (STAF_TU, KASIR, BENDAHARA) milik akun di jenjang ini, atau null bila tidak ada. Dibaca di dalam transaksi pemanggil. */
+  private async peranStaf(tx: Prisma.TransactionClient, idUser: string, jenjang: Jenjang): Promise<RoleStaf | null> {
+    const [baris] = await tx.$queryRaw<{ nama_role: string }[]>`
+      SELECT r.nama_role FROM schema_yayasan.user_roles ur
+      JOIN schema_yayasan.roles r ON r.id = ur.id_role
+      JOIN schema_yayasan.unit_jenjang un ON un.id = ur.id_unit_jenjang
+      WHERE ur.id_user = ${idUser}::uuid AND un.kode_jenjang = ${jenjang} AND r.nama_role = ANY(${[...ROLE_STAF_LIST]}::text[])
+      LIMIT 1`;
+    return baris ? (baris.nama_role as RoleStaf) : null;
+  }
+
   async list(q: ListPegawaiQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
@@ -81,6 +111,7 @@ export class StafService {
   async create(dto: CreateStafDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     const role: RoleStaf = dto.role ?? 'STAF_TU';
+    pastikanBolehMemberiRole(aktor, role);
     const password_hash = await this.akun.hash(dto.password);
     try {
       const { s, username } = await this.tenant.transaksi(aktor, async (tx) => {
@@ -116,19 +147,22 @@ export class StafService {
       const { s, id_user } = await this.tenant.transaksi(aktor, async (tx) => {
         const lama = await tx.staf.findFirst({ where: { id, deleted_at: null } });
         if (!lama) throw new NotFoundException('Staf tidak ditemukan');
+        const sekarang = await this.peranStaf(tx, lama.id_user, jenjang);
+        pastikanBolehMengelola(aktor, sekarang);
+        if (dto.role) {
+          pastikanBolehMemberiRole(aktor, dto.role);
+          // Cegah eskalasi diri sendiri: role akun yang sedang dipakai tidak boleh diganti lewat route ini.
+          if (lama.id_user === aktor.id && dto.role !== sekarang) {
+            throw new ForbiddenException('Anda tidak boleh mengubah role akun Anda sendiri');
+          }
+        }
         if (dto.nip && dto.nip !== lama.nip
           && (await tx.staf.findFirst({ where: { nip: dto.nip, deleted_at: null, id: { not: id } }, select: { id: true } }))) {
           throw new ConflictException('NIP sudah dipakai');
         }
         await this.akun.ubahProfil(tx, lama.id_user, { nama_lengkap: dto.nama_lengkap, email: dto.email, no_hp: dto.no_hp });
         if (dto.role) {
-          const [sekarang] = await tx.$queryRaw<{ nama_role: string }[]>`
-            SELECT r.nama_role FROM schema_yayasan.user_roles ur
-            JOIN schema_yayasan.roles r ON r.id = ur.id_role
-            JOIN schema_yayasan.unit_jenjang un ON un.id = ur.id_unit_jenjang
-            WHERE ur.id_user = ${lama.id_user}::uuid AND un.kode_jenjang = ${jenjang} AND r.nama_role = ANY(${[...ROLE_STAF_LIST]}::text[])
-            LIMIT 1`;
-          if (sekarang) await this.akun.gantiRole(tx, lama.id_user, sekarang.nama_role as RoleStaf, dto.role, jenjang);
+          if (sekarang) await this.akun.gantiRole(tx, lama.id_user, sekarang, dto.role, jenjang);
           else await this.akun.beriRole(tx, lama.id_user, dto.role, jenjang);
         }
         const baru = await tx.staf.update({
@@ -152,6 +186,7 @@ export class StafService {
     await this.tenant.transaksi(aktor, async (tx) => {
       const s = await tx.staf.findFirst({ where: { id, deleted_at: null } });
       if (!s) throw new NotFoundException('Staf tidak ditemukan');
+      pastikanBolehMengelola(aktor, await this.peranStaf(tx, s.id_user, jenjang));
       await tx.staf.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } });
       await this.akun.cabut(tx, s.id_user, [...ROLE_STAF_LIST], jenjang);
     });
