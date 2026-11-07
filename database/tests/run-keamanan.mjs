@@ -19,6 +19,10 @@ const psqlSuper = (db, sql) =>
 
 console.log(`[1/4] CREATE DATABASE ${nama} OWNER siakad_owner`);
 psqlSuper('postgres', `CREATE DATABASE ${nama} OWNER siakad_owner`);
+// Tiru 00_bootstrap.sql bagian 4-5: database dari template1 memberi hak TEMP/CONNECT ke PUBLIC, sehingga uji tidak
+// mencerminkan database ber-bootstrap bila tidak dicabut.
+psqlSuper('postgres', `REVOKE ALL ON DATABASE ${nama} FROM PUBLIC; GRANT CONNECT ON DATABASE ${nama} TO siakad_app`);
+psqlSuper(nama, 'REVOKE CREATE ON SCHEMA public FROM PUBLIC');
 let kode = 1;
 try {
   const env = { ...process.env, DATABASE_URL_DEPLOY: `postgresql://siakad_owner:${pwOwner}@localhost:${port}/${nama}` };
