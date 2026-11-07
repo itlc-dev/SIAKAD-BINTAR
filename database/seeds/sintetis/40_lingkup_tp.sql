@@ -14,12 +14,15 @@ DO $$ BEGIN
     RAISE EXCEPTION 'seed.skala harus 1 sampai 30';
   END IF;
 END $$;
+-- UUID deterministik yang sah menurut RFC 4122 (bit versi 4 dan varian 8): lolos @IsUUID() dan ParseUUIDPipe di API.
+CREATE FUNCTION pg_temp.uid(kunci text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$$ SELECT overlay(overlay(md5(kunci) placing '4' from 13) placing '8' from 17)::uuid $$;
 CREATE TEMP TABLE _p AS
 SELECT upper(replace(current_schema(), 'schema_', '')) AS jenjang,
        lower(replace(current_schema(), 'schema_', '')) AS kode,
        greatest(1, coalesce(nullif(current_setting('seed.skala', true), ''), '1')::int) AS skala;
 CREATE FUNCTION pg_temp.sid(tag text, n bigint) RETURNS uuid LANGUAGE sql STABLE AS
-$$ SELECT md5('siakad-sintetis:' || (SELECT jenjang FROM pg_temp._p) || ':' || tag || ':' || n)::uuid $$;
+$$ SELECT pg_temp.uid('siakad-sintetis:' || (SELECT jenjang FROM pg_temp._p) || ':' || tag || ':' || n) $$;
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 -- (mapel, tingkat) yang berlaku. Nomor urut mapel = urutan_rapor, nomor tingkat = tingkat numerik.

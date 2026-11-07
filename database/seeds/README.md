@@ -44,6 +44,20 @@ done
 | `seed.lingkungan` | `dev` atau `uji` | Wajib untuk `sintetis/` |
 | `seed.skala` | 1 sampai 30 (bawaan 1) | Pengali volume. Skala 1 = 280 siswa per jenjang (1.400 total), skala 10 = 14.000 |
 
+## Memeriksa id sah
+
+Setelah seed, jumlah id yang bukan UUID RFC 4122 harus **0**. Jalankan di tiap schema jenjang, dan satu kali di `schema_yayasan`:
+
+```sql
+-- schema jenjang (contoh: tabel siswa, rombel, penilaian_sumatif juga boleh)
+SELECT count(*) FROM siswa WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
+-- schema_yayasan
+SELECT count(*) FROM schema_yayasan.users WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+  AND (username = 'superadmin' OR username ~ '^(sd|smp|mts|sma|smk)\.');
+```
+
+Seed dari database kosong. Menjalankan versi ini di database yang sudah berisi seed lama tidak mengganti id lama (`ON CONFLICT DO NOTHING`), jadi buat ulang database dev.
+
 ## Volume pada skala 1 (diukur di PostgreSQL 16, 5 jenjang)
 
 | Data | Baris | Target docs (`overhaul-msbd/10` §2) |
@@ -76,7 +90,7 @@ Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_ap
 
 ## Sifat data
 
-- **Deterministik.** Nama, tanggal, nilai, status, dan nominal diturunkan dari `setseed(0.42)` atau md5 kunci baris. Dua database kosong yang diseed menghasilkan isi yang identik (checksum per tabel sama), dan menjalankan ulang tidak mengubah apa pun. Id baris juga deterministik (md5 → uuid).
+- **Deterministik.** Nama, tanggal, nilai, status, dan nominal diturunkan dari `setseed(0.42)` atau md5 kunci baris. Dua database kosong yang diseed menghasilkan isi yang identik (checksum per tabel sama), dan menjalankan ulang tidak mengubah apa pun. Id baris juga deterministik: `pg_temp.uid(kunci)` = md5 kunci dengan bit versi 4 dan varian RFC 4122 dipasang, sehingga lolos `@IsUUID()` dan `ParseUUIDPipe` di API (md5 mentah hanya sah ±7%, temuan review #115).
 - **Tidak ada data asli.** Nama fiktif, NISN/NIS berawalan `99`, NIP/NUPTK berawalan `9999`, alamat jalan umum, nomor telepon acak. Desa/kelurahan memakai data wilayah publik Kota Medan (`12.71`). NIK tidak diisi.
 - **Satu tahun ajaran** `2026/2027`, 2 semester. Nilai dan absensi diisi untuk kedua semester (uji beban), termasuk yang belum berjalan.
 - Tingkat ditulis angka (`'1'` … `'12'`), fase `A`-`F`. SMK punya program `TR` dan `BM`; mapel kejuruan hanya diajar di program yang sama.

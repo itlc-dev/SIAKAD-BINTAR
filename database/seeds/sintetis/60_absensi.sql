@@ -15,6 +15,9 @@ DO $$ BEGIN
     RAISE EXCEPTION 'seed.skala harus 1 sampai 30';
   END IF;
 END $$;
+-- UUID deterministik yang sah menurut RFC 4122 (bit versi 4 dan varian 8): lolos @IsUUID() dan ParseUUIDPipe di API.
+CREATE FUNCTION pg_temp.uid(kunci text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$$ SELECT overlay(overlay(md5(kunci) placing '4' from 13) placing '8' from 17)::uuid $$;
 CREATE TEMP TABLE _p AS
 SELECT upper(replace(current_schema(), 'schema_', '')) AS jenjang,
        lower(replace(current_schema(), 'schema_', '')) AS kode,
@@ -32,7 +35,7 @@ WHERE extract(isodow FROM g.t) < 6;
 DELETE FROM _hari WHERE urut > 100;
 
 INSERT INTO absensi_harian (id, id_siswa, id_rombel, id_guru_pencatat, tanggal, status_kehadiran, jam_masuk, jam_pulang)
-SELECT md5('absensi:' || ps.id_siswa || ':' || h.tanggal)::uuid, ps.id_siswa, ps.id_rombel, r.id_wali_kelas, h.tanggal,
+SELECT pg_temp.uid('absensi:' || ps.id_siswa || ':' || h.tanggal), ps.id_siswa, ps.id_rombel, r.id_wali_kelas, h.tanggal,
        st.status,
        CASE WHEN st.status = 'HADIR' THEN '07:' || lpad((floor(pg_temp.acak('jm:' || ps.id_siswa || h.tanggal) * 31))::int::text, 2, '0') END,
        CASE WHEN st.status = 'HADIR' THEN '13:' || lpad((floor(pg_temp.acak('jp:' || ps.id_siswa || h.tanggal) * 30))::int::text, 2, '0') END
@@ -48,7 +51,7 @@ ON CONFLICT DO NOTHING;
 -- Rekap per siswa per semester per bulan kalender.
 INSERT INTO rekap_absensi_bulanan (id, id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin, total_alpha,
                                    total_hari_efektif, persentase_kehadiran)
-SELECT md5('rekap:' || a.id_siswa || ':' || r.id_semester || ':' || extract(year FROM a.tanggal) || '-' || extract(month FROM a.tanggal))::uuid,
+SELECT pg_temp.uid('rekap:' || a.id_siswa || ':' || r.id_semester || ':' || extract(year FROM a.tanggal) || '-' || extract(month FROM a.tanggal)),
        a.id_siswa, a.id_rombel, r.id_semester, extract(month FROM a.tanggal)::int, extract(year FROM a.tanggal)::int,
        count(*) FILTER (WHERE a.status_kehadiran = 'HADIR'), count(*) FILTER (WHERE a.status_kehadiran = 'SAKIT'),
        count(*) FILTER (WHERE a.status_kehadiran = 'IZIN'),  count(*) FILTER (WHERE a.status_kehadiran = 'ALPHA'),

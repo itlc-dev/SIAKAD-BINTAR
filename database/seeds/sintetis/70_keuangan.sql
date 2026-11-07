@@ -19,6 +19,9 @@ DO $$ BEGIN
     RAISE EXCEPTION 'seed.skala harus 1 sampai 30';
   END IF;
 END $$;
+-- UUID deterministik yang sah menurut RFC 4122 (bit versi 4 dan varian 8): lolos @IsUUID() dan ParseUUIDPipe di API.
+CREATE FUNCTION pg_temp.uid(kunci text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$$ SELECT overlay(overlay(md5(kunci) placing '4' from 13) placing '8' from 17)::uuid $$;
 CREATE TEMP TABLE _p AS
 SELECT upper(replace(current_schema(), 'schema_', '')) AS jenjang,
        lower(replace(current_schema(), 'schema_', '')) AS kode,
@@ -29,7 +32,7 @@ $$ SELECT ('x' || substr(md5('siakad-sintetis:' || kunci), 1, 8))::bit(32)::bigi
 
 -- SEMENTARA: nominal SPP per jenjang belum diterima dari yayasan (PREREQUISITES). Pemilik: Nabil.
 INSERT INTO jenis_tagihan (id, kode, nama, kategori, nominal_default, is_recurring, frekuensi, is_active)
-SELECT md5('siakad-sintetis:' || p.jenjang || ':jenis_tagihan:SPP')::uuid, 'SPP', 'SPP Bulanan', 'SPP',
+SELECT pg_temp.uid('siakad-sintetis:' || p.jenjang || ':jenis_tagihan:SPP'), 'SPP', 'SPP Bulanan', 'SPP',
        CASE p.jenjang WHEN 'SD' THEN 150000 WHEN 'SMP' THEN 200000 WHEN 'MTS' THEN 175000 WHEN 'SMA' THEN 250000 ELSE 275000 END,
        true, 'BULANAN', true
 FROM _p p
@@ -47,7 +50,7 @@ CREATE TEMP TABLE _siswa AS
 SELECT row_number() OVER (ORDER BY nis) AS no, id FROM siswa WHERE deleted_at IS NULL;
 
 CREATE TEMP TABLE _t AS
-SELECT md5('siakad-sintetis:tagihan:' || sw.id || ':' || b.bulan)::uuid AS id,
+SELECT pg_temp.uid('siakad-sintetis:tagihan:' || sw.id || ':' || b.bulan) AS id,
        sw.no, b.i, b.awal, b.bulan, sem.id AS id_semester, jt.id AS id_jenis, jt.nominal_default AS nominal,
        CASE WHEN pg_temp.acak('diskon:' || sw.id) < 0.10 THEN round(jt.nominal_default * 0.5) ELSE 0 END AS diskon,
        CASE WHEN b.awal >= DATE '2026-11-01' THEN 'BELUM_BAYAR'
@@ -71,7 +74,7 @@ ON CONFLICT (id) DO NOTHING;
 
 -- Shift kasir: satu shift tutup per bulan yang sudah lewat, dipegang kasir1. total_penerimaan diisi setelah pembayaran.
 INSERT INTO shift_kasir (id, id_petugas, waktu_buka, waktu_tutup, saldo_awal, saldo_akhir, total_penerimaan, status_shift)
-SELECT md5('siakad-sintetis:' || p.jenjang || ':shift:' || b.bulan)::uuid, st.id,
+SELECT pg_temp.uid('siakad-sintetis:' || p.jenjang || ':shift:' || b.bulan), st.id,
        (b.awal + 1)::timestamp AT TIME ZONE 'Asia/Jakarta' + interval '7 hours',
        (b.awal + interval '1 month' - interval '1 day')::timestamp AT TIME ZONE 'Asia/Jakarta' + interval '16 hours',
        0, 0, 0, 'TUTUP'
@@ -83,8 +86,8 @@ ON CONFLICT (id) DO NOTHING;
 -- Satu pembayaran per tagihan LUNAS/SEBAGIAN, dibayar antara tanggal 2 dan 12 bulan tagihan.
 -- no_kwitansi 'KW/<J>/2026/<nomor>' mengikuti format sp_bayar_tagihan (API_AND_DB_LOGIC.md §3.4); nomor = siswa×100 + bulan (stabil).
 INSERT INTO pembayaran (id, id_tagihan, id_shift_kasir, no_kwitansi, nominal_bayar, metode_pembayaran, no_referensi, created_at)
-SELECT md5('siakad-sintetis:pembayaran:' || t.id)::uuid, t.id,
-       md5('siakad-sintetis:' || p.jenjang || ':shift:' || t.bulan)::uuid,
+SELECT pg_temp.uid('siakad-sintetis:pembayaran:' || t.id), t.id,
+       pg_temp.uid('siakad-sintetis:' || p.jenjang || ':shift:' || t.bulan),
        format('KW/%s/2026/%s', p.jenjang, lpad((t.no * 100 + t.i)::text, 6, '0')),
        CASE t.status WHEN 'LUNAS' THEN t.nominal - t.diskon ELSE round((t.nominal - t.diskon) / 2) END,
        m.metode, m.referensi,

@@ -18,12 +18,15 @@ DO $$ BEGIN
     RAISE EXCEPTION 'seed.skala harus 1 sampai 30';
   END IF;
 END $$;
+-- UUID deterministik yang sah menurut RFC 4122 (bit versi 4 dan varian 8): lolos @IsUUID() dan ParseUUIDPipe di API.
+CREATE FUNCTION pg_temp.uid(kunci text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$$ SELECT overlay(overlay(md5(kunci) placing '4' from 13) placing '8' from 17)::uuid $$;
 CREATE TEMP TABLE _p AS
 SELECT upper(replace(current_schema(), 'schema_', '')) AS jenjang,
        lower(replace(current_schema(), 'schema_', '')) AS kode,
        greatest(1, coalesce(nullif(current_setting('seed.skala', true), ''), '1')::int) AS skala;
 CREATE FUNCTION pg_temp.sid(tag text, n bigint) RETURNS uuid LANGUAGE sql STABLE AS
-$$ SELECT md5('siakad-sintetis:' || (SELECT jenjang FROM pg_temp._p) || ':' || tag || ':' || n)::uuid $$;
+$$ SELECT pg_temp.uid('siakad-sintetis:' || (SELECT jenjang FROM pg_temp._p) || ':' || tag || ':' || n) $$;
 -- Bilangan semu 0 <= x < 1 dari kunci teks (deterministik, tidak bergantung urutan eksekusi).
 CREATE FUNCTION pg_temp.acak(kunci text) RETURNS float8 LANGUAGE sql IMMUTABLE AS
 $$ SELECT ('x' || substr(md5('siakad-sintetis:' || kunci), 1, 8))::bit(32)::bigint / 4294967296.0 $$;
@@ -55,7 +58,7 @@ CREATE INDEX ON _tp (id_mata_pelajaran, tingkat);
 
 -- ON CONFLICT DO NOTHING tanpa target: unique index NULLS NOT DISTINCT (ux_penilaian_*_sel, KEP-03) ikut menjaga idempotensi.
 INSERT INTO penilaian_formatif (id, id_siswa, id_pengampu, id_tujuan_pembelajaran, id_semester, nilai, teknik_penilaian, tanggal_penilaian)
-SELECT md5('formatif:' || x.id_siswa || ':' || x.id_pengampu || ':' || t.id_tp)::uuid,
+SELECT pg_temp.uid('formatif:' || x.id_siswa || ':' || x.id_pengampu || ':' || t.id_tp),
        x.id_siswa, x.id_pengampu, t.id_tp, x.id_semester,
        pg_temp.nilai('f:' || x.id_siswa || ':' || x.id_pengampu || ':' || t.id_tp, x.dasar), 'KUIS',
        x.tgl_mulai + 14 + (t.urutan * 9) + (floor(pg_temp.acak('tf:' || x.id_siswa || t.id_tp) * 5))::int
@@ -64,7 +67,7 @@ JOIN _tp t ON t.id_mata_pelajaran = x.id_mata_pelajaran AND t.tingkat = x.tingka
 ON CONFLICT DO NOTHING;
 
 INSERT INTO penilaian_sumatif (id, id_siswa, id_pengampu, id_lingkup_materi, id_tujuan_pembelajaran, id_semester, jenis_sumatif, teknik, nilai, tanggal_penilaian)
-SELECT md5('slm:' || x.id_siswa || ':' || x.id_pengampu || ':' || t.id_tp)::uuid,
+SELECT pg_temp.uid('slm:' || x.id_siswa || ':' || x.id_pengampu || ':' || t.id_tp),
        x.id_siswa, x.id_pengampu, t.id_lingkup_materi, t.id_tp, x.id_semester, 'SLM',
        CASE WHEN pg_temp.acak('tk:' || x.id_siswa || t.id_tp) < 0.8 THEN 'TES' ELSE 'NON_TES' END,
        pg_temp.nilai('s:' || x.id_siswa || ':' || x.id_pengampu || ':' || t.id_tp, x.dasar),
@@ -75,7 +78,7 @@ ON CONFLICT DO NOTHING;
 
 -- STS (sekitar bulan ke-3) dan SAS (akhir semester): tanpa lingkup materi dan TP (CHECK ck_sumatif_konsistensi).
 INSERT INTO penilaian_sumatif (id, id_siswa, id_pengampu, id_lingkup_materi, id_tujuan_pembelajaran, id_semester, jenis_sumatif, teknik, nilai, tanggal_penilaian)
-SELECT md5(j.jenis || ':' || x.id_siswa || ':' || x.id_pengampu)::uuid,
+SELECT pg_temp.uid(j.jenis || ':' || x.id_siswa || ':' || x.id_pengampu),
        x.id_siswa, x.id_pengampu, NULL, NULL, x.id_semester, j.jenis, 'TES',
        pg_temp.nilai(j.jenis || ':' || x.id_siswa || ':' || x.id_pengampu, x.dasar),
        x.tgl_mulai + j.hari

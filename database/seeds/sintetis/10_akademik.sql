@@ -15,6 +15,9 @@ DO $$ BEGIN
     RAISE EXCEPTION 'seed.skala harus 1 sampai 30';
   END IF;
 END $$;
+-- UUID deterministik yang sah menurut RFC 4122 (bit versi 4 dan varian 8): lolos @IsUUID() dan ParseUUIDPipe di API.
+CREATE FUNCTION pg_temp.uid(kunci text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$$ SELECT overlay(overlay(md5(kunci) placing '4' from 13) placing '8' from 17)::uuid $$;
 -- Deterministik: urutan acak sama di setiap laptop. Id baris juga deterministik (md5 → uuid), jadi dijalankan ulang tidak menggandakan.
 SELECT setseed(0.42);
 CREATE TEMP TABLE _p AS
@@ -24,7 +27,7 @@ SELECT upper(replace(current_schema(), 'schema_', '')) AS jenjang,
 ALTER TABLE _p ADD COLUMN n_siswa int;
 UPDATE _p SET n_siswa = 280 * skala;   -- 5 jenjang × 280 = 1.400 siswa pada skala 1, 14.000 pada skala 10
 CREATE FUNCTION pg_temp.sid(tag text, n bigint) RETURNS uuid LANGUAGE sql STABLE AS
-$$ SELECT md5('siakad-sintetis:' || (SELECT jenjang FROM pg_temp._p) || ':' || tag || ':' || n)::uuid $$;
+$$ SELECT pg_temp.uid('siakad-sintetis:' || (SELECT jenjang FROM pg_temp._p) || ':' || tag || ':' || n) $$;
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 -- ─── Tahun ajaran dan semester ───────────────────────────────────────────────────────────────────────────────
