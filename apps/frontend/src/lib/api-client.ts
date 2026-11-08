@@ -71,3 +71,5 @@ export const ambil = <T>(url: string, config?: AxiosRequestConfig) => buka<T>(ht
 export const kirim = <T>(url: string, body?: unknown, config?: AxiosRequestConfig) => buka<T>(http.post(url, body, config));
 export const ubah = <T>(url: string, body?: unknown, config?: AxiosRequestConfig) => buka<T>(http.patch(url, body, config));
 export const hapus = <T>(url: string, config?: AxiosRequestConfig) => buka<T>(http.delete(url, config));
+/** PUT: mengganti seluruh daftar (mis. `/rombel/:id/siswa`, `/siswa/:id/orang-tua`). */
+export const taruh = <T>(url: string, body?: unknown, config?: AxiosRequestConfig) => buka<T>(http.put(url, body, config));

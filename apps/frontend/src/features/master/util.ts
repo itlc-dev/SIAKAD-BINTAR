@@ -1,0 +1,19 @@
+import { keAngka, type NilaiField } from '../../components/ui/FormBuilder';
+
+/** Teks form → nilai kirim: kosong dikirim sebagai undefined (field dihilangkan dari body). */
+export function teksOpsional(v: NilaiField | undefined): string | undefined {
+  const t = typeof v === 'string' ? v.trim() : '';
+  return t === '' ? undefined : t;
+}
+
+export const teks = (v: NilaiField | undefined): string => (typeof v === 'string' ? v.trim() : '');
+
+export function angkaOpsional(v: NilaiField | undefined): number | undefined {
+  const t = teksOpsional(v);
+  return t === undefined ? undefined : keAngka(t);
+}
+
+export const aktif = (v: NilaiField | undefined): boolean => v === true;
+
+/** Nilai API (string, angka, atau null) → isian form. */
+export const keIsian = (v: string | number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
