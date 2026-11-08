@@ -1,5 +1,10 @@
 // Satu baris per modul, urut abjad. Tipe diisi di src/<modul>.ts oleh pemilik modul (LOG_PERBAIKAN.md LP-09).
 export * from './api';
 export * from './auth';
+export * from './guru';
+export * from './inventaris';
 export * from './jadwal';
+export * from './kelas';
+export * from './ppdb';
+export * from './siswa';
 export * from './tenant';
