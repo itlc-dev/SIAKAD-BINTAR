@@ -198,11 +198,11 @@ SIAKAD-BINTAR juga dikembangkan sebagai proyek berbasis masalah (*problem-based 
 
 | Nama | Peran |
 |------|-------|
-| Yosua Valentino | Ketua tim, pengembang backend utama, basis data inti, keamanan |
-| Nabil | Manajer proyek dan penjaminan mutu |
-| Vasha | Basis data per jenjang, pelaporan, pemulihan, dan optimasi |
-| Bayu | Pengembang backend, impor dan data contoh, dokumentasi laporan |
-| Barik | Antarmuka pengguna dan desain |
+| Nabil Akbar Soufyan | Manajer proyek (*Project Manager*) dan penjaminan mutu |
+| Yosua Valentino Gulo | *Lead Full-Stack Engineer* dan *System and Solution Architect* |
+| M. Vasha Nadar | Basis data per jenjang, pelaporan, pemulihan, dan optimasi |
+| Bayu Pranoto | Pengembang backend, impor dan data contoh, dokumentasi laporan |
+| Albariqi Deanda Tarigan | Antarmuka pengguna dan desain |
 
 Dokumentasi untuk pengembang dimulai dari [`docs/00_INDEX.md`](docs/00_INDEX.md).
 
