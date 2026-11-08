@@ -1,0 +1,70 @@
+// Modul siswa (Yosua). Siswa dan orang tua (F2-03). Tabel per jenjang: siswa, orang_tua, siswa_ortu (`erd.md` §3).
+
+/** Status siswa. SEMENTARA: kolom `siswa.status_siswa` belum punya CHECK di database; daftar ini mengikuti status penempatan. */
+export const STATUS_SISWA_LIST = ['AKTIF', 'LULUS', 'PINDAH', 'KELUAR'] as const;
+export type StatusSiswa = (typeof STATUS_SISWA_LIST)[number];
+
+export const JENIS_KELAMIN_LIST = ['L', 'P'] as const;
+export type JenisKelamin = (typeof JENIS_KELAMIN_LIST)[number];
+
+export const HUBUNGAN_ORTU_LIST = ['AYAH', 'IBU', 'WALI'] as const;
+export type HubunganOrtu = (typeof HUBUNGAN_ORTU_LIST)[number];
+
+export interface Siswa {
+  id: string;
+  id_user: string;
+  nisn: string | null;
+  nis: string;
+  nama_lengkap: string;
+  nama_panggilan: string | null;
+  tempat_lahir: string | null;
+  /** `YYYY-MM-DD`. */
+  tanggal_lahir: string | null;
+  jenis_kelamin: JenisKelamin;
+  agama: string | null;
+  alamat: string | null;
+  /** Kode wilayah tingkat desa/kelurahan (`schema_yayasan.wilayah`). */
+  kode_wilayah: string | null;
+  no_hp: string | null;
+  email: string | null;
+  status_siswa: string;
+  tahun_masuk: string | null;
+  /** Atribut khusus jenjang (mis. SMK). Objek bebas, maksimum 8 KB. */
+  atribut_spesifik: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SiswaOrtuRingkas {
+  id_orang_tua: string;
+  nama_lengkap: string;
+  hubungan: string | null;
+  is_wali_utama: boolean;
+}
+
+export interface SiswaDetail extends Siswa {
+  orang_tua: SiswaOrtuRingkas[];
+}
+
+/** Orang tua tanpa NIK. NIK dienkripsi dan dikerjakan di F3-10 (`55_nik.sql`). */
+export interface OrangTua {
+  id: string;
+  /** NULL = belum punya akun (akun orang tua dibuat lewat `bulk-generate`, USL-012). */
+  id_user: string | null;
+  nama_lengkap: string;
+  hubungan: string | null;
+  pekerjaan: string | null;
+  pendidikan_terakhir: string | null;
+  no_hp: string | null;
+  email: string | null;
+  alamat: string | null;
+  penghasilan_bulanan: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SiswaOrtuInput {
+  id_orang_tua: string;
+  hubungan?: HubunganOrtu;
+  is_wali_utama?: boolean;
+}

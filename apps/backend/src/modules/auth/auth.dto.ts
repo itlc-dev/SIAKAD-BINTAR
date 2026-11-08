@@ -1,11 +1,12 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 
 export class LoginDto {
-  @IsString() @MinLength(1) @MaxLength(50) username!: string;
+  @ApiProperty({ maxLength: 50, example: 'budi.santoso' }) @IsString() @MinLength(1) @MaxLength(50) username!: string;
   // bcrypt hanya membaca 72 byte pertama, jadi batasnya 72.
-  @IsString() @MinLength(1) @MaxLength(72) password!: string;
+  @ApiProperty({ maxLength: 72, format: 'password' }) @IsString() @MinLength(1) @MaxLength(72) password!: string;
 }
 
 export class RefreshDto {
-  @IsString() @MinLength(20) @MaxLength(200) refresh_token!: string;
+  @ApiProperty({ minLength: 20, maxLength: 200 }) @IsString() @MinLength(20) @MaxLength(200) refresh_token!: string;
 }

@@ -1,0 +1,86 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
+  MinLength, ValidateNested,
+} from 'class-validator';
+import { HUBUNGAN_ORTU_LIST, JENIS_KELAMIN_LIST, STATUS_SISWA_LIST } from '@siakad/shared-types';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
+const PESAN_TANGGAL = 'Format tanggal YYYY-MM-DD';
+const POLA_HP = /^[0-9+\-\s]{6,20}$/;
+
+class PaginasiQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+}
+
+export class ListSiswaQueryDto extends PaginasiQueryDto {
+  @IsOptional() @IsUUID() id_rombel?: string;
+  @IsOptional() @IsIn(STATUS_SISWA_LIST) status_siswa?: string;
+  /** Mencari nama (indeks trigram, SK1), serta awalan NISN atau NIS. */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(100) q?: string;
+}
+
+/** `nisn` wajib: menjadi username akun siswa (USL-010, USL-012). `tanggal_lahir` wajib: dasar sandi awal (USL-012). */
+export class CreateSiswaDto {
+  @Matches(/^\d{10}$/, { message: 'nisn harus 10 digit angka' }) nisn!: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) nis!: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap!: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nama_panggilan?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) tempat_lahir?: string;
+  @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tanggal_lahir!: string;
+  @IsIn(JENIS_KELAMIN_LIST) jenis_kelamin!: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) agama?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
+  @IsOptional() @Matches(/^\d{2}(\.\d{2}){2}\.\d{4}$/, { message: 'kode_wilayah desa/kelurahan, mis. 12.71.01.1001' }) kode_wilayah?: string;
+  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
+  @IsOptional() @Matches(/^\d{4}$/, { message: 'tahun_masuk 4 digit' }) tahun_masuk?: string;
+  @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
+}
+
+/** `nisn` tidak bisa diubah (username akun). `status_siswa` tidak bisa diubah di sini: lulus, pindah, dan keluar lewat alurnya sendiri. */
+export class UpdateSiswaDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) nis?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nama_panggilan?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) tempat_lahir?: string;
+  @IsOptional() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tanggal_lahir?: string;
+  @IsOptional() @IsIn(JENIS_KELAMIN_LIST) jenis_kelamin?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) agama?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
+  @IsOptional() @Matches(/^\d{2}(\.\d{2}){2}\.\d{4}$/, { message: 'kode_wilayah desa/kelurahan, mis. 12.71.01.1001' }) kode_wilayah?: string;
+  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
+  @IsOptional() @Matches(/^\d{4}$/, { message: 'tahun_masuk 4 digit' }) tahun_masuk?: string;
+  @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
+}
+
+// ─── Orang tua ──────────────────────────────────────────────────────────────────────────────────
+
+export class ListOrangTuaQueryDto extends PaginasiQueryDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(100) q?: string;
+}
+
+export class CreateOrangTuaDto {
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap!: string;
+  @IsOptional() @IsIn(HUBUNGAN_ORTU_LIST) hubungan?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) pekerjaan?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) pendidikan_terakhir?: string;
+  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999_999_999_999) penghasilan_bulanan?: number;
+}
+
+export class SiswaOrtuItemDto {
+  @IsUUID() id_orang_tua!: string;
+  @IsOptional() @IsIn(HUBUNGAN_ORTU_LIST) hubungan?: string;
+  @IsOptional() @IsBoolean() is_wali_utama?: boolean;
+}
+
+/** Menggantikan seluruh daftar orang tua siswa. Daftar kosong melepas semuanya; daftar berisi wajib punya tepat satu wali utama. */
+export class SetOrtuSiswaDto {
+  @IsArray() @ArrayMaxSize(6) @ValidateNested({ each: true }) @Type(() => SiswaOrtuItemDto) orang_tua!: SiswaOrtuItemDto[];
+}
