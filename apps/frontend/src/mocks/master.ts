@@ -26,7 +26,7 @@ export function halamanOk<T>(semua: T[], request: Request) {
   return HttpResponse.json(body);
 }
 
-interface OpsiCrud<T extends { id: string }> {
+export interface OpsiCrud<T extends { id: string }> {
   path: string;
   data: T[];
   /** Nama parameter cari dan teks yang dicari. */
@@ -39,7 +39,7 @@ interface OpsiCrud<T extends { id: string }> {
 }
 
 /** GET/POST (dan PATCH/DELETE bila diminta) untuk satu koleksi. Semua membutuhkan token mock yang valid. */
-function crud<T extends { id: string }>(o: OpsiCrud<T>) {
+export function crud<T extends { id: string }>(o: OpsiCrud<T>) {
   let semua = [...o.data];
   const daftar = [
     http.get(`${API}${o.path}`, ({ request }) => {
@@ -85,9 +85,9 @@ function crud<T extends { id: string }>(o: OpsiCrud<T>) {
   return daftar;
 }
 
-const wajib = (b: Record<string, unknown>, field: string) => typeof b[field] === 'string' && (b[field] as string).trim() !== '';
-const galatField = (field: string, message: string) => galat(400, 'Validasi gagal', [{ field, message }]);
-const str = (v: unknown) => (typeof v === 'string' ? v : null);
+export const wajib = (b: Record<string, unknown>, field: string) => typeof b[field] === 'string' && (b[field] as string).trim() !== '';
+export const galatField = (field: string, message: string) => galat(400, 'Validasi gagal', [{ field, message }]);
+export const str = (v: unknown) => (typeof v === 'string' ? v : null);
 
 // ---- Guru, staf, orang tua ----
 const GURU: Guru[] = Array.from({ length: 24 }, (_, i) => ({

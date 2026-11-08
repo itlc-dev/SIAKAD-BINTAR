@@ -1,4 +1,4 @@
-import { cilBuilding, cilCalendar, cilEducation, cilPeople, cilSchool, cilUser } from '@coreui/icons';
+import { cilBuilding, cilCalendar, cilEducation, cilLockLocked, cilPeople, cilSchool, cilUser } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 
 /**
@@ -27,6 +27,22 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK'],
     menu: { grup: 'Data Master', label: 'Siswa', ikon: cilPeople },
+  },
+  // ADM-06: tiga route, satu halaman. Lihat: semua role ADM-05. Tambah dan ubah: AJ dan TU.
+  { kode: 'ADM-06B', path: '/admin/siswa/baru', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'] },
+  {
+    kode: 'ADM-06',
+    path: '/admin/siswa/:id',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK'],
+  },
+  { kode: 'ADM-06U', path: '/admin/siswa/:id/ubah', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'] },
+  {
+    kode: 'ADM-04',
+    path: '/admin/users',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Pengguna', label: 'Manajemen User', ikon: cilLockLocked },
   },
   {
     kode: 'ADM-08',

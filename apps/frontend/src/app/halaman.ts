@@ -16,4 +16,8 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-10': () => import('../features/kelas/pages/TahunAjaranPage').then((m) => ({ default: m.TahunAjaranPage })),
   'ADM-12': () => import('../features/kelas/pages/RombelPage').then((m) => ({ default: m.RombelPage })),
   'ADM-13': () => import('../features/kelas/pages/RombelAnggotaPage').then((m) => ({ default: m.RombelAnggotaPage })),
+  'ADM-04': () => import('../features/user/pages/UserPage').then((m) => ({ default: m.UserPage })),
+  'ADM-06': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaDetailPage })),
+  'ADM-06B': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaBaruPage })),
+  'ADM-06U': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaUbahPage })),
 };

@@ -46,7 +46,7 @@ export interface MasterConfig<T extends { id: string }> {
   hapus?: { tombol?: string; label?: string; pesan: (baris: T) => string };
   /** Role yang boleh menambah, mengubah, menghapus (kontrak endpoint, bukan role halaman). */
   roleUbah: Role[];
-  filter?: FilterDef;
+  filter?: FilterDef | FilterDef[];
   /** Parameter query tetap (mis. `id_semester` dari SemesterPicker). Ikut kunci cache. */
   paramTetap?: Record<string, string | undefined>;
   /** Endpoint tanpa pencarian: kolom cari disembunyikan. */
@@ -68,7 +68,7 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
   const [batas, setBatas] = useState(10);
   const [cari, setCari] = useState('');
   const [cariTunda, setCariTunda] = useState('');
-  const [saring, setSaring] = useState('');
+  const [saring, setSaring] = useState<Record<string, string>>({});
   const [form, setForm] = useState<{ mode: 'tambah' | 'ubah'; id?: string } | null>(null);
   const dialog = useDialog();
   const qc = useQueryClient();
@@ -90,7 +90,7 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
           limit: batas,
           ...c.paramTetap,
           ...(c.tanpaCari ? {} : { [c.paramCari ?? 'search']: cariTunda || undefined }),
-          ...(c.filter && saring ? { [c.filter.param]: saring } : {}),
+          ...Object.fromEntries(Object.entries(saring).filter(([, v]) => v !== '')),
         },
       }),
   });
@@ -132,6 +132,7 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
       : null;
 
   const baris = query.data?.data ?? [];
+  const daftarFilter = c.filter ? (Array.isArray(c.filter) ? c.filter : [c.filter]) : [];
 
   return (
     <>
@@ -146,21 +147,25 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
           )
         }
       >
-        {c.filter && (
-          <label className="d-flex align-items-center gap-2 mb-2">
-            {c.filter.label}
-            <CFormSelect
-              size="sm"
-              value={saring}
-              onChange={(e) => { setSaring(e.target.value); setHalaman(1); }}
-              style={{ width: 'auto' }}
-            >
-              <option value="">Semua</option>
-              {c.filter.pilihan.map((p) => (
-                <option key={p.nilai} value={p.nilai}>{p.label}</option>
-              ))}
-            </CFormSelect>
-          </label>
+        {daftarFilter.length > 0 && (
+          <div className="d-flex flex-wrap gap-3 mb-2">
+            {daftarFilter.map((f) => (
+              <label key={f.param} className="d-flex align-items-center gap-2">
+                {f.label}
+                <CFormSelect
+                  size="sm"
+                  value={saring[f.param] ?? ''}
+                  onChange={(e) => { setSaring((s) => ({ ...s, [f.param]: e.target.value })); setHalaman(1); }}
+                  style={{ width: 'auto' }}
+                >
+                  <option value="">Semua</option>
+                  {f.pilihan.map((p) => (
+                    <option key={p.nilai} value={p.nilai}>{p.label}</option>
+                  ))}
+                </CFormSelect>
+              </label>
+            ))}
+          </div>
         )}
         {query.isError ? (
           <div className="text-center py-4">
