@@ -1,0 +1,43 @@
+{
+  "name": "@siakad/frontend",
+  "version": "3.0.0",
+  "private": true,
+  "description": "SPA React + Vite SIAKAD-BINTAR (VPS 1)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm --filter @siakad/shared-types build && tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "pnpm --filter @siakad/shared-types build && tsc -p tsconfig.json --noEmit",
+    "test": "pnpm --filter @siakad/shared-types build && vitest run",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@coreui/coreui": "~5.9.1",
+    "@coreui/icons": "^3.1.0",
+    "@coreui/icons-react": "^2.3.0",
+    "@coreui/react": "~5.13.1",
+    "@siakad/shared-types": "workspace:*",
+    "@tanstack/react-query": "^5.105.3",
+    "axios": "^1.21.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.5",
+    "zustand": "^5.0.16"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "msw": "^3.0.3",
+    "sass": "^1.107.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.5",
+    "vitest": "^5.1.0"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
+  }
+}

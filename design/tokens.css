@@ -1,0 +1,15 @@
+/* SEMENTARA: menunggu warna resmi (PREREQUISITES §1.3). Pemilik: Barik. Batas ganti: H2. */
+:root {
+  --warna-yayasan: #1f4e79;
+  --warna-aksen: var(--warna-yayasan);
+  --warna-aksen-gelap: color-mix(in srgb, var(--warna-aksen) 82%, #000);
+  --warna-aksen-muda: color-mix(in srgb, var(--warna-aksen) 12%, #fff);
+  --warna-sidebar: #24303f; /* netral gelap, bukan warna merek */
+  --warna-kanvas: #ebedef; /* latar konten */
+  --warna-garis: #d8dbe0;
+}
+:root[data-jenjang='SD'] { --warna-aksen: #c0392b; }
+:root[data-jenjang='SMP'] { --warna-aksen: #1f6fb2; }
+:root[data-jenjang='MTS'] { --warna-aksen: #1e8449; }
+:root[data-jenjang='SMA'] { --warna-aksen: #7d3c98; }
+:root[data-jenjang='SMK'] { --warna-aksen: #d68910; }

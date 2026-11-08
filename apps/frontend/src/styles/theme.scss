@@ -1,0 +1,10 @@
+// Variabel Sass harus ditetapkan sebelum CoreUI diimpor (docs/lawas/overhaul-msbd/12 §3).
+$font-size-base: 0.875rem; // 14 px (R14)
+$border-radius: 0.25rem;
+$border-radius-sm: 0.2rem;
+$border-radius-lg: 0.3rem;
+$enable-shadows: false;
+$enable-gradients: false;
+$primary: #1f4e79; // Cadangan saat build. Warna aktif dibaca dari --warna-aksen (theme-jenjang.css)
+
+@import '@coreui/coreui/scss/coreui';
