@@ -73,7 +73,7 @@ export function LoginPage() {
 
   return (
     <CRow className="g-0 min-vh-100">
-      <CCol lg="auto" className="d-flex align-items-center justify-content-center p-4" style={{ background: '#f3f4f6', width: '100%', maxWidth: 560 }}>
+      <CCol lg="auto" className="d-flex align-items-center justify-content-center p-4" style={{ background: 'var(--cui-tertiary-bg)', width: '100%', maxWidth: 560 }}>
         <form onSubmit={(e) => void submit(e)} style={{ width: '100%', maxWidth: 400 }} noValidate>
           <div className="text-center mb-4">
             {/* SEMENTARA: logo resmi menunggu aset sekolah (PLAN §9.3). */}
