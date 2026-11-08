@@ -52,6 +52,16 @@ describe('RolesGuard (fail-closed)', () => {
     expect(new RolesGuard(refl({ roles })).canActivate(ctx(sa))).toBe(true);
   });
 
+  it('@Authenticated(): role berjenjang lolos tanpa X-Jenjang (T1: /auth/me, /auth/logout)', () => {
+    const admin: AuthUser = { sub: 'a', jenjang: ['SD'], roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] };
+    expect(new RolesGuard(refl({ authenticated: true })).canActivate(ctx(admin))).toBe(true);
+  });
+
+  it('@Authenticated() hanya melewati pencocokan role; route lain tetap menolak tanpa X-Jenjang', () => {
+    const admin: AuthUser = { sub: 'a', jenjang: ['SD'], roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] };
+    expect(() => new RolesGuard(refl({ roles: ['ADMIN_JENJANG'] })).canActivate(ctx(admin))).toThrow(ForbiddenException);
+  });
+
   it('role jenjang hanya berlaku di jenjangnya', () => {
     const g = new RolesGuard(refl({ roles: ['GURU'] }));
     expect(di('SD', () => g.canActivate(ctx(guru)))).toBe(true);
