@@ -1,0 +1,202 @@
+import { ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type { Jenjang } from '@siakad/shared-types';
+import { KelasService } from './kelas.service';
+import { RombelService } from './rombel.service';
+import { TahunAjaranService } from './tahun-ajaran.service';
+
+// Tabel palsu di test: bentuknya sengaja longgar.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Baris = Record<string, any>;
+const aktor = { id: 'u-1', roles: ['ADMIN_JENJANG'] };
+const tgl = new Date('2026-11-07T00:00:00.000Z');
+const admin = { sub: 'u-1', jenjang: ['SD'] as Jenjang[], roles: [{ role: 'ADMIN_JENJANG' as const, jenjang: 'SD' as Jenjang }] };
+const guru = { sub: 'u-9', jenjang: ['SD'] as Jenjang[], roles: [{ role: 'GURU' as const, jenjang: 'SD' as Jenjang }] };
+
+/** TenantPrisma palsu: `transaksi` meneruskan `tx` yang sama dengan `db`. Tiap tes mengisi tabel yang dipakainya. */
+function tenant(jenjang: Jenjang, tabel: Baris) {
+  const tx = { $executeRaw: async () => 0, $queryRaw: async () => [], ...tabel };
+  return { jenjang, db: tx, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx) };
+}
+
+describe('KelasService.buat', () => {
+  const kelasKosong = { findFirst: async () => null, create: async (a: Baris) => ({ id: 'k-1', created_at: tgl, updated_at: tgl, is_active: true, ...a.data }) };
+
+  it('tingkat di luar jenjang ditolak 422', async () => {
+    const svc = new KelasService(tenant('SD', { kelas: kelasKosong }) as never);
+    await expect(svc.buat({ nama_kelas: 'X', tingkat: '10' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(svc.buat({ nama_kelas: 'X', tingkat: '10' }, aktor)).rejects.toThrow(/tidak berlaku untuk SD/);
+  });
+
+  it('SMK wajib program_keahlian; jenjang lain menolaknya', async () => {
+    const smk = new KelasService(tenant('SMK', { kelas: kelasKosong }) as never);
+    await expect(smk.buat({ nama_kelas: 'X TR', tingkat: '10' }, aktor)).rejects.toThrow(/wajib untuk SMK/);
+    const sma = new KelasService(tenant('SMA', { kelas: kelasKosong }) as never);
+    await expect(sma.buat({ nama_kelas: 'X', tingkat: '10', program_keahlian: 'TR' }, aktor)).rejects.toThrow(/hanya untuk SMK/);
+  });
+
+  it('fase diturunkan dari tingkat bila tidak diisi, kolom opsional menjadi null', async () => {
+    const svc = new KelasService(tenant('SMP', { kelas: kelasKosong }) as never);
+    const r = await svc.buat({ nama_kelas: 'Kelas 7', tingkat: '7' }, aktor);
+    expect(r.data).toMatchObject({ tingkat: '7', fase: 'D', program_keahlian: null, kapasitas: null, id_ruangan: null });
+    expect(r.message).toBe('Kelas dibuat');
+  });
+
+  it('nama, tingkat, dan program yang sama = 409', async () => {
+    const svc = new KelasService(tenant('SD', { kelas: { ...kelasKosong, findFirst: async () => ({ id: 'k-0' }) } }) as never);
+    await expect(svc.buat({ nama_kelas: 'Kelas 1', tingkat: '1' }, aktor)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('ruangan yang tidak ada = 422', async () => {
+    const svc = new KelasService(tenant('SD', { kelas: kelasKosong, ruangan: { findUnique: async () => null } }) as never);
+    await expect(svc.buat({ nama_kelas: 'Kelas 1', tingkat: '1', id_ruangan: 'r-x' }, aktor)).rejects.toThrow('Ruangan tidak ditemukan');
+  });
+});
+
+describe('KelasService.hapus', () => {
+  it('kelas yang punya rombel tidak dihapus (409), kelas kosong dihapus', async () => {
+    let dihapus = false;
+    const kelas = { findUnique: async () => ({ id: 'k-1' }), delete: async () => { dihapus = true; } };
+    await expect(new KelasService(tenant('SD', { kelas, rombel: { count: async () => 2 } }) as never).hapus('k-1', aktor)).rejects.toBeInstanceOf(ConflictException);
+    expect(dihapus).toBe(false);
+    await new KelasService(tenant('SD', { kelas, rombel: { count: async () => 0 } }) as never).hapus('k-1', aktor);
+    expect(dihapus).toBe(true);
+  });
+
+  it('kelas tidak ada = 404', async () => {
+    const svc = new KelasService(tenant('SD', { kelas: { findUnique: async () => null }, rombel: { count: async () => 0 } }) as never);
+    await expect(svc.hapus('k-x', aktor)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('TahunAjaranService', () => {
+  const ta = (o: Baris = {}) => ({ id: 'ta-1', kode: '2026/2027', nama: 'TA', tgl_mulai: new Date('2026-07-13'), tgl_selesai: new Date('2027-06-19'), is_active: false, created_at: tgl, ...o });
+
+  it('tanggal yang tidak ada di kalender dan selesai sebelum mulai ditolak 422', async () => {
+    const svc = new TahunAjaranService(tenant('SD', { tahunAjaran: {} }) as never);
+    await expect(svc.buatTahunAjaran({ kode: 'a', nama: 'a', tgl_mulai: '2026-02-31', tgl_selesai: '2027-06-19' }, aktor)).rejects.toThrow(/tidak ada di kalender/);
+    await expect(svc.buatTahunAjaran({ kode: 'a', nama: 'a', tgl_mulai: '2027-06-19', tgl_selesai: '2026-07-13' }, aktor)).rejects.toThrow(/tidak boleh sebelum/);
+  });
+
+  it('kode ganda (P2002) dijawab 409', async () => {
+    const svc = new TahunAjaranService(tenant('SD', { tahunAjaran: { create: async () => { throw { code: 'P2002' }; } } }) as never);
+    await expect(svc.buatTahunAjaran({ kode: '2026/2027', nama: 'TA', tgl_mulai: '2026-07-13', tgl_selesai: '2027-06-19' }, aktor)).rejects.toThrow('Kode tahun ajaran sudah dipakai');
+  });
+
+  it('semester di luar periode tahun ajaran = 422', async () => {
+    const svc = new TahunAjaranService(tenant('SD', { tahunAjaran: { findUnique: async () => ta() }, semester: {} }) as never);
+    await expect(svc.buatSemester({ id_tahun_ajaran: 'ta-1', semester_ke: 1, nama: 'Ganjil', tgl_mulai: '2026-06-01', tgl_selesai: '2026-12-19' }, aktor))
+      .rejects.toThrow(/di dalam periode tahun ajaran/);
+  });
+
+  it('mengaktifkan tahun ajaran menonaktifkan yang lain dan semester aktif milik tahun lain', async () => {
+    const panggilan: Baris = {};
+    const svc = new TahunAjaranService(tenant('SD', {
+      tahunAjaran: {
+        findUnique: async () => ({ id: 'ta-2' }),
+        updateMany: async (a: Baris) => { panggilan.ta = a; },
+        update: async (a: Baris) => ta({ id: a.where.id, is_active: a.data.is_active }),
+      },
+      semester: { updateMany: async (a: Baris) => { panggilan.sem = a; } },
+    }) as never);
+    const r = await svc.aktifkanTahunAjaran('ta-2', aktor);
+    expect(panggilan.ta).toEqual({ where: { is_active: true, id: { not: 'ta-2' } }, data: { is_active: false } });
+    expect(panggilan.sem).toEqual({ where: { is_active: true, id_tahun_ajaran: { not: 'ta-2' } }, data: { is_active: false } });
+    expect(r.data).toMatchObject({ id: 'ta-2', is_active: true });
+  });
+
+  it('semester hanya bisa diaktifkan bila tahun ajarannya aktif', async () => {
+    const sem = (aktif: boolean) => ({ findUnique: async () => ({ id: 's-1', tahun_ajaran: { is_active: aktif } }) });
+    await expect(new TahunAjaranService(tenant('SD', { semester: sem(false) }) as never).aktifkanSemester('s-1', aktor))
+      .rejects.toThrow('Aktifkan tahun ajaran semester ini terlebih dahulu');
+  });
+});
+
+describe('RombelService', () => {
+  const rombelPalsu = (r: Baris = {}) => ({
+    id: 'r-1', id_kelas: 'k-1', id_semester: 's-1', id_wali_kelas: null, id_ruangan: null, id_kurikulum: 'kur-1', nama_rombel: '1-A',
+    jumlah_siswa: 0, is_active: true, created_at: tgl, updated_at: tgl, kelas: { nama_kelas: 'Kelas 1', tingkat: '1' }, ...r,
+  });
+
+  it('GURU hanya melihat rombel yang diwalikan atau diajarnya; AJ tanpa saringan', async () => {
+    const wheres: Baris[] = [];
+    const rombel = { findMany: async (a: Baris) => { wheres.push(a.where); return []; }, count: async () => 0 };
+    const svc = new RombelService(tenant('SD', { rombel }) as never);
+    await svc.list({}, guru as never);
+    await svc.list({}, admin as never);
+    expect(wheres[0]).toEqual({ OR: [{ wali_kelas: { id_user: 'u-9' } }, { pengampu_mapel: { some: { guru: { id_user: 'u-9' } } } }] });
+    expect(wheres[1]).toEqual({});
+  });
+
+  it('buat rombel: kelas nonaktif 409, nama ganda 409, hasil memuat id_kurikulum dari trigger', async () => {
+    const dasar = { kelas: { findUnique: async () => ({ is_active: true }) }, semester: { findUnique: async () => ({ id: 's-1' }) } };
+    const nonaktif = new RombelService(tenant('SD', { ...dasar, kelas: { findUnique: async () => ({ is_active: false }) }, rombel: {} }) as never);
+    await expect(nonaktif.buat({ id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A' }, aktor)).rejects.toBeInstanceOf(ConflictException);
+    const ganda = new RombelService(tenant('SD', { ...dasar, rombel: { findFirst: async () => ({ id: 'r-0' }) } }) as never);
+    await expect(ganda.buat({ id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A' }, aktor)).rejects.toThrow(/sudah ada/);
+    const baik = new RombelService(tenant('SD', { ...dasar, rombel: { findFirst: async () => null, create: async () => rombelPalsu() } }) as never);
+    const r = await baik.buat({ id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A' }, aktor);
+    expect(r.data).toMatchObject({ id_kurikulum: 'kur-1', nama_kelas: 'Kelas 1', tingkat: '1' });
+  });
+
+  describe('setSiswa', () => {
+    const buat = (o: { kapasitas?: number | null; siswa?: Baris[]; bentrok?: number; ada?: Baris[] } = {}) => {
+      const catatan: Baris = { dihapus: [], dibuat: [], diubah: [], jumlah: undefined };
+      const svc = new RombelService(tenant('SD', {
+        $queryRaw: async () => [{ id_kelas: 'k-1', id_semester: 's-1' }],
+        kelas: { findUniqueOrThrow: async () => ({ kapasitas: o.kapasitas === undefined ? 36 : o.kapasitas }) },
+        siswa: { findMany: async () => o.siswa ?? [] },
+        penempatanSiswa: {
+          count: async (a: Baris) => (a.where.status === 'AKTIF' && a.where.id_rombel === 'r-1' ? 2 : o.bentrok ?? 0),
+          findMany: async () => o.ada ?? [],
+          deleteMany: async (a: Baris) => { catatan.dihapus.push(...a.where.id.in); },
+          createMany: async (a: Baris) => { catatan.dibuat.push(...a.data.map((d: Baris) => d.id_siswa)); },
+          update: async (a: Baris) => { catatan.diubah.push(a.where.id); },
+        },
+        rombel: { update: async (a: Baris) => { catatan.jumlah = a.data.jumlah_siswa; } },
+      }) as never);
+      return { svc, catatan };
+    };
+    const a = '11111111-1111-1111-1111-111111111111';
+    const b = '22222222-2222-2222-2222-222222222222';
+
+    it('siswa ganda atau nomor urut ganda = 422 sebelum menyentuh database', async () => {
+      const { svc } = buat();
+      await expect(svc.setSiswa('r-1', { siswa: [{ id_siswa: a }, { id_siswa: a }] }, aktor)).rejects.toThrow(/lebih dari sekali/);
+      await expect(svc.setSiswa('r-1', { siswa: [{ id_siswa: a, nomor_urut: 1 }, { id_siswa: b, nomor_urut: 1 }] }, aktor)).rejects.toThrow('Nomor urut ganda');
+    });
+
+    it('melebihi kapasitas kelas = 409; kapasitas null berarti tanpa batas', async () => {
+      await expect(buat({ kapasitas: 1 }).svc.setSiswa('r-1', { siswa: [{ id_siswa: a }, { id_siswa: b }] }, aktor)).rejects.toThrow(/melebihi kapasitas kelas \(1\)/);
+      const { svc } = buat({ kapasitas: null, siswa: [{ id: a, status_siswa: 'AKTIF' }, { id: b, status_siswa: 'AKTIF' }] });
+      await expect(svc.setSiswa('r-1', { siswa: [{ id_siswa: a }, { id_siswa: b }] }, aktor)).resolves.toBeDefined();
+    });
+
+    it('siswa tidak ada, tidak aktif, atau sudah di rombel lain pada semester sama ditolak', async () => {
+      await expect(buat({ siswa: [] }).svc.setSiswa('r-1', { siswa: [{ id_siswa: a }] }, aktor)).rejects.toThrow('1 siswa tidak ditemukan');
+      await expect(buat({ siswa: [{ id: a, status_siswa: 'LULUS' }] }).svc.setSiswa('r-1', { siswa: [{ id_siswa: a }] }, aktor)).rejects.toThrow('berstatus tidak aktif');
+      await expect(buat({ siswa: [{ id: a, status_siswa: 'AKTIF' }], bentrok: 1 }).svc.setSiswa('r-1', { siswa: [{ id_siswa: a }] }, aktor))
+        .rejects.toThrow('sudah ditempatkan di rombel lain');
+    });
+
+    it('menambah yang baru, mengubah nomor urut, mengeluarkan yang tidak ada di daftar, dan menghitung ulang jumlah', async () => {
+      const { svc, catatan } = buat({
+        siswa: [{ id: a, status_siswa: 'AKTIF' }, { id: b, status_siswa: 'AKTIF' }],
+        ada: [
+          { id: 'p-a', id_siswa: a, status: 'AKTIF', nomor_urut: 1 },
+          { id: 'p-x', id_siswa: 'cccccccc-cccc-cccc-cccc-cccccccccccc', status: 'AKTIF', nomor_urut: 2 },
+        ],
+      });
+      const r = await svc.setSiswa('r-1', { siswa: [{ id_siswa: a, nomor_urut: 5 }, { id_siswa: b, nomor_urut: 6 }] }, aktor);
+      expect(catatan.dihapus).toEqual(['p-x']);
+      expect(catatan.dibuat).toEqual([b]);
+      expect(catatan.diubah).toEqual(['p-a']);
+      expect(r.data).toEqual({ id_rombel: 'r-1', jumlah_siswa: 2, ditambah: 1, diubah: 1, dikeluarkan: 1 });
+      expect(catatan.jumlah).toBe(2);
+    });
+
+    it('rombel tidak ada = 404', async () => {
+      const svc = new RombelService(tenant('SD', { $queryRaw: async () => [] }) as never);
+      await expect(svc.setSiswa('r-x', { siswa: [] }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+});
