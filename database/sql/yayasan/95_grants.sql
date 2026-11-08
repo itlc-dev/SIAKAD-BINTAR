@@ -36,5 +36,8 @@ BEGIN
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_actor_id() TO siakad_app, siakad_backup;
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_actor_punya_role(text[]) TO siakad_app, siakad_backup;
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_siapkan_partisi_audit(int) TO siakad_app;
+  -- GC berkas (10_storage.sql). fn_guard_signed_pdf adalah fungsi trigger dan tidak dipanggil langsung.
+  GRANT EXECUTE ON FUNCTION schema_yayasan.fn_gc_tandai_orphan() TO siakad_app;
+  GRANT EXECUTE ON FUNCTION schema_yayasan.fn_gc_kandidat(integer) TO siakad_app;
 END
 $grants$;

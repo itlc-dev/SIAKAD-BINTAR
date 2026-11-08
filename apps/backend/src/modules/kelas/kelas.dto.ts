@@ -1,0 +1,99 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested,
+} from 'class-validator';
+import { FASE_LIST, PROGRAM_KEAHLIAN_LIST } from '@siakad/shared-types';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+/** Tanggal kalender `YYYY-MM-DD`. Kebenaran tanggalnya (mis. 31 Februari) diperiksa di `tanggal.ts`. */
+const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
+const PESAN_TANGGAL = 'Format tanggal YYYY-MM-DD';
+
+class PaginasiQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+}
+
+// ─── Tahun ajaran dan semester ──────────────────────────────────────────────────────────────────
+
+export class ListTahunAjaranQueryDto extends PaginasiQueryDto {}
+
+export class CreateTahunAjaranDto {
+  /** Contoh `2026/2027`. Batas panjang mengikuti kolom `kode` (VarChar 20). */
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode!: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama!: string;
+  @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_mulai!: string;
+  @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_selesai!: string;
+}
+
+export class ListSemesterQueryDto extends PaginasiQueryDto {
+  @IsOptional() @IsUUID() id_tahun_ajaran?: string;
+}
+
+export class CreateSemesterDto {
+  @IsUUID() id_tahun_ajaran!: string;
+  @Type(() => Number) @IsIn([1, 2]) semester_ke!: 1 | 2;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama!: string;
+  @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_mulai!: string;
+  @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_selesai!: string;
+}
+
+// ─── Kelas ──────────────────────────────────────────────────────────────────────────────────────
+
+export class ListKelasQueryDto extends PaginasiQueryDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(10) tingkat?: string;
+  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() is_active?: boolean;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(50) q?: string;
+}
+
+export class CreateKelasDto {
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_kelas!: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(10) tingkat!: string;
+  @IsOptional() @IsIn(FASE_LIST) fase?: string;
+  /** Wajib di SMK, harus kosong di jenjang lain. Aturannya diperiksa di service (bergantung jenjang aktif). */
+  @IsOptional() @IsIn(PROGRAM_KEAHLIAN_LIST) program_keahlian?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) kapasitas?: number;
+  @IsOptional() @IsUUID() id_ruangan?: string;
+}
+
+/** `tingkat` dan `program_keahlian` tidak bisa diubah: rombel dan kurikulum berlaku bergantung padanya. */
+export class UpdateKelasDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_kelas?: string;
+  @IsOptional() @IsIn(FASE_LIST) fase?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) kapasitas?: number;
+  @IsOptional() @IsUUID() id_ruangan?: string;
+  @IsOptional() @IsBoolean() is_active?: boolean;
+}
+
+// ─── Rombel ─────────────────────────────────────────────────────────────────────────────────────
+
+export class ListRombelQueryDto extends PaginasiQueryDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+  @IsOptional() @IsUUID() id_kelas?: string;
+  @IsOptional() @IsUUID() id_wali_kelas?: string;
+}
+
+export class CreateRombelDto {
+  @IsUUID() id_kelas!: string;
+  @IsUUID() id_semester!: string;
+  @IsOptional() @IsUUID() id_wali_kelas?: string;
+  @IsOptional() @IsUUID() id_ruangan?: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_rombel!: string;
+}
+
+export class UpdateRombelDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_rombel?: string;
+  @IsOptional() @IsUUID() id_wali_kelas?: string;
+  @IsOptional() @IsUUID() id_ruangan?: string;
+  @IsOptional() @IsBoolean() is_active?: boolean;
+}
+
+export class PenempatanItemDto {
+  @IsUUID() id_siswa!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) nomor_urut?: number;
+}
+
+/** Menggantikan seluruh daftar siswa AKTIF di rombel itu. Daftar kosong mengosongkan rombel. */
+export class SetPenempatanDto {
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PenempatanItemDto) siswa!: PenempatanItemDto[];
+}
