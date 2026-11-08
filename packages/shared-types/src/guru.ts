@@ -1,9 +1,9 @@
 // Modul guru (Bayu): /guru, /staf, /pegawai (F2-04). Tabel `guru` dan `staf` per jenjang (`erd.md` §3.1).
 // Akun login ada di schema_yayasan.users; satu orang = satu `id_user`, dibuat bersamaan dengan baris guru atau staf.
 import type { Jenjang, Role } from './tenant';
+import type { JenisKelamin } from './siswa';
 
-export const JENIS_KELAMIN_LIST = ['L', 'P'] as const;
-export type JenisKelamin = (typeof JENIS_KELAMIN_LIST)[number];
+// JENIS_KELAMIN_LIST dan JenisKelamin didefinisikan sekali di siswa.ts (PR #124); dipakai ulang di sini supaya index.ts tidak mengekspor ganda.
 
 /** Role yang boleh diberikan lewat POST /staf. GURU_BK dan KEPALA_SEKOLAH bukan staf. SEMENTARA: daftar belum dikonfirmasi sekolah. */
 export const ROLE_STAF_LIST = ['STAF_TU', 'KASIR', 'BENDAHARA'] as const;
