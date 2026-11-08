@@ -1,0 +1,42 @@
+import type { AuthMe } from '@siakad/shared-types';
+import { describe, expect, it } from 'vitest';
+import { bolehBuka, hasRole } from './access';
+
+const user = (roles: AuthMe['roles']): Pick<AuthMe, 'roles'> => ({ roles });
+
+describe('hasRole', () => {
+  it('role per jenjang hanya berlaku di jenjang itu', () => {
+    const me = user([{ role: 'GURU', jenjang: 'SD' }]);
+    expect(hasRole(me, ['GURU'], 'SD')).toBe(true);
+    expect(hasRole(me, ['GURU'], 'SMP')).toBe(false);
+  });
+
+  it('role global (jenjang null) berlaku di semua jenjang', () => {
+    const me = user([{ role: 'ADMIN_JENJANG', jenjang: null }]);
+    expect(hasRole(me, ['ADMIN_JENJANG'], 'SMK')).toBe(true);
+    expect(hasRole(me, ['ADMIN_JENJANG'], null)).toBe(true);
+  });
+
+  it('role yang tidak diminta ditolak', () => {
+    expect(hasRole(user([{ role: 'GURU', jenjang: 'SD' }]), ['STAF_TU'], 'SD')).toBe(false);
+  });
+});
+
+describe('bolehBuka (meniru RolesGuard)', () => {
+  it('SUPER_ADMIN lolos route berole, tetapi route tanpa roles tetap ditolak', () => {
+    const sa = user([{ role: 'SUPER_ADMIN', jenjang: null }]);
+    expect(bolehBuka(sa, ['ADMIN_JENJANG'], 'SD')).toBe(true);
+    expect(bolehBuka(sa, [], 'SD')).toBe(false);
+    expect(bolehBuka(sa, undefined, 'SD')).toBe(false);
+  });
+
+  it('fail-closed: route tanpa roles ditolak untuk user biasa', () => {
+    expect(bolehBuka(user([{ role: 'ADMIN_JENJANG', jenjang: 'SD' }]), undefined, 'SD')).toBe(false);
+  });
+
+  it('role yang tercantum lolos, selain itu ditolak', () => {
+    const tu = user([{ role: 'STAF_TU', jenjang: 'SD' }]);
+    expect(bolehBuka(tu, ['ADMIN_JENJANG', 'STAF_TU'], 'SD')).toBe(true);
+    expect(bolehBuka(tu, ['ADMIN_JENJANG'], 'SD')).toBe(false);
+  });
+});
