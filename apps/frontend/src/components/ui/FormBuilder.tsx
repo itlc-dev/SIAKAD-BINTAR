@@ -19,6 +19,8 @@ export interface FieldDef {
   min?: number;
   max?: number;
   pilihan?: { nilai: string; label: string }[];
+  /** Tidak bisa diubah (mis. `tingkat` kelas setelah dibuat). */
+  dikunci?: boolean;
 }
 
 export type NilaiForm = Record<string, NilaiField>;
@@ -78,7 +80,7 @@ export function FormBuilder({ fields, nilai, onUbah, errors, bacaSaja }: FormBui
         const galat = pesan(f.nama);
         const v = nilai[f.nama];
         const teks = typeof v === 'string' ? v : '';
-        const umum = { id, disabled: bacaSaja, invalid: galat !== undefined };
+        const umum = { id, disabled: bacaSaja || f.dikunci, invalid: galat !== undefined };
         return (
           <CRow key={f.nama} className="mb-3">
             <CFormLabel htmlFor={id} className="col-sm-3 col-form-label">
@@ -96,7 +98,7 @@ export function FormBuilder({ fields, nilai, onUbah, errors, bacaSaja }: FormBui
               ) : f.tipe === 'textarea' ? (
                 <CFormTextarea {...umum} rows={3} maxLength={f.maxLength} placeholder={f.placeholder} value={teks} onChange={(e) => onUbah(f.nama, e.target.value)} />
               ) : f.tipe === 'switch' ? (
-                <CFormSwitch id={id} disabled={bacaSaja} checked={v === true} onChange={(e) => onUbah(f.nama, e.target.checked)} />
+                <CFormSwitch id={id} disabled={bacaSaja || f.dikunci} checked={v === true} onChange={(e) => onUbah(f.nama, e.target.checked)} />
               ) : (
                 <CFormInput
                   {...umum}

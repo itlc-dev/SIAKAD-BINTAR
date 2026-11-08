@@ -40,4 +40,8 @@ const rute: RouteObject[] =
         { path: '*', element: <HalamanSistemPage jenis="404" /> },
       ];
 
+// Demo komponen hanya di dev. Pada build produksi cabang ini dibuang, termasuk chunk halamannya.
+const DemoKomponen = import.meta.env.DEV ? lazy(() => import('../features/dev/pages/DemoKomponenPage').then((m) => ({ default: m.DemoKomponenPage }))) : null;
+if (DemoKomponen) rute.unshift({ path: '/dev/komponen', element: <DemoKomponen /> });
+
 export const router = createBrowserRouter(rute);

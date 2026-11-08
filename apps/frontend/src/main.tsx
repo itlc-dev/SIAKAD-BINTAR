@@ -5,7 +5,7 @@ import { pasangTema } from './app/host';
 import { Providers } from './app/providers';
 import { router } from './app/router';
 import './styles/theme.scss';
-import './styles/tokens.css';
+import '../../../design/tokens.css'; // token terpusat di design/ (F1-10)
 import './styles/theme-jenjang.css';
 
 async function boot() {

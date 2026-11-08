@@ -18,6 +18,8 @@ export interface DataTableProps<T> {
   batas: number;
   cari: string;
   loading?: boolean;
+  /** Sembunyikan kolom cari bila endpoint tidak punya parameter pencarian. */
+  tanpaCari?: boolean;
   onHalaman: (halaman: number) => void;
   onBatas: (batas: number) => void;
   onCari: (cari: string) => void;
@@ -49,10 +51,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
           </CFormSelect>
           data
         </label>
-        <label className="d-flex align-items-center gap-2 mb-0">
-          Cari:
-          <CFormInput size="sm" value={p.cari} onChange={(e) => p.onCari(e.target.value)} style={{ width: '14rem' }} />
-        </label>
+        {!p.tanpaCari && (
+          <label className="d-flex align-items-center gap-2 mb-0">
+            Cari:
+            <CFormInput size="sm" value={p.cari} onChange={(e) => p.onCari(e.target.value)} style={{ width: '14rem' }} />
+          </label>
+        )}
       </div>
 
       <div className="table-responsive">

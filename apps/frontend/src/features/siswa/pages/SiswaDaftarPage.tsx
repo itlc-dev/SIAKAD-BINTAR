@@ -1,15 +1,17 @@
 import { CBadge, CButton, CSpinner } from '@coreui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { DataTable, type Kolom } from '../../../components/ui/DataTable';
+import { ImportWizard } from '../../../components/ui/ImportWizard';
+import { IMPORT_SISWA } from '../../master/import-jenis';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { hasRole } from '../../../lib/access';
 import { useSesi } from '../../auth/sesi';
 import { daftarSiswa, hapusSiswa, type SiswaBaris } from '../api';
-import { SiswaFormModal } from './SiswaFormModal';
 
 const WARNA_STATUS = { AKTIF: 'success', LULUS: 'info', PINDAH: 'warning' } as const;
 
@@ -19,13 +21,17 @@ export function SiswaDaftarPage() {
   const [batas, setBatas] = useState(10);
   const [cari, setCari] = useState('');
   const [cariTunda, setCariTunda] = useState('');
-  const [formTampil, setFormTampil] = useState(false);
+  const [importTampil, setImportTampil] = useState(false);
+  const navigate = useNavigate();
   const dialog = useDialog();
   const qc = useQueryClient();
   const me = useSesi((s) => s.me);
 
   // Tombol aksi dicek terhadap role endpoint aksinya, bukan role halaman (PLAN §5.3): tambah/hapus hanya AJ dan TU.
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'STAF_TU'], host.jenjang);
+
+  // Import siswa hanya AJ (ADM-05).
+  const bolehImport = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
 
   // Debounce 300 ms (PLAN §7.5).
   useEffect(() => {
@@ -55,7 +61,7 @@ export function SiswaDaftarPage() {
 
   const kolom: Kolom<SiswaBaris>[] = [
     { judul: 'NIS / NISN', sel: (s) => `${s.nis} / ${s.nisn}` },
-    { judul: 'Nama Lengkap', sel: (s) => <a href="#">{s.nama_lengkap}</a> },
+    { judul: 'Nama Lengkap', sel: (s) => <Link to={`/admin/siswa/${s.id}`}>{s.nama_lengkap}</Link> },
     { judul: 'L/P', rata: 'tengah', sel: (s) => s.jenis_kelamin },
     { judul: 'Rombel', sel: (s) => s.rombel },
     { judul: 'Tahun Masuk', rata: 'kanan', sel: (s) => s.tahun_masuk },
@@ -81,8 +87,8 @@ export function SiswaDaftarPage() {
         aksi={
           bolehUbah && (
             <>
-              <CButton size="sm" color="primary" onClick={() => setFormTampil(true)}>+ Tambah</CButton>
-              <CButton size="sm" color="secondary" variant="outline" disabled>Import Excel</CButton>
+              <CButton size="sm" color="primary" onClick={() => void navigate('/admin/siswa/baru')}>+ Tambah</CButton>
+              {bolehImport && <CButton size="sm" color="secondary" variant="outline" onClick={() => setImportTampil(true)}>Import</CButton>}
             </>
           )
         }
@@ -111,7 +117,7 @@ export function SiswaDaftarPage() {
           </>
         )}
       </PanelCard>
-      <SiswaFormModal tampil={formTampil} onTutup={() => setFormTampil(false)} />
+      <ImportWizard tampil={importTampil} onTutup={() => setImportTampil(false)} jenis={IMPORT_SISWA} onSelesai={() => void qc.invalidateQueries({ queryKey: kunci })} />
     </>
   );
 }
