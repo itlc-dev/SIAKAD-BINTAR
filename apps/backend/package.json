@@ -18,12 +18,16 @@
     "test": "pnpm run prepare:deps && node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1163.0",
+    "@aws-sdk/lib-storage": "3.1163.0",
     "@nestjs/common": "^12.3.2",
     "@nestjs/core": "^12.3.2",
     "@nestjs/platform-express": "^12.3.2",
+    "@nestjs/swagger": "12.1.0",
     "@prisma/client": "6.19.3",
     "@siakad/shared-types": "workspace:*",
     "bcryptjs": "^3.0.3",
+    "busboy": "^1.6.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "jsonwebtoken": "^9.0.3",
@@ -32,6 +36,7 @@
   },
   "devDependencies": {
     "@nestjs/testing": "^12.3.2",
+    "@types/busboy": "^1.5.5",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/jsonwebtoken": "^9.0.10",
