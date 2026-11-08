@@ -1,109 +1,211 @@
 # SIAKAD-BINTAR
 
-> **Status dokumen: AKTIF** · halaman depan proyek · diperbarui 2026-11-08 · posisi proyek: [`STATUS.md`](docs/03_rencana/STATUS.md)
+**Sistem Informasi Akademik Terpadu Yayasan Pendidikan Bina Taruna**
 
-Sistem informasi akademik Yayasan Pendidikan Bina Taruna untuk lima jenjang: **SD, SMP, MTs, SMA, SMK**.
-*School information system for the five school levels of Yayasan Pendidikan Bina Taruna.*
+SIAKAD-BINTAR adalah sistem informasi akademik berbasis web yang melayani lima jenjang pendidikan di bawah satu yayasan: SD, SMP, MTs, SMA, dan SMK. Sistem ini menyatukan administrasi akademik, keuangan, dan layanan informasi bagi pengelola sekolah, guru, siswa, orang tua, dan pengurus yayasan dalam satu platform, tanpa menghilangkan kemandirian pengelolaan setiap jenjang.
 
-> **Posisi proyek sekarang:** [`docs/03_rencana/STATUS.md`](docs/03_rencana/STATUS.md) · **Aturan kerja:** [`docs/03_rencana/00_ATURAN.md`](docs/03_rencana/00_ATURAN.md) · **Indeks dokumentasi:** [`docs/00_INDEX.md`](docs/00_INDEX.md)
+> Status: dalam pengembangan aktif (versi 3.0). Fondasi sistem dan modul data master telah selesai; modul akun dan autentikasi sedang dikerjakan.
 
 ---
 
-## Tentang
+## Daftar Isi
 
-Setiap jenjang menyimpan data operasionalnya di schema PostgreSQL sendiri. Akun, penyimpanan berkas, kurikulum, PPDB, dan data lintas jenjang berada di `schema_yayasan`, sehingga satu akun bisa memegang peran di lebih dari satu jenjang dan setiap jenjang memakai pool koneksi sendiri.
+1. [Latar Belakang](#latar-belakang)
+2. [Tujuan](#tujuan)
+3. [Cakupan Fungsional](#cakupan-fungsional)
+4. [Prinsip Rancangan](#prinsip-rancangan)
+5. [Gambaran Arsitektur](#gambaran-arsitektur)
+6. [Teknologi](#teknologi)
+7. [Struktur Repositori](#struktur-repositori)
+8. [Menjalankan Secara Lokal](#menjalankan-secara-lokal)
+9. [Jaminan Kualitas](#jaminan-kualitas)
+10. [Peta Jalan](#peta-jalan)
+11. [Konteks Akademik](#konteks-akademik)
+12. [Tim Pengembang](#tim-pengembang)
+13. [Lisensi](#lisensi)
 
-Cakupan: PPDB, data siswa dan pegawai, kelas dan rombongan belajar, kurikulum, penilaian dan rapor multi-kurikulum, keuangan dan kasir, kartu ujian, absensi, surat digital, arsip, perpustakaan, inventaris, dan pengaduan. Portal terpisah melayani admin dan guru, kasir, siswa, orang tua (`parents.ypbinatarunajaya.sch.id`, dibangun di Tahap 2), dan yayasan.
+---
 
-Proyek ini juga tugas besar mata kuliah Manajemen Sistem Basis Data (MSBD); bukti topik MSBD dipetakan di [`docs/02_arsitektur/spesifikasi-msbd/`](docs/02_arsitektur/spesifikasi-msbd/00-README.md).
+## Latar Belakang
+
+Yayasan Pendidikan Bina Taruna menaungi lima satuan pendidikan dengan karakteristik berbeda. Setiap jenjang memiliki kurikulum, format rapor, aturan pembayaran, dan kebutuhan administrasi sendiri, sementara yayasan memerlukan pandangan menyeluruh atas seluruh satuan pendidikannya.
+
+Dalam praktik sebelumnya, data akademik dan keuangan tersebar di berbagai berkas lembar kerja yang dikelola terpisah oleh tiap jenjang. Kondisi ini menimbulkan beberapa masalah:
+
+- data siswa yang sama dicatat berulang ketika siswa berpindah jenjang;
+- perhitungan nilai rapor bergantung pada rumus lembar kerja yang mudah berubah tanpa jejak;
+- pencatatan pembayaran rentan terhadap pencatatan ganda dan selisih saldo;
+- yayasan tidak memiliki sumber data tunggal untuk pelaporan dan pengambilan keputusan.
+
+SIAKAD-BINTAR dirancang untuk menjawab masalah tersebut dengan satu sistem yang konsisten, dapat diaudit, dan tetap menghormati batas pengelolaan setiap jenjang.
+
+## Tujuan
+
+1. Menyediakan **satu sumber data** akademik dan keuangan bagi kelima jenjang dan yayasan.
+2. Menjamin **ketepatan perhitungan** nilai rapor untuk lebih dari satu kurikulum yang berlaku bersamaan.
+3. Menjamin **integritas transaksi keuangan**, termasuk ketika beberapa kasir melayani pembayaran secara bersamaan.
+4. Memberikan **akses informasi yang sesuai peran** kepada guru, siswa, orang tua, dan pengurus yayasan.
+5. Menghasilkan **dokumen resmi yang dapat diverifikasi**, seperti rapor dan surat keterangan.
+
+## Cakupan Fungsional
+
+| Bidang | Fungsi utama |
+|--------|--------------|
+| Penerimaan siswa baru (PPDB) | Pendaftaran daring, unggah berkas persyaratan, verifikasi, seleksi, dan penetapan siswa |
+| Data master | Siswa, orang tua atau wali, guru, staf, kelas, rombongan belajar, ruangan, serta impor data massal dari berkas CSV dengan validasi per baris |
+| Kurikulum | Mata pelajaran, pengampu, tujuan pembelajaran, bobot penilaian, dan dukungan Kurikulum Merdeka serta Kurikulum 2013 |
+| Penilaian dan rapor | Nilai formatif dan sumatif, rapor intrakurikuler dan kokurikuler, projek profil pelajar, leger, kenaikan kelas, dan rapor PDF |
+| Keuangan | Tagihan berkala, pembayaran di kasir, dispensasi, laporan keuangan per jenjang dan konsolidasi yayasan |
+| Ujian | Kartu ujian yang terhubung dengan status pembayaran, jadwal ujian, penempatan ruang, dan nomor peserta |
+| Kegiatan sekolah | Jadwal pelajaran, absensi, surat digital, arsip, perpustakaan, inventaris, dan pengaduan |
+| Akun dan akses | Satu akun untuk setiap orang lintas jenjang, aktivasi akun pada login pertama, pengaturan ulang sandi oleh admin dengan alasan dan riwayat |
+
+Sistem menyediakan portal terpisah untuk setiap kelompok pengguna:
+
+| Portal | Pengguna |
+|--------|----------|
+| Admin dan guru | Admin jenjang, kepala sekolah, guru mata pelajaran, wali kelas, guru BK, staf tata usaha |
+| Kasir | Petugas kasir dan bendahara |
+| Siswa | Siswa seluruh jenjang |
+| Orang tua | Orang tua atau wali, melalui alamat portal tersendiri |
+| Yayasan | Pengurus dan admin yayasan, dengan dasbor lintas jenjang |
+
+## Prinsip Rancangan
+
+**Isolasi data antarjenjang.** Data operasional setiap jenjang disimpan terpisah. Pengguna hanya dapat mengakses jenjang yang menjadi haknya, dan pembatasan ini ditegakkan pada lapisan aplikasi maupun basis data, bukan hanya pada tampilan.
+
+**Satu identitas, banyak peran.** Setiap orang memiliki satu akun meskipun berperan di lebih dari satu jenjang, misalnya guru yang mengajar di dua satuan pendidikan atau siswa yang melanjutkan dari SMP ke SMA. Riwayatnya tidak terputus.
+
+**Aturan bisnis di tempat yang paling dekat dengan data.** Perhitungan yang menyangkut uang, status kartu ujian, dan penguncian nilai rapor dijalankan di dalam basis data dalam satu transaksi. Dengan cara ini, hasilnya tetap benar walaupun permintaan datang bersamaan dari banyak pengguna.
+
+**Jejak audit yang lengkap.** Perubahan data penting tercatat beserta pelaku dan waktunya, sehingga setiap angka dapat ditelusuri asal-usulnya.
+
+**Dokumen yang dapat diverifikasi.** Rapor dan surat resmi diterbitkan sebagai PDF yang memuat kode QR. Pihak ketiga dapat memastikan keaslian dokumen tanpa harus masuk ke sistem.
+
+**Perlindungan data pribadi.** Data sensitif disimpan dalam bentuk terenkripsi, akses diberikan berdasarkan peran, dan akun baru tidak dapat dipakai sebelum pemiliknya mengganti sandi awal.
+
+## Gambaran Arsitektur
+
+Sistem disusun sebagai aplikasi web tiga lapis dengan layanan pendukung terpisah untuk pekerjaan berat:
+
+```text
+          Peramban (portal admin, kasir, siswa, orang tua, yayasan)
+                                   |
+                         Aplikasi web (SPA)
+                                   |
+                               API REST
+                    /              |               \
+          Basis data         Antrean tugas        Penyimpanan berkas
+          relasional               |              (object storage)
+                            Layanan PDF terpisah
+```
+
+- **Aplikasi web** melayani seluruh portal dari satu basis kode; tampilan dan menu menyesuaikan jenjang dan peran pengguna.
+- **API** menangani autentikasi, otorisasi berbasis peran, validasi, dan dokumentasi antarmuka yang dihasilkan otomatis.
+- **Pekerjaan berat**, seperti pembuatan PDF rapor, dijalankan oleh layanan terpisah melalui antrean, sehingga tidak membebani pelayanan pengguna.
+- **Penerapan** direncanakan pada dua server virtual dengan kontainer, cadangan terjadwal, dan pemulihan ke titik waktu tertentu.
+
+Rincian rancangan basis data dan logika internal tidak dipublikasikan di halaman ini.
 
 ## Teknologi
 
-| Bagian | Pilihan |
-|--------|---------|
-| API | NestJS 12, Node.js 20, TypeScript strict |
-| Frontend | React + Vite + CoreUI React v5 (SCSS), MSW untuk mock |
-| Database | PostgreSQL 16: `schema_yayasan` + satu schema per jenjang, role terpisah (`siakad_owner`, `siakad_app`), fungsi dan trigger SQL |
-| ORM | Prisma 6, dua schema dan dua client |
-| Job | BullMQ di Redis 7, pola outbox |
-| PDF | Puppeteer di worker terpisah tanpa akses database |
-| Berkas | Cloudflare R2 (stream) |
-| Monorepo | pnpm 10 workspaces |
-| CI | GitHub Actions: `verify` (install, bootstrap, typecheck, lint, test, build) dan `tracker` |
+| Lapisan | Teknologi |
+|---------|-----------|
+| Antarmuka | React, Vite, TypeScript, CoreUI |
+| API | NestJS, Node.js 20, TypeScript (mode ketat) |
+| Basis data | PostgreSQL 16 |
+| Akses data | Prisma |
+| Antrean tugas | BullMQ dan Redis 7 |
+| Dokumen | Puppeteer untuk PDF |
+| Penyimpanan berkas | Cloudflare R2 |
+| Pengelolaan kode | Monorepo pnpm |
+| Integrasi berkelanjutan | GitHub Actions |
+| Kontainer | Docker dan Docker Compose |
 
-## Struktur repositori
+## Struktur Repositori
 
 ```text
 apps/
-  backend/        API NestJS (modul per domain di src/modules/)
-  frontend/       Aplikasi React untuk semua portal
-  pdf-worker/     Konsumen BullMQ yang merender PDF
+  backend/        API
+  frontend/       Aplikasi web untuk seluruh portal
+  pdf-worker/     Layanan pembuat dokumen PDF
 packages/
-  shared-types/   Kontrak bersama: enum, envelope API, payload
-database/
-  bootstrap/      Pembuatan 5 role database
-  prisma/         Model dan migrasi: yayasan, jenjang
-  sql/            Fungsi, trigger, constraint, grants per schema
-  seeds/          Seed referensi dan generator data sintetis (dummy)
-  tests/          Uji keamanan database
-deploy/           Dockerfile dan berkas deployment
-design/           Token warna, Figma, logo
-docs/             Dokumentasi bernomor (mulai dari docs/00_INDEX.md)
-scripts/          Tracker, progres, bundel dokumen
+  shared-types/   Kontrak data bersama antara API dan aplikasi web
+database/         Skema, migrasi, data contoh, dan pengujian basis data
+deploy/           Berkas kontainer dan penerapan
+design/           Token warna, desain antarmuka, dan aset visual
+docs/             Dokumentasi pengembang
+scripts/          Utilitas pengembangan
 ```
 
-## Memulai
+## Menjalankan Secara Lokal
 
-Butuh Git, Node.js ≥ 20.19, pnpm 10.23.0, dan Docker Compose v2. Langkah lengkap: [`docs/01_panduan/SETUP_LOKAL.md`](docs/01_panduan/SETUP_LOKAL.md).
+Prasyarat: Git, Node.js 20.19 atau lebih baru, pnpm 10, dan Docker dengan Compose v2.
 
 ```bash
-git clone https://github.com/DemonAITYX/ypbinataruna.git && cd ypbinataruna
-cp .env.example .env                                  # isi tiga secret JWT/HMAC
+git clone https://github.com/DemonAITYX/ypbinataruna.git
+cd ypbinataruna
+cp .env.example .env            # lalu isi nilai rahasia yang diminta
 docker compose up -d
 docker compose --profile bootstrap run --rm db-bootstrap
-pnpm install --frozen-lockfile && pnpm bootstrap
-pnpm db:deploy && pnpm db:seed:sintetis --skala 1
-pnpm --filter @siakad/backend start:dev                # http://localhost:3000/api/v1
-pnpm --filter @siakad/frontend dev                     # http://localhost:5173
+pnpm install --frozen-lockfile
+pnpm bootstrap
+pnpm db:deploy
+pnpm db:seed:sintetis --skala 1
 ```
 
-## Perintah
+Menjalankan aplikasi:
 
-| Perintah | Fungsi |
-|----------|--------|
-| `pnpm bootstrap` | Build `shared-types` dan generate Prisma client (wajib setelah clone dan setelah schema berubah) |
-| `pnpm -r typecheck`, `pnpm lint`, `pnpm test`, `pnpm -r build` | Gerbang kualitas, sama dengan CI |
-| `pnpm db:deploy` | Migrasi Prisma + semua berkas SQL ke 6 schema (idempoten) |
-| `pnpm db:seed`, `pnpm db:seed:sintetis --skala N` | Seed referensi; data sintetis 5 jenjang |
-| `node database/tests/run-keamanan.mjs` | Uji keamanan database di database sementara |
-| `pnpm tracker:check` | Pemeriksaan PR yang sama dengan CI `tracker` |
-| `pnpm tracker:progress` | Progres dari `ROADMAP.md` |
-| `pnpm docs:cek-tautan` | Memeriksa semua tautan Markdown relatif |
-| `pnpm docs:bundle-frontend` | Bundel spesifikasi frontend untuk tool AI (ke `.bundle/`, tidak di-commit) |
+```bash
+pnpm --filter @siakad/backend start:dev     # API pada http://localhost:3000/api/v1
+pnpm --filter @siakad/frontend dev          # aplikasi web pada http://localhost:5173
+```
 
-## Berkontribusi
+Basis data pengembangan hanya berisi **data sintetis**. Repositori ini tidak memuat data siswa atau pegawai yang sebenarnya. Panduan lengkap, termasuk pemecahan masalah, tersedia di [`docs/01_panduan/SETUP_LOKAL.md`](docs/01_panduan/SETUP_LOKAL.md).
 
-Wajib membaca [`docs/03_rencana/00_ATURAN.md`](docs/03_rencana/00_ATURAN.md). Ringkasnya:
+## Jaminan Kualitas
 
-- Ambil tugas dari [`STATUS.md`](docs/03_rencana/STATUS.md). Satu tugas = satu branch dari `main` = satu PR.
-- Commit Conventional Commits berbahasa Indonesia dengan identitas pemilik tugas, tanpa trailer AI.
-- Body PR wajib `Tugas: <ID>` dan `Closes #<issue>`. PR tugas tidak mengubah tracker.
-- Setelah branch di-push: tanpa rebase dan tanpa force-push.
-- Yosua mereview semua PR; **hanya Nabil yang merge** (merge commit).
-- Hanya data dummy. Jangan commit `.env`.
+Setiap perubahan harus lolos gerbang otomatis sebelum digabungkan:
 
-AI agent mulai dari [`AGENTS.md`](AGENTS.md).
+| Pemeriksaan | Perintah |
+|-------------|----------|
+| Pemeriksaan tipe | `pnpm -r typecheck` |
+| Analisis statis | `pnpm lint` |
+| Pengujian unit dan end-to-end | `pnpm test` |
+| Kompilasi | `pnpm -r build` |
+| Penerapan basis data berulang pada basis data kosong | `pnpm db:deploy` |
+| Pengujian keamanan basis data | `node database/tests/run-keamanan.mjs` |
 
-## Tim
+Seluruh perubahan masuk melalui pull request yang ditinjau anggota tim lain. Riwayat setiap kontribusi dipertahankan dengan merge commit.
 
-| Nama | Akun | Peran |
-|------|------|-------|
-| Yosua Valentino | `yopalll` | Lead backend, database yayasan, keamanan |
-| Nabil | `DemonAITYX` | Project manager, QA, merge dan tracker |
-| Vasha | `vshndrr` | Database jenjang, laporan, recovery, optimasi |
-| Bayu | `byuubub` | Backend pendukung, impor, seed, laporan |
-| Barik | `albariqitarigan` | Frontend dan UI/UX |
+## Peta Jalan
+
+| Tahap | Cakupan | Status |
+|-------|---------|--------|
+| Fondasi | Struktur basis data, autentikasi, otorisasi per jenjang, kerangka antarmuka | Selesai |
+| Data master | Siswa, orang tua, guru, staf, kelas, rombongan belajar, ruangan, impor data, penyimpanan berkas, PPDB | Selesai di sisi API; antarmuka dalam penyempurnaan |
+| Akun dan autentikasi | Aktivasi akun, pengaturan ulang sandi dengan riwayat, portal orang tua | Sedang dikerjakan |
+| Operasional | Kurikulum, absensi, perpustakaan, inventaris, arsip | Direncanakan |
+| Keuangan dan ujian | Tagihan, kasir, kartu ujian, jadwal | Direncanakan |
+| Nilai, rapor, dan surat | Penilaian, rapor multikurikulum, leger, surat digital, PDF terverifikasi | Direncanakan |
+| Uji dan penerapan | Uji penerimaan pengguna, penerapan produksi, uji beban, migrasi data | Direncanakan |
+
+## Konteks Akademik
+
+SIAKAD-BINTAR juga dikembangkan sebagai proyek berbasis masalah (*problem-based learning*) pada mata kuliah **Manajemen Sistem Basis Data**. Proyek ini menjadi wadah penerapan topik perancangan dan pengelolaan basis data pada kasus nyata, antara lain siklus hidup basis data, pemodelan data, kueri lanjutan, pengendalian konkurensi, keamanan dan kontrol akses, pemulihan, basis data terdistribusi, serta optimasi kueri. Laporan akademiknya disusun di [`docs/05_laporan/`](docs/05_laporan/README.md).
+
+## Tim Pengembang
+
+| Nama | Peran |
+|------|-------|
+| Yosua Valentino | Ketua tim, pengembang backend utama, basis data inti, keamanan |
+| Nabil | Manajer proyek dan penjaminan mutu |
+| Vasha | Basis data per jenjang, pelaporan, pemulihan, dan optimasi |
+| Bayu | Pengembang backend, impor dan data contoh, dokumentasi laporan |
+| Barik | Antarmuka pengguna dan desain |
+
+Dokumentasi untuk pengembang dimulai dari [`docs/00_INDEX.md`](docs/00_INDEX.md).
 
 ## Lisensi
 
-Repositori privat. Lisensi belum ditetapkan. Nama dan logo Yayasan Pendidikan Bina Taruna tidak termasuk dalam lisensi apa pun.
+Repositori ini bersifat privat dan lisensinya belum ditetapkan. Nama dan logo Yayasan Pendidikan Bina Taruna merupakan milik yayasan dan tidak termasuk dalam lisensi perangkat lunak apa pun.

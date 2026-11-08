@@ -121,7 +121,9 @@ Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_ap
 
 ## Data SEMENTARA (menunggu sekolah atau regulasi)
 
-| Hal | Berkas | Pemilik |
+Nilai di bawah masih tebakan dan ditandai `SEMENTARA:` di berkasnya. Kolom **Penanggung jawab nilai final** menunjuk orang yang memastikan nilai resminya: Nabil menagihnya ke sekolah (F0-08), Vasha memutuskan dari regulasi (KEP-20). Berkas seed tetap milik Bayu; penggantian nilainya lewat PR Bayu.
+
+| Hal | Berkas | Penanggung jawab nilai final |
 |-----|--------|---------|
 | Nama unit jenjang | `sql/yayasan/10_referensi_dasar.sql` | Nabil |
 | Nama dan subdimensi 8 dimensi profil (belum dicocokkan regulasi; "membaca" di KOMUNIKASI?) | `referensi/yayasan/20_dimensi_profil.sql` | Vasha |
