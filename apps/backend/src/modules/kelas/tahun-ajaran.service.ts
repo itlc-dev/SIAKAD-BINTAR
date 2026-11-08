@@ -1,0 +1,136 @@
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type { Semester, TahunAjaran } from '@siakad/shared-types';
+import { ok, paged } from '../../common/api-result';
+import type { Prisma } from '../../generated/jenjang';
+import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
+import type { CreateSemesterDto, CreateTahunAjaranDto, ListSemesterQueryDto, ListTahunAjaranQueryDto } from './kelas.dto';
+import { bentrokUnik, keTanggal, parseTanggal } from './tanggal';
+
+type BarisTa = Prisma.TahunAjaranGetPayload<object>;
+type BarisSem = Prisma.SemesterGetPayload<object>;
+
+const keTahunAjaran = (t: BarisTa): TahunAjaran => ({
+  id: t.id,
+  kode: t.kode,
+  nama: t.nama,
+  tgl_mulai: keTanggal(t.tgl_mulai),
+  tgl_selesai: keTanggal(t.tgl_selesai),
+  is_active: t.is_active,
+  created_at: t.created_at.toISOString(),
+});
+
+const keSemester = (s: BarisSem): Semester => ({
+  id: s.id,
+  id_tahun_ajaran: s.id_tahun_ajaran,
+  semester_ke: s.semester_ke as 1 | 2,
+  nama: s.nama,
+  tgl_mulai: keTanggal(s.tgl_mulai),
+  tgl_selesai: keTanggal(s.tgl_selesai),
+  is_active: s.is_active,
+  created_at: s.created_at.toISOString(),
+});
+
+/** Tanggal harus ada di kalender dan selesai tidak mendahului mulai (CHECK ck_*_tanggal juga menjaganya di database). */
+function periode(mulai: string, selesai: string, nama: string): { mulai: Date; selesai: Date } {
+  const m = parseTanggal(mulai);
+  const s = parseTanggal(selesai);
+  if (!m || !s) throw new UnprocessableEntityException(`Tanggal ${nama} tidak ada di kalender`);
+  if (s < m) throw new UnprocessableEntityException(`Tanggal selesai ${nama} tidak boleh sebelum tanggal mulai`);
+  return { mulai: m, selesai: s };
+}
+
+@Injectable()
+export class TahunAjaranService {
+  constructor(private readonly tenant: TenantPrisma) {}
+
+  /** Satu aktif per jenjang tidak dijaga indeks unik di database, jadi pengaktifan diserialkan lewat advisory lock per schema. */
+  private async kunciAktivasi(tx: Prisma.TransactionClient) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('aktivasi-akademik:' || current_schema(), 0))`;
+  }
+
+  // ─── Tahun ajaran ───────────────────────────────────────────────────────────
+
+  async listTahunAjaran(q: ListTahunAjaranQueryDto) {
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 20;
+    const db = this.tenant.db;
+    const [rows, total] = await Promise.all([
+      db.tahunAjaran.findMany({ orderBy: [{ tgl_mulai: 'desc' }], skip: (page - 1) * limit, take: limit }),
+      db.tahunAjaran.count(),
+    ]);
+    return paged(rows.map(keTahunAjaran), page, limit, total);
+  }
+
+  async buatTahunAjaran(dto: CreateTahunAjaranDto, aktor: Aktor) {
+    const { mulai, selesai } = periode(dto.tgl_mulai, dto.tgl_selesai, 'tahun ajaran');
+    try {
+      const row = await this.tenant.transaksi(aktor, (tx) =>
+        tx.tahunAjaran.create({ data: { kode: dto.kode, nama: dto.nama, tgl_mulai: mulai, tgl_selesai: selesai } }));
+      return ok(keTahunAjaran(row), 'Tahun ajaran dibuat');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException('Kode tahun ajaran sudah dipakai');
+      throw e;
+    }
+  }
+
+  /** Menjadikan satu tahun ajaran aktif. Yang lain nonaktif, begitu juga semester aktif milik tahun ajaran lain. */
+  async aktifkanTahunAjaran(id: string, aktor: Aktor) {
+    const row = await this.tenant.transaksi(aktor, async (tx) => {
+      await this.kunciAktivasi(tx);
+      if (!(await tx.tahunAjaran.findUnique({ where: { id }, select: { id: true } }))) {
+        throw new NotFoundException('Tahun ajaran tidak ditemukan');
+      }
+      await tx.tahunAjaran.updateMany({ where: { is_active: true, id: { not: id } }, data: { is_active: false } });
+      await tx.semester.updateMany({ where: { is_active: true, id_tahun_ajaran: { not: id } }, data: { is_active: false } });
+      return tx.tahunAjaran.update({ where: { id }, data: { is_active: true } });
+    });
+    return ok(keTahunAjaran(row), 'Tahun ajaran diaktifkan');
+  }
+
+  // ─── Semester ───────────────────────────────────────────────────────────────
+
+  async listSemester(q: ListSemesterQueryDto) {
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 20;
+    const where: Prisma.SemesterWhereInput = q.id_tahun_ajaran ? { id_tahun_ajaran: q.id_tahun_ajaran } : {};
+    const db = this.tenant.db;
+    const [rows, total] = await Promise.all([
+      db.semester.findMany({ where, orderBy: [{ tgl_mulai: 'desc' }, { semester_ke: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      db.semester.count({ where }),
+    ]);
+    return paged(rows.map(keSemester), page, limit, total);
+  }
+
+  async buatSemester(dto: CreateSemesterDto, aktor: Aktor) {
+    const { mulai, selesai } = periode(dto.tgl_mulai, dto.tgl_selesai, 'semester');
+    try {
+      const row = await this.tenant.transaksi(aktor, async (tx) => {
+        const ta = await tx.tahunAjaran.findUnique({ where: { id: dto.id_tahun_ajaran } });
+        if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan');
+        if (mulai < ta.tgl_mulai || selesai > ta.tgl_selesai) {
+          throw new UnprocessableEntityException('Periode semester harus berada di dalam periode tahun ajaran');
+        }
+        return tx.semester.create({
+          data: { id_tahun_ajaran: dto.id_tahun_ajaran, semester_ke: dto.semester_ke, nama: dto.nama, tgl_mulai: mulai, tgl_selesai: selesai },
+        });
+      });
+      return ok(keSemester(row), 'Semester dibuat');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException('Semester ini sudah ada pada tahun ajaran tersebut');
+      throw e;
+    }
+  }
+
+  /** Semester hanya bisa diaktifkan bila tahun ajarannya sudah aktif; semester aktif lain dinonaktifkan. */
+  async aktifkanSemester(id: string, aktor: Aktor) {
+    const row = await this.tenant.transaksi(aktor, async (tx) => {
+      await this.kunciAktivasi(tx);
+      const sem = await tx.semester.findUnique({ where: { id }, include: { tahun_ajaran: { select: { is_active: true } } } });
+      if (!sem) throw new NotFoundException('Semester tidak ditemukan');
+      if (!sem.tahun_ajaran.is_active) throw new ConflictException('Aktifkan tahun ajaran semester ini terlebih dahulu');
+      await tx.semester.updateMany({ where: { is_active: true, id: { not: id } }, data: { is_active: false } });
+      return tx.semester.update({ where: { id }, data: { is_active: true } });
+    });
+    return ok(keSemester(row), 'Semester diaktifkan');
+  }
+}

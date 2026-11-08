@@ -1,0 +1,96 @@
+// Modul kelas (Yosua). Tahun ajaran, semester, kelas, rombel, dan penempatan siswa (F2-06).
+// Tabel per jenjang: tahun_ajaran, semester, kelas, rombel, penempatan_siswa (`erd.md` §3, D10).
+import type { Jenjang } from './tenant';
+
+/** Tingkat yang sah per jenjang. Disimpan sebagai teks angka (`kelas.tingkat`). */
+export const TINGKAT_JENJANG: Record<Jenjang, readonly string[]> = {
+  SD: ['1', '2', '3', '4', '5', '6'],
+  SMP: ['7', '8', '9'],
+  MTS: ['7', '8', '9'],
+  SMA: ['10', '11', '12'],
+  SMK: ['10', '11', '12'],
+};
+
+export const PROGRAM_KEAHLIAN_LIST = ['TR', 'BM'] as const;
+export type ProgramKeahlian = (typeof PROGRAM_KEAHLIAN_LIST)[number];
+
+export const FASE_LIST = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+export type Fase = (typeof FASE_LIST)[number];
+
+/** Fase Kurikulum Merdeka menurut tingkat (A: 1-2, B: 3-4, C: 5-6, D: 7-9, E: 10, F: 11-12). */
+export function faseUntukTingkat(tingkat: string): Fase | null {
+  const t = Number(tingkat);
+  if (!Number.isInteger(t)) return null;
+  if (t <= 2) return 'A';
+  if (t <= 4) return 'B';
+  if (t <= 6) return 'C';
+  if (t <= 9) return 'D';
+  if (t === 10) return 'E';
+  return t <= 12 ? 'F' : null;
+}
+
+export interface TahunAjaran {
+  id: string;
+  kode: string;
+  nama: string;
+  tgl_mulai: string;
+  tgl_selesai: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Semester {
+  id: string;
+  id_tahun_ajaran: string;
+  semester_ke: 1 | 2;
+  nama: string;
+  tgl_mulai: string;
+  tgl_selesai: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Kelas {
+  id: string;
+  id_ruangan: string | null;
+  nama_kelas: string;
+  tingkat: string;
+  fase: string | null;
+  /** Hanya SMK (TR atau BM). NULL di jenjang lain. */
+  program_keahlian: string | null;
+  kapasitas: number | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Rombel {
+  id: string;
+  id_kelas: string;
+  id_semester: string;
+  id_wali_kelas: string | null;
+  id_ruangan: string | null;
+  /** Diisi trigger dari `kurikulum_berlaku` saat rombel dibuat (D10). */
+  id_kurikulum: string | null;
+  nama_rombel: string;
+  jumlah_siswa: number;
+  is_active: boolean;
+  nama_kelas: string;
+  tingkat: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PenempatanInput {
+  id_siswa: string;
+  nomor_urut?: number;
+}
+
+/** Hasil `PUT /rombel/:id/siswa`. */
+export interface HasilPenempatan {
+  id_rombel: string;
+  jumlah_siswa: number;
+  ditambah: number;
+  diubah: number;
+  dikeluarkan: number;
+}
