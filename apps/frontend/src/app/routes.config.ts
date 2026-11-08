@@ -1,4 +1,4 @@
-import { cilPeople } from '@coreui/icons';
+import { cilBuilding, cilCalendar, cilEducation, cilPeople, cilSchool, cilUser } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 
 /**
@@ -27,5 +27,50 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK'],
     menu: { grup: 'Data Master', label: 'Siswa', ikon: cilPeople },
+  },
+  {
+    kode: 'ADM-08',
+    path: '/admin/guru',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'STAF_TU'],
+    menu: { grup: 'Data Master', label: 'Guru & Staf', ikon: cilEducation },
+  },
+  // Tab Staf pada halaman yang sama (ADM-08): tanpa menu sendiri.
+  { kode: 'ADM-08S', path: '/admin/staf', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'] },
+  {
+    kode: 'ADM-09',
+    path: '/admin/orang-tua',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'STAF_TU'],
+    menu: { grup: 'Data Master', label: 'Orang Tua/Wali', ikon: cilUser },
+  },
+  {
+    kode: 'ADM-10',
+    path: '/admin/tahun-ajaran',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Akademik', label: 'Tahun Ajaran', ikon: cilCalendar },
+  },
+  {
+    kode: 'ADM-11',
+    path: '/admin/kelas',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Akademik', label: 'Kelas', ikon: cilSchool },
+  },
+  {
+    kode: 'ADM-12',
+    path: '/admin/rombel',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'],
+    menu: { grup: 'Akademik', label: 'Rombel', ikon: cilPeople },
+  },
+  { kode: 'ADM-13', path: '/admin/rombel/:id', portal: 'admin', roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'] },
+  {
+    kode: 'ADM-33',
+    path: '/admin/inventaris/master',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG'],
+    menu: { grup: 'Sarana', label: 'Ruangan & Kategori', ikon: cilBuilding },
   },
 ];

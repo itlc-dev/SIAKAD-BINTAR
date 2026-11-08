@@ -1,6 +1,8 @@
 import type { ApiResponse } from '@siakad/shared-types';
 import { http, HttpResponse } from 'msw';
+import { akademikHandlers, anggotaRombelDari } from './akademik';
 import { authHandlers, galat, ok, penggunaDari } from './auth';
+import { masterHandlers } from './master';
 import { SISWA_DUMMY, type SiswaBaris } from './siswa';
 
 const API = import.meta.env.VITE_API_BASE_URL;
@@ -10,6 +12,8 @@ let siswa: SiswaBaris[] = [...SISWA_DUMMY];
 
 export const handlers = [
   ...authHandlers,
+  ...masterHandlers,
+  ...akademikHandlers,
 
   // GET /siswa?page=&limit=&search= (ADM-05). SEMENTARA: bentuk respons menunggu F2-03.
   http.get(`${API}/siswa`, ({ request }) => {
@@ -17,6 +21,9 @@ export const handlers = [
     const url = new URL(request.url);
     const page = Number(url.searchParams.get('page') ?? 1);
     const limit = Number(url.searchParams.get('limit') ?? 20);
+    // ADM-13: anggota satu rombel (SEMENTARA, belum ada di backend).
+    const idRombel = url.searchParams.get('id_rombel');
+    if (idRombel) return HttpResponse.json<ApiResponse<unknown>>({ success: true, message: 'OK', data: anggotaRombelDari(idRombel), meta: { page: 1, limit, total: anggotaRombelDari(idRombel).length, total_pages: 1 }, errors: null });
     const q = (url.searchParams.get('search') ?? '').trim().toLowerCase();
     const cocok = q ? siswa.filter((s) => [s.nama_lengkap, s.nis, s.nisn].some((v) => v.toLowerCase().includes(q))) : siswa;
     const body: ApiResponse<unknown> = {
