@@ -1,32 +1,29 @@
 ## Ringkasan
 
-<!-- Apa yang berubah dan kenapa. Sebut ID tugas (mis. F1-02) dan nomor PR yang ditumpuk bila ada. -->
+<!-- Apa yang berubah, kenapa, dan cara mengujinya. Satu PR = satu tugas. Aturan: docs/03_rencana/00_ATURAN.md §6. -->
 
-Tugas: `F?-??` · Pemilik tugas di plan: `Yosua | Vasha | Bayu | Barik | Nabil` · Akun commit sesuai pemilik
+Tugas: T2-??
+Closes #
+
+<!-- Ganti "T2-??" dengan ID dari docs/03_rencana/ROADMAP.md (F0-01 s.d. F6-10, T2-01 s.d. T2-12) atau USL-0xx.
+     "Closes #<nomor issue tugas>" menutup issue saat PR di-merge. Bila tugas tidak punya issue, ganti baris itu dengan
+     "Issue: tidak ada". CI `tracker` menolak PR kode tanpa keduanya. -->
+
+Pemilik tugas: `Yosua | Vasha | Bayu | Barik | Nabil` · commit dan push dari akun pemilik
 
 ## Gerbang
 
-- [ ] `pnpm -r typecheck && pnpm lint && pnpm test && pnpm -r build` hijau
-- [ ] Menyentuh `database/`: `pnpm db:deploy` sukses dua kali berturut-turut di DB kosong
-- [ ] Tanpa trailer `Co-Authored-By` AI, tanpa `.env`, `dist/`, `generated/`, `graphify-out/`
+- [ ] `pnpm install --frozen-lockfile && pnpm bootstrap && pnpm -r typecheck && pnpm lint && pnpm test && pnpm -r build` hijau
+- [ ] Menyentuh `database/`: `pnpm db:deploy` sukses **dua kali berturut-turut** di database kosong
+- [ ] Menyentuh kontrak API: `API_AND_DB_LOGIC.md` dan `packages/shared-types` ikut diubah (usulan sudah DI-ACC), Barik di-mention
+- [ ] Tanpa trailer `Co-Authored-By` AI, tanpa `.env`, `dist/`, `generated/`, `graphify-out/`, `.bundle/`
 
-## Tracker (wajib, di PR ini)
+## Larangan di PR tugas
 
-Aturan: [`docs/rencana/TASK_DISTRIBUTION.md`](../docs/rencana/TASK_DISTRIBUTION.md) bagian "Aturan Penyelesaian Tugas". Berlaku untuk anggota dan model AI mana pun.
+- [ ] Tidak mengubah `docs/03_rencana/STATUS.md`, `ROADMAP.md`, dan `docs/CHANGELOG.md` (Nabil memperbaruinya setelah merge)
+- [ ] Tidak mengubah `docs/03_rencana/00_ATURAN.md` (hanya Yosua)
+- [ ] Hanya berkas di folder pemilik tugas (`00_ATURAN.md` §3), base `main`, tidak ditumpuk di branch orang lain
 
-- [ ] `TASK_DISTRIBUTION.md`: ☐ → ✅ (atau 🟡) dan tabel "Giliran Berikutnya" (pindahkan `▶`)
-- [ ] `URUTAN_KERJA_TIM.md`: status langkah dan "Posisi Estafet Sekarang"
-- [ ] `MASTER_ROADMAP.md`: ⬜ → ✅ `<hash atau PR>`, 🔒 dilepas bila keputusannya ada
-- [ ] `README.md` (rencana): angka progres dan baris posisi
-- [ ] `CHECKPOINT.md`: §1, §3, §6/§7, dan baris baru di §8
-- [ ] `JADWAL_DAN_PUSH.md` §3: baris bagian ditandai ✅
-- [ ] `KEPUTUSAN.md` (hanya bila ada keputusan) dan `docs/usulan.md` (bila menyentuh kontrak/ERD/scope)
-- [ ] `docs/log.md`: satu baris untuk PR ini
+## Review dan merge
 
-## GitHub (setelah PR dibuka / di-merge)
-
-- [ ] `node scripts/sync-tracker.mjs --apply` dijalankan (issue ditutup, Status Project, due date milestone)
-
-## Review
-
-Pasangan review silang: Vasha ↔ Yosua (database), Yosua ↔ Bayu (backend), Barik ↔ Nabil (UI + uji), Bayu ↔ Nabil (laporan). Merge dengan **"Create a merge commit"**, bukan squash.
+Review Yosua untuk semua PR (PR Yosua direview Nabil atau Vasha), ditambah pasangan silang: Vasha ↔ Yosua (database), Yosua ↔ Bayu (backend), Barik ↔ Nabil (UI dan uji), Bayu ↔ Nabil (laporan). **Merge hanya oleh Nabil** dengan "Create a merge commit".

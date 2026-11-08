@@ -1,4 +1,4 @@
-# Image backend dan migrator (docs/DEPLOYMENT.md §3.2). Bangun dari akar repo:
+# Image backend dan migrator (docs/02_arsitektur/DEPLOYMENT.md §3.2). Bangun dari akar repo:
 #   docker build -f deploy/docker/backend.Dockerfile --target backend  -t siakad-backend .
 #   docker build -f deploy/docker/backend.Dockerfile --target migrator -t siakad-migrator .
 # Node 20 sudah melewati masa dukungan (April 2026); versinya cukup diubah di ARG NODE_VERSION bersama CLAUDE.md §1.

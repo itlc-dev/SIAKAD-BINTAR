@@ -19,7 +19,7 @@ import { UserModule } from './modules/user/user.module';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 import { PrismaModule } from './prisma/prisma.module';
 
-// Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
+// Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (docs/02_arsitektur/LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
 @Module({
   imports: [AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, KelasModule, PpdbModule, PrismaModule, QueueModule, SiswaModule, StorageModule, UserModule],
   providers: [

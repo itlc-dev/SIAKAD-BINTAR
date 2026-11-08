@@ -1,4 +1,4 @@
-// PM2 untuk image backend (docs/DEPLOYMENT.md §3.2). Dijalankan oleh `pm2-runtime` di deploy/docker/backend.Dockerfile.
+// PM2 untuk image backend (docs/02_arsitektur/DEPLOYMENT.md §3.2). Dijalankan oleh `pm2-runtime` di deploy/docker/backend.Dockerfile.
 module.exports = {
   apps: [{
     name: 'siakad-api',

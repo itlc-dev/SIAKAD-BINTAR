@@ -1,4 +1,4 @@
--- database/sql/jenjang/70_import.sql (F2-07, Bayu). Rancangan: docs/lawas/overhaul-msbd/11-INTEGRASI-WEB.md §5, erd.md §8.4 D32.
+-- database/sql/jenjang/70_import.sql (F2-07, Bayu). Rancangan: docs/02_arsitektur/spesifikasi-msbd/11-INTEGRASI-WEB.md §5, erd.md §8.4 D32.
 -- Dijalankan `pnpm db:deploy` untuk tiap schema jenjang (nama objek tanpa prefiks; search_path dari ?schema=). IDEMPOTEN.
 -- Alur ETL: unggah CSV -> import_baris (data jsonb) -> sp_validasi_import (set-based, galat per baris) -> sp_terapkan_import (MERGE).
 -- Jenis yang didukung sekarang: SISWA. Jenis lain (GURU, nilai, rapor historis) menambah pasangan fungsi sp_validasi_import_<jenis>

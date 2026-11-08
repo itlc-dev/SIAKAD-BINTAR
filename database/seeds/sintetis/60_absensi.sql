@@ -1,6 +1,6 @@
 -- database/seeds/sintetis/60_absensi.sql (F1-08, Bayu). Dijalankan pada tiap schema jenjang, SETELAH 10, 20, 30. IDEMPOTEN.
 -- Absensi harian: 100 hari sekolah (Senin-Jumat) per semester dari tanggal mulai semester = 200 hari per siswa per tahun
--- (docs/lawas/overhaul-msbd/10 §2: 1.400 × 200 = 280.000 baris pada skala 1). Sebaran status: HADIR 92%, SAKIT 3%,
+-- (docs/02_arsitektur/spesifikasi-msbd/10 §2: 1.400 × 200 = 280.000 baris pada skala 1). Sebaran status: HADIR 92%, SAKIT 3%,
 -- IZIN 3%, ALPHA 2%. Pencatat = wali kelas rombel. Rekap bulanan dihitung dari baris harian.
 -- Tanggal hanya untuk uji beban: hari pada semester yang belum berjalan pun diisi.
 -- DETERMINISTIK: status dan jam diturunkan dari md5 kunci baris (bukan random()).

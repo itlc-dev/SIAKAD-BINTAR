@@ -1,5 +1,7 @@
 # database/seeds: seed referensi dan data sintetis (F1-08)
 
+> **Status dokumen: AKTIF** · cara menjalankan seed (data dummy) · diperbarui 2026-11-08 · posisi proyek: [`STATUS.md`](../../docs/03_rencana/STATUS.md)
+
 Pemilik: Bayu. Review: Vasha. Berkas di sini dijalankan sebagai `siakad_owner` (bukan `siakad_app`, yang tidak boleh menulis uang dan rapor). Runner: `seed.mjs` (F2-01).
 
 ```text
@@ -81,7 +83,7 @@ Seed dari database kosong. Menjalankan versi ini di database yang sudah berisi s
 
 ## Volume pada skala 1 (diukur di PostgreSQL 16, 5 jenjang)
 
-| Data | Baris | Target docs (`overhaul-msbd/10` §2) |
+| Data | Baris | Target docs (`spesifikasi-msbd/10` §2) |
 |------|-------|-------------------------------------|
 | `siswa` | 1.400 | 1.400 |
 | `penilaian_sumatif` | 397.600 | ≈ 392.000 |

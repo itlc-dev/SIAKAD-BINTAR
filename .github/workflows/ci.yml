@@ -1,4 +1,4 @@
-# Gerbang kualitas untuk setiap PR ke main (LOG_PERBAIKAN.md LP-03). Aktifkan sebagai "required status check"
+# Gerbang kualitas untuk setiap PR ke main (docs/02_arsitektur/LOG_PERBAIKAN.md LP-03). Aktifkan sebagai "required status check"
 # di branch protection main (Settings > Branches), dengan nama check: verify.
 name: CI
 

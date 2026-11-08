@@ -1,6 +1,8 @@
 # design/landing-page/
 
-Prototipe desain landing page Bina Taruna (HTML statis, responsif 360 px sampai desktop). Dibuat 2026-11-05. Usulan scope: `docs/usulan.md` USL-013.
+> **Status dokumen: DI LUAR LINGKUP** · landing page dan CMS (USL-013) adalah proyek terpisah setelah v3.0. **Jangan dikerjakan di repo ini** · diperbarui 2026-11-08 · posisi proyek: [`STATUS.md`](../../docs/03_rencana/STATUS.md)
+
+Prototipe desain landing page Bina Taruna (HTML statis, responsif 360 px sampai desktop). Dibuat 2026-11-05. Usulan scope: `docs/03_rencana/usulan.md` USL-013.
 
 **Semua teks, nama, nomor, dan tahun di halaman ini adalah contoh.** Foto dan logo masih penanda (menunggu aset sekolah, `PREREQUISITES_AND_ASSETS.md` §1 dan `PLAN.md` §9.3).
 

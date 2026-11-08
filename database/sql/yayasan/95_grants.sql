@@ -1,4 +1,4 @@
--- database/sql/yayasan/95_grants.sql (F1-03 bagian yayasan, tahap 1, Yosua). Rancangan: overhaul-msbd/08 §2-§3. IDEMPOTEN.
+-- database/sql/yayasan/95_grants.sql (F1-03 bagian yayasan, tahap 1, Yosua). Rancangan: spesifikasi-msbd/08 §2-§3. IDEMPOTEN.
 -- Wajib nomor terakhir: dijalankan setelah semua fungsi dan tabel ada. Dijalankan siakad_owner lewat `pnpm db:deploy`.
 -- Jika role siakad_app belum ada (laptop yang belum menjalankan database/bootstrap/00_bootstrap.sql), berkas dilewati
 -- dengan NOTICE. Uji G1 memakai pemisahan penuh (bootstrap dijalankan).

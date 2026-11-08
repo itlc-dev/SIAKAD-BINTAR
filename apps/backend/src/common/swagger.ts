@@ -83,7 +83,7 @@ export function setupSwagger(app: INestApplication, env?: string): boolean {
         '',
         '- **Autentikasi:** `Authorization: Bearer <access_token>` (dari `POST /auth/login`).',
         '- **Jenjang:** route data jenjang wajib header `X-Jenjang` (SD, SMP, MTS, SMA, SMK) dan user harus punya akses ke jenjang itu. Route yayasan (`/auth`, `/users`, `/health`) tidak memakainya.',
-        '- **Objek SQL:** deskripsi tiap operasi diawali `SQL:` dan menyebut tabel, fungsi, atau trigger yang dipakai (peta layar → endpoint → objek SQL, `docs/API_AND_DB_LOGIC.md` §1).',
+        '- **Objek SQL:** deskripsi tiap operasi diawali `SQL:` dan menyebut tabel, fungsi, atau trigger yang dipakai (peta layar → endpoint → objek SQL, `docs/02_arsitektur/API_AND_DB_LOGIC.md` §1).',
       ].join('\n'),
     )
     .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }, SKEMA_BEARER)

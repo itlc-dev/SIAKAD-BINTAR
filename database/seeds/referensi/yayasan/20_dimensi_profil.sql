@@ -1,6 +1,6 @@
 -- database/seeds/referensi/yayasan/20_dimensi_profil.sql (F1-08, Bayu). Dijalankan pada schema_yayasan. IDEMPOTEN.
 -- 8 dimensi profil lulusan dan 24 subdimensi untuk kokurikuler 2025 (erd.md §8.3, D22).
--- Sumber: docs/lawas/overhaul-msbd/01-TEMUAN-REFERENSI.md §3.3 (Excel sheet KOKUR, LINTAS, 7 KAIH, CARA LAIN).
+-- Sumber: docs/02_arsitektur/spesifikasi-msbd/01-TEMUAN-REFERENSI.md §3.3 (Excel sheet KOKUR, LINTAS, 7 KAIH, CARA LAIN).
 --
 -- SEMENTARA: nama dimensi dan daftar subdimensi berasal dari Excel sekolah, belum dicocokkan dengan regulasi resmi.
 -- Pemilik pencocokan: Vasha (catatan di 01-TEMUAN §3.3). Excel tidak memuat "membaca" di dimensi KOMUNIKASI,

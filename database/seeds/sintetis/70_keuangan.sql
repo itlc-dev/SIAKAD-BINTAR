@@ -1,6 +1,6 @@
 -- database/seeds/sintetis/70_keuangan.sql (F1-08, Bayu). Dijalankan pada tiap schema jenjang, SETELAH 10, 20, 30. IDEMPOTEN.
 -- Jenis tagihan SPP, tagihan SPP 12 bulan per siswa (Juli 2026 - Juni 2027), shift kasir bulanan, dan pembayaran
--- (docs/lawas/overhaul-msbd/10 §2: 16.800 tagihan pada skala 1). Pembayaran hanya ada untuk bulan yang sudah lewat
+-- (docs/02_arsitektur/spesifikasi-msbd/10 §2: 16.800 tagihan pada skala 1). Pembayaran hanya ada untuk bulan yang sudah lewat
 -- (±1.000 per jenjang pada skala 1, bukan ±15.000 seperti perkiraan docs yang mengandaikan setahun penuh).
 -- Status: bulan yang sudah lewat (Juli-Oktober 2026) 85% LUNAS, 8% SEBAGIAN (separuh), 7% BELUM_BAYAR; bulan berikutnya BELUM_BAYAR.
 -- 10% siswa mendapat diskon 50% (contoh keringanan). Saldo konsisten dengan CHECK ck_tagihan_saldo

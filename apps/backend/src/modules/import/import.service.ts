@@ -14,7 +14,7 @@ import { CsvError, CsvStreamParser } from './csv-parser';
 /** SEMENTARA: batas dipilih sendiri (belum ada aturan di dokumen). Impor satu angkatan ±300 baris; 20.000 sudah lebih dari seluruh yayasan. */
 export const MAKS_BYTE = 10 * 1024 * 1024;
 export const MAKS_BARIS = 20_000;
-/** Baris per transaksi saat menulis staging (overhaul-msbd/11 §5: per 1.000 baris). */
+/** Baris per transaksi saat menulis staging (spesifikasi-msbd/11 §5: per 1.000 baris). */
 export const UKURAN_POTONG = 1_000;
 
 const KOLOM: Record<JenisImpor, { semua: readonly string[]; wajib: readonly string[] }> = {

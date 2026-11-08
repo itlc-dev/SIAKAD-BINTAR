@@ -1,4 +1,4 @@
--- database/sql/yayasan/01_aktor.sql (F1-03 bagian yayasan, Yosua). Rancangan: overhaul-msbd/04 §0, 08 §4. IDEMPOTEN.
+-- database/sql/yayasan/01_aktor.sql (F1-03 bagian yayasan, Yosua). Rancangan: spesifikasi-msbd/04 §0, 08 §4. IDEMPOTEN.
 -- Konteks aktor diisi backend dengan set_config(..., true) di awal setiap transaksi (TenantPrisma.transaksi, CLAUDE.md §2.3).
 -- `true` = lokal transaksi: hilang saat COMMIT/ROLLBACK, jadi tidak bocor ke request lain lewat pool koneksi.
 -- app.actor_roles berisi role user YANG BERLAKU di jenjang aktif (role global + role jenjang ini), dipisah koma.

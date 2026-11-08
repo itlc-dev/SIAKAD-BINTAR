@@ -1,5 +1,5 @@
 -- database/tests/50_keamanan.sql (uji keamanan 1-3, syarat G1)
--- Spesifikasi: docs/lawas/overhaul-msbd/08 §9. Dijalankan SEBAGAI siakad_app (bukan owner, bukan superuser):
+-- Spesifikasi: docs/02_arsitektur/spesifikasi-msbd/08 §9. Dijalankan SEBAGAI siakad_app (bukan owner, bukan superuser):
 --   psql -v ON_ERROR_STOP=1 -U siakad_app -d <db> -f database/tests/50_keamanan.sql
 -- Tiap uji harus ditolak dengan SQLSTATE 42501 (insufficient_privilege). Uji gagal bila UPDATE/DELETE diizinkan
 -- (tanpa error) atau gagal karena alasan lain. Semua perubahan dibatalkan (ROLLBACK) lewat pengecualian di akhir blok.

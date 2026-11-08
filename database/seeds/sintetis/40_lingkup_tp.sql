@@ -1,6 +1,6 @@
 -- database/seeds/sintetis/40_lingkup_tp.sql (F1-08, Bayu). Dijalankan pada tiap schema jenjang, SETELAH 10. IDEMPOTEN.
 -- Lingkup materi dan tujuan pembelajaran (TP) terpusat (id_rombel NULL, id_guru_pembuat NULL) per mapel per tingkat:
--- 4 lingkup materi × 2 TP = 8 TP per (mapel, tingkat), sesuai volume docs/lawas/overhaul-msbd/10 §2 (8 TP + SAS + STS).
+-- 4 lingkup materi × 2 TP = 8 TP per (mapel, tingkat), sesuai volume docs/02_arsitektur/spesifikasi-msbd/10 §2 (8 TP + SAS + STS).
 -- Teks generik berbasis nama mapel, bukan kurikulum resmi. Mapel kejuruan SMK hanya untuk kelas dengan program yang sama.
 -- Tiap lingkup materi memuat TP-nya sendiri, jadi sumatif per TP (trigger trg_sumatif_isi_lm, D17) selalu menemukan lingkup materi.
 

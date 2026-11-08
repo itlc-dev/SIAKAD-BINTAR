@@ -2,7 +2,7 @@
 -- Struktur akademik sintetis: tahun ajaran + 2 semester, kurikulum berlaku, ruangan, kelas, rombel (per semester),
 -- mata pelajaran, konfigurasi bobot nilai. Urutan: 10 → 20 → 30 → 40 → 50 → 60 → 70 (lihat database/seeds/README.md).
 -- Prasyarat: db:deploy, seeds/referensi/yayasan/10_kurikulum.sql (rombel.id_kurikulum diisi trigger dari kurikulum_berlaku).
--- Pola nama dan sebaran meniru Excel sekolah TANPA satu pun data asli (docs/lawas/overhaul-msbd/10 §2). DILARANG data siswa asli.
+-- Pola nama dan sebaran meniru Excel sekolah TANPA satu pun data asli (docs/02_arsitektur/spesifikasi-msbd/10 §2). DILARANG data siswa asli.
 
 -- ═══ BLOK UMUM (sama di tiap berkas sintetis) ═══════════════════════════════════════════════════════════════════
 -- Pengaman: seed sintetis hanya untuk dev dan uji. PGOPTIONS="-c seed.lingkungan=dev" (atau SET seed.lingkungan = 'dev').

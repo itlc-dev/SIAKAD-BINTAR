@@ -1,5 +1,5 @@
 -- database/seeds/sintetis/50_penilaian.sql (F1-08, Bayu). Dijalankan pada tiap schema jenjang, SETELAH 10, 20, 30, 40. IDEMPOTEN.
--- Nilai formatif dan sumatif per siswa per pengampu per semester (docs/lawas/overhaul-msbd/10 §2, OVH-K01):
+-- Nilai formatif dan sumatif per siswa per pengampu per semester (docs/02_arsitektur/spesifikasi-msbd/10 §2, OVH-K01):
 --   penilaian_formatif : 1 nilai per TP                      (8 per siswa per mapel per semester)
 --   penilaian_sumatif  : SLM per TP (8) + SAS + STS          (10 per siswa per mapel per semester)
 -- Pada skala 1 (1.400 siswa × 14 mapel × 2 semester) ≈ 392.000 baris sumatif dan ≈ 313.000 baris formatif.

@@ -1,9 +1,9 @@
--- database/sql/jenjang/95_grants.sql (F1-03, tahap 1, Yosua). Rancangan: overhaul-msbd/08 §2. IDEMPOTEN.
+-- database/sql/jenjang/95_grants.sql (F1-03, tahap 1, Yosua). Rancangan: spesifikasi-msbd/08 §2. IDEMPOTEN.
 -- Dijalankan untuk tiap schema jenjang oleh deploy.mjs (search_path dari ?schema= pada URL, jadi current_schema()).
 -- Wajib nomor terakhir. Tahap 1 = hak dasar. TAHAP 1b (G1, feat/db-grants-g1) = irisan privilese kolom yang dituntut uji keamanan
--- no. 1-2 (overhaul-msbd/08 §9): tabel uang dan rapor tidak bisa ditulis siakad_app. TAHAP 2 (F4-01, H8) menambah di berkas ini:
+-- no. 1-2 (spesifikasi-msbd/08 §9): tabel uang dan rapor tidak bisa ditulis siakad_app. TAHAP 2 (F4-01, H8) menambah di berkas ini:
 -- sisa privilese kolom (rapor_catatan, rapor_kokurikuler, dst.) dan loop SECURITY DEFINER beserta fungsi penulisnya
--- (sp_bayar_tagihan, sp_hitung_rapor_*, dst.; overhaul-msbd/08 §3, menunggu KEP-10).
+-- (sp_bayar_tagihan, sp_hitung_rapor_*, dst.; spesifikasi-msbd/08 §3, menunggu KEP-10).
 -- Jika role siakad_app belum ada (bootstrap belum dijalankan), berkas dilewati dengan NOTICE.
 DO $grants$
 DECLARE

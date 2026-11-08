@@ -1,5 +1,5 @@
 // Modul import (Bayu): /import/batch (F2-07). Alur ETL: unggah CSV → staging → validasi → pratinjau → terapkan (MERGE).
-// Tabel `import_batch` dan `import_baris` per jenjang (`erd.md` §8.4 D32). Rancangan: overhaul-msbd/11 §5.
+// Tabel `import_batch` dan `import_baris` per jenjang (`erd.md` §8.4 D32). Rancangan: spesifikasi-msbd/11 §5.
 
 /** Jenis impor yang sudah didukung. GURU, nilai, dan rapor historis menyusul dengan fungsi SQL per jenis (70_import.sql). */
 export const JENIS_IMPOR_LIST = ['SISWA'] as const;
