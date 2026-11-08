@@ -1,8 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { ROLE_LIST } from '@siakad/shared-types';
 import type { Request } from 'express';
-import { CurrentUser, Public, Roles, type AuthUser } from '../../common/guards/access';
+import { Authenticated, CurrentUser, Public, type AuthUser } from '../../common/guards/access';
 import { ok } from '../../common/api-result';
 import { ApiEnvelope, SKEMA_BEARER } from '../../common/swagger';
 import { LoginDto, RefreshDto } from './auth.dto';
@@ -37,11 +36,11 @@ export class AuthController {
 
   @ApiOperation({
     summary: 'Logout: cabut refresh token',
-    description: 'SQL: refresh_tokens (is_revoked). Semua role.',
+    description: 'SQL: refresh_tokens (is_revoked). Semua user yang sudah login (@Authenticated, tanpa X-Jenjang).',
   })
   @ApiBearerAuth(SKEMA_BEARER)
   @ApiEnvelope({ description: 'Logout berhasil' })
-  @Roles(...ROLE_LIST) @Post('logout') @HttpCode(200)
+  @Authenticated() @Post('logout') @HttpCode(200)
   async logout(@Body() dto: RefreshDto, @CurrentUser() user: AuthUser) {
     await this.auth.logout(user.sub, dto.refresh_token);
     return ok(null, 'Logout berhasil');
@@ -49,11 +48,11 @@ export class AuthController {
 
   @ApiOperation({
     summary: 'Profil user yang sedang login',
-    description: 'SQL: users, user_roles, user_jenjang_access. Semua role.',
+    description: 'SQL: users, user_roles, user_jenjang_access. Semua user yang sudah login (@Authenticated, tanpa X-Jenjang).',
   })
   @ApiBearerAuth(SKEMA_BEARER)
   @ApiEnvelope({ data: AuthMeDoc })
-  @Roles(...ROLE_LIST) @Get('me')
+  @Authenticated() @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     return ok(await this.auth.me(user.sub));
   }

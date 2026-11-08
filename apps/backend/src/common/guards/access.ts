@@ -13,7 +13,13 @@ export interface AuthUser {
 export const IS_PUBLIC = 'is_public';
 export const ROLES = 'roles';
 export const JENJANG_SCOPE = 'jenjang_scope';
+export const AUTHENTICATED = 'authenticated';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+/**
+ * Semua user yang sudah login lolos, tanpa memeriksa role atau jenjang. Hanya untuk route milik diri sendiri di schema_yayasan
+ * (`/auth/me`, `/auth/logout`). Jangan dipakai pada route yang membaca atau menulis data orang lain.
+ */
+export const Authenticated = () => SetMetadata(AUTHENTICATED, true);
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
 /** Tanpa argumen: wajib X-Jenjang + punya akses. Dengan argumen: hanya jenjang tersebut, mis. @JenjangScope('SMK'). */
 export const JenjangScope = (...allowed: Jenjang[]) => SetMetadata(JENJANG_SCOPE, allowed);
@@ -53,6 +59,8 @@ export class RolesGuard implements CanActivate {
   canActivate(ctx: ExecutionContext): boolean {
     const targets = [ctx.getHandler(), ctx.getClass()];
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+    // JwtAuthGuard (lebih dulu) sudah memastikan user ada; @Authenticated() hanya melewati pencocokan role.
+    if (this.reflector.getAllAndOverride<boolean>(AUTHENTICATED, targets)) return true;
     const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES, targets);
     if (!roles?.length) throw new ForbiddenException('Route belum mendeklarasikan @Roles()');
     const user: AuthUser = ctx.switchToHttp().getRequest().user;
