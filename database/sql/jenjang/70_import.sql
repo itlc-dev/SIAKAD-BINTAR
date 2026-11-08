@@ -84,7 +84,8 @@ END $$;
 
 -- ─── SISWA: baris valid dalam bentuk siap pakai ──────────────────────────────────────────────────────────────────
 -- Dipakai beberapa pernyataan di sp_terapkan_import_siswa. Tidak memakai tabel TEMP: siakad_app tidak punya hak TEMP
--- (bootstrap mencabutnya). id_user_baru diturunkan dari (schema, batch, NISN), jadi sama di setiap pemanggilan.
+-- (dicabut oleh REVOKE ALL ON DATABASE ... FROM PUBLIC di database/bootstrap/00_bootstrap.sql:81, lalu hanya CONNECT
+-- yang diberikan ke role aplikasi). id_user_baru diturunkan dari (schema, batch, NISN), jadi sama di setiap pemanggilan.
 CREATE OR REPLACE FUNCTION fn_import_siswa_sumber(p_id_batch uuid)
 RETURNS TABLE (nisn text, nis text, nama_lengkap text, nama_panggilan text, jenis_kelamin text, tempat_lahir text,
                tanggal_lahir date, agama text, tahun_masuk text, id_user_baru uuid)
@@ -97,7 +98,9 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
          fn_coba_tanggal(b.data ->> 'tanggal_lahir'),
          NULLIF(upper(btrim(b.data ->> 'agama')), ''),
          NULLIF(btrim(b.data ->> 'tahun_masuk'), ''),
-         md5('siakad-import:' || current_schema() || ':' || p_id_batch || ':' || btrim(b.data ->> 'nisn'))::uuid
+         -- UUID RFC 4122 (bit versi 4 dan varian 8) agar lolos ParseUUIDPipe di /users/:id; tetap deterministik.
+         overlay(overlay(md5('siakad-import:' || current_schema() || ':' || p_id_batch || ':' || btrim(b.data ->> 'nisn'))
+                 placing '4' from 13) placing '8' from 17)::uuid
   FROM import_baris b WHERE b.id_batch = p_id_batch AND cardinality(b.galat) = 0
 $$;
 
