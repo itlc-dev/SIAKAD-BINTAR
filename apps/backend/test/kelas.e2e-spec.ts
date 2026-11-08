@@ -1,0 +1,72 @@
+import { BadRequestException, type INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { AccessTokenPayload } from '@siakad/shared-types';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { TokenService } from '../src/modules/auth/token.service';
+
+// Sama dengan validationPipe di src/main.ts (main.ts tidak bisa diimpor di Jest ESM karena memakai require.main).
+const validationPipe = new ValidationPipe({
+  whitelist: true,
+  forbidNonWhitelisted: true,
+  transform: true,
+  exceptionFactory: (errors) => new BadRequestException(errors.map((e) => ({
+    field: e.property,
+    message: Object.values(e.constraints ?? {}).join(', ') || 'Tidak valid',
+  }))),
+});
+
+const token = (p: Partial<AccessTokenPayload>) =>
+  new TokenService().signAccess({ sub: 'u-1', jenjang: ['SD'], roles: [], ...p }).token;
+
+describe('modul kelas: gerbang akses (tanpa database)', () => {
+  let app: INestApplication;
+  const aj = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] });
+  const guru = token({ roles: [{ role: 'GURU', jenjang: 'SD' }] });
+  const rute = ['/api/v1/tahun-ajaran', '/api/v1/semester', '/api/v1/kelas', '/api/v1/rombel'];
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(validationPipe);
+    await app.init();
+  });
+  afterAll(async () => app.close());
+
+  it.each(rute)('%s tanpa token: 401', async (url) => {
+    await request(app.getHttpServer()).get(url).set('X-Jenjang', 'SD').expect(401);
+  });
+
+  it.each(rute)('%s tanpa X-Jenjang: 403', async (url) => {
+    const res = await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${aj}`).expect(403);
+    expect(res.body.message).toBe('Header X-Jenjang wajib dikirim');
+  });
+
+  it.each(rute.slice(0, 3))('%s untuk GURU: 403 (hanya ADMIN_JENJANG)', async (url) => {
+    await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
+  });
+
+  it('PUT /rombel/:id/siswa untuk GURU: 403', async () => {
+    await request(app.getHttpServer()).put('/api/v1/rombel/11111111-1111-1111-1111-111111111111/siswa')
+      .set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').send({ siswa: [] }).expect(403);
+  });
+
+  it('jenjang yang bukan hak admin: 403', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/kelas').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SMK').expect(403);
+    expect(res.body.message).toBe('Anda tidak memiliki akses ke jenjang ini');
+  });
+
+  it('POST /kelas dengan badan tidak valid: 400 dengan errors per field, tanpa menyentuh database', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/kelas').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ nama_kelas: '', tingkat: '1', program_keahlian: 'XX', kapasitas: 0 }).expect(400);
+    expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nama_kelas', 'program_keahlian', 'kapasitas']));
+  });
+
+  it('POST /semester dan PUT siswa: id bukan UUID dan format tanggal salah ditolak 400', async () => {
+    const s = await request(app.getHttpServer()).post('/api/v1/semester').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ id_tahun_ajaran: 'x', semester_ke: 3, nama: 'Ganjil', tgl_mulai: '13-07-2026', tgl_selesai: '2026-12-19' }).expect(400);
+    expect(s.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['id_tahun_ajaran', 'semester_ke', 'tgl_mulai']));
+    await request(app.getHttpServer()).put('/api/v1/rombel/bukan-uuid/siswa').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').send({ siswa: [] }).expect(400);
+  });
+});
