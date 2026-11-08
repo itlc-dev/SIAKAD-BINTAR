@@ -4,29 +4,29 @@
 
 SIAKAD-BINTAR adalah sistem informasi akademik berbasis web yang melayani lima jenjang pendidikan di bawah satu yayasan: SD, SMP, MTs, SMA, dan SMK. Sistem ini menyatukan administrasi akademik, keuangan, dan layanan informasi bagi pengelola sekolah, guru, siswa, orang tua, dan pengurus yayasan dalam satu platform, tanpa menghilangkan kemandirian pengelolaan setiap jenjang.
 
-> Status: dalam pengembangan aktif (versi 3.0). Fondasi sistem dan modul data master telah selesai; modul akun dan autentikasi sedang dikerjakan.
+> Status: dalam pengembangan aktif (*active development*, versi 3.0). Fondasi sistem dan modul data master telah selesai; modul akun dan autentikasi sedang dikerjakan.
 
 ---
 
-## Daftar Isi
+## Table of Contents
 
-1. [Latar Belakang](#latar-belakang)
-2. [Tujuan](#tujuan)
-3. [Cakupan Fungsional](#cakupan-fungsional)
-4. [Prinsip Rancangan](#prinsip-rancangan)
-5. [Gambaran Arsitektur](#gambaran-arsitektur)
-6. [Teknologi](#teknologi)
-7. [Struktur Repositori](#struktur-repositori)
-8. [Menjalankan Secara Lokal](#menjalankan-secara-lokal)
-9. [Jaminan Kualitas](#jaminan-kualitas)
-10. [Peta Jalan](#peta-jalan)
-11. [Konteks Akademik](#konteks-akademik)
-12. [Tim Pengembang](#tim-pengembang)
-13. [Lisensi](#lisensi)
+1. [Background](#background)
+2. [Objectives](#objectives)
+3. [Features](#features)
+4. [Design Principles](#design-principles)
+5. [Architecture](#architecture)
+6. [Tech Stack](#tech-stack)
+7. [Repository Structure](#repository-structure)
+8. [Getting Started](#getting-started)
+9. [Quality Assurance](#quality-assurance)
+10. [Roadmap](#roadmap)
+11. [Academic Context](#academic-context)
+12. [Team](#team)
+13. [License](#license)
 
 ---
 
-## Latar Belakang
+## Background
 
 Yayasan Pendidikan Bina Taruna menaungi lima satuan pendidikan dengan karakteristik berbeda. Setiap jenjang memiliki kurikulum, format rapor, aturan pembayaran, dan kebutuhan administrasi sendiri, sementara yayasan memerlukan pandangan menyeluruh atas seluruh satuan pendidikannya.
 
@@ -39,7 +39,7 @@ Dalam praktik sebelumnya, data akademik dan keuangan tersebar di berbagai berkas
 
 SIAKAD-BINTAR dirancang untuk menjawab masalah tersebut dengan satu sistem yang konsisten, dapat diaudit, dan tetap menghormati batas pengelolaan setiap jenjang.
 
-## Tujuan
+## Objectives
 
 1. Menyediakan **satu sumber data** akademik dan keuangan bagi kelima jenjang dan yayasan.
 2. Menjamin **ketepatan perhitungan** nilai rapor untuk lebih dari satu kurikulum yang berlaku bersamaan.
@@ -47,12 +47,12 @@ SIAKAD-BINTAR dirancang untuk menjawab masalah tersebut dengan satu sistem yang 
 4. Memberikan **akses informasi yang sesuai peran** kepada guru, siswa, orang tua, dan pengurus yayasan.
 5. Menghasilkan **dokumen resmi yang dapat diverifikasi**, seperti rapor dan surat keterangan.
 
-## Cakupan Fungsional
+## Features
 
-| Bidang | Fungsi utama |
+| Area | Main functions |
 |--------|--------------|
 | Penerimaan siswa baru (PPDB) | Pendaftaran daring, unggah berkas persyaratan, verifikasi, seleksi, dan penetapan siswa |
-| Data master | Siswa, orang tua atau wali, guru, staf, kelas, rombongan belajar, ruangan, serta impor data massal dari berkas CSV dengan validasi per baris |
+| Master Data | Siswa, orang tua atau wali, guru, staf, kelas, rombongan belajar, ruangan, serta impor data massal dari berkas CSV dengan validasi per baris |
 | Kurikulum | Mata pelajaran, pengampu, tujuan pembelajaran, bobot penilaian, dan dukungan Kurikulum Merdeka serta Kurikulum 2013 |
 | Penilaian dan rapor | Nilai formatif dan sumatif, rapor intrakurikuler dan kokurikuler, projek profil pelajar, leger, kenaikan kelas, dan rapor PDF |
 | Keuangan | Tagihan berkala, pembayaran di kasir, dispensasi, laporan keuangan per jenjang dan konsolidasi yayasan |
@@ -62,7 +62,7 @@ SIAKAD-BINTAR dirancang untuk menjawab masalah tersebut dengan satu sistem yang 
 
 Sistem menyediakan portal terpisah untuk setiap kelompok pengguna:
 
-| Portal | Pengguna |
+| Portal | Users |
 |--------|----------|
 | Admin dan guru | Admin jenjang, kepala sekolah, guru mata pelajaran, wali kelas, guru BK, staf tata usaha |
 | Kasir | Petugas kasir dan bendahara |
@@ -70,7 +70,7 @@ Sistem menyediakan portal terpisah untuk setiap kelompok pengguna:
 | Orang tua | Orang tua atau wali, melalui alamat portal tersendiri |
 | Yayasan | Pengurus dan admin yayasan, dengan dasbor lintas jenjang |
 
-## Prinsip Rancangan
+## Design Principles
 
 **Isolasi data antarjenjang.** Data operasional setiap jenjang disimpan terpisah. Pengguna hanya dapat mengakses jenjang yang menjadi haknya, dan pembatasan ini ditegakkan pada lapisan aplikasi maupun basis data, bukan hanya pada tampilan.
 
@@ -84,7 +84,7 @@ Sistem menyediakan portal terpisah untuk setiap kelompok pengguna:
 
 **Perlindungan data pribadi.** Data sensitif disimpan dalam bentuk terenkripsi, akses diberikan berdasarkan peran, dan akun baru tidak dapat dipakai sebelum pemiliknya mengganti sandi awal.
 
-## Gambaran Arsitektur
+## Architecture
 
 Sistem disusun sebagai aplikasi web tiga lapis dengan layanan pendukung terpisah untuk pekerjaan berat:
 
@@ -107,9 +107,9 @@ Sistem disusun sebagai aplikasi web tiga lapis dengan layanan pendukung terpisah
 
 Rincian rancangan basis data dan logika internal tidak dipublikasikan di halaman ini.
 
-## Teknologi
+## Tech Stack
 
-| Lapisan | Teknologi |
+| Layer | Technology |
 |---------|-----------|
 | Antarmuka | React, Vite, TypeScript, CoreUI |
 | API | NestJS, Node.js 20, TypeScript (mode ketat) |
@@ -122,7 +122,7 @@ Rincian rancangan basis data dan logika internal tidak dipublikasikan di halaman
 | Integrasi berkelanjutan | GitHub Actions |
 | Kontainer | Docker dan Docker Compose |
 
-## Struktur Repositori
+## Repository Structure
 
 ```text
 apps/
@@ -138,7 +138,7 @@ docs/             Dokumentasi pengembang
 scripts/          Utilitas pengembangan
 ```
 
-## Menjalankan Secara Lokal
+## Getting Started
 
 Prasyarat: Git, Node.js 20.19 atau lebih baru, pnpm 10, dan Docker dengan Compose v2.
 
@@ -163,11 +163,11 @@ pnpm --filter @siakad/frontend dev          # aplikasi web pada http://localhost
 
 Basis data pengembangan hanya berisi **data sintetis**. Repositori ini tidak memuat data siswa atau pegawai yang sebenarnya. Panduan lengkap, termasuk pemecahan masalah, tersedia di [`docs/01_panduan/SETUP_LOKAL.md`](docs/01_panduan/SETUP_LOKAL.md).
 
-## Jaminan Kualitas
+## Quality Assurance
 
 Setiap perubahan harus lolos gerbang otomatis sebelum digabungkan:
 
-| Pemeriksaan | Perintah |
+| Check | Command |
 |-------------|----------|
 | Pemeriksaan tipe | `pnpm -r typecheck` |
 | Analisis statis | `pnpm lint` |
@@ -178,25 +178,29 @@ Setiap perubahan harus lolos gerbang otomatis sebelum digabungkan:
 
 Seluruh perubahan masuk melalui pull request yang ditinjau anggota tim lain. Riwayat setiap kontribusi dipertahankan dengan merge commit.
 
-## Peta Jalan
+## Roadmap
 
-| Tahap | Cakupan | Status |
+<!-- PROGRESS:start -->
+**Progress: 29% / 100%** `▓▓▓░░░░░░░` (25 done, 7 in progress, 67 planned, 99 tasks in total)
+<!-- PROGRESS:end -->
+
+| Phase | Scope | Status |
 |-------|---------|--------|
-| Fondasi | Struktur basis data, autentikasi, otorisasi per jenjang, kerangka antarmuka | Selesai |
-| Data master | Siswa, orang tua, guru, staf, kelas, rombongan belajar, ruangan, impor data, penyimpanan berkas, PPDB | Selesai di sisi API; antarmuka dalam penyempurnaan |
-| Akun dan autentikasi | Aktivasi akun, pengaturan ulang sandi dengan riwayat, portal orang tua | Sedang dikerjakan |
-| Operasional | Kurikulum, absensi, perpustakaan, inventaris, arsip | Direncanakan |
-| Keuangan dan ujian | Tagihan, kasir, kartu ujian, jadwal | Direncanakan |
-| Nilai, rapor, dan surat | Penilaian, rapor multikurikulum, leger, surat digital, PDF terverifikasi | Direncanakan |
-| Uji dan penerapan | Uji penerimaan pengguna, penerapan produksi, uji beban, migrasi data | Direncanakan |
+| Foundation | Struktur basis data, autentikasi, otorisasi per jenjang, kerangka antarmuka | Done |
+| Master Data | Siswa, orang tua, guru, staf, kelas, rombongan belajar, ruangan, impor data, penyimpanan berkas, PPDB | Done (API); UI in progress |
+| Accounts and Authentication | Aktivasi akun, pengaturan ulang sandi dengan riwayat, portal orang tua | In Progress |
+| Operations | Kurikulum, absensi, perpustakaan, inventaris, arsip | Planned |
+| Finance and Examinations | Tagihan, kasir, kartu ujian, jadwal | Planned |
+| Grading, Report Cards, and Letters | Penilaian, rapor multikurikulum, leger, surat digital, PDF terverifikasi | Planned |
+| Testing and Deployment | Uji penerimaan pengguna, penerapan produksi, uji beban, migrasi data | Planned |
 
-## Konteks Akademik
+## Academic Context
 
 SIAKAD-BINTAR juga dikembangkan sebagai proyek berbasis masalah (*problem-based learning*) pada mata kuliah **Manajemen Sistem Basis Data**. Proyek ini menjadi wadah penerapan topik perancangan dan pengelolaan basis data pada kasus nyata, antara lain siklus hidup basis data, pemodelan data, kueri lanjutan, pengendalian konkurensi, keamanan dan kontrol akses, pemulihan, basis data terdistribusi, serta optimasi kueri. Laporan akademiknya disusun di [`docs/05_laporan/`](docs/05_laporan/README.md).
 
-## Tim Pengembang
+## Team
 
-| Nama | Peran |
+| Name | Role |
 |------|-------|
 | Nabil Akbar Soufyan | Manajer proyek (*Project Manager*) dan penjaminan mutu |
 | Yosua Valentino Gulo | *Lead Full-Stack Engineer* dan *System and Solution Architect* |
@@ -206,6 +210,6 @@ SIAKAD-BINTAR juga dikembangkan sebagai proyek berbasis masalah (*problem-based 
 
 Dokumentasi untuk pengembang dimulai dari [`docs/00_INDEX.md`](docs/00_INDEX.md).
 
-## Lisensi
+## License
 
 Repositori ini bersifat privat dan lisensinya belum ditetapkan. Nama dan logo Yayasan Pendidikan Bina Taruna merupakan milik yayasan dan tidak termasuk dalam lisensi perangkat lunak apa pun.
