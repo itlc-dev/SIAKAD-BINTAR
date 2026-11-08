@@ -1,18 +1,18 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
-import { ApiError } from '../lib/api-client';
-
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      // Kesalahan 4xx tidak akan sembuh dengan diulang (PLAN §7.1).
-      retry: (jumlah, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && jumlah < 2,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+import { QueryClientProvider } from '@tanstack/react-query';
+import { useEffect, type ReactNode } from 'react';
+import { DialogProvider } from '../components/ui/Dialogs';
+import { useSesi } from '../features/auth/sesi';
+import { queryClient } from '../lib/query-client';
 
 export function Providers({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  // Boot (PLAN §6.1): pulihkan sesi dari refresh token sekali saat aplikasi dimuat.
+  useEffect(() => {
+    void useSesi.getState().pulihkan();
+  }, []);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <DialogProvider>{children}</DialogProvider>
+    </QueryClientProvider>
+  );
 }
