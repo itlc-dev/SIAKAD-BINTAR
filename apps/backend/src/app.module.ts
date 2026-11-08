@@ -16,7 +16,6 @@ import { SiswaModule } from './modules/siswa/siswa.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { UserModule } from './modules/user/user.module';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
-import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 import { PrismaModule } from './prisma/prisma.module';
 
 // Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
