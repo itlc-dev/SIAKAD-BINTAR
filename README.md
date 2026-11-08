@@ -78,6 +78,7 @@ pnpm --filter @siakad/frontend dev                     # http://localhost:5173
 | `node database/tests/run-keamanan.mjs` | Uji keamanan database di database sementara |
 | `pnpm tracker:check` | Pemeriksaan PR yang sama dengan CI `tracker` |
 | `pnpm tracker:progress` | Progres dari `ROADMAP.md` |
+| `pnpm docs:cek-tautan` | Memeriksa semua tautan Markdown relatif |
 | `pnpm docs:bundle-frontend` | Bundel spesifikasi frontend untuk tool AI (ke `.bundle/`, tidak di-commit) |
 
 ## Berkontribusi

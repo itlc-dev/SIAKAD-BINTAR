@@ -17,6 +17,7 @@
     "db:seed": "node database/seeds/seed.mjs",
     "db:seed:sintetis": "node database/seeds/seed.mjs --sintetis",
     "docs:bundle-frontend": "node scripts/bundle-frontend-plan.mjs",
+    "docs:cek-tautan": "node scripts/cek-tautan.mjs",
     "tracker:sync": "node scripts/sync-tracker.mjs",
     "tracker:sync:apply": "node scripts/sync-tracker.mjs --apply",
     "tracker:check": "node scripts/cek-tracker.mjs",
