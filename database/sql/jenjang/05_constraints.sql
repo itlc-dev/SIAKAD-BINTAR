@@ -23,6 +23,34 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_guru_user ON guru (id_user) WHERE deleted_a
 CREATE UNIQUE INDEX IF NOT EXISTS ux_guru_nip ON guru (nip) WHERE deleted_at IS NULL AND nip IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_staf_nip ON staf (nip) WHERE deleted_at IS NULL AND nip IS NOT NULL;
 
+-- USL-014 (di-ACC Yosua 2026-11-08): paling banyak SATU tahun ajaran dan SATU semester aktif per jenjang (per schema).
+-- Indeks parsial hanya memuat baris is_active = true dan nilainya sama, jadi baris aktif kedua bentrok (23505 -> 409).
+-- Nol baris aktif tetap boleh (libur antartahun ajaran). Advisory lock di service kelas (#123) tetap dipakai supaya dua
+-- aktivasi bersamaan antre, bukan salah satu gagal. Urutan di service: nonaktifkan yang lain dulu, baru aktifkan satu.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_tahun_ajaran_aktif ON tahun_ajaran (is_active) WHERE is_active;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_semester_aktif ON semester (is_active) WHERE is_active;
+
+-- USL-014 butir (b): semester aktif harus milik tahun ajaran aktif. Diperiksa saat COMMIT (DEFERRABLE INITIALLY DEFERRED),
+-- jadi urutan langkah di dalam satu transaksi bebas, asalkan hasil akhirnya konsisten (alur aktifkanTahunAjaran #123 lolos).
+-- Tabel ini kecil (beberapa baris per jenjang), jadi pemeriksaan seluruh tabel per baris yang berubah murah.
+CREATE OR REPLACE FUNCTION fn_cek_semester_aktif_milik_ta() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM semester s JOIN tahun_ajaran t ON t.id = s.id_tahun_ajaran WHERE s.is_active AND NOT t.is_active) THEN
+    RAISE EXCEPTION 'Semester aktif harus milik tahun ajaran yang aktif. Aktifkan tahun ajarannya dulu, atau nonaktifkan semesternya'
+      USING ERRCODE = 'BT409';
+  END IF;
+  RETURN NULL;
+END $$;
+
+-- CREATE OR REPLACE TRIGGER tidak berlaku untuk constraint trigger, jadi DROP lalu CREATE (idempoten untuk db:deploy).
+DROP TRIGGER IF EXISTS ctrg_semester_aktif_milik_ta ON semester;
+CREATE CONSTRAINT TRIGGER ctrg_semester_aktif_milik_ta AFTER INSERT OR UPDATE OF is_active, id_tahun_ajaran ON semester
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fn_cek_semester_aktif_milik_ta();
+DROP TRIGGER IF EXISTS ctrg_ta_nonaktif_tanpa_semester_aktif ON tahun_ajaran;
+CREATE CONSTRAINT TRIGGER ctrg_ta_nonaktif_tanpa_semester_aktif AFTER UPDATE OF is_active ON tahun_ajaran
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fn_cek_semester_aktif_milik_ta();
+
 -- ─── KEP-03: unik penilaian dengan NULLS NOT DISTINCT (PostgreSQL 15+) ────────────────────────────────────────────
 -- UNIQUE biasa menganggap NULL berbeda, sehingga nilai ganda untuk sel yang sama lolos diam-diam dan bulk upsert
 -- (ON CONFLICT) tidak mungkin dibuat. Kolom id_lingkup_materi, id_tujuan_pembelajaran, teknik_penilaian boleh NULL.
