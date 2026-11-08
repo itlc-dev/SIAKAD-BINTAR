@@ -1,0 +1,212 @@
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type { Siswa, SiswaDetail } from '@siakad/shared-types';
+import { ok, paged } from '../../common/api-result';
+import { type AuthUser, hasRole } from '../../common/guards/access';
+import type { Prisma } from '../../generated/jenjang';
+import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
+import { AkunSiswaService } from './akun-siswa.service';
+import type { CreateSiswaDto, ListSiswaQueryDto, UpdateSiswaDto } from './siswa.dto';
+import { bentrokUnik, keTanggal, parseTanggal } from './tanggal';
+
+type Baris = Prisma.SiswaGetPayload<object>;
+type BarisDetail = Prisma.SiswaGetPayload<{ include: { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true } } } } } }>;
+
+/** Peran yang melihat semua siswa di jenjangnya. GURU dan WALI_KELAS hanya siswa di rombel yang mereka walikan atau ajar. */
+const PERAN_SEMUA = ['SUPER_ADMIN', 'ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK'] as const;
+const MAKS_ATRIBUT_BYTE = 8 * 1024;
+
+const keSiswa = (s: Baris): Siswa => ({
+  id: s.id,
+  id_user: s.id_user,
+  nisn: s.nisn,
+  nis: s.nis,
+  nama_lengkap: s.nama_lengkap,
+  nama_panggilan: s.nama_panggilan,
+  tempat_lahir: s.tempat_lahir,
+  tanggal_lahir: s.tanggal_lahir ? keTanggal(s.tanggal_lahir) : null,
+  jenis_kelamin: s.jenis_kelamin as Siswa['jenis_kelamin'],
+  agama: s.agama,
+  alamat: s.alamat,
+  kode_wilayah: s.kode_wilayah,
+  no_hp: s.no_hp,
+  email: s.email,
+  status_siswa: s.status_siswa,
+  tahun_masuk: s.tahun_masuk,
+  atribut_spesifik: (s.atribut_spesifik ?? {}) as Record<string, unknown>,
+  created_at: s.created_at.toISOString(),
+  updated_at: s.updated_at.toISOString(),
+});
+
+const keDetail = (s: BarisDetail): SiswaDetail => ({
+  ...keSiswa(s),
+  orang_tua: s.siswa_ortu.map((o) => ({
+    id_orang_tua: o.id_orang_tua,
+    nama_lengkap: o.orang_tua.nama_lengkap,
+    hubungan: o.hubungan,
+    is_wali_utama: o.is_wali_utama,
+  })),
+});
+
+const sertakanOrtu = { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true } } }, orderBy: [{ is_wali_utama: 'desc' as const }, { created_at: 'asc' as const }] } };
+
+function tanggalLahir(s: string): Date {
+  const d = parseTanggal(s);
+  if (!d) throw new UnprocessableEntityException('tanggal_lahir tidak ada di kalender');
+  if (d > new Date()) throw new UnprocessableEntityException('tanggal_lahir tidak boleh di masa depan');
+  return d;
+}
+
+function periksaAtribut(a: Record<string, unknown> | undefined) {
+  if (a !== undefined && Buffer.byteLength(JSON.stringify(a)) > MAKS_ATRIBUT_BYTE) {
+    throw new UnprocessableEntityException('atribut_spesifik melebihi 8 KB');
+  }
+}
+
+@Injectable()
+export class SiswaService {
+  constructor(private readonly tenant: TenantPrisma, private readonly akun: AkunSiswaService) {}
+
+  /** Saringan hak baca: null = semua siswa. */
+  private batasan(user: AuthUser): Prisma.SiswaWhereInput | null {
+    if (hasRole(user, [...PERAN_SEMUA], this.tenant.jenjang)) return null;
+    return {
+      penempatan_siswa: {
+        some: {
+          status: 'AKTIF',
+          rombel: { OR: [{ wali_kelas: { id_user: user.sub } }, { pengampu_mapel: { some: { guru: { id_user: user.sub } } } }] },
+        },
+      },
+    };
+  }
+
+  async list(q: ListSiswaQueryDto, user: AuthUser) {
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 20;
+    const batas = this.batasan(user);
+    const where: Prisma.SiswaWhereInput = {
+      deleted_at: null,
+      ...(q.status_siswa ? { status_siswa: q.status_siswa } : {}),
+      ...(q.id_rombel ? { penempatan_siswa: { some: { id_rombel: q.id_rombel, status: 'AKTIF' } } } : {}),
+      ...(q.q
+        ? { OR: [{ nama_lengkap: { contains: q.q, mode: 'insensitive' } }, { nisn: { startsWith: q.q } }, { nis: { startsWith: q.q } }] }
+        : {}),
+      ...(batas ? { AND: [batas] } : {}),
+    };
+    const db = this.tenant.db;
+    const [rows, total] = await Promise.all([
+      db.siswa.findMany({ where, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      db.siswa.count({ where }),
+    ]);
+    return paged(rows.map(keSiswa), page, limit, total);
+  }
+
+  async detail(id: string, user: AuthUser) {
+    const batas = this.batasan(user);
+    const s = await this.tenant.db.siswa.findFirst({ where: { id, deleted_at: null, ...(batas ? { AND: [batas] } : {}) }, include: sertakanOrtu });
+    if (!s) throw new NotFoundException('Siswa tidak ditemukan');
+    return ok(keDetail(s));
+  }
+
+  /** Data siswa yang sedang login (`GET /siswa/me`). */
+  async saya(user: AuthUser) {
+    const s = await this.tenant.db.siswa.findFirst({ where: { id_user: user.sub, deleted_at: null }, include: sertakanOrtu });
+    if (!s) throw new NotFoundException('Data siswa untuk akun ini tidak ditemukan di jenjang ini');
+    return ok(keDetail(s));
+  }
+
+  async buat(dto: CreateSiswaDto, aktor: Aktor) {
+    const lahir = tanggalLahir(dto.tanggal_lahir);
+    periksaAtribut(dto.atribut_spesifik);
+    const jenjang = this.tenant.jenjang;
+    try {
+      const row = await this.tenant.transaksi(aktor, async (tx) => {
+        if (await tx.siswa.findFirst({ where: { nisn: dto.nisn, deleted_at: null }, select: { id: true } })) throw new ConflictException('NISN sudah terdaftar');
+        if (await tx.siswa.findFirst({ where: { nis: dto.nis, deleted_at: null }, select: { id: true } })) throw new ConflictException('NIS sudah dipakai');
+        if (dto.kode_wilayah) await this.pastikanWilayah(tx, dto.kode_wilayah);
+        const idUser = await this.akun.buat(tx, { jenjang, nisn: dto.nisn, nama_lengkap: dto.nama_lengkap, no_hp: dto.no_hp, email: dto.email });
+        return tx.siswa.create({
+          data: {
+            id_user: idUser,
+            nisn: dto.nisn,
+            nis: dto.nis,
+            nama_lengkap: dto.nama_lengkap,
+            nama_panggilan: dto.nama_panggilan ?? null,
+            tempat_lahir: dto.tempat_lahir ?? null,
+            tanggal_lahir: lahir,
+            jenis_kelamin: dto.jenis_kelamin,
+            agama: dto.agama ?? null,
+            alamat: dto.alamat ?? null,
+            kode_wilayah: dto.kode_wilayah ?? null,
+            no_hp: dto.no_hp ?? null,
+            email: dto.email?.toLowerCase() ?? null,
+            status_siswa: 'AKTIF',
+            tahun_masuk: dto.tahun_masuk ?? null,
+            atribut_spesifik: (dto.atribut_spesifik ?? {}) as Prisma.InputJsonValue,
+          },
+        });
+      });
+      return ok(keSiswa(row), 'Siswa dibuat');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException('NISN, NIS, atau akun siswa sudah dipakai');
+      throw e;
+    }
+  }
+
+  async ubah(id: string, dto: UpdateSiswaDto, aktor: Aktor) {
+    const lahir = dto.tanggal_lahir ? tanggalLahir(dto.tanggal_lahir) : undefined;
+    periksaAtribut(dto.atribut_spesifik);
+    try {
+      const row = await this.tenant.transaksi(aktor, async (tx) => {
+        const lama = await tx.siswa.findFirst({ where: { id, deleted_at: null } });
+        if (!lama) throw new NotFoundException('Siswa tidak ditemukan');
+        if (dto.nis && dto.nis !== lama.nis && (await tx.siswa.findFirst({ where: { nis: dto.nis, deleted_at: null, id: { not: id } }, select: { id: true } }))) {
+          throw new ConflictException('NIS sudah dipakai');
+        }
+        if (dto.kode_wilayah) await this.pastikanWilayah(tx, dto.kode_wilayah);
+        await this.akun.ubahProfil(tx, lama.id_user, { nama_lengkap: dto.nama_lengkap, email: dto.email, no_hp: dto.no_hp });
+        return tx.siswa.update({
+          where: { id },
+          data: {
+            nis: dto.nis, nama_lengkap: dto.nama_lengkap, nama_panggilan: dto.nama_panggilan, tempat_lahir: dto.tempat_lahir,
+            tanggal_lahir: lahir, jenis_kelamin: dto.jenis_kelamin, agama: dto.agama, alamat: dto.alamat, kode_wilayah: dto.kode_wilayah,
+            no_hp: dto.no_hp, email: dto.email?.toLowerCase(), tahun_masuk: dto.tahun_masuk,
+            atribut_spesifik: dto.atribut_spesifik as Prisma.InputJsonValue | undefined,
+          },
+        });
+      });
+      return ok(keSiswa(row), 'Siswa diperbarui');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException('NIS atau email sudah dipakai');
+      throw e;
+    }
+  }
+
+  /**
+   * Soft delete. Penempatan AKTIF menjadi KELUAR dan `jumlah_siswa` rombel dihitung ulang; akun siswa dicabut haknya di
+   * jenjang ini dan di-soft-delete bila tidak punya hak lain (username NISN dibebaskan).
+   */
+  async hapus(id: string, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
+    await this.tenant.transaksi(aktor, async (tx) => {
+      const s = await tx.siswa.findFirst({ where: { id, deleted_at: null } });
+      if (!s) throw new NotFoundException('Siswa tidak ditemukan');
+      const aktif = await tx.penempatanSiswa.findMany({ where: { id_siswa: id, status: 'AKTIF' }, select: { id_rombel: true } });
+      await tx.siswa.update({ where: { id }, data: { deleted_at: new Date() } });
+      if (aktif.length) {
+        await tx.penempatanSiswa.updateMany({ where: { id_siswa: id, status: 'AKTIF' }, data: { status: 'KELUAR' } });
+        for (const idRombel of new Set(aktif.map((p) => p.id_rombel))) {
+          const jumlah = await tx.penempatanSiswa.count({ where: { id_rombel: idRombel, status: 'AKTIF' } });
+          await tx.rombel.update({ where: { id: idRombel }, data: { jumlah_siswa: jumlah } });
+        }
+      }
+      await this.akun.cabut(tx, s.id_user, jenjang);
+    });
+    return ok(null, 'Siswa dihapus');
+  }
+
+  /** `kode_wilayah` harus desa atau kelurahan (tingkat 4) yang ada di data wilayah publik. */
+  private async pastikanWilayah(tx: Prisma.TransactionClient, kode: string) {
+    const ada = await tx.$queryRaw<{ kode: string }[]>`SELECT kode FROM schema_yayasan.wilayah WHERE kode = ${kode} AND tingkat = 4 LIMIT 1`;
+    if (!ada.length) throw new UnprocessableEntityException('kode_wilayah tidak ditemukan (harus desa atau kelurahan)');
+  }
+}
