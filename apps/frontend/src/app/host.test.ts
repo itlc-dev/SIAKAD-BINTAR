@@ -1,0 +1,34 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// host.ts membaca `location` saat diimpor, jadi lingkungan browser dipalsukan dulu.
+let resolveHost: typeof import('./host').resolveHost;
+
+beforeAll(async () => {
+  vi.stubGlobal('location', { hostname: 'localhost', search: '' });
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined });
+  ({ resolveHost } = await import('./host'));
+});
+afterAll(() => vi.unstubAllGlobals());
+
+describe('resolveHost', () => {
+  it('subdomain jenjang → mode jenjang dengan X-Jenjang dari subdomain', () => {
+    expect(resolveHost('smk.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'SMK' });
+    expect(resolveHost('MTS.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'MTS' });
+  });
+
+  it('admin.<domain> → mode yayasan tanpa jenjang', () => {
+    expect(resolveHost('admin.sekolah.test', false, null)).toEqual({ mode: 'yayasan', jenjang: null });
+  });
+
+  it('subdomain tidak dikenal → invalid', () => {
+    expect(resolveHost('www.sekolah.test', false, null)).toEqual({ mode: 'invalid', jenjang: null });
+    expect(resolveHost('paud.sekolah.test', false, null)).toEqual({ mode: 'invalid', jenjang: null });
+  });
+
+  it('localhost hanya berlaku di dev, memakai pilihan dev', () => {
+    expect(resolveHost('localhost', false, 'SD')).toEqual({ mode: 'invalid', jenjang: null });
+    expect(resolveHost('localhost', true, 'sma')).toEqual({ mode: 'jenjang', jenjang: 'SMA' });
+    expect(resolveHost('localhost', true, 'YAYASAN')).toEqual({ mode: 'yayasan', jenjang: null });
+    expect(resolveHost('localhost', true, 'ngawur')).toEqual({ mode: 'invalid', jenjang: null });
+  });
+});

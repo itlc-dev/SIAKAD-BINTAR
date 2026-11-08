@@ -1,0 +1,60 @@
+import type { AuthMe, LoginResponse } from '@siakad/shared-types';
+import { create } from 'zustand';
+import { ambil, kirim } from '../../lib/api-client';
+import { queryClient } from '../../lib/query-client';
+import { session } from '../../lib/session';
+
+/** Zustand hanya untuk state klien (PLAN §2.1): sesi ini tidak menyimpan password dan tidak di-persist. */
+interface SesiState {
+  status: 'memuat' | 'masuk' | 'keluar';
+  me: AuthMe | null;
+  /** Pesan untuk halaman login, mis. "Sesi berakhir". */
+  pesan: string | null;
+  pulihkan: () => Promise<void>;
+  masuk: (username: string, password: string) => Promise<AuthMe>;
+  keluar: () => Promise<void>;
+}
+
+export const useSesi = create<SesiState>((set) => ({
+  status: 'memuat',
+  me: null,
+  pesan: null,
+
+  /** Boot (PLAN §6.1): ada refresh token → refresh, lalu /auth/me. Gagal apa pun → keluar tanpa pesan. */
+  async pulihkan() {
+    if (!session.adaRefreshToken()) return set({ status: 'keluar', me: null });
+    try {
+      if (!(await session.refresh())) throw new Error('refresh gagal');
+      const { data } = await ambil<AuthMe>('/auth/me');
+      set({ status: 'masuk', me: data, pesan: null });
+    } catch {
+      session.bersihkan();
+      set({ status: 'keluar', me: null });
+    }
+  },
+
+  async masuk(username, password) {
+    const { data } = await kirim<LoginResponse>('/auth/login', { username, password });
+    session.simpan(data);
+    set({ status: 'masuk', me: data.user, pesan: null });
+    return data.user;
+  },
+
+  async keluar() {
+    const rt = session.refreshToken();
+    try {
+      if (rt) await kirim('/auth/logout', { refresh_token: rt });
+    } catch {
+      // Token sudah tidak berlaku di server: tetap keluar di sisi klien
+    }
+    session.bersihkan();
+    queryClient.clear(); // Komputer kasir dan TU dipakai bergantian (PLAN §7.6)
+    set({ status: 'keluar', me: null, pesan: null });
+  },
+}));
+
+// Refresh gagal di tengah sesi atau tab lain logout (PLAN §6.1, §6.3).
+session.onBerakhir(() => {
+  queryClient.clear();
+  useSesi.setState({ status: 'keluar', me: null, pesan: 'Sesi berakhir. Silakan masuk kembali.' });
+});
