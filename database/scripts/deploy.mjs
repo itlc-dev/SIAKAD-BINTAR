@@ -1,4 +1,4 @@
-// Berdasarkan CLAUDE.md §2.5 (LOG_PERBAIKAN.md LP-08). Dua penyimpangan:
+// Berdasarkan CLAUDE.md §2.5 (docs/02_arsitektur/LOG_PERBAIKAN.md LP-08). Dua penyimpangan:
 // 1. Folder sql/ yang belum ada dilewati dengan pesan, bukan error, supaya `pnpm db:deploy` bisa dijalankan
 //    sebelum Vasha membuat file SQL pertama.
 // 2. Prisma CLI dipanggil lewat execFileSync (tanpa shell). Versi `execSync` dengan string perintah rusak jika

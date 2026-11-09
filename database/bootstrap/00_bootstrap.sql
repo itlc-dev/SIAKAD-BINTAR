@@ -1,7 +1,7 @@
 -- database/bootstrap/00_bootstrap.sql (F1-15)
 -- Bootstrap 5 role database. Dijalankan SEKALI per server oleh SUPERUSER dengan psql, DI LUAR deploy.mjs
 -- (db:deploy berjalan sebagai siakad_owner yang tidak boleh membuat role REPLICATION/BYPASSRLS).
--- Spesifikasi: docs/API_AND_DB_LOGIC.md §5.1 dan docs/lawas/overhaul-msbd/08 §1. Cara pakai: CLAUDE.md §2.5.
+-- Spesifikasi: docs/02_arsitektur/API_AND_DB_LOGIC.md §5.1 dan docs/02_arsitektur/spesifikasi-msbd/08 §1. Cara pakai: CLAUDE.md §2.5.
 --
 --   psql -h <host> -U <superuser> -d postgres -v ON_ERROR_STOP=1 \
 --        -v db=<nama_database> \

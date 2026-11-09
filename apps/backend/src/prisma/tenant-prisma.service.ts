@@ -23,7 +23,7 @@ export class TenantPrisma {
   }
 
   /**
-   * Semua penulisan dan semua bacaan tabel ber-RLS WAJIB lewat sini (USL-005, `overhaul-msbd/08` §4).
+   * Semua penulisan dan semua bacaan tabel ber-RLS WAJIB lewat sini (USL-005, `spesifikasi-msbd/08` §4).
    * Identitas aktor dipasang per transaksi dengan set_config(..., true), jadi tidak menempel di koneksi pool.
    */
   transaksi<T>(aktor: Aktor, fn: (tx: Prisma.TransactionClient) => Promise<T>,

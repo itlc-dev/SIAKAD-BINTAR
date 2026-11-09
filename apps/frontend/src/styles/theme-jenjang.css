@@ -1,0 +1,50 @@
+/* Penimpa kelas CoreUI agar warna aksen berganti saat runtime (data-jenjang). Komponen tidak boleh menulis hex. */
+body { background: var(--warna-kanvas); }
+
+/* CoreUI React tidak membawa kelas .wrapper (hanya template admin-nya). Tanpa ini sidebar fixed menutupi konten. */
+.wrapper {
+  width: 100%;
+  padding-inline: var(--cui-sidebar-occupy-start, 0) var(--cui-sidebar-occupy-end, 0);
+  transition: padding 0.15s;
+}
+.sidebar-brand { text-decoration: none; }
+
+.header-jenjang { background: var(--warna-aksen); color: #fff; min-height: 56px; border-bottom: 0; }
+.header-jenjang .nav-link,
+.header-jenjang .header-toggler { color: rgba(255, 255, 255, 0.9); }
+
+.sidebar { --cui-sidebar-bg: var(--warna-sidebar); }
+.sidebar-nav .nav-link.active { box-shadow: inset 3px 0 0 var(--warna-aksen); }
+
+.btn-primary {
+  --cui-btn-bg: var(--warna-aksen);
+  --cui-btn-border-color: var(--warna-aksen);
+  --cui-btn-hover-bg: var(--warna-aksen-gelap);
+  --cui-btn-hover-border-color: var(--warna-aksen-gelap);
+  --cui-btn-active-bg: var(--warna-aksen-gelap);
+  --cui-btn-active-border-color: var(--warna-aksen-gelap);
+}
+
+.card { --cui-card-border-color: var(--warna-garis); }
+.card-header-aksen { background: var(--warna-aksen); color: #fff; }
+
+.table-aksen > thead > tr > th {
+  background: var(--warna-aksen);
+  color: #fff;
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+.pagination {
+  --cui-pagination-active-bg: var(--warna-aksen);
+  --cui-pagination-active-border-color: var(--warna-aksen);
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--warna-aksen);
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--warna-aksen) 25%, transparent);
+}

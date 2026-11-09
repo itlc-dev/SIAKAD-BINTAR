@@ -1,6 +1,6 @@
 name: siakad-dev
 
-# Hanya untuk laptop developer. Jangan dipakai di server (lihat docs/DEPLOYMENT.md).
+# Hanya untuk laptop developer. Jangan dipakai di server (lihat docs/02_arsitektur/DEPLOYMENT.md).
 services:
   postgres:
     image: postgres:16-bookworm

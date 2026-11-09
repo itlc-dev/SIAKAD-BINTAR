@@ -1,0 +1,23 @@
+import type { ComponentType } from 'react';
+
+type Halaman = () => Promise<{ default: ComponentType }>;
+
+/**
+ * Kode halaman → komponen (dimuat malas). Route di routes.config.ts tanpa entri di sini dilewati dan tidak muncul di menu
+ * sampai halamannya dibangun.
+ */
+export const HALAMAN: Record<string, Halaman> = {
+  'ADM-05': () => import('../features/siswa/pages/SiswaDaftarPage').then((m) => ({ default: m.SiswaDaftarPage })),
+  'ADM-08': () => import('../features/guru/pages/GuruStafPage').then((m) => ({ default: m.GuruStafPage })),
+  'ADM-08S': () => import('../features/guru/pages/GuruStafPage').then((m) => ({ default: m.GuruStafPage })),
+  'ADM-09': () => import('../features/orang-tua/pages/OrangTuaPage').then((m) => ({ default: m.OrangTuaPage })),
+  'ADM-11': () => import('../features/kelas/pages/KelasPage').then((m) => ({ default: m.KelasPage })),
+  'ADM-33': () => import('../features/inventaris/pages/MasterInventarisPage').then((m) => ({ default: m.MasterInventarisPage })),
+  'ADM-10': () => import('../features/kelas/pages/TahunAjaranPage').then((m) => ({ default: m.TahunAjaranPage })),
+  'ADM-12': () => import('../features/kelas/pages/RombelPage').then((m) => ({ default: m.RombelPage })),
+  'ADM-13': () => import('../features/kelas/pages/RombelAnggotaPage').then((m) => ({ default: m.RombelAnggotaPage })),
+  'ADM-04': () => import('../features/user/pages/UserPage').then((m) => ({ default: m.UserPage })),
+  'ADM-06': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaDetailPage })),
+  'ADM-06B': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaBaruPage })),
+  'ADM-06U': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaUbahPage })),
+};

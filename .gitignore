@@ -14,3 +14,6 @@ graphify-out/cost.json
 graphify-out/.graphify_*
 !graphify-out/.graphify_labels.json
 graphify-out/.needs_update
+
+# Bundel docs/04_frontend untuk tool AI (scripts/bundle-frontend-plan.mjs), dibuat ulang kapan saja
+.bundle/

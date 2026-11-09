@@ -1,4 +1,4 @@
--- database/sql/yayasan/00_extensions.sql (F1-03 bagian yayasan, Yosua). Rancangan: overhaul-msbd/04 §0.
+-- database/sql/yayasan/00_extensions.sql (F1-03 bagian yayasan, Yosua). Rancangan: spesifikasi-msbd/04 §0.
 -- Dijalankan siakad_owner lewat `pnpm db:deploy`. IDEMPOTEN. Ekstensi dipusatkan di schema `ext` supaya tidak tercampur
 -- dengan objek aplikasi. btree_gist, pg_trgm, dan pgcrypto berstatus *trusted* (PG 13+), jadi tidak butuh superuser.
 -- pg_stat_statements TIDAK dibuat di sini (bukan trusted, butuh shared_preload_libraries): dibuat di 00_bootstrap.sql.

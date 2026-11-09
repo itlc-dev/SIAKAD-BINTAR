@@ -1,4 +1,4 @@
--- database/sql/jenjang/06_kurikulum.sql (F1-03 jenjang, Vasha). Rancangan: overhaul-msbd/04 §1 (SQL-06), erd.md §8.2, §8.4.
+-- database/sql/jenjang/06_kurikulum.sql (F1-03 jenjang, Vasha). Rancangan: spesifikasi-msbd/04 §1 (SQL-06), erd.md §8.2, §8.4.
 -- Dijalankan `pnpm db:deploy` SETELAH migrasi Prisma, 02_types.sql, dan 05_constraints.sql, untuk tiap schema jenjang
 -- (nama objek tanpa prefiks). IDEMPOTEN. Isi: kolom range (generated) + EXCLUDE, trigger default kurikulum rombel,
 -- specialization rapor {disjoint, total}, sumatif per TP, hierarki mapel, mapel pilihan.

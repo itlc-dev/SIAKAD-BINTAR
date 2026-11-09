@@ -1,9 +1,9 @@
--- database/sql/jenjang/95_grants.sql (F1-03, tahap 1, Yosua). Rancangan: overhaul-msbd/08 §2. IDEMPOTEN.
+-- database/sql/jenjang/95_grants.sql (F1-03, tahap 1, Yosua). Rancangan: spesifikasi-msbd/08 §2. IDEMPOTEN.
 -- Dijalankan untuk tiap schema jenjang oleh deploy.mjs (search_path dari ?schema= pada URL, jadi current_schema()).
 -- Wajib nomor terakhir. Tahap 1 = hak dasar. TAHAP 1b (G1, feat/db-grants-g1) = irisan privilese kolom yang dituntut uji keamanan
--- no. 1-2 (overhaul-msbd/08 §9): tabel uang dan rapor tidak bisa ditulis siakad_app. TAHAP 2 (F4-01, H8) menambah di berkas ini:
+-- no. 1-2 (spesifikasi-msbd/08 §9): tabel uang dan rapor tidak bisa ditulis siakad_app. TAHAP 2 (F4-01, H8) menambah di berkas ini:
 -- sisa privilese kolom (rapor_catatan, rapor_kokurikuler, dst.) dan loop SECURITY DEFINER beserta fungsi penulisnya
--- (sp_bayar_tagihan, sp_hitung_rapor_*, dst.; overhaul-msbd/08 §3, menunggu KEP-10).
+-- (sp_bayar_tagihan, sp_hitung_rapor_*, dst.; spesifikasi-msbd/08 §3, menunggu KEP-10).
 -- Jika role siakad_app belum ada (bootstrap belum dijalankan), berkas dilewati dengan NOTICE.
 DO $grants$
 DECLARE
@@ -30,5 +30,10 @@ BEGIN
   -- Rapor: nilai, predikat, dan lock hanya lewat sp_hitung_* dan sp_setujui_rapor. Aplikasi hanya boleh mengubah deskripsi custom.
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.rapor_intrakurikuler, %I.rapor_detail_merdeka, %I.rapor_detail_k13 FROM siakad_app', s, s, s);
   EXECUTE format('GRANT UPDATE (deskripsi_capaian_custom, updated_at) ON %I.rapor_intrakurikuler TO siakad_app', s);
+
+  -- F3-05: finalisasi PPDB (users + siswa + orang tua dalam satu transaksi). Pembatasan aktor ada di dalam fungsi (BT403).
+  -- Fungsi lain ditambahkan oleh loop SECURITY DEFINER tahap 2 (F4-01); satu baris ini berdiri sendiri sampai saat itu.
+  EXECUTE format('REVOKE ALL ON FUNCTION %I.sp_finalisasi_ppdb(uuid, text, text) FROM PUBLIC', s);
+  EXECUTE format('GRANT EXECUTE ON FUNCTION %I.sp_finalisasi_ppdb(uuid, text, text) TO siakad_app', s);
 END
 $grants$;

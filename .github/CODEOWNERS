@@ -1,15 +1,19 @@
-# Pemilik folder mengikuti docs/SPRINT_PLAN.md §4 dan CLAUDE.md §7.2. Aturan paling bawah yang cocok yang berlaku.
+# Pemilik folder mengikuti docs/03_rencana/00_ATURAN.md §3 dan CLAUDE.md §7.2. Aturan paling bawah yang cocok yang berlaku.
 # Akun (dicek lewat GitHub API 2026-11-04): Yosua=yopalll, Nabil=DemonAITYX, Vasha=vshndrr, Bayu=byuubub, Barik=albariqitarigan.
-# Akun Barik disimpulkan dari nama dan daftar collaborator, belum dikonfirmasi langsung.
+# Akun Barik terkonfirmasi lewat PR #131-#136 (F0-04).
 
 *                                   @yopalll
 
 /CLAUDE.md                          @yopalll @DemonAITYX
 /AGENTS.md                          @yopalll @DemonAITYX
 /docs/                              @yopalll @DemonAITYX
-/docs/laporan/                      @byuubub
-/docs/qa/                           @DemonAITYX
-/docs/SPRINT_PLAN.md                @DemonAITYX @yopalll
+/docs/03_rencana/00_ATURAN.md       @yopalll
+/docs/03_rencana/STATUS.md          @DemonAITYX @yopalll
+/docs/03_rencana/ROADMAP.md         @DemonAITYX @yopalll
+/docs/CHANGELOG.md                  @DemonAITYX @yopalll
+/docs/04_frontend/                  @albariqitarigan
+/docs/05_laporan/                   @byuubub
+/docs/06_qa/                        @DemonAITYX
 
 /apps/backend/test/                 @DemonAITYX
 /tests/                             @DemonAITYX

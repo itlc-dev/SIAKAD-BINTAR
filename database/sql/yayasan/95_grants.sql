@@ -1,4 +1,4 @@
--- database/sql/yayasan/95_grants.sql (F1-03 bagian yayasan, tahap 1, Yosua). Rancangan: overhaul-msbd/08 §2-§3. IDEMPOTEN.
+-- database/sql/yayasan/95_grants.sql (F1-03 bagian yayasan, tahap 1, Yosua). Rancangan: spesifikasi-msbd/08 §2-§3. IDEMPOTEN.
 -- Wajib nomor terakhir: dijalankan setelah semua fungsi dan tabel ada. Dijalankan siakad_owner lewat `pnpm db:deploy`.
 -- Jika role siakad_app belum ada (laptop yang belum menjalankan database/bootstrap/00_bootstrap.sql), berkas dilewati
 -- dengan NOTICE. Uji G1 memakai pemisahan penuh (bootstrap dijalankan).
@@ -36,5 +36,8 @@ BEGIN
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_actor_id() TO siakad_app, siakad_backup;
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_actor_punya_role(text[]) TO siakad_app, siakad_backup;
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_siapkan_partisi_audit(int) TO siakad_app;
+  -- GC berkas (10_storage.sql). fn_guard_signed_pdf adalah fungsi trigger dan tidak dipanggil langsung.
+  GRANT EXECUTE ON FUNCTION schema_yayasan.fn_gc_tandai_orphan() TO siakad_app;
+  GRANT EXECUTE ON FUNCTION schema_yayasan.fn_gc_kandidat(integer) TO siakad_app;
 END
 $grants$;

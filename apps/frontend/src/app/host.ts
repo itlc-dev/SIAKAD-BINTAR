@@ -1,0 +1,63 @@
+import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
+
+/** Resolusi host (PLAN frontend §4.1): label pertama hostname menentukan mode dan jenjang. */
+export type HostMode = 'jenjang' | 'yayasan' | 'invalid';
+
+export interface HostInfo {
+  mode: HostMode;
+  /** `X-Jenjang` default. Null pada mode yayasan (header tidak dikirim) dan invalid. */
+  jenjang: Jenjang | null;
+}
+
+const KUNCI_DEV = 'dev.jenjang';
+const LOKAL = ['localhost', '127.0.0.1'];
+
+function daftarJenjang(nilai: string | null | undefined): Jenjang | null {
+  const besar = nilai?.toUpperCase();
+  return (JENJANG_LIST as readonly string[]).includes(besar ?? '') ? (besar as Jenjang) : null;
+}
+
+function bacaDev(): string | null {
+  try {
+    // ?jenjang=SMK hanya di dev, untuk tangkapan layar dan uji tema.
+    const dariUrl = new URLSearchParams(location.search).get('jenjang');
+    if (dariUrl) localStorage.setItem(KUNCI_DEV, dariUrl.toUpperCase());
+    return localStorage.getItem(KUNCI_DEV);
+  } catch {
+    return null; // localStorage dinonaktifkan: pakai VITE_DEV_JENJANG
+  }
+}
+
+/** Fungsi murni agar bisa diuji: `dev` hanya true pada `import.meta.env.DEV`. */
+export function resolveHost(hostname: string, dev: boolean, devJenjang: string | null): HostInfo {
+  if (LOKAL.includes(hostname)) {
+    if (!dev) return { mode: 'invalid', jenjang: null };
+    const pilihan = (devJenjang ?? '').toUpperCase();
+    if (pilihan === 'YAYASAN') return { mode: 'yayasan', jenjang: null };
+    const jenjang = daftarJenjang(pilihan);
+    return jenjang ? { mode: 'jenjang', jenjang } : { mode: 'invalid', jenjang: null };
+  }
+  const label = hostname.split('.')[0]?.toLowerCase();
+  if (label === 'admin') return { mode: 'yayasan', jenjang: null };
+  const jenjang = daftarJenjang(label);
+  return jenjang ? { mode: 'jenjang', jenjang } : { mode: 'invalid', jenjang: null };
+}
+
+export function simpanJenjangDev(pilihan: Jenjang | 'YAYASAN') {
+  try {
+    localStorage.setItem(KUNCI_DEV, pilihan);
+  } catch {
+    // diabaikan
+  }
+}
+
+export const host: HostInfo = resolveHost(
+  location.hostname,
+  import.meta.env.DEV,
+  import.meta.env.DEV ? (bacaDev() ?? import.meta.env.VITE_DEV_JENJANG ?? null) : null,
+);
+
+/** Pasang `data-jenjang` di <html> saat boot (PLAN §4.5). Yayasan memakai nilai YAYASAN. */
+export function pasangTema() {
+  document.documentElement.setAttribute('data-jenjang', host.jenjang ?? 'YAYASAN');
+}

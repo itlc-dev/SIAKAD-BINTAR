@@ -1,5 +1,7 @@
 # Brief Claude Design: Landing Page Bina Taruna
 
+> **Status dokumen: DI LUAR LINGKUP** · landing page dan CMS (USL-013) adalah proyek terpisah setelah v3.0. **Jangan dikerjakan di repo ini** · diperbarui 2026-11-08 · posisi proyek: [`STATUS.md`](../../docs/03_rencana/STATUS.md)
+
 Berkas ini adalah brief lengkap untuk membuat desain landing page sekolah di Claude Design. Tempel seluruh isinya sebagai instruksi, lalu lampirkan `design/tokens.css` dan (opsional) `design/landing-page/index.html` sebagai acuan gaya.
 
 Semua teks, nama, nomor, tanggal, dan angka di brief ini adalah **contoh**. Foto dan logo belum ada, jadi gunakan penanda gambar.

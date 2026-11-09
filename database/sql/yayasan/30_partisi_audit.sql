@@ -1,4 +1,4 @@
--- database/sql/yayasan/30_partisi_audit.sql (F1-03 bagian yayasan, Yosua). Rancangan: overhaul-msbd/10 §5, erd.md D30. IDEMPOTEN.
+-- database/sql/yayasan/30_partisi_audit.sql (F1-03 bagian yayasan, Yosua). Rancangan: spesifikasi-msbd/10 §5, erd.md D30. IDEMPOTEN.
 -- Tabel induk audit_log dibuat migrasi awal (PARTITION BY RANGE (created_at) + partisi DEFAULT, diedit tangan).
 -- Indeks B-Tree (tabel_target, id_record_target, created_at) dan (id_user, created_at) sudah dibuat Prisma di migrasi
 -- (ix_audit_record, audit_log_id_user_created_at_idx). Di sini hanya BRIN waktu (kecil, cocok untuk data append-only).
