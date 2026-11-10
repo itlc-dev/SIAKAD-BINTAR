@@ -31,6 +31,9 @@ BEGIN
     EXECUTE format('REVOKE ALL ON %s FROM siakad_app', part);
   END LOOP;
 
+  -- Log reset sandi append-only (D36, T2-02): aplikasi hanya INSERT dan SELECT. Koreksi dilakukan dengan baris baru.
+  REVOKE UPDATE, DELETE, TRUNCATE ON schema_yayasan.riwayat_reset_sandi FROM siakad_app;
+
   -- Fungsi: tutup untuk PUBLIC, buka hanya yang dipakai aplikasi.
   REVOKE ALL ON ALL FUNCTIONS IN SCHEMA schema_yayasan FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_actor_id() TO siakad_app, siakad_backup;
