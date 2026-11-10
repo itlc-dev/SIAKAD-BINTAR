@@ -33,6 +33,13 @@ CREATE INDEX IF NOT EXISTS ix_wilayah_nama_trgm ON wilayah USING gin (nama ext.g
 ALTER TABLE users DROP CONSTRAINT IF EXISTS ck_users_auth_provider;
 ALTER TABLE users ADD  CONSTRAINT ck_users_auth_provider CHECK (auth_provider IN ('LOCAL', 'GOOGLE'));
 
+-- D36 (T2-02): alasan LAINNYA wajib catatan yang tidak kosong, dan admin tidak boleh mereset sandinya sendiri.
+ALTER TABLE riwayat_reset_sandi DROP CONSTRAINT IF EXISTS ck_riwayat_reset_catatan;
+ALTER TABLE riwayat_reset_sandi ADD  CONSTRAINT ck_riwayat_reset_catatan
+  CHECK (alasan <> 'LAINNYA' OR (catatan IS NOT NULL AND btrim(catatan) <> ''));
+ALTER TABLE riwayat_reset_sandi DROP CONSTRAINT IF EXISTS ck_riwayat_reset_bukan_diri;
+ALTER TABLE riwayat_reset_sandi ADD  CONSTRAINT ck_riwayat_reset_bukan_diri CHECK (id_user_target <> id_admin);
+
 ALTER TABLE roles DROP CONSTRAINT IF EXISTS ck_roles_level;
 ALTER TABLE roles ADD  CONSTRAINT ck_roles_level CHECK (level_hierarki >= 0);
 

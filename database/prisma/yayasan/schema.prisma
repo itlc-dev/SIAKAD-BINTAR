@@ -1,5 +1,5 @@
-// database/prisma/yayasan/schema.prisma: 19 model schema_yayasan (F1-01). Tanpa @@schema dan tanpa previewFeatures multiSchema.
-// Sumber kolom: erd.md §2 + §8.4 (D9, D22, D29-D31) dan API_AND_DB_LOGIC.md §2.1 (D1, D3, D4, D5). Pemilik: Yosua (KEP-17).
+// database/prisma/yayasan/schema.prisma: 20 model schema_yayasan (F1-01, T2-02). Tanpa @@schema dan tanpa previewFeatures multiSchema.
+// Sumber kolom: erd.md §2 + §8.4 (D9, D22, D29-D31, D36) dan API_AND_DB_LOGIC.md §2.1 (D1, D3, D4, D5). Pemilik: Yosua (KEP-17).
 //
 // Konvensi (CLAUDE.md §2.2, §2.4):
 // - Kolom snake_case tanpa @map. Nama model PascalCase dengan @@map ke nama tabel snake_case.
@@ -34,6 +34,9 @@ model User {
   auth_provider String    @default("LOCAL") @db.VarChar(10) // CHECK LOCAL | GOOGLE
   is_active     Boolean   @default(true)
   last_login_at DateTime? @db.Timestamptz(6)
+  // D36 (Tahap 2, T2-02): NULL = belum aktif, wajib ganti sandi saat login pertama. Diisi POST /auth/ganti-sandi,
+  // dikembalikan ke NULL oleh reset sandi (kecuali akun orang tua). Backfill di migrasi 20261110122747_tahap2_aktivasi_reset.
+  activated_at  DateTime? @db.Timestamptz(6)
   created_at    DateTime  @default(now()) @db.Timestamptz(6)
   updated_at    DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
   deleted_at    DateTime? @db.Timestamptz(6)
@@ -44,6 +47,8 @@ model User {
   audit_log           AuditLog[]
   berkas_diverifikasi PpdbBerkas[]        @relation("verifikator")
   seleksi_dinilai     PpdbSeleksi[]       @relation("penilai")
+  reset_diterima      RiwayatResetSandi[] @relation("reset_target")
+  reset_dilakukan     RiwayatResetSandi[] @relation("reset_admin")
 
   @@index([nama_lengkap])
   @@map("users")
@@ -122,6 +127,35 @@ model RefreshToken {
   @@index([id_user])
   @@index([expires_at])
   @@map("refresh_tokens")
+}
+
+// D36 (Tahap 2): sama dengan ALASAN_RESET_SANDI_LIST di packages/shared-types/src/auth.ts.
+enum AlasanResetSandi {
+  LUPA_SANDI
+  AKUN_TERKUNCI
+  DIDUGA_BOCOR
+  LAINNYA
+
+  @@map("alasan_reset_sandi")
+}
+
+// D36: log reset sandi oleh admin. Append-only: siakad_app hanya INSERT dan SELECT (95_grants.sql), seperti audit_log.
+// CHECK alasan LAINNYA wajib catatan dan target <> admin ada di 05_constraints.sql. Sandi tidak pernah disimpan di sini.
+model RiwayatResetSandi {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user_target String           @db.Uuid
+  id_admin       String           @db.Uuid
+  alasan         AlasanResetSandi
+  catatan        String?
+  id_permohonan  String?          @db.Uuid // Tiket permohonan reset (F5-03). NULL selama Tahap 2, tanpa FK sampai tabelnya ada
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+
+  target User @relation("reset_target", fields: [id_user_target], references: [id], onDelete: NoAction)
+  admin  User @relation("reset_admin", fields: [id_admin], references: [id], onDelete: NoAction)
+
+  @@index([id_user_target, created_at(sort: Desc)])
+  @@index([id_admin])
+  @@map("riwayat_reset_sandi")
 }
 
 // ─── Master yayasan ──────────────────────────────────────────────────────────
