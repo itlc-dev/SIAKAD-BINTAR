@@ -23,7 +23,7 @@ export const handlers = [
   ...akademikHandlers,
   ...userHandlers,
 
-  // GET /siswa?page=&limit=&search= (ADM-05). SEMENTARA: bentuk respons menunggu F2-03.
+  // GET /siswa?page=&limit=&q= (ADM-05). SEMENTARA: bentuk respons menunggu F2-03.
   http.get(`${API}/siswa`, ({ request }) => {
     if (!penggunaDari(request)) return galat(401, 'Unauthorized');
     const url = new URL(request.url);
@@ -32,7 +32,11 @@ export const handlers = [
     // ADM-13: anggota satu rombel (SEMENTARA, belum ada di backend).
     const idRombel = url.searchParams.get('id_rombel');
     if (idRombel) return HttpResponse.json<ApiResponse<unknown>>({ success: true, message: 'OK', data: anggotaRombelDari(idRombel), meta: { page: 1, limit, total: anggotaRombelDari(idRombel).length, total_pages: 1 }, errors: null });
-    const q = (url.searchParams.get('search') ?? '').trim().toLowerCase();
+    // Mock meniru backend: parameter selain yang dikenal DTO ditolak 400, supaya `search` tidak lolos diam-diam lagi.
+    const dikenal = new Set(['page', 'limit', 'q', 'id_rombel']);
+    const asing = [...url.searchParams.keys()].filter((k) => !dikenal.has(k));
+    if (asing.length) return galat(400, 'Validasi gagal', asing.map((f) => ({ field: f, message: `property ${f} should not exist` })));
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
     const cocok = q ? siswa.filter((s) => [s.nama_lengkap, s.nis, s.nisn].some((v) => v.toLowerCase().includes(q))) : siswa;
     const body: ApiResponse<unknown> = {
       success: true,

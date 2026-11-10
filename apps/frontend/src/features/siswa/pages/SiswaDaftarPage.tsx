@@ -42,7 +42,7 @@ export function SiswaDaftarPage() {
   const kunci = [host.jenjang ?? 'YAYASAN', 'siswa'] as const;
   const query = useQuery({
     queryKey: [...kunci, { halaman, batas, cari: cariTunda }],
-    queryFn: () => daftarSiswa({ page: halaman, limit: batas, search: cariTunda }),
+    queryFn: () => daftarSiswa({ page: halaman, limit: batas, q: cariTunda }),
   });
 
   const hapus = useMutation({

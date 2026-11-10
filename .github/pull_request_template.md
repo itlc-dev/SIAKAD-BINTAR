@@ -20,7 +20,7 @@ Pemilik tugas: `Yosua | Vasha | Bayu | Barik | Nabil` · commit dan push dari ak
 
 ## Larangan di PR tugas
 
-- [ ] Tidak mengubah `docs/03_rencana/STATUS.md`, `ROADMAP.md`, dan `docs/CHANGELOG.md` (Nabil memperbaruinya setelah merge)
+- [ ] Tidak mengubah `docs/03_rencana/STATUS.md`, `ROADMAP.md`, `TASK.md`, dan `docs/CHANGELOG.md` (Nabil memperbaruinya setelah merge)
 - [ ] Tidak mengubah `docs/03_rencana/00_ATURAN.md` (hanya Yosua)
 - [ ] Hanya berkas di folder pemilik tugas (`00_ATURAN.md` §3), base `main`, tidak ditumpuk di branch orang lain
 
