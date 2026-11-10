@@ -24,7 +24,7 @@ const users: UserBaris[] = Array.from({ length: 22 }, (_, i) => ({
 const daftar = crud<UserBaris>({
   path: '/users',
   data: users,
-  cari: { param: 'search', teks: (u) => [u.nama_lengkap, u.username, u.email ?? ''] },
+  // Backend GET /users (ListUsersQueryDto) tidak punya parameter pencarian, jadi mock tidak menyaring nama.
   filter: { param: 'role', cocok: (u, v) => u.roles.some((r) => r.role === v) },
   buat: (b, semua) => {
     if (!wajib(b, 'nama_lengkap')) return galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong');

@@ -10,6 +10,7 @@ import { PanelCard } from '../../components/ui/PanelCard';
 import { hasRole } from '../../lib/access';
 import { ambil, ApiError, hapus as hapusApi, kirim, ubah as ubahApi } from '../../lib/api-client';
 import { useSesi } from '../auth/sesi';
+import { namaParamCari } from './param';
 
 /**
  * Daftar + form tambah/ubah + hapus dari satu konfigurasi (ADM-08, 09, 11, 33). Pola sama dengan ADM-05: paginasi server,
@@ -89,7 +90,7 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
           page: halaman,
           limit: batas,
           ...c.paramTetap,
-          ...(c.tanpaCari ? {} : { [c.paramCari ?? 'search']: cariTunda || undefined }),
+          ...(c.tanpaCari ? {} : { [namaParamCari(c)]: cariTunda || undefined }),
           ...Object.fromEntries(Object.entries(saring).filter(([, v]) => v !== '')),
         },
       }),
