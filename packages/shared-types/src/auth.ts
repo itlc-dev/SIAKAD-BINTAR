@@ -1,13 +1,20 @@
 import type { Jenjang, Role } from './tenant';
 
 /**
- * Kontrak Auth dan Users (F1-06). Sumber: API_AND_DB_LOGIC.md §1.1 (Auth/Users) dan erd.md (users, user_roles).
+ * Kontrak Auth dan Users (F1-06, Tahap 2 T2-01). Sumber: API_AND_DB_LOGIC.md §1.2 (Auth/Users), erd.md (users, user_roles,
+ * D36 `riwayat_reset_sandi`), dan TAHAP_2_AKUN.md §2 (USL-012).
  * Nama field snake_case mengikuti payload API. Tanggal berupa string ISO 8601.
- * Ditulis sebelum controller Auth (F1-05) agar backend dan frontend (Login PUB-01) memakai satu kontrak.
  */
 
 export const AUTH_PROVIDER_LIST = ['LOCAL', 'GOOGLE'] as const;
 export type AuthProvider = (typeof AUTH_PROVIDER_LIST)[number];
+
+/**
+ * Portal tempat login dilakukan (USL-012 butir 10). `ORANG_TUA` = `parents.ypbinatarunajaya.sch.id`, hanya menerima role
+ * `ORANG_TUA`. `SIAKAD` = semua subdomain lain, menolak akun yang hanya punya role `ORANG_TUA`. Penolakan: 403.
+ */
+export const PORTAL_LOGIN_LIST = ['SIAKAD', 'ORANG_TUA'] as const;
+export type PortalLogin = (typeof PORTAL_LOGIN_LIST)[number];
 
 /** Satu role milik user. `jenjang: null` = role berlaku global (Delta D1), mis. SUPER_ADMIN. */
 export interface RoleAssignment {
@@ -20,15 +27,25 @@ export interface AccessTokenPayload {
   sub: string;
   jenjang: Jenjang[];
   roles: RoleAssignment[];
+  /**
+   * Token terbatas untuk akun belum aktif (Tahap 2). `true` = hanya boleh `POST /auth/ganti-sandi`, `GET /auth/me`, dan
+   * `POST /auth/logout`; route lain 403 `SANDI_HARUS_DIGANTI`. Tidak ada atau `false` = token biasa.
+   */
+  must_change_password?: boolean;
+  /** Portal tempat token diterbitkan. Tidak ada = `SIAKAD` (token lama sebelum Tahap 2). */
+  portal?: PortalLogin;
 }
 
 // POST /auth/login (PUB). Rate limit 5x/menit per IP+username.
 export interface LoginRequest {
+  /** Siswa: NISN. Guru dan staf: aturan KEP-06. Orang tua: `ortu.<NISN anak>`; formulir portal orang tua menambahkan awalannya. */
   username: string;
   password: string;
+  /** Tidak dikirim = `SIAKAD`. Frontend mengisi `ORANG_TUA` saat berjalan di host `parents`. */
+  portal?: PortalLogin;
 }
 
-/** Hasil login dan refresh. Refresh token dirotasi: yang lama `is_revoked`. */
+/** Hasil login, refresh, dan ganti sandi. Refresh token dirotasi: yang lama `is_revoked`. */
 export interface TokenPair {
   access_token: string;
   refresh_token: string;
@@ -36,7 +53,7 @@ export interface TokenPair {
   expires_in: number;
 }
 
-// POST /auth/refresh (PUB)
+// POST /auth/refresh (PUB). Akun belum aktif tetap mendapat token terbatas.
 export interface RefreshRequest {
   refresh_token: string;
 }
@@ -46,7 +63,7 @@ export interface LogoutRequest {
   refresh_token: string;
 }
 
-/** GET /auth/me (ALL): profil, role per jenjang, dan daftar jenjang yang boleh diakses. */
+/** GET /auth/me (ALL, termasuk token terbatas): profil, role per jenjang, dan daftar jenjang yang boleh diakses. */
 export interface AuthMe {
   id: string;
   username: string;
@@ -55,9 +72,28 @@ export interface AuthMe {
   avatar_url: string | null;
   roles: RoleAssignment[];
   jenjang: Jenjang[];
+  /**
+   * Tahap 2: `true` bila `users.activated_at` NULL (akun belum aktif). Frontend wajib langsung membuka halaman ganti sandi
+   * dan tidak merender `AppShell` sampai `POST /auth/ganti-sandi` berhasil. Akun orang tua selalu `false`.
+   */
+  must_change_password: boolean;
 }
 
+/** Respons `POST /auth/login`. `user.must_change_password` menandai token terbatas. */
 export type LoginResponse = TokenPair & { user: AuthMe };
+
+// POST /auth/ganti-sandi (ALL, termasuk token terbatas). Tahap 2 (USL-012 butir 3).
+// Sandi baru minimal 8 karakter, tidak sama dengan sandi lama, NISN, atau tanggal lahir `ddMMyyyy`; galat per field 422.
+export interface GantiSandiRequest {
+  sandi_lama: string;
+  sandi_baru: string;
+}
+
+/** Berhasil: `activated_at` diisi, refresh token lain dicabut, pasangan token baru tanpa pembatasan. */
+export type GantiSandiResponse = TokenPair & { user: AuthMe };
+
+/** Panjang minimum sandi baru di `POST /auth/ganti-sandi`. */
+export const SANDI_MIN_PANJANG = 8;
 
 // ── Users (SA, AJ) ───────────────────────────────────────────────
 
@@ -74,10 +110,12 @@ export interface UserRingkas {
   roles: RoleAssignment[];
 }
 
-// GET /users?jenjang=&role=. AJ hanya melihat user jenjangnya.
+// GET /users?jenjang=&role=&q=. AJ hanya melihat user jenjangnya.
 export interface ListUsersQuery {
   jenjang?: Jenjang;
   role?: Role;
+  /** Mencari nama lengkap, username, atau email (`ILIKE`). */
+  q?: string;
   page?: number;
   limit?: number;
 }
@@ -110,15 +148,75 @@ export interface SetUserRolesRequest {
   roles: UserRoleInput[];
 }
 
+// ── Bulk-generate akun (Tahap 2, USL-012) ────────────────────────
+
+/** Domain email sekolah siswa: `<NISN>@students.ypbinatarunajaya.sch.id` (jamak, satu domain untuk semua jenjang). */
+export const DOMAIN_EMAIL_SISWA = 'students.ypbinatarunajaya.sch.id';
+/** Awalan username orang tua: `ortu.<NISN anak>`. */
+export const AWALAN_USERNAME_ORTU = 'ortu.';
+
+/** `GURU` mencakup guru dan staf. */
 export const BULK_SUMBER_LIST = ['SISWA', 'GURU', 'ORTU'] as const;
 export type BulkSumber = (typeof BULK_SUMBER_LIST)[number];
 
-// POST /users/bulk-generate (SA, AJ). Username dari prefix email.
-export interface BulkGenerateUsersRequest {
-  sumber: BulkSumber;
+/**
+ * POST /users/bulk-generate (SA, AJ; jenjang dari `X-Jenjang`). Hanya membuat akun untuk data yang belum punya akun.
+ * - `SISWA`: username NISN, email `<NISN>@` + `DOMAIN_EMAIL_SISWA`, sandi awal tanggal lahir `ddMMyyyy`, belum aktif.
+ * - `GURU` (guru dan staf): username aturan KEP-06 (prefix email huruf kecil, bentrok `+2`, atau diisi admin),
+ *   sandi awal tanggal lahir, belum aktif.
+ * - `ORTU`: username `ortu.<NISN anak>`, sandi bersama dari `sandi_bersama`, langsung aktif. Hanya `SUPER_ADMIN`.
+ * Data tanpa tanggal lahir tidak diberi sandi dan dilaporkan di `tanpa_sandi`.
+ */
+export type BulkGenerateUsersRequest =
+  | { sumber: 'SISWA' }
+  | { sumber: 'GURU' }
+  | { sumber: 'ORTU'; /** Minimal `SANDI_MIN_PANJANG` karakter. Diganti SA tiap semester. */ sandi_bersama: string };
+
+export const ALASAN_TANPA_SANDI_LIST = ['TANPA_TANGGAL_LAHIR'] as const;
+export type AlasanTanpaSandi = (typeof ALASAN_TANPA_SANDI_LIST)[number];
+
+/** Satu data sumber yang akunnya tidak diberi sandi. */
+export interface BulkGenerateTanpaSandi {
+  /** `id` baris sumber (`siswa`, `guru`, `staf`, atau `orang_tua`). */
+  id_sumber: string;
+  nama_lengkap: string;
+  alasan: AlasanTanpaSandi;
 }
 
 export interface BulkGenerateUsersResult {
   dibuat: number;
+  /** Sudah punya akun, atau username bentrok dengan akun lain. */
   dilewati: number;
+  tanpa_sandi: BulkGenerateTanpaSandi[];
+}
+
+// ── Reset sandi oleh admin (Tahap 2, USL-012 butir 4-6) ──────────
+
+/** Sama dengan enum PostgreSQL `alasan_reset_sandi` (erd.md D36). */
+export const ALASAN_RESET_SANDI_LIST = ['LUPA_SANDI', 'AKUN_TERKUNCI', 'DIDUGA_BOCOR', 'LAINNYA'] as const;
+export type AlasanResetSandi = (typeof ALASAN_RESET_SANDI_LIST)[number];
+
+/**
+ * POST /users/:id/reset-sandi (SA, AJ). Tanpa `alasan` 422; `LAINNYA` tanpa `catatan` 422; target = diri sendiri 403;
+ * AJ ke akun di luar jenjangnya atau ke akun admin 403. Hasil: sandi kembali ke sandi awal, akun kembali belum aktif
+ * (akun orang tua: sandi bersama, tetap aktif), semua sesi dicabut. Respons `data: null`.
+ */
+export interface ResetSandiRequest {
+  alasan: AlasanResetSandi;
+  /** Wajib bila `alasan` = `LAINNYA`. Maksimum 500 karakter. */
+  catatan?: string;
+}
+
+/** Satu baris `GET /users/:id/riwayat-reset` (SA, AJ; hak sama dengan reset). Urut terbaru dulu. Sandi tidak pernah dicatat. */
+export interface RiwayatResetSandi {
+  id: string;
+  id_user_target: string;
+  id_admin: string;
+  /** Nama admin yang mereset, untuk tabel riwayat di ADM-04. */
+  nama_admin: string;
+  alasan: AlasanResetSandi;
+  catatan: string | null;
+  /** Tiket permohonan reset (F5-03). NULL selama Tahap 2. */
+  id_permohonan: string | null;
+  created_at: string;
 }
