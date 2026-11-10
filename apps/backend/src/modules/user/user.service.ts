@@ -8,6 +8,19 @@ import { TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { PasswordService } from '../auth/password.service';
 import type { CreateUserDto, ListUsersQueryDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
 
+/** Kondisi pencarian GET /users: nama lengkap, username, atau email. `contains` Prisma meloloskan karakter khusus LIKE (% dan _). */
+export const kondisiCariUser = (q?: string): Prisma.UserWhereInput | null => {
+  const t = q?.trim();
+  if (!t) return null;
+  return {
+    OR: [
+      { nama_lengkap: { contains: t, mode: 'insensitive' } },
+      { username: { contains: t, mode: 'insensitive' } },
+      { email: { contains: t, mode: 'insensitive' } },
+    ],
+  };
+};
+
 const INCLUDE = {
   user_roles: { include: { role: true, unit_jenjang: true } },
   user_jenjang_access: { include: { unit_jenjang: true } },
@@ -58,6 +71,8 @@ export class UserService {
     if (scope) and.push(terkait(scope), { user_roles: { none: { role: { nama_role: 'SUPER_ADMIN' } } } });
     if (q.jenjang) and.push(terkait([q.jenjang]));
     if (q.role) and.push({ user_roles: { some: { role: { nama_role: q.role } } } });
+    const cari = kondisiCariUser(q.q);
+    if (cari) and.push(cari);
     const where: Prisma.UserWhereInput = { deleted_at: null, id: { not: SYSTEM_USER_ID }, AND: and };
     const db = this.tenant.yayasan;
     const [rows, total] = await Promise.all([

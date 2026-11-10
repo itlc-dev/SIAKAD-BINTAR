@@ -2,6 +2,7 @@ import type { ApiResponse } from '@siakad/shared-types';
 import { http, HttpResponse } from 'msw';
 import type { Guru, Kategori, Kelas, OrangTua, Ruangan, Staf } from '../features/master/tipe';
 import { galat, ok, penggunaDari } from './auth';
+import { paramAsing } from './param';
 
 /**
  * Mock data master untuk F2-08 (hanya dev). Data dummy, bukan data asli. Status hilang saat halaman dimuat ulang.
@@ -32,6 +33,8 @@ export interface OpsiCrud<T extends { id: string }> {
   /** Nama parameter cari dan teks yang dicari. */
   cari?: { param: string; teks: (b: T) => string[] };
   filter?: { param: string; cocok: (b: T, nilai: string) => boolean };
+  /** Parameter lain yang diterima backend tetapi belum disaring mock. Parameter di luar `page`, `limit`, `cari`, `filter`, dan ini dijawab 400. */
+  paramLain?: string[];
   /** Mengembalikan baris baru, atau Response galat. */
   buat: (body: Record<string, unknown>, semua: T[]) => T | Response;
   ubah?: (lama: T, body: Record<string, unknown>) => T;
@@ -45,6 +48,8 @@ export function crud<T extends { id: string }>(o: OpsiCrud<T>) {
     http.get(`${API}${o.path}`, ({ request }) => {
       if (!penggunaDari(request)) return galat(401, 'Unauthorized');
       const url = new URL(request.url);
+      const asing = paramAsing(url.searchParams, ['page', 'limit', ...(o.cari ? [o.cari.param] : []), ...(o.filter ? [o.filter.param] : []), ...(o.paramLain ?? [])]);
+      if (asing.length) return galat(400, 'Validasi gagal', asing.map((f) => ({ field: f, message: `property ${f} should not exist` })));
       let hasil = semua;
       const q = (o.cari ? (url.searchParams.get(o.cari.param) ?? '') : '').trim().toLowerCase();
       if (o.cari && q) hasil = hasil.filter((b) => o.cari!.teks(b).some((t) => t.toLowerCase().includes(q)));

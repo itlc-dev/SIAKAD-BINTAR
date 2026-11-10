@@ -30,8 +30,6 @@ export function UserPage() {
     item: 'User',
     kunci: 'users',
     path: '/users',
-    // Backend GET /users hanya menerima jenjang, role, page, dan limit; parameter lain ditolak 400, jadi tidak ada kotak cari.
-    tanpaCari: true,
     // Jenjang: hanya SA yang bisa memilih; AJ terkunci ke jenjangnya (X-Jenjang dari host). Filter jenjang dikirim ke server.
     filter: [
       ...(bolehRole ? [{ param: 'jenjang', label: 'Jenjang:', pilihan: JENJANG_LIST.map((j) => ({ nilai: j, label: NAMA_UNIT[j] ?? j })) }] : []),
