@@ -22,7 +22,8 @@ export function susunProfil(u: {
     : JENJANG_LIST.filter((j) =>
         u.user_jenjang_access.some((a) => a.unit_jenjang.is_active && a.unit_jenjang.kode_jenjang === j)
         || roles.some((r) => r.jenjang === j));
-  return { id: u.id, username: u.username, nama_lengkap: u.nama_lengkap, email: u.email, avatar_url: u.avatar_url, roles, jenjang };
+  // SEMENTARA (T2-04): kolom `users.activated_at` baru ada setelah T2-02, jadi semua akun dianggap aktif sampai T2-04.
+  return { id: u.id, username: u.username, nama_lengkap: u.nama_lengkap, email: u.email, avatar_url: u.avatar_url, roles, jenjang, must_change_password: false };
 }
 
 const INCLUDE_PROFIL = {

@@ -13,11 +13,11 @@ const PASSWORD = 'rahasia123';
 const SEMUA = ['SD', 'SMP', 'MTS', 'SMA', 'SMK'] as const;
 
 const AKUN: Record<string, AuthMe> = {
-  superadmin: { id: '10000000-0000-4000-8000-000000000001', username: 'superadmin', nama_lengkap: 'Super Admin Dummy', email: 'superadmin@example.test', avatar_url: null, roles: [{ role: 'SUPER_ADMIN', jenjang: null }], jenjang: [...SEMUA] },
-  adminsd: { id: '10000000-0000-4000-8000-000000000002', username: 'adminsd', nama_lengkap: 'Admin SD Dummy', email: 'adminsd@example.test', avatar_url: null, roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }], jenjang: ['SD'] },
-  gurusd: { id: '10000000-0000-4000-8000-000000000003', username: 'gurusd', nama_lengkap: 'Guru SD Dummy', email: 'gurusd@example.test', avatar_url: null, roles: [{ role: 'GURU', jenjang: 'SD' }], jenjang: ['SD'] },
-  gurusmp: { id: '10000000-0000-4000-8000-000000000004', username: 'gurusmp', nama_lengkap: 'Guru SMP Dummy', email: 'gurusmp@example.test', avatar_url: null, roles: [{ role: 'GURU', jenjang: 'SMP' }], jenjang: ['SMP'] },
-  ortusd: { id: '10000000-0000-4000-8000-000000000005', username: 'ortusd', nama_lengkap: 'Orang Tua Dummy', email: null, avatar_url: null, roles: [{ role: 'ORANG_TUA', jenjang: 'SD' }], jenjang: ['SD'] },
+  superadmin: { id: '10000000-0000-4000-8000-000000000001', username: 'superadmin', nama_lengkap: 'Super Admin Dummy', email: 'superadmin@example.test', avatar_url: null, roles: [{ role: 'SUPER_ADMIN', jenjang: null }], jenjang: [...SEMUA], must_change_password: false },
+  adminsd: { id: '10000000-0000-4000-8000-000000000002', username: 'adminsd', nama_lengkap: 'Admin SD Dummy', email: 'adminsd@example.test', avatar_url: null, roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }], jenjang: ['SD'], must_change_password: false },
+  gurusd: { id: '10000000-0000-4000-8000-000000000003', username: 'gurusd', nama_lengkap: 'Guru SD Dummy', email: 'gurusd@example.test', avatar_url: null, roles: [{ role: 'GURU', jenjang: 'SD' }], jenjang: ['SD'], must_change_password: false },
+  gurusmp: { id: '10000000-0000-4000-8000-000000000004', username: 'gurusmp', nama_lengkap: 'Guru SMP Dummy', email: 'gurusmp@example.test', avatar_url: null, roles: [{ role: 'GURU', jenjang: 'SMP' }], jenjang: ['SMP'], must_change_password: false },
+  ortusd: { id: '10000000-0000-4000-8000-000000000005', username: 'ortusd', nama_lengkap: 'Orang Tua Dummy', email: null, avatar_url: null, roles: [{ role: 'ORANG_TUA', jenjang: 'SD' }], jenjang: ['SD'], must_change_password: false },
 };
 
 // Handler MSW berjalan di dalam halaman, jadi status mock hilang saat reload. Refresh token harus selamat dari reload

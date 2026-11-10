@@ -15,6 +15,7 @@ export class AuthMeDoc {
   @ApiProperty({ nullable: true }) avatar_url!: string | null;
   @ApiProperty({ type: [RoleAssignmentDoc] }) roles!: RoleAssignmentDoc[];
   @ApiProperty({ enum: JENJANG_LIST, isArray: true, description: 'Jenjang yang boleh diakses' }) jenjang!: string[];
+  @ApiProperty({ description: 'Tahap 2: true = akun belum aktif, token terbatas, wajib ganti sandi' }) must_change_password!: boolean;
 }
 
 export class TokenPairDoc {
