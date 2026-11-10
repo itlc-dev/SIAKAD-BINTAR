@@ -170,7 +170,7 @@ export const masterHandlers = [
   ...crud<Guru>({
     path: '/guru',
     data: GURU,
-    cari: { param: 'search', teks: (g) => [g.nama_lengkap, g.nip ?? '', g.nuptk ?? ''] },
+    cari: { param: 'q', teks: (g) => [g.nama_lengkap, g.nip ?? '', g.nuptk ?? ''] },
     buat: (b) => {
       if (!wajib(b, 'nama_lengkap')) return galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong');
       if (str(b.nama_lengkap)?.toUpperCase() === 'TOLAK') return galatField('nama_lengkap', 'nama_lengkap tidak boleh memakai kata TOLAK');
@@ -185,7 +185,7 @@ export const masterHandlers = [
   ...crud<Staf>({
     path: '/staf',
     data: STAF,
-    cari: { param: 'search', teks: (s) => [cocokNama(s), s.nip ?? ''] },
+    cari: { param: 'q', teks: (s) => [cocokNama(s), s.nip ?? ''] },
     buat: (b) =>
       wajib(b, 'nama_lengkap')
         ? { id: crypto.randomUUID(), nip: str(b.nip), nama_lengkap: String(b.nama_lengkap), jabatan: str(b.jabatan), bagian: str(b.bagian),
@@ -197,7 +197,7 @@ export const masterHandlers = [
   ...crud<OrangTua>({
     path: '/orang-tua',
     data: ORTU,
-    cari: { param: 'search', teks: (o) => [o.nama_lengkap, o.no_hp] },
+    cari: { param: 'q', teks: (o) => [o.nama_lengkap, o.no_hp] },
     buat: (b) => {
       if (!wajib(b, 'nama_lengkap')) return galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong');
       const nik = str(b.nik);

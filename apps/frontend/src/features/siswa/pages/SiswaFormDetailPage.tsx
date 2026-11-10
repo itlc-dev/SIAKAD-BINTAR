@@ -302,7 +302,7 @@ function PilihOrangTuaModal(p: { sudah: Set<string>; onPilih: (o: OrangTua) => v
     const t = setTimeout(() => setTunda(cari), 300);
     return () => clearTimeout(t);
   }, [cari]);
-  const hasil = useQuery({ queryKey: [host.jenjang ?? 'YAYASAN', 'orang-tua', 'picker', tunda], queryFn: () => ambil<OrangTua[]>('/orang-tua', { params: { search: tunda || undefined, limit: 10 } }) });
+  const hasil = useQuery({ queryKey: [host.jenjang ?? 'YAYASAN', 'orang-tua', 'picker', tunda], queryFn: () => ambil<OrangTua[]>('/orang-tua', { params: { q: tunda || undefined, limit: 10 } }) });
   return (
     <CModal visible backdrop="static" onClose={p.onTutup}>
       <CModalHeader><CModalTitle>Pilih Orang Tua/Wali</CModalTitle></CModalHeader>
