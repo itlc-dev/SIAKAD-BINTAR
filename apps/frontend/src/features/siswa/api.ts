@@ -1,16 +1,13 @@
 import { ambil, hapus, kirim, taruh, ubah } from '../../lib/api-client';
 import type { SiswaBaris } from '../../mocks/siswa';
+import { paramDaftarSiswa, type ListSiswaQuery } from './query';
 
 // SEMENTARA: tipe payload siswa belum ada di shared-types (F2-03, Yosua). Dipakai SiswaBaris dari mocks sampai itu ada.
 export type { SiswaBaris };
 
-export interface ListSiswaQuery {
-  page: number;
-  limit: number;
-  search: string;
-}
+export { paramDaftarSiswa, type ListSiswaQuery } from './query';
 
-export const daftarSiswa = (q: ListSiswaQuery) => ambil<SiswaBaris[]>('/siswa', { params: q });
+export const daftarSiswa = (q: ListSiswaQuery) => ambil<SiswaBaris[]>('/siswa', { params: paramDaftarSiswa(q) });
 export const hapusSiswa = (id: string) => hapus<null>(`/siswa/${id}`);
 
 /** SEMENTARA (ADM-06): bentuk detail siswa menunggu F2-03. Field mengikuti halaman spesifikasi ADM-06. */

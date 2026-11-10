@@ -232,7 +232,7 @@ function PilihSiswaModal(p: { sudah: Set<string>; onPilih: (s: SiswaCari) => voi
   }, [cari]);
   const hasil = useQuery({
     queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', 'picker', tunda],
-    queryFn: () => ambil<SiswaCari[]>('/siswa', { params: { search: tunda || undefined, limit: 10 } }),
+    queryFn: () => ambil<SiswaCari[]>('/siswa', { params: { q: tunda || undefined, limit: 10 } }),
   });
   return (
     <CModal visible backdrop="static" onClose={p.onTutup}>
