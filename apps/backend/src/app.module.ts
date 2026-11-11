@@ -4,6 +4,7 @@ import { ResponseInterceptor } from './common/api-result';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JenjangScopeGuard, RolesGuard } from './common/guards/access';
 import { JenjangMiddleware } from './common/middleware/jenjang.middleware';
+import { ArsipModule } from './modules/arsip/arsip.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { GuruModule } from './modules/guru/guru.module';
@@ -21,7 +22,7 @@ import { PrismaModule } from './prisma/prisma.module';
 
 // Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (docs/02_arsitektur/LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
 @Module({
-  imports: [AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, KelasModule, PpdbModule, PrismaModule, QueueModule, SiswaModule, StorageModule, UserModule],
+  imports: [ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, KelasModule, PpdbModule, PrismaModule, QueueModule, SiswaModule, StorageModule, UserModule],
   providers: [
     // Urutan APP_GUARD menentukan urutan eksekusi (CLAUDE.md §3.1): JWT, lalu jenjang, lalu role.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
