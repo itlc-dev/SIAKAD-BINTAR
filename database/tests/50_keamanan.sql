@@ -30,7 +30,11 @@ BEGIN
         (3, 'DELETE FROM schema_yayasan.audit_log', 'DELETE FROM schema_yayasan.audit_log'),
         -- Perluasan (bukan bagian spesifikasi 1-3, tetap harus ditolak).
         (30, 'UPDATE schema_yayasan.audit_log', 'UPDATE schema_yayasan.audit_log SET aksi = aksi'),
-        (31, 'TRUNCATE schema_yayasan.audit_log', 'TRUNCATE schema_yayasan.audit_log')
+        (31, 'TRUNCATE schema_yayasan.audit_log', 'TRUNCATE schema_yayasan.audit_log'),
+        -- Tahap 2 (T2-02): riwayat reset sandi append-only, siakad_app hanya boleh INSERT dan SELECT (95_grants.sql yayasan).
+        (32, 'UPDATE schema_yayasan.riwayat_reset_sandi', 'UPDATE schema_yayasan.riwayat_reset_sandi SET catatan = catatan'),
+        (33, 'DELETE FROM schema_yayasan.riwayat_reset_sandi', 'DELETE FROM schema_yayasan.riwayat_reset_sandi'),
+        (34, 'TRUNCATE schema_yayasan.riwayat_reset_sandi', 'TRUNCATE schema_yayasan.riwayat_reset_sandi')
     ) AS v(no, nama, perintah)
     UNION ALL
     SELECT 10 + n::int, format('UPDATE tagihan_spp SET sisa_tagihan = 0 (schema_%s)', s),
