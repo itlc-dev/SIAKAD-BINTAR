@@ -80,6 +80,12 @@ CREATE INDEX IF NOT EXISTS ix_siswa_atribut_gin ON siswa USING gin (atribut_spes
 CREATE INDEX IF NOT EXISTS ix_mata_pelajaran_atribut_gin ON mata_pelajaran USING gin (atribut_spesifik);
 -- SK1: cari siswa dengan ILIKE '%...%'. Opclass dari schema ext (yayasan/00_extensions.sql berjalan lebih dulu).
 CREATE INDEX IF NOT EXISTS ix_siswa_nama_trgm ON siswa USING gin (nama_lengkap ext.gin_trgm_ops);
+-- F2-09 (tinjauan query API): GET /siswa?q= memakai (nama ILIKE '%q%' OR nisn LIKE 'q%' OR nis LIKE 'q%'). Dalam satu OR, planner hanya
+-- boleh BitmapOr bila SEMUA cabang punya indeks yang bisa dipakai. ux_siswa_nis/ux_siswa_nisn ber-opclass bawaan, dan pada collation
+-- non-C (en_US.utf8) LIKE 'q%' tidak bisa memakainya, jadi indeks trigram di atas ikut tak terpakai (Seq Scan). Dengan dua indeks
+-- pattern_ops ini kueri hitung count(*) pada 201.600 baris turun 245 -> 20 ms (docs/05_laporan/lampiran-explain/SK1-ringkasan.md).
+CREATE INDEX IF NOT EXISTS ix_siswa_nisn_pat ON siswa (nisn varchar_pattern_ops) WHERE deleted_at IS NULL AND nisn IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_siswa_nis_pat ON siswa (nis varchar_pattern_ops) WHERE deleted_at IS NULL;
 -- SK2: fn_tunggakan_spp dan KSR-08 hanya membaca tagihan yang belum lunas.
 CREATE INDEX IF NOT EXISTS ix_tagihan_tunggak ON tagihan_spp (id_siswa, tgl_jatuh_tempo)
   INCLUDE (sisa_tagihan, id_jenis_tagihan) WHERE status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN');
