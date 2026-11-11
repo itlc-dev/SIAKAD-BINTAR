@@ -5,15 +5,16 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
-import { FormBuilder, keAngka, validasi, type FieldDef, type NilaiForm } from '../../../components/ui/FormBuilder';
+import { FormBuilder, validasi, type FieldDef, type NilaiForm } from '../../../components/ui/FormBuilder';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { hasRole } from '../../../lib/access';
 import { ambil, ApiError } from '../../../lib/api-client';
 import { hariIni, tanggalIndonesia } from '../../../lib/format';
 import { useSesi } from '../../auth/sesi';
 import { AGAMA, HUBUNGAN_ORTU, JENIS_KELAMIN, opsi, type OrangTua } from '../../master/tipe';
-import { keIsian, teks, teksOpsional } from '../../master/util';
-import { ambilSiswa, buatSiswaLengkap, daftarOrangTuaSiswa, simpanOrangTuaSiswa, ubahSiswa, type BuatSiswaLengkap, type OrangTuaSiswa, type SiswaDetail } from '../api';
+import { teks } from '../../master/util';
+import { ambilSiswa, buatSiswaLengkap, simpanOrangTuaSiswa, ubahSiswa, type OrangTuaSiswa, type SiswaDetail } from '../api';
+import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, keHubungan } from '../payload';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
@@ -29,10 +30,9 @@ const FIELDS: FieldDef[] = [
   { nama: 'no_hp', label: 'No HP', maxLength: 20 },
   { nama: 'email', label: 'Email', maxLength: 150 },
   { nama: 'tahun_masuk', label: 'Tahun Masuk', tipe: 'number', wajib: true, min: 2000, max: 2100 },
-  { nama: 'status_siswa', label: 'Status Siswa', tipe: 'select', wajib: true, pilihan: opsi(['AKTIF', 'LULUS', 'PINDAH']) },
 ];
 
-const AWAL: NilaiForm = { nisn: '', nis: '', nama_lengkap: '', tempat_lahir: '', tanggal_lahir: '', jenis_kelamin: '', agama: '', alamat: '', no_hp: '', email: '', tahun_masuk: '', status_siswa: 'AKTIF' };
+const AWAL: NilaiForm = { nisn: '', nis: '', nama_lengkap: '', tempat_lahir: '', tanggal_lahir: '', jenis_kelamin: '', agama: '', alamat: '', no_hp: '', email: '', tahun_masuk: '' };
 
 /** Validasi klien yang meniru kontrak (server tetap penentu). */
 function periksa(n: NilaiForm): ApiFieldError[] {
@@ -45,33 +45,14 @@ function periksa(n: NilaiForm): ApiFieldError[] {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) galat.push({ field: 'email', message: 'Format email tidak valid' });
   const hp = teks(n.no_hp);
   if (hp && !/^(\+62|62|0)8\d{7,12}$/.test(hp.replace(/[\s-]/g, ''))) galat.push({ field: 'no_hp', message: 'Format nomor HP Indonesia tidak valid' });
+  const masuk = teks(n.tahun_masuk);
+  if (masuk && !/^\d{4}$/.test(masuk)) galat.push({ field: 'tahun_masuk', message: 'Tahun masuk harus 4 digit' });
   return galat;
 }
 
-const keBody = (n: NilaiForm): BuatSiswaLengkap => ({
-  nisn: teks(n.nisn),
-  nis: teks(n.nis),
-  nama_lengkap: teks(n.nama_lengkap),
-  tempat_lahir: teks(n.tempat_lahir),
-  tanggal_lahir: teks(n.tanggal_lahir),
-  jenis_kelamin: teks(n.jenis_kelamin) === 'P' ? 'P' : 'L',
-  agama: teks(n.agama),
-  alamat: teksOpsional(n.alamat),
-  no_hp: teksOpsional(n.no_hp),
-  email: teksOpsional(n.email),
-  tahun_masuk: keAngka(teks(n.tahun_masuk)),
-  status_siswa: (['AKTIF', 'LULUS', 'PINDAH'] as const).find((s) => s === teks(n.status_siswa)) ?? 'AKTIF',
-});
-
-const dariDetail = (s: SiswaDetail): NilaiForm => ({
-  nisn: s.nisn, nis: s.nis, nama_lengkap: s.nama_lengkap, tempat_lahir: s.tempat_lahir, tanggal_lahir: s.tanggal_lahir,
-  jenis_kelamin: s.jenis_kelamin, agama: s.agama, alamat: keIsian(s.alamat), no_hp: keIsian(s.no_hp), email: keIsian(s.email),
-  tahun_masuk: String(s.tahun_masuk), status_siswa: s.status_siswa,
-});
-
 /**
  * ADM-06: `/admin/siswa/baru`, `/admin/siswa/:id`, `/admin/siswa/:id/ubah`. NISN dan NIK tidak dipakai di judul tab browser
- * dan tidak ada di URL (URL memakai `id`). SEMENTARA: bentuk payload menunggu F2-03 (mock MSW).
+ * dan tidak ada di URL (URL memakai `id`). Payload mengikuti `siswa.dto.ts` (`../payload`, BUG-002).
  */
 export function SiswaFormDetailPage({ mode }: { mode: 'baru' | 'detail' | 'ubah' }) {
   const { id = '' } = useParams();
@@ -91,13 +72,15 @@ export function SiswaFormDetailPage({ mode }: { mode: 'baru' | 'detail' | 'ubah'
 
 function FormSiswa({ siswa }: { siswa?: SiswaDetail }) {
   const [nilai, setNilai] = useState<NilaiForm>(() => (siswa ? dariDetail(siswa) : AWAL));
+  // NISN = username akun, tidak bisa diubah (`UpdateSiswaDto` tidak punya `nisn`).
+  const fields = siswa ? FIELDS.map((f) => (f.nama === 'nisn' ? { ...f, dikunci: true } : f)) : FIELDS;
   const [galat, setGalat] = useState<ApiFieldError[] | null>(null);
   const navigate = useNavigate();
   const dialog = useDialog();
   const qc = useQueryClient();
 
   const simpan = useMutation({
-    mutationFn: () => (siswa ? ubahSiswa(siswa.id, keBody(nilai)) : buatSiswaLengkap(keBody(nilai))),
+    mutationFn: () => (siswa ? ubahSiswa(siswa.id, bodyUbahSiswa(nilai)) : buatSiswaLengkap(bodyBuatSiswa(nilai))),
     onSuccess: async (r) => {
       await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'siswa'] });
       dialog.sukses('Data berhasil disimpan');
@@ -110,7 +93,7 @@ function FormSiswa({ siswa }: { siswa?: SiswaDetail }) {
   });
 
   function kirimForm() {
-    const lokal = [...validasi(FIELDS, nilai), ...periksa(nilai)];
+    const lokal = [...validasi(fields, nilai), ...periksa(nilai)];
     setGalat(lokal.length ? lokal : null);
     if (lokal.length === 0) simpan.mutate();
   }
@@ -119,7 +102,7 @@ function FormSiswa({ siswa }: { siswa?: SiswaDetail }) {
     <>
       <h4 className="mb-3">{siswa ? 'Ubah Siswa' : 'Tambah Siswa'}</h4>
       <PanelCard judul="Data Siswa">
-        <FormBuilder fields={FIELDS} nilai={nilai} errors={galat} onUbah={(nama, v) => setNilai((s) => ({ ...s, [nama]: v }))} />
+        <FormBuilder fields={fields} nilai={nilai} errors={galat} onUbah={(nama, v) => setNilai((s) => ({ ...s, [nama]: v }))} />
         <div className="d-flex justify-content-end gap-2">
           <CButton color="secondary" variant="outline" disabled={simpan.isPending} onClick={() => void navigate(siswa ? `/admin/siswa/${siswa.id}` : '/admin/siswa')}>Batal</CButton>
           <CButton color="primary" disabled={simpan.isPending} onClick={kirimForm}>
@@ -164,7 +147,7 @@ function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
         ))}
       </CNav>
       {tab === 'profil' && <Profil siswa={siswa} />}
-      {tab === 'orang-tua' && <OrangTuaTab idSiswa={siswa.id} bolehUbah={bolehUbah} />}
+      {tab === 'orang-tua' && <OrangTuaTab siswa={siswa} bolehUbah={bolehUbah} />}
       {tab === 'kehadiran' && <RekapTab judul="Rekap Kehadiran" path="/absensi/rekap" idSiswa={siswa.id} kolom={['Bulan', 'Hadir', 'Sakit', 'Izin', 'Alpha']} />}
       {tab === 'tagihan' && <RekapTab judul="Tagihan" path="/keuangan/tagihan" idSiswa={siswa.id} kolom={['Tagihan', 'Jumlah', 'Status']} />}
     </>
@@ -173,12 +156,11 @@ function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
 
 function Profil({ siswa }: { siswa: SiswaDetail }) {
   const baris: [string, string][] = [
-    ['NISN', siswa.nisn], ['NIS', siswa.nis], ['Nama Lengkap', siswa.nama_lengkap],
-    ['Tempat, Tanggal Lahir', `${siswa.tempat_lahir}, ${tanggalIndonesia(siswa.tanggal_lahir)}`],
-    ['Jenis Kelamin', siswa.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'], ['Agama', siswa.agama],
+    ['NISN', siswa.nisn ?? '-'], ['NIS', siswa.nis], ['Nama Lengkap', siswa.nama_lengkap],
+    ['Tempat, Tanggal Lahir', `${siswa.tempat_lahir ?? '-'}, ${siswa.tanggal_lahir ? tanggalIndonesia(siswa.tanggal_lahir) : '-'}`],
+    ['Jenis Kelamin', siswa.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'], ['Agama', siswa.agama ?? '-'],
     ['Alamat', siswa.alamat ?? '-'], ['No HP', siswa.no_hp ?? '-'], ['Email', siswa.email ?? '-'],
-    ['Tahun Masuk', String(siswa.tahun_masuk)], ['Status', siswa.status_siswa], ['Rombel Aktif', siswa.rombel],
-    ['Akun', siswa.punya_akun ? 'Sudah punya akun' : 'Belum punya akun'],
+    ['Tahun Masuk', siswa.tahun_masuk ?? '-'], ['Status', siswa.status_siswa],
   ];
   return (
     <PanelCard judul="Profil Siswa">
@@ -194,23 +176,25 @@ function Profil({ siswa }: { siswa: SiswaDetail }) {
   );
 }
 
-interface EntriOrtu { id_orang_tua: string; nama_lengkap: string; no_hp: string; hubungan: string; is_wali_utama: boolean }
+type EntriOrtu = OrangTuaSiswa;
 
-/** Ubah: pilih dari `GET /orang-tua`, set hubungan, tepat satu wali utama, simpan seluruh daftar. Penghasilan tidak ditampilkan di sini. */
-function OrangTuaTab({ idSiswa, bolehUbah }: { idSiswa: string; bolehUbah: boolean }) {
+/**
+ * Daftar diambil dari `orang_tua` pada `GET /siswa/:id` (tidak ada `GET /siswa/:id/orang-tua`, BUG-001).
+ * Ubah: pilih dari `GET /orang-tua`, set hubungan, tepat satu wali utama, simpan seluruh daftar. Penghasilan tidak ditampilkan di sini.
+ */
+function OrangTuaTab({ siswa, bolehUbah }: { siswa: SiswaDetail; bolehUbah: boolean }) {
+  const idSiswa = siswa.id;
   const [edit, setEdit] = useState<EntriOrtu[] | null>(null);
   const [picker, setPicker] = useState(false);
   const dialog = useDialog();
   const qc = useQueryClient();
-  const kunci = [host.jenjang ?? 'YAYASAN', 'siswa', 'orang-tua', idSiswa];
-  const q = useQuery({ queryKey: kunci, queryFn: () => daftarOrangTuaSiswa(idSiswa) });
-  const daftar = q.data?.data ?? [];
+  const daftar = siswa.orang_tua;
 
   const simpan = useMutation({
-    mutationFn: (d: EntriOrtu[]) => simpanOrangTuaSiswa(idSiswa, d.map((e) => ({ id_orang_tua: e.id_orang_tua, hubungan: e.hubungan, is_wali_utama: e.is_wali_utama }))),
+    mutationFn: (d: EntriOrtu[]) => simpanOrangTuaSiswa(idSiswa, bodySimpanOrtu(d)),
     onSuccess: async () => {
       setEdit(null);
-      await qc.invalidateQueries({ queryKey: kunci });
+      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', 'detail', idSiswa] });
       dialog.sukses('Data berhasil disimpan');
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),
@@ -226,7 +210,7 @@ function OrangTuaTab({ idSiswa, bolehUbah }: { idSiswa: string; bolehUbah: boole
 
   const ubahEntri = (id: string, p: Partial<EntriOrtu>) => setEdit((d) => d && d.map((e) => (e.id_orang_tua === id ? { ...e, ...p } : e)));
   const jadiUtama = (id: string) => setEdit((d) => d && d.map((e) => ({ ...e, is_wali_utama: e.id_orang_tua === id })));
-  const mulaiUbah = () => setEdit(daftar.map((o: OrangTuaSiswa) => ({ ...o })));
+  const mulaiUbah = () => setEdit(daftar.map((o) => ({ ...o })));
 
   return (
     <PanelCard
@@ -244,28 +228,25 @@ function OrangTuaTab({ idSiswa, bolehUbah }: { idSiswa: string; bolehUbah: boole
         ))
       }
     >
-      {q.isError ? (
-        <p className="text-danger mb-0">{pesanGalat(q.error)}</p>
-      ) : (
-        <CTable small bordered className="table-aksen mb-0">
+      <CTable small bordered className="table-aksen mb-0">
           <thead>
-            <tr><th>Nama</th><th>Hubungan</th><th>No HP</th><th className="text-center">Wali Utama</th>{edit && <th className="text-center">Aksi</th>}</tr>
+            <tr><th>Nama</th><th>Hubungan</th><th className="text-center">Wali Utama</th>{edit && <th className="text-center">Aksi</th>}</tr>
           </thead>
           <tbody>
             {(edit ?? daftar).length === 0 ? (
-              <tr><td colSpan={edit ? 5 : 4} className="text-center text-body-secondary">Belum ada orang tua/wali terhubung</td></tr>
+              <tr><td colSpan={edit ? 4 : 3} className="text-center text-body-secondary">Belum ada orang tua/wali terhubung</td></tr>
             ) : (
               (edit ?? daftar).map((o) => (
                 <tr key={o.id_orang_tua}>
                   <td>{o.nama_lengkap}</td>
                   <td>
                     {edit ? (
-                      <CFormSelect size="sm" aria-label={`Hubungan ${o.nama_lengkap}`} value={o.hubungan} onChange={(e) => ubahEntri(o.id_orang_tua, { hubungan: e.target.value })}>
+                      <CFormSelect size="sm" aria-label={`Hubungan ${o.nama_lengkap}`} value={o.hubungan ?? ''} onChange={(e) => ubahEntri(o.id_orang_tua, { hubungan: keHubungan(e.target.value) })}>
+                        <option value="">-</option>
                         {HUBUNGAN_ORTU.map((h) => <option key={h} value={h}>{h}</option>)}
                       </CFormSelect>
-                    ) : o.hubungan}
+                    ) : (o.hubungan ?? '-')}
                   </td>
-                  <td>{o.no_hp}</td>
                   <td className="text-center">
                     {edit ? (
                       <CFormCheck type="radio" name="wali-utama" aria-label={`Wali utama ${o.nama_lengkap}`} checked={o.is_wali_utama} onChange={() => jadiUtama(o.id_orang_tua)} />
@@ -281,12 +262,11 @@ function OrangTuaTab({ idSiswa, bolehUbah }: { idSiswa: string; bolehUbah: boole
             )}
           </tbody>
         </CTable>
-      )}
       {picker && (
         <PilihOrangTuaModal
           sudah={new Set((edit ?? []).map((e) => e.id_orang_tua))}
           onPilih={(o) =>
-            setEdit((d) => (d && !d.some((e) => e.id_orang_tua === o.id) ? [...d, { id_orang_tua: o.id, nama_lengkap: o.nama_lengkap, no_hp: o.no_hp, hubungan: o.hubungan, is_wali_utama: d.length === 0 }] : d))
+            setEdit((d) => (d && !d.some((e) => e.id_orang_tua === o.id) ? [...d, { id_orang_tua: o.id, nama_lengkap: o.nama_lengkap, hubungan: keHubungan(o.hubungan), is_wali_utama: d.length === 0 }] : d))
           }
           onTutup={() => setPicker(false)}
         />
