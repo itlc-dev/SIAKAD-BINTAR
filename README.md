@@ -57,7 +57,7 @@ Daftar fitur resmi ditetapkan di [`docs/03_rencana/SCOPE.md`](docs/03_rencana/SC
 | Penilaian | Input nilai online bulanan menggantikan Excel, untuk Kurikulum Merdeka dan Kurikulum 2013 |
 | Rapor | Rapor dihitung otomatis: nilai akhir, predikat, deskripsi, kokurikuler, PKL dan UKK SMK, leger, kenaikan kelas, rapor tengah semester, PDF, dan ekspor per jenjang |
 | Kasir dan ujian | Tagihan SPP, pembayaran di kasir, kartu ujian yang aktif otomatis sesuai status pembayaran, dispensasi, serta manajemen ujian tanpa kertas (jadwal, ruang, nomor peserta, pengawas) |
-| Surat dan dokumen | Surat-menyurat dengan tanda tangan elektronik (TTE BSSN) dan verifikasi dokumen, arsip dokumen fisik ke digital |
+| Surat dan dokumen | Surat-menyurat dengan tanda tangan ber-QR dan verifikasi dokumen, arsip dokumen fisik ke digital |
 | Kegiatan sekolah | Roster pelajaran tanpa bentrok, kalender akademik, direktori tendik, pengaduan ke guru BK atau yayasan, papan pengumuman |
 | Portal siswa | Pusat semua interaksi siswa dengan sekolah: nilai, rapor, jadwal, presensi, tagihan, kartu ujian, kalender, pengaduan |
 | Dasbor | Hasil olah data untuk siswa, guru, kepala sekolah, bendahara, dan yayasan lintas jenjang |
@@ -85,7 +85,7 @@ Sistem menyediakan portal terpisah untuk setiap kelompok pengguna:
 
 **Jejak audit yang lengkap.** Perubahan data penting tercatat beserta pelaku dan waktunya, sehingga setiap angka dapat ditelusuri asal-usulnya.
 
-**Dokumen yang dapat diverifikasi.** Rapor dan surat resmi diterbitkan sebagai PDF bertanda tangan elektronik (TTE BSSN). Pihak ketiga dapat memastikan keaslian dokumen tanpa harus masuk ke sistem.
+**Dokumen yang dapat diverifikasi.** Rapor dan surat resmi diterbitkan sebagai PDF yang memuat kode QR. Pihak ketiga dapat memastikan keaslian dokumen tanpa harus masuk ke sistem.
 
 **Perlindungan data pribadi.** Data sensitif disimpan dalam bentuk terenkripsi, akses diberikan berdasarkan peran, dan akun baru tidak dapat dipakai sebelum pemiliknya mengganti sandi awal.
 
@@ -186,7 +186,7 @@ Seluruh perubahan masuk melalui pull request yang ditinjau anggota tim lain. Riw
 ## Roadmap
 
 <!-- PROGRESS:start -->
-**Progress: 31% / 100%** `▓▓▓░░░░░░░` (29 done, 8 in progress, 69 planned, 106 tasks in total)
+**Progress: 31% / 100%** `▓▓▓░░░░░░░` (29 done, 8 in progress, 68 planned, 105 tasks in total)
 <!-- PROGRESS:end -->
 
 | Phase | Scope | Status |
