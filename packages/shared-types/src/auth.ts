@@ -148,6 +148,22 @@ export interface SetUserRolesRequest {
   roles: UserRoleInput[];
 }
 
+/** Satu baris `GET /roles` (SA; USL-025): sumber `id_role` untuk `PUT /users/:id/roles`. Urut `level_hierarki` tertinggi dulu. */
+export interface RoleRef {
+  id: string;
+  nama_role: Role;
+  deskripsi: string | null;
+  level_hierarki: number;
+}
+
+/** Satu baris `GET /unit-jenjang` (SA; USL-025): sumber `id_unit_jenjang` untuk `PUT /users/:id/roles`. Urut `JENJANG_LIST`. */
+export interface UnitJenjangRingkas {
+  id: string;
+  kode_jenjang: Jenjang;
+  nama_jenjang: string;
+  is_active: boolean;
+}
+
 // ── Bulk-generate akun (Tahap 2, USL-012) ────────────────────────
 
 /** Domain email sekolah siswa: `<NISN>@students.ypbinatarunajaya.sch.id` (jamak, satu domain untuk semua jenjang). */
