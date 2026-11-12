@@ -52,6 +52,20 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
       .set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').send({ siswa: [] }).expect(403);
   });
 
+  it('GET /rombel/:id dan /rombel/:id/siswa (USL-025): STAF_TU 403, id bukan UUID 400, status asing 400', async () => {
+    const tu = token({ roles: [{ role: 'STAF_TU', jenjang: 'SD' }] });
+    // UUID v4 yang sah: ParseUUIDPipe menolak 1111...-1111 (digit versi dan varian tidak sah).
+    const id = '3f2b8c1e-5d4a-4e7b-9c3d-2a1b0c9d8e7f';
+    for (const url of [`/api/v1/rombel/${id}`, `/api/v1/rombel/${id}/siswa`]) {
+      await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SD').expect(403);
+      await request(app.getHttpServer()).get(url).set('X-Jenjang', 'SD').expect(401);
+    }
+    await request(app.getHttpServer()).get('/api/v1/rombel/bukan-uuid').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').expect(400);
+    const res = await request(app.getHttpServer()).get(`/api/v1/rombel/${id}/siswa?status=NAIK`)
+      .set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').expect(400);
+    expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(['status']);
+  });
+
   it('jenjang yang bukan hak admin: 403', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/kelas').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SMK').expect(403);
     expect(res.body.message).toBe('Anda tidak memiliki akses ke jenjang ini');

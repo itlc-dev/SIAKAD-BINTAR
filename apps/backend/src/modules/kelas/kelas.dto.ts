@@ -2,7 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested,
 } from 'class-validator';
-import { FASE_LIST, PROGRAM_KEAHLIAN_LIST } from '@siakad/shared-types';
+import { FASE_LIST, PROGRAM_KEAHLIAN_LIST, STATUS_PENEMPATAN_SISWA_LIST, type StatusPenempatanSiswa } from '@siakad/shared-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** Tanggal kalender `YYYY-MM-DD`. Kebenaran tanggalnya (mis. 31 Februari) diperiksa di `tanggal.ts`. */
@@ -86,6 +86,11 @@ export class UpdateRombelDto {
   @IsOptional() @IsUUID() id_wali_kelas?: string;
   @IsOptional() @IsUUID() id_ruangan?: string;
   @IsOptional() @IsBoolean() is_active?: boolean;
+}
+
+/** `GET /rombel/:id/siswa` (USL-025). Tanpa `status` = hanya `AKTIF`. */
+export class AnggotaRombelQueryDto {
+  @IsOptional() @IsIn(STATUS_PENEMPATAN_SISWA_LIST) status?: StatusPenempatanSiswa;
 }
 
 export class PenempatanItemDto {
