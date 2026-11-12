@@ -1,25 +1,29 @@
 import { lazy } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router-dom';
-import { AppShell } from '../components/ui/AppShell';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { HalamanSistemPage } from '../features/sistem/pages/HalamanSistemPage';
 import { Beranda, WajibLogin, WajibRole } from './guards';
 import { HALAMAN } from './halaman';
 import { host } from './host';
+import { LAYOUT_PORTAL, PublicLayout } from './layouts';
 import { ROUTES } from './routes.config';
 
-const halaman: RouteObject[] = ROUTES.filter((r) => r.portal !== 'publik' && HALAMAN[r.kode]).map((r) => {
+const halaman: RouteObject[] = ROUTES.flatMap((r) => {
+  if (r.portal === 'publik' || !HALAMAN[r.kode]) return [];
   const Isi = lazy(HALAMAN[r.kode]);
-  return {
-    path: r.path,
-    element: (
-      <WajibRole def={r}>
-        <AppShell def={r}>
-          <Isi />
-        </AppShell>
-      </WajibRole>
-    ),
-  };
+  const Layout = LAYOUT_PORTAL[r.portal];
+  return [
+    {
+      path: r.path,
+      element: (
+        <WajibRole def={r}>
+          <Layout def={r}>
+            <Isi />
+          </Layout>
+        </WajibRole>
+      ),
+    },
+  ];
 });
 
 // Alamat di luar sd/smp/mts/sma/smk/admin (dan localhost di dev) hanya melihat PUB-06 (PLAN §4.1).
@@ -27,7 +31,14 @@ const rute: RouteObject[] =
   host.mode === 'invalid'
     ? [{ path: '*', element: <HalamanSistemPage jenis="alamat-tidak-dikenal" /> }]
     : [
-        { path: '/login', element: <LoginPage /> },
+        {
+          path: '/login',
+          element: (
+            <PublicLayout polos>
+              <LoginPage />
+            </PublicLayout>
+          ),
+        },
         {
           element: <WajibLogin />,
           children: [
