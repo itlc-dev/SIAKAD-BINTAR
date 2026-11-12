@@ -9,16 +9,50 @@ interface PrismaLikeError {
   meta?: { code?: string; message?: string };
 }
 
-/** Kode RAISE dari PL/pgSQL: BT404, BT409, BT422, BT423. */
-function fromDatabase(e: PrismaLikeError): { status: number; message: string } | null {
+export interface GalatDatabase {
+  status: number;
+  message: string;
+  /** Dicatat level error: tanda service lupa memeriksa kepemilikan atau hak (`42501`). */
+  alarm?: boolean;
+}
+
+/**
+ * SQLSTATE dari galat Prisma. Raw SQL (`P2010`) membawanya di `meta.code`; galat yang tidak dikenali Prisma
+ * (`PrismaClientUnknownRequestError`) hanya di pesan, berbentuk `code: "23514"`. Kode RAISE PL/pgSQL `BTxxx` dicari di pesan.
+ */
+function sqlStateDari(e: PrismaLikeError): string | undefined {
+  return e.meta?.code ?? e.message?.match(/\bBT\d{3}\b/)?.[0] ?? e.message?.match(/\bcode: "([0-9A-Z]{5})"/)?.[1];
+}
+
+/**
+ * Memetakan galat database ke HTTP sesuai `CLAUDE.md` §3.1 dan `API_AND_DB_LOGIC.md` §1.1 (BUG-020).
+ * Kode RAISE dari PL/pgSQL: BT403, BT404, BT409, BT422, BT423. Mengembalikan `null` bila bukan galat database yang dikenal,
+ * sehingga filter menjawab 500 dan mencatat detailnya di log.
+ */
+export function fromDatabase(e: PrismaLikeError): GalatDatabase | null {
   // Dicek lewat name: tiap generated client punya class error sendiri, jadi instanceof tidak andal.
-  if (!e.name?.startsWith('PrismaClient')) return null;
-  const sqlState = e.meta?.code ?? e.message?.match(/\bBT\d{3}\b/)?.[0];
+  if (!e?.name?.startsWith('PrismaClient')) return null;
+  const sqlState = sqlStateDari(e);
+  const detail = e.meta?.message ?? e.message ?? '';
   if (sqlState?.startsWith('BT')) {
     const text = e.meta?.message ?? e.message?.match(/message: "([^"]+)"/)?.[1] ?? 'Permintaan ditolak';
     return { status: Number(sqlState.slice(2)), message: text.replace(/^ERROR: /, '') };
   }
-  if (e.code === 'P2002') return { status: 409, message: 'Data sudah ada' };
+  if (sqlState === '23P01') return { status: 409, message: 'Rentang bertabrakan dengan data yang sudah ada' };
+  if (sqlState === '23514') {
+    return { status: 422, message: `Data tidak memenuhi aturan: ${detail.match(/constraint "([^"]+)"/)?.[1] ?? 'CHECK'}` };
+  }
+  // Privilese kolom ditolak: tanda service lupa memeriksa kepemilikan, jadi dicatat level error.
+  if (sqlState === '42501' || detail.includes('row-level security')) {
+    return { status: 403, message: 'Anda tidak berhak mengubah data ini', alarm: true };
+  }
+  // Sampai di sini berarti denganRetry sudah habis.
+  if (e.code === 'P2034' || sqlState === '40001' || sqlState === '40P01') {
+    return { status: 409, message: 'Data sedang diproses pengguna lain, silakan coba lagi' };
+  }
+  if (sqlState === '57014') return { status: 503, message: 'Permintaan terlalu lama, coba lagi' };
+  if (e.code === 'P2002' || sqlState === '23505') return { status: 409, message: 'Data sudah ada' };
+  if (e.code === 'P2003' || sqlState === '23503') return { status: 409, message: 'Data masih dipakai data lain' };
   if (e.code === 'P2025') return { status: 404, message: 'Data tidak ditemukan' };
   return null;
 }
@@ -36,6 +70,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const db = fromDatabase(exception as PrismaLikeError);
     if (db) {
       ({ status, message } = db);
+      if (db.alarm) this.log.error(exception);
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
       const body = exception.getResponse() as { message?: string | ApiFieldError[] } | string;
