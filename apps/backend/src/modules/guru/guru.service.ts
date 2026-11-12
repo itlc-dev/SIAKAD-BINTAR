@@ -140,13 +140,25 @@ export class GuruService {
     }
   }
 
-  /** Soft delete. Hak akun di jenjang ini dicabut; akun ikut di-soft-delete bila tidak punya hak lain. */
+  /**
+   * Soft delete. Hak akun di jenjang ini dicabut; akun ikut di-soft-delete bila tidak punya hak lain.
+   * USL-009 (b), BUG-013: ditolak 409 bila guru masih wali kelas atau pengampu aktif pada semester aktif. Guru dikunci
+   * `FOR UPDATE` dulu, jadi penugasan yang dibuat bersamaan tidak lolos di antara pemeriksaan dan penghapusan.
+   */
   async remove(id: string, aktor: Aktor) {
     const jenjang: Jenjang = this.tenant.jenjang;
     await this.tenant.transaksi(aktor, async (tx) => {
-      const g = await tx.guru.findFirst({ where: { id, deleted_at: null } });
+      const [kunci] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM guru WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const g = kunci ? await tx.guru.findFirst({ where: { id, deleted_at: null } }) : null;
       if (!g) throw new NotFoundException('Guru tidak ditemukan');
-      // TODO(USL-009 b, DI-ACC): tolak 409 bila guru masih wali kelas atau pengampu semester aktif. Dikerjakan setelah F2-06 (rombel) ada.
+      const wali = await tx.rombel.findMany({
+        where: { id_wali_kelas: id, semester: { is_active: true } }, select: { nama_rombel: true }, orderBy: { nama_rombel: 'asc' },
+      });
+      if (wali.length) {
+        throw new ConflictException(`Guru masih wali kelas ${wali.map((r) => r.nama_rombel).join(', ')} pada semester aktif. Ganti wali kelasnya dulu`);
+      }
+      const ampu = await tx.pengampuMapel.count({ where: { id_guru: id, is_active: true, semester: { is_active: true } } });
+      if (ampu) throw new ConflictException(`Guru masih mengampu ${ampu} mata pelajaran pada semester aktif. Ganti pengampunya dulu`);
       await tx.guru.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } });
       await this.akun.cabut(tx, g.id_user, ROLE_TURUNAN_GURU, jenjang);
     });
