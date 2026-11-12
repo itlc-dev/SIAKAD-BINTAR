@@ -1,5 +1,6 @@
 // Modul kelas (Yosua). Tahun ajaran, semester, kelas, rombel, dan penempatan siswa (F2-06).
 // Tabel per jenjang: tahun_ajaran, semester, kelas, rombel, penempatan_siswa (`erd.md` §3, D10).
+import type { JenisKelamin } from './siswa';
 import type { Jenjang } from './tenant';
 
 /** Tingkat yang sah per jenjang. Disimpan sebagai teks angka (`kelas.tingkat`). */
@@ -84,6 +85,26 @@ export interface Rombel {
 export interface PenempatanInput {
   id_siswa: string;
   nomor_urut?: number;
+}
+
+/** Status baris `penempatan_siswa` (CHECK `ck_penempatan_status`). `PUT /rombel/:id/siswa` hanya mengganti yang `AKTIF`. */
+export const STATUS_PENEMPATAN_SISWA_LIST = ['AKTIF', 'SELESAI', 'PINDAH', 'KELUAR'] as const;
+export type StatusPenempatanSiswa = (typeof STATUS_PENEMPATAN_SISWA_LIST)[number];
+
+/**
+ * Satu anggota rombel dari `GET /rombel/:id/siswa` (USL-025). Bawaan hanya penempatan `AKTIF`, urut `nomor_urut`
+ * (kosong di akhir) lalu nama. Daftar ini yang dipakai sebagai isi awal "Ubah anggota" sebelum `PUT /rombel/:id/siswa`.
+ */
+export interface AnggotaRombel {
+  id_penempatan: string;
+  id_siswa: string;
+  nisn: string | null;
+  nis: string;
+  nama_lengkap: string;
+  jenis_kelamin: JenisKelamin;
+  status_siswa: string;
+  nomor_urut: number | null;
+  status_penempatan: StatusPenempatanSiswa;
 }
 
 /** Hasil `PUT /rombel/:id/siswa`. */

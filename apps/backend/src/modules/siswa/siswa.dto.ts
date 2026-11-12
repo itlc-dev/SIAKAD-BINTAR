@@ -74,6 +74,21 @@ export class CreateOrangTuaDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999_999_999_999) penghasilan_bulanan?: number;
 }
 
+/**
+ * PATCH /orang-tua/:id (USL-025, BUG-008). Hanya kolom yang dikirim yang berubah. `nik` dan `id_user` sengaja tidak ada:
+ * `forbidNonWhitelisted` menolaknya 400 (NIK di F3-10, akun orang tua dari `bulk-generate` Tahap 2).
+ */
+export class UpdateOrangTuaDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
+  @IsOptional() @IsIn(HUBUNGAN_ORTU_LIST) hubungan?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) pekerjaan?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) pendidikan_terakhir?: string;
+  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999_999_999_999) penghasilan_bulanan?: number;
+}
+
 export class SiswaOrtuItemDto {
   @IsUUID() id_orang_tua!: string;
   @IsOptional() @IsIn(HUBUNGAN_ORTU_LIST) hubungan?: string;

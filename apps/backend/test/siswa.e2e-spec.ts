@@ -77,6 +77,18 @@ describe('modul siswa: gerbang akses (tanpa database)', () => {
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nisn', 'status_siswa']));
   });
 
+  it('PATCH /orang-tua/:id (USL-025): GURU 403; nik, id_user, dan hubungan asing ditolak 400; id bukan UUID 400', async () => {
+    await request(app.getHttpServer()).patch(`/api/v1/orang-tua/${ID}`).set(auth(guru)).send({ nama_lengkap: 'X' }).expect(403);
+    const res = await request(app.getHttpServer()).patch(`/api/v1/orang-tua/${ID}`).set(auth(aj))
+      .send({ nik: '1271010101010001', id_user: ID, hubungan: 'PAMAN' }).expect(400);
+    expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nik', 'id_user', 'hubungan']));
+    await request(app.getHttpServer()).patch('/api/v1/orang-tua/bukan-uuid').set(auth(aj)).send({ nama_lengkap: 'X' }).expect(400);
+  });
+
+  it('tidak ada DELETE /orang-tua/:id (USL-025): 404', async () => {
+    await request(app.getHttpServer()).delete(`/api/v1/orang-tua/${ID}`).set(auth(aj)).expect(404);
+  });
+
   it('id bukan UUID 400; PUT orang tua dengan badan salah 400', async () => {
     await request(app.getHttpServer()).get('/api/v1/siswa/bukan-uuid').set(auth(aj)).expect(400);
     await request(app.getHttpServer()).put(`/api/v1/siswa/${ID}/orang-tua`).set(auth(aj)).send({ orang_tua: [{ id_orang_tua: 'x', hubungan: 'PAMAN' }] }).expect(400);

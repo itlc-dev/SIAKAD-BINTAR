@@ -63,6 +63,21 @@ export interface OrangTua {
   updated_at: string;
 }
 
+/**
+ * PATCH /orang-tua/:id (AJ, TU; USL-025). Hanya kolom yang dikirim yang berubah. NIK tidak diterima (F3-10, `55_nik.sql`),
+ * dan `id_user` tidak bisa diubah di sini (akun orang tua dibuat `bulk-generate`, Tahap 2). Tidak ada `DELETE /orang-tua/:id`.
+ */
+export interface UpdateOrangTuaRequest {
+  nama_lengkap?: string;
+  hubungan?: HubunganOrtu;
+  pekerjaan?: string;
+  pendidikan_terakhir?: string;
+  no_hp?: string;
+  email?: string;
+  alamat?: string;
+  penghasilan_bulanan?: number;
+}
+
 export interface SiswaOrtuInput {
   id_orang_tua: string;
   hubungan?: HubunganOrtu;

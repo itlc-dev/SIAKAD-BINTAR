@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Jenjang, Role, RoleAssignment, UserRingkas } from '@siakad/shared-types';
+import { JENJANG_LIST, type Jenjang, type Role, type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UserRingkas } from '@siakad/shared-types';
 import { paged, ok } from '../../common/api-result';
 import { SYSTEM_USER_ID } from '../../common/decorators/aktor.decorator';
 import type { AuthUser } from '../../common/guards/access';
@@ -163,6 +163,24 @@ export class UserService {
       db.userJenjangAccess.createMany({ data: idUnit.map((u) => ({ id_user: id, id_unit_jenjang: u })), skipDuplicates: true }),
     ]);
     return ok(keRingkas(await this.muatDanPeriksa(id, actor)), 'Role diperbarui');
+  }
+
+  /** `GET /roles` (USL-025): referensi `id_role` untuk `PUT /users/:id/roles`. Tertinggi dulu, seri diurutkan nama. */
+  async daftarRole() {
+    const rows = await this.tenant.yayasan.role.findMany({ orderBy: [{ level_hierarki: 'desc' }, { nama_role: 'asc' }] });
+    return ok(rows.map((r): RoleRef => ({ id: r.id, nama_role: r.nama_role as Role, deskripsi: r.deskripsi, level_hierarki: r.level_hierarki })));
+  }
+
+  /** `GET /unit-jenjang` (USL-025): referensi `id_unit_jenjang` untuk `PUT /users/:id/roles`, urut `JENJANG_LIST`. */
+  async daftarUnitJenjang() {
+    const rows = await this.tenant.yayasan.unitJenjang.findMany({ select: { id: true, kode_jenjang: true, nama_jenjang: true, is_active: true } });
+    const urutan = (k: string) => {
+      const i = (JENJANG_LIST as readonly string[]).indexOf(k);
+      return i < 0 ? JENJANG_LIST.length : i;
+    };
+    return ok(rows
+      .sort((a, b) => urutan(a.kode_jenjang) - urutan(b.kode_jenjang) || a.kode_jenjang.localeCompare(b.kode_jenjang))
+      .map((u): UnitJenjangRingkas => ({ id: u.id, kode_jenjang: u.kode_jenjang as Jenjang, nama_jenjang: u.nama_jenjang, is_active: u.is_active })));
   }
 
   private cabutSesi(id: string) {

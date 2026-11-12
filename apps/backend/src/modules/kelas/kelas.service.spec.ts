@@ -139,12 +139,19 @@ describe('RombelService', () => {
   });
 
   describe('setSiswa', () => {
-    const buat = (o: { kapasitas?: number | null; siswa?: Baris[]; bentrok?: number; ada?: Baris[] } = {}) => {
-      const catatan: Baris = { dihapus: [], dibuat: [], diubah: [], jumlah: undefined };
+    const buat = (o: { kapasitas?: number | null; siswa?: Baris[]; bentrok?: number; ada?: Baris[]; ganda?: Baris[] } = {}) => {
+      const catatan: Baris = { dihapus: [], dibuat: [], diubah: [], jumlah: undefined, sql: [] };
       const svc = new RombelService(tenant('SD', {
-        $queryRaw: async () => [{ id_kelas: 'k-1', id_semester: 's-1' }],
+        // Tiga query mentah dibedakan dari teks SQL-nya: kunci rombel, kunci siswa (BUG-015), cek nomor urut ganda (BUG-015).
+        $queryRaw: async (sql: TemplateStringsArray) => {
+          const q = sql.join('?');
+          catatan.sql.push(q);
+          if (q.includes('FROM rombel')) return [{ id_kelas: 'k-1', id_semester: 's-1' }];
+          if (q.includes('FROM siswa')) return o.siswa ?? [];
+          if (q.includes('GROUP BY nomor_urut')) return o.ganda ?? [];
+          return [];
+        },
         kelas: { findUniqueOrThrow: async () => ({ kapasitas: o.kapasitas === undefined ? 36 : o.kapasitas }) },
-        siswa: { findMany: async () => o.siswa ?? [] },
         penempatanSiswa: {
           count: async (a: Baris) => (a.where.status === 'AKTIF' && a.where.id_rombel === 'r-1' ? 2 : o.bentrok ?? 0),
           findMany: async () => o.ada ?? [],
@@ -197,6 +204,147 @@ describe('RombelService', () => {
     it('rombel tidak ada = 404', async () => {
       const svc = new RombelService(tenant('SD', { $queryRaw: async () => [] }) as never);
       await expect(svc.setSiswa('r-x', { siswa: [] }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('BUG-015: baris siswa dikunci urut id sebelum cek bentrok rombel lain', async () => {
+      const { svc, catatan } = buat({ siswa: [{ id: a, status_siswa: 'AKTIF' }] });
+      await svc.setSiswa('r-1', { siswa: [{ id_siswa: a }] }, aktor);
+      const kunci = (catatan.sql as string[]).find((q) => q.includes('FROM siswa'));
+      expect(kunci).toMatch(/ORDER BY id FOR UPDATE/);
+    });
+
+    it('BUG-015: nomor urut baru yang sama dengan nomor siswa lama (tidak dikirim) = 422, transaksi dibatalkan', async () => {
+      const { svc } = buat({
+        siswa: [{ id: a, status_siswa: 'AKTIF' }, { id: b, status_siswa: 'AKTIF' }],
+        ada: [{ id: 'p-a', id_siswa: a, status: 'AKTIF', nomor_urut: 1 }],
+        ganda: [{ nomor_urut: 1 }],
+      });
+      await expect(svc.setSiswa('r-1', { siswa: [{ id_siswa: a }, { id_siswa: b, nomor_urut: 1 }] }, aktor))
+        .rejects.toThrow('Nomor urut ganda di rombel ini: 1');
+    });
+  });
+
+  describe('detail dan anggota (USL-025)', () => {
+    it('GET /rombel/:id: GURU di luar rombelnya 404; AJ tanpa saringan', async () => {
+      const wheres: Baris[] = [];
+      const rombel = { findFirst: async (q: Baris) => { wheres.push(q.where); return q.where.OR ? null : rombelPalsu(); } };
+      const svc = new RombelService(tenant('SD', { rombel }) as never);
+      await expect(svc.detail('r-1', guru as never)).rejects.toBeInstanceOf(NotFoundException);
+      expect(wheres[0]).toMatchObject({ id: 'r-1', OR: [{ wali_kelas: { id_user: 'u-9' } }, { pengampu_mapel: { some: { guru: { id_user: 'u-9' } } } }] });
+      const r = await svc.detail('r-1', admin as never);
+      expect(r.data).toMatchObject({ id: 'r-1', nama_kelas: 'Kelas 1' });
+      expect(wheres[1]).toEqual({ id: 'r-1' });
+    });
+
+    it('GET /rombel/:id/siswa: bawaan hanya AKTIF, urut nomor_urut (kosong di akhir) lalu nama, bentuk AnggotaRombel', async () => {
+      const kueri: Baris[] = [];
+      const svc = new RombelService(tenant('SD', {
+        rombel: { findFirst: async () => rombelPalsu() },
+        penempatanSiswa: {
+          findMany: async (q: Baris) => {
+            kueri.push(q);
+            return [{ id: 'p-1', id_siswa: 's-1', nomor_urut: 1, status: 'AKTIF', siswa: { nisn: '0012345678', nis: '1001', nama_lengkap: 'Ani', jenis_kelamin: 'P', status_siswa: 'AKTIF' } }];
+          },
+        },
+      }) as never);
+      const r = await svc.anggota('r-1', {}, admin as never);
+      expect(kueri[0].where).toEqual({ id_rombel: 'r-1', status: 'AKTIF', siswa: { deleted_at: null } });
+      expect(kueri[0].orderBy[0]).toEqual({ nomor_urut: { sort: 'asc', nulls: 'last' } });
+      expect(r.data).toEqual([{
+        id_penempatan: 'p-1', id_siswa: 's-1', nisn: '0012345678', nis: '1001', nama_lengkap: 'Ani', jenis_kelamin: 'P',
+        status_siswa: 'AKTIF', nomor_urut: 1, status_penempatan: 'AKTIF',
+      }]);
+      await svc.anggota('r-1', { status: 'KELUAR' }, admin as never);
+      expect(kueri[1].where.status).toBe('KELUAR');
+    });
+
+    it('GET /rombel/:id/siswa untuk rombel di luar akses GURU = 404 tanpa membaca penempatan', async () => {
+      let dibaca = false;
+      const svc = new RombelService(tenant('SD', {
+        rombel: { findFirst: async () => null },
+        penempatanSiswa: { findMany: async () => { dibaca = true; return []; } },
+      }) as never);
+      await expect(svc.anggota('r-1', {}, guru as never)).rejects.toBeInstanceOf(NotFoundException);
+      expect(dibaca).toBe(false);
+    });
+  });
+
+  describe('role WALI_KELAS dari penugasan (BUG-012)', () => {
+    /** Mencatat SQL $executeRaw ke schema_yayasan.user_roles beserta parameternya. */
+    const buatSvc = (o: { rombelLain?: number; lama?: Baris } = {}) => {
+      const sql: { q: string; p: unknown[] }[] = [];
+      const svc = new RombelService(tenant('SD', {
+        $executeRaw: async (s: TemplateStringsArray, ...p: unknown[]) => { sql.push({ q: s.join('?'), p }); return 1; },
+        kelas: { findUnique: async () => ({ is_active: true }) },
+        semester: { findUnique: async () => ({ id: 's-1' }) },
+        guru: {
+          findFirst: async (q: Baris) => ({ is_active: true, id_user: `akun-${q.where.id}` }),
+          findUnique: async (q: Baris) => ({ id_user: `akun-${q.where.id}` }),
+        },
+        rombel: {
+          findFirst: async () => null,
+          findUnique: async () => rombelPalsu(o.lama ?? { id_wali_kelas: 'g-lama' }),
+          create: async () => rombelPalsu({ id_wali_kelas: 'g-baru' }),
+          update: async () => rombelPalsu({ id_wali_kelas: 'g-baru' }),
+          count: async () => o.rombelLain ?? 0,
+        },
+      }) as never);
+      return { svc, sql };
+    };
+    const beri = (s: { q: string }) => s.q.includes('INSERT INTO schema_yayasan.user_roles') && s.q.includes("'WALI_KELAS'");
+    const cabut = (s: { q: string }) => s.q.includes('DELETE FROM schema_yayasan.user_roles') && s.q.includes("'WALI_KELAS'");
+
+    it('buat rombel dengan wali memberi WALI_KELAS jenjang aktif ke akun guru itu', async () => {
+      const { svc, sql } = buatSvc();
+      await svc.buat({ id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A', id_wali_kelas: 'g-baru' }, aktor);
+      expect(sql.filter(beri)).toHaveLength(1);
+      expect(sql.find(beri)?.p).toEqual(['akun-g-baru', 'SD']);
+    });
+
+    it('buat rombel tanpa wali tidak menyentuh user_roles', async () => {
+      const { svc, sql } = buatSvc();
+      await svc.buat({ id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A' }, aktor);
+      expect(sql).toEqual([]);
+    });
+
+    it('ganti wali: wali baru diberi, wali lama dicabut bila tidak mewalikan rombel lain', async () => {
+      const { svc, sql } = buatSvc({ rombelLain: 0 });
+      await svc.ubah('r-1', { id_wali_kelas: 'g-baru' }, aktor);
+      expect(sql.find(beri)?.p).toEqual(['akun-g-baru', 'SD']);
+      expect(sql.find(cabut)?.p).toEqual(['akun-g-lama', 'SD']);
+    });
+
+    it('ganti wali: wali lama yang masih mewalikan rombel lain tetap WALI_KELAS', async () => {
+      const { svc, sql } = buatSvc({ rombelLain: 1 });
+      await svc.ubah('r-1', { id_wali_kelas: 'g-baru' }, aktor);
+      expect(sql.filter(beri)).toHaveLength(1);
+      expect(sql.filter(cabut)).toHaveLength(0);
+    });
+
+    it('wali yang sama dikirim ulang: role dipulihkan (idempoten), tidak ada yang dicabut', async () => {
+      const { svc, sql } = buatSvc({ lama: { id_wali_kelas: 'g-baru' } });
+      await svc.ubah('r-1', { id_wali_kelas: 'g-baru' }, aktor);
+      expect(sql.filter(beri)).toHaveLength(1);
+      expect(sql.filter(cabut)).toHaveLength(0);
+    });
+
+    it('ubah tanpa id_wali_kelas tidak menyentuh user_roles', async () => {
+      const { svc, sql } = buatSvc();
+      await svc.ubah('r-1', { nama_rombel: '1-A' }, aktor);
+      expect(sql).toEqual([]);
+    });
+
+    it('role atau unit referensi tidak ada (insert 0 baris dan belum dimiliki) = 500, bukan diam', async () => {
+      const svc = new RombelService(tenant('SD', {
+        $executeRaw: async () => 0,
+        $queryRaw: async () => [{ n: 0 }],
+        kelas: { findUnique: async () => ({ is_active: true }) },
+        semester: { findUnique: async () => ({ id: 's-1' }) },
+        guru: { findFirst: async () => ({ is_active: true, id_user: 'akun-1' }) },
+        rombel: { findFirst: async () => null, create: async () => rombelPalsu() },
+      }) as never);
+      await expect(svc.buat({ id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A', id_wali_kelas: 'g-1' }, aktor))
+        .rejects.toThrow(/WALI_KELAS atau unit SD belum ada/);
     });
   });
 });

@@ -1,12 +1,13 @@
-import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { HasilPenempatan, Rombel } from '@siakad/shared-types';
+import { ConflictException, Injectable, InternalServerErrorException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type { AnggotaRombel, HasilPenempatan, JenisKelamin, Jenjang, Rombel, StatusPenempatanSiswa } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import type { CreateRombelDto, ListRombelQueryDto, SetPenempatanDto, UpdateRombelDto } from './kelas.dto';
+import type { AnggotaRombelQueryDto, CreateRombelDto, ListRombelQueryDto, SetPenempatanDto, UpdateRombelDto } from './kelas.dto';
 
 type Baris = Prisma.RombelGetPayload<{ include: { kelas: { select: { nama_kelas: true; tingkat: true } } } }>;
+type Tx = Prisma.TransactionClient;
 const sertakanKelas = { kelas: { select: { nama_kelas: true, tingkat: true } } } as const;
 
 const keRombel = (r: Baris): Rombel => ({
@@ -33,17 +34,19 @@ export class RombelService {
    * AJ dan SUPER_ADMIN melihat semua rombel. GURU dan WALI_KELAS hanya rombel yang mereka walikan atau ajar
    * (`API_AND_DB_LOGIC.md` §1: "GM, WLK (GET)"). Pencocokan lewat `guru.id_user`.
    */
+  private saringanAkses(user: AuthUser): Prisma.RombelWhereInput {
+    if (hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG'], this.tenant.jenjang)) return {};
+    return { OR: [{ wali_kelas: { id_user: user.sub } }, { pengampu_mapel: { some: { guru: { id_user: user.sub } } } }] };
+  }
+
   async list(q: ListRombelQueryDto, user: AuthUser) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
-    const semua = hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG'], this.tenant.jenjang);
     const where: Prisma.RombelWhereInput = {
       ...(q.id_semester ? { id_semester: q.id_semester } : {}),
       ...(q.id_kelas ? { id_kelas: q.id_kelas } : {}),
       ...(q.id_wali_kelas ? { id_wali_kelas: q.id_wali_kelas } : {}),
-      ...(semua ? {} : {
-        OR: [{ wali_kelas: { id_user: user.sub } }, { pengampu_mapel: { some: { guru: { id_user: user.sub } } } }],
-      }),
+      ...this.saringanAkses(user),
     };
     const db = this.tenant.db;
     const [rows, total] = await Promise.all([
@@ -53,8 +56,40 @@ export class RombelService {
     return paged(rows.map(keRombel), page, limit, total);
   }
 
+  /** `GET /rombel/:id` (USL-025, BUG-011). Rombel di luar akses GURU/WALI_KELAS dijawab 404, tidak membocorkan keberadaannya. */
+  async detail(id: string, user: AuthUser) {
+    return ok(keRombel(await this.muatRombel(id, user)));
+  }
+
+  /**
+   * `GET /rombel/:id/siswa` (USL-025, BUG-004). Bawaan hanya penempatan `AKTIF`, yaitu daftar yang diganti `PUT /rombel/:id/siswa`,
+   * jadi klien yang memakainya sebagai isi awal "Ubah anggota" tidak mengeluarkan siswa lama dan tidak menghidupkan penempatan lama.
+   * Urut `nomor_urut` (kosong di akhir), lalu nama.
+   */
+  async anggota(id: string, q: AnggotaRombelQueryDto, user: AuthUser) {
+    await this.muatRombel(id, user);
+    const status: StatusPenempatanSiswa = q.status ?? 'AKTIF';
+    const rows = await this.tenant.db.penempatanSiswa.findMany({
+      where: { id_rombel: id, status, siswa: { deleted_at: null } },
+      include: { siswa: { select: { nisn: true, nis: true, nama_lengkap: true, jenis_kelamin: true, status_siswa: true } } },
+      orderBy: [{ nomor_urut: { sort: 'asc', nulls: 'last' } }, { siswa: { nama_lengkap: 'asc' } }, { id_siswa: 'asc' }],
+    });
+    return ok(rows.map((p): AnggotaRombel => ({
+      id_penempatan: p.id,
+      id_siswa: p.id_siswa,
+      nisn: p.siswa.nisn,
+      nis: p.siswa.nis,
+      nama_lengkap: p.siswa.nama_lengkap,
+      jenis_kelamin: p.siswa.jenis_kelamin as JenisKelamin,
+      status_siswa: p.siswa.status_siswa,
+      nomor_urut: p.nomor_urut,
+      status_penempatan: p.status as StatusPenempatanSiswa,
+    })));
+  }
+
   /** `id_kurikulum` diisi trigger `trg_rombel_kurikulum_default` dari `kurikulum_berlaku`; bila belum diatur, database menjawab 422 (BT422). */
   async buat(dto: CreateRombelDto, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const kelas = await tx.kelas.findUnique({ where: { id: dto.id_kelas }, select: { is_active: true } });
       if (!kelas) throw new UnprocessableEntityException('Kelas tidak ditemukan');
@@ -62,12 +97,12 @@ export class RombelService {
       if (!(await tx.semester.findUnique({ where: { id: dto.id_semester }, select: { id: true } }))) {
         throw new UnprocessableEntityException('Semester tidak ditemukan');
       }
-      if (dto.id_wali_kelas) await this.pastikanGuru(tx, dto.id_wali_kelas);
+      const wali = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
       if (await tx.rombel.findFirst({ where: { id_kelas: dto.id_kelas, id_semester: dto.id_semester, nama_rombel: dto.nama_rombel }, select: { id: true } })) {
         throw new ConflictException('Rombel dengan nama itu sudah ada pada kelas dan semester ini');
       }
-      return tx.rombel.create({
+      const baru = await tx.rombel.create({
         data: {
           id_kelas: dto.id_kelas,
           id_semester: dto.id_semester,
@@ -77,15 +112,18 @@ export class RombelService {
         },
         include: sertakanKelas,
       });
+      if (wali) await this.beriRoleWali(tx, wali.id_user, jenjang);
+      return baru;
     });
     return ok(keRombel(row), 'Rombel dibuat');
   }
 
   async ubah(id: string, dto: UpdateRombelDto, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const lama = await tx.rombel.findUnique({ where: { id } });
       if (!lama) throw new NotFoundException('Rombel tidak ditemukan');
-      if (dto.id_wali_kelas) await this.pastikanGuru(tx, dto.id_wali_kelas);
+      const waliBaru = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
       if (dto.nama_rombel && dto.nama_rombel !== lama.nama_rombel
         && (await tx.rombel.findFirst({
@@ -94,11 +132,19 @@ export class RombelService {
         }))) {
         throw new ConflictException('Rombel dengan nama itu sudah ada pada kelas dan semester ini');
       }
-      return tx.rombel.update({
+      const baru = await tx.rombel.update({
         where: { id },
         data: { nama_rombel: dto.nama_rombel, id_wali_kelas: dto.id_wali_kelas, id_ruangan: dto.id_ruangan, is_active: dto.is_active },
         include: sertakanKelas,
       });
+      if (waliBaru) {
+        // Idempoten: mengirim ulang wali yang sama memulihkan role yang belum ada (rombel yang dibuat sebelum BUG-012 diperbaiki).
+        await this.beriRoleWali(tx, waliBaru.id_user, jenjang);
+        if (lama.id_wali_kelas && lama.id_wali_kelas !== dto.id_wali_kelas) {
+          await this.cabutRoleWaliBilaTakMewalikan(tx, lama.id_wali_kelas, jenjang);
+        }
+      }
+      return baru;
     });
     return ok(keRombel(row), 'Rombel diperbarui');
   }
@@ -107,6 +153,8 @@ export class RombelService {
    * Menggantikan seluruh siswa AKTIF di rombel: yang tidak ada di daftar dihapus dari rombel ini, yang baru ditambah, nomor
    * urut yang berubah diperbarui. Satu transaksi dengan rombel dikunci (`FOR UPDATE`), jadi dua operator tidak saling menimpa.
    * Tolak bila melebihi `kelas.kapasitas`, bila siswa tidak aktif atau tidak ada, atau sudah AKTIF di rombel lain pada semester yang sama.
+   * Baris siswa juga dikunci (urut `id`, BUG-015), jadi dua operator yang menempatkan siswa yang sama ke dua rombel berbeda
+   * bersamaan tidak sama-sama lolos: yang kedua menunggu, lalu cek bentrok melihat penempatan yang pertama.
    */
   async setSiswa(id: string, dto: SetPenempatanDto, aktor: Aktor) {
     const daftar = dto.siswa;
@@ -125,7 +173,8 @@ export class RombelService {
       }
 
       if (ids.length) {
-        const siswa = await tx.siswa.findMany({ where: { id: { in: ids }, deleted_at: null }, select: { id: true, status_siswa: true } });
+        const siswa = await tx.$queryRaw<{ id: string; status_siswa: string }[]>`
+          SELECT id, status_siswa FROM siswa WHERE id = ANY(${ids}::uuid[]) AND deleted_at IS NULL ORDER BY id FOR UPDATE`;
         const ketemu = new Map(siswa.map((s) => [s.id, s.status_siswa]));
         const hilang = ids.filter((i) => !ketemu.has(i));
         if (hilang.length) throw new UnprocessableEntityException(`${hilang.length} siswa tidak ditemukan`);
@@ -159,6 +208,16 @@ export class RombelService {
         }
       }
 
+      // BUG-015: siswa lama yang nomor urutnya tidak dikirim mempertahankan nomor lama, jadi keunikan diperiksa di seluruh
+      // anggota AKTIF setelah daftar diterapkan. Melempar di sini membatalkan seluruh transaksi.
+      const ganda = await tx.$queryRaw<{ nomor_urut: number }[]>`
+        SELECT nomor_urut FROM penempatan_siswa
+        WHERE id_rombel = ${id}::uuid AND status = 'AKTIF' AND nomor_urut IS NOT NULL
+        GROUP BY nomor_urut HAVING count(*) > 1 ORDER BY nomor_urut`;
+      if (ganda.length) {
+        throw new UnprocessableEntityException(`Nomor urut ganda di rombel ini: ${ganda.map((g) => g.nomor_urut).join(', ')}`);
+      }
+
       const jumlah = await tx.penempatanSiswa.count({ where: { id_rombel: id, status: 'AKTIF' } });
       await tx.rombel.update({ where: { id }, data: { jumlah_siswa: jumlah } });
       return { id_rombel: id, jumlah_siswa: jumlah, ditambah: baru.length, diubah, dikeluarkan: keluar.length };
@@ -166,13 +225,57 @@ export class RombelService {
     return ok(hasil, 'Daftar siswa rombel diperbarui');
   }
 
-  private async pastikanGuru(tx: Prisma.TransactionClient, id: string) {
-    const g = await tx.guru.findFirst({ where: { id, deleted_at: null }, select: { is_active: true } });
-    if (!g) throw new UnprocessableEntityException('Guru tidak ditemukan');
-    if (!g.is_active) throw new ConflictException('Guru sudah nonaktif');
+  private async muatRombel(id: string, user: AuthUser): Promise<Baris> {
+    const r = await this.tenant.db.rombel.findFirst({ where: { id, ...this.saringanAkses(user) }, include: sertakanKelas });
+    if (!r) throw new NotFoundException('Rombel tidak ditemukan');
+    return r;
   }
 
-  private async pastikanRuangan(tx: Prisma.TransactionClient, id: string) {
+  private async pastikanGuru(tx: Tx, id: string): Promise<{ id_user: string }> {
+    const g = await tx.guru.findFirst({ where: { id, deleted_at: null }, select: { is_active: true, id_user: true } });
+    if (!g) throw new UnprocessableEntityException('Guru tidak ditemukan');
+    if (!g.is_active) throw new ConflictException('Guru sudah nonaktif');
+    return g;
+  }
+
+  /**
+   * BUG-012 (USL-009 butir 1): `WALI_KELAS` datang dari penugasan rombel. Ditulis ke `schema_yayasan.user_roles` dari transaksi
+   * jenjang yang sama (`CLAUDE.md` §2.4). Modul `kelas` tidak boleh memakai `AkunPegawaiService` (`CLAUDE.md` §7.1), jadi
+   * raw SQL di sini. Sesi tidak dicabut: `POST /auth/refresh` membaca ulang role dari database, jadi role baru ikut di token berikutnya.
+   */
+  private async beriRoleWali(tx: Tx, idUser: string, jenjang: Jenjang): Promise<void> {
+    const n = await tx.$executeRaw`
+      INSERT INTO schema_yayasan.user_roles (id_user, id_role, id_unit_jenjang)
+      SELECT ${idUser}::uuid, r.id, un.id
+      FROM schema_yayasan.roles r JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = ${jenjang}
+      WHERE r.nama_role = 'WALI_KELAS'
+      ON CONFLICT (id_user, id_role, id_unit_jenjang) DO NOTHING`;
+    if (n > 0) return;
+    // 0 baris = sudah dimiliki (wajar) ATAU role/unit referensi tidak ada (kesalahan data referensi).
+    const [ada] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM schema_yayasan.user_roles ur
+      JOIN schema_yayasan.roles r ON r.id = ur.id_role
+      JOIN schema_yayasan.unit_jenjang un ON un.id = ur.id_unit_jenjang
+      WHERE ur.id_user = ${idUser}::uuid AND r.nama_role = 'WALI_KELAS' AND un.kode_jenjang = ${jenjang}`;
+    if (!ada || ada.n === 0) throw new InternalServerErrorException(`Role WALI_KELAS atau unit ${jenjang} belum ada di schema_yayasan`);
+  }
+
+  /**
+   * Wali lama kehilangan `WALI_KELAS` di jenjang ini hanya bila tidak lagi mewalikan rombel mana pun di jenjang ini (semester
+   * mana pun), supaya wali semester lalu yang masih menyelesaikan rapornya tidak terkunci. Role `GURU` dan akses jenjang tidak disentuh.
+   */
+  private async cabutRoleWaliBilaTakMewalikan(tx: Tx, idGuru: string, jenjang: Jenjang): Promise<void> {
+    if (await tx.rombel.count({ where: { id_wali_kelas: idGuru } })) return;
+    const g = await tx.guru.findUnique({ where: { id: idGuru }, select: { id_user: true } });
+    if (!g) return;
+    await tx.$executeRaw`
+      DELETE FROM schema_yayasan.user_roles ur
+      USING schema_yayasan.roles r, schema_yayasan.unit_jenjang un
+      WHERE ur.id_user = ${g.id_user}::uuid AND r.id = ur.id_role AND r.nama_role = 'WALI_KELAS'
+        AND un.id = ur.id_unit_jenjang AND un.kode_jenjang = ${jenjang}`;
+  }
+
+  private async pastikanRuangan(tx: Tx, id: string) {
     if (!(await tx.ruangan.findUnique({ where: { id }, select: { id: true } }))) {
       throw new UnprocessableEntityException('Ruangan tidak ditemukan');
     }

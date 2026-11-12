@@ -1,5 +1,5 @@
 import type { AuthUser } from '../../common/guards/access';
-import { jenjangKelola, kondisiCariUser } from './user.service';
+import { UserService, jenjangKelola, kondisiCariUser } from './user.service';
 
 const user = (roles: AuthUser['roles']): AuthUser => ({ sub: 'u', jenjang: [], roles });
 
@@ -31,5 +31,31 @@ describe('kondisiCariUser (GET /users?q=)', () => {
         { email: { contains: 'Budi', mode: 'insensitive' } },
       ],
     });
+  });
+});
+
+describe('referensi untuk "Kelola role" (USL-025, BUG-006)', () => {
+  const tgl = new Date('2026-11-12T00:00:00.000Z');
+  const svc = (yayasan: Record<string, unknown>) => new UserService({ yayasan } as never, {} as never);
+
+  it('GET /roles: urut level_hierarki tertinggi dulu, bentuk RoleRef', async () => {
+    let urut: unknown;
+    const r = await svc({
+      role: {
+        findMany: async (q: { orderBy: unknown }) => {
+          urut = q.orderBy;
+          return [{ id: 'r-1', nama_role: 'SUPER_ADMIN', deskripsi: 'Admin', level_hierarki: 100, created_at: tgl }];
+        },
+      },
+    }).daftarRole();
+    expect(urut).toEqual([{ level_hierarki: 'desc' }, { nama_role: 'asc' }]);
+    expect(r.data).toEqual([{ id: 'r-1', nama_role: 'SUPER_ADMIN', deskripsi: 'Admin', level_hierarki: 100 }]);
+  });
+
+  it('GET /unit-jenjang: urut JENJANG_LIST (SD, SMP, MTS, SMA, SMK), kode tak dikenal di akhir', async () => {
+    const unit = (kode: string) => ({ id: `u-${kode}`, kode_jenjang: kode, nama_jenjang: kode, is_active: true });
+    const r = await svc({ unitJenjang: { findMany: async () => ['SMK', 'XYZ', 'SD', 'SMA', 'MTS', 'SMP'].map(unit) } }).daftarUnitJenjang();
+    expect(r.data.map((u) => u.kode_jenjang)).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMK', 'XYZ']);
+    expect(r.data[0]).toEqual({ id: 'u-SD', kode_jenjang: 'SD', nama_jenjang: 'SD', is_active: true });
   });
 });

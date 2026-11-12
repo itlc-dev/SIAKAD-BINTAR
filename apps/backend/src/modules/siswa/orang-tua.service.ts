@@ -3,7 +3,7 @@ import type { OrangTua } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import type { CreateOrangTuaDto, ListOrangTuaQueryDto, SetOrtuSiswaDto } from './siswa.dto';
+import type { CreateOrangTuaDto, ListOrangTuaQueryDto, SetOrtuSiswaDto, UpdateOrangTuaDto } from './siswa.dto';
 
 type Baris = Prisma.OrangTuaGetPayload<object>;
 
@@ -55,6 +55,30 @@ export class OrangTuaService {
         },
       }));
     return ok(keOrangTua(row), 'Orang tua dibuat');
+  }
+
+  /**
+   * PATCH /orang-tua/:id (USL-025, BUG-008). Hanya kolom yang dikirim yang berubah. Nama akun orang tua (bila kelak ada,
+   * `id_user`) tidak disalin: akun `ortu.<NISN>` dibuat dan dikelola `bulk-generate` (Tahap 2, T2-06), bukan dari sini.
+   */
+  async ubah(id: string, dto: UpdateOrangTuaDto, aktor: Aktor) {
+    const row = await this.tenant.transaksi(aktor, async (tx) => {
+      if (!(await tx.orangTua.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Orang tua tidak ditemukan');
+      return tx.orangTua.update({
+        where: { id },
+        data: {
+          nama_lengkap: dto.nama_lengkap,
+          hubungan: dto.hubungan,
+          pekerjaan: dto.pekerjaan,
+          pendidikan_terakhir: dto.pendidikan_terakhir,
+          no_hp: dto.no_hp,
+          email: dto.email?.toLowerCase(),
+          alamat: dto.alamat,
+          penghasilan_bulanan: dto.penghasilan_bulanan,
+        },
+      });
+    });
+    return ok(keOrangTua(row), 'Orang tua diperbarui');
   }
 
   /**

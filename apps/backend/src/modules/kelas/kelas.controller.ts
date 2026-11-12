@@ -5,7 +5,7 @@ import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  CreateKelasDto, CreateRombelDto, CreateSemesterDto, CreateTahunAjaranDto, ListKelasQueryDto, ListRombelQueryDto,
+  AnggotaRombelQueryDto, CreateKelasDto, CreateRombelDto, CreateSemesterDto, CreateTahunAjaranDto, ListKelasQueryDto, ListRombelQueryDto,
   ListSemesterQueryDto, ListTahunAjaranQueryDto, SetPenempatanDto, UpdateKelasDto, UpdateRombelDto,
 } from './kelas.dto';
 import { KelasService } from './kelas.service';
@@ -40,85 +40,118 @@ export class TahunAjaranController {
   }
 }
 
+@ApiTags('semester')
+@ApiBearerAuth(SKEMA_BEARER)
+@ApiSecurity(SKEMA_JENJANG)
 @Controller('semester')
 @JenjangScope()
 export class SemesterController {
   constructor(private readonly svc: TahunAjaranService) {}
 
-  @ApiOperation({ summary: 'GET /tahun-ajaran (list)', description: 'SQL: semester.' })
+  @ApiOperation({ summary: 'GET /semester (list)', description: 'SQL: semester.' })
   @Roles('ADMIN_JENJANG') @Get()
   list(@Query() q: ListSemesterQueryDto) {
     return this.svc.listSemester(q);
   }
 
-  @ApiOperation({ summary: 'POST /tahun-ajaran (buat)', description: 'SQL: tahunAjaran, semester.' })
+  @ApiOperation({ summary: 'POST /semester (buat)', description: 'SQL: tahunAjaran, semester.' })
   @Roles('ADMIN_JENJANG') @Post()
   buat(@Body() dto: CreateSemesterDto, @Aktor() aktor: AktorDb) {
     return this.svc.buatSemester(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /tahun-ajaran/:id/aktifkan (aktifkan)', description: 'SQL: semester.' })
+  @ApiOperation({ summary: 'PATCH /semester/:id/aktifkan (aktifkan)', description: 'SQL: semester.' })
   @Roles('ADMIN_JENJANG') @Patch(':id/aktifkan')
   aktifkan(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
     return this.svc.aktifkanSemester(id, aktor);
   }
 }
 
+@ApiTags('kelas')
+@ApiBearerAuth(SKEMA_BEARER)
+@ApiSecurity(SKEMA_JENJANG)
 @Controller('kelas')
 @JenjangScope()
 export class KelasController {
   constructor(private readonly svc: KelasService) {}
 
-  @ApiOperation({ summary: 'GET /tahun-ajaran (list)', description: 'SQL: kelas.' })
+  @ApiOperation({ summary: 'GET /kelas (list)', description: 'SQL: kelas.' })
   @Roles('ADMIN_JENJANG') @Get()
   list(@Query() q: ListKelasQueryDto) {
     return this.svc.list(q);
   }
 
-  @ApiOperation({ summary: 'POST /tahun-ajaran (buat)', description: 'SQL: kelas, ruangan.' })
+  @ApiOperation({ summary: 'POST /kelas (buat)', description: 'SQL: kelas, ruangan.' })
   @Roles('ADMIN_JENJANG') @Post()
   buat(@Body() dto: CreateKelasDto, @Aktor() aktor: AktorDb) {
     return this.svc.buat(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /tahun-ajaran/:id (ubah)', description: 'SQL: kelas, ruangan.' })
+  @ApiOperation({ summary: 'PATCH /kelas/:id (ubah)', description: 'SQL: kelas, ruangan.' })
   @Roles('ADMIN_JENJANG') @Patch(':id')
   ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateKelasDto, @Aktor() aktor: AktorDb) {
     return this.svc.ubah(id, dto, aktor);
   }
 
-  @ApiOperation({ summary: 'DELETE /tahun-ajaran/:id (hapus)', description: 'SQL: kelas, rombel.' })
+  @ApiOperation({ summary: 'DELETE /kelas/:id (hapus)', description: 'SQL: kelas, rombel.' })
   @Roles('ADMIN_JENJANG') @Delete(':id') @HttpCode(200)
   hapus(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
     return this.svc.hapus(id, aktor);
   }
 }
 
+@ApiTags('rombel')
+@ApiBearerAuth(SKEMA_BEARER)
+@ApiSecurity(SKEMA_JENJANG)
 @Controller('rombel')
 @JenjangScope()
 export class RombelController {
   constructor(private readonly svc: RombelService) {}
 
   /** GURU dan WALI_KELAS hanya melihat rombel yang mereka walikan atau ajar (disaring di service). */
-  @ApiOperation({ summary: 'GET /tahun-ajaran (list)', description: 'SQL: kelas.' })
+  @ApiOperation({ summary: 'GET /rombel (list)', description: 'SQL: rombel, kelas, guru, pengampuMapel (saringan GURU/WALI_KELAS).' })
   @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get()
   list(@Query() q: ListRombelQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.list(q, user);
   }
 
-  @ApiOperation({ summary: 'POST /tahun-ajaran (buat)', description: 'SQL: kelas, ruangan.' })
+  @ApiOperation({
+    summary: 'POST /rombel (buat)',
+    description: 'SQL: kelas, semester, guru, ruangan, rombel (trigger trg_rombel_kurikulum_default), schema_yayasan.user_roles (WALI_KELAS untuk wali).',
+  })
   @Roles('ADMIN_JENJANG') @Post()
   buat(@Body() dto: CreateRombelDto, @Aktor() aktor: AktorDb) {
     return this.svc.buat(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /tahun-ajaran/:id (ubah)', description: 'SQL: kelas, ruangan.' })
+  @ApiOperation({
+    summary: 'GET /rombel/:id (detail)',
+    description: 'SQL: rombel, kelas, guru, pengampuMapel. GURU/WALI_KELAS hanya rombel yang diwalikan atau diajar; selain itu 404 (USL-025).',
+  })
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get(':id')
+  detail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.svc.detail(id, user);
+  }
+
+  @ApiOperation({
+    summary: 'PATCH /rombel/:id (ubah)',
+    description: 'SQL: rombel, guru, ruangan, schema_yayasan.user_roles (WALI_KELAS diberikan ke wali baru, dicabut dari wali lama yang tidak mewalikan rombel lain).',
+  })
   @Roles('ADMIN_JENJANG') @Patch(':id')
   ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRombelDto, @Aktor() aktor: AktorDb) {
     return this.svc.ubah(id, dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PUT /tahun-ajaran/:id/siswa (setSiswa)', description: 'SQL: kelas, siswa, penempatanSiswa, rombel.' })
+  @ApiOperation({
+    summary: 'GET /rombel/:id/siswa (anggota)',
+    description: 'SQL: penempatanSiswa, siswa, rombel. Bawaan hanya penempatan AKTIF (isi awal "Ubah anggota"), urut nomor_urut lalu nama (USL-025).',
+  })
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get(':id/siswa')
+  anggota(@Param('id', ParseUUIDPipe) id: string, @Query() q: AnggotaRombelQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.anggota(id, q, user);
+  }
+
+  @ApiOperation({ summary: 'PUT /rombel/:id/siswa (setSiswa)', description: 'SQL: rombel, kelas, siswa (FOR UPDATE), penempatanSiswa.' })
   @Roles('ADMIN_JENJANG') @Put(':id/siswa')
   setSiswa(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetPenempatanDto, @Aktor() aktor: AktorDb) {
     return this.svc.setSiswa(id, dto, aktor);

@@ -4,7 +4,7 @@ import { CurrentUser, Roles, type AuthUser } from '../../common/guards/access';
 import { ApiEnvelope, SKEMA_BEARER } from '../../common/swagger';
 import { CreateUserDto, ListUsersQueryDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
 import { UserService } from './user.service';
-import { UserRingkasDoc } from './user.swagger';
+import { RoleRefDoc, UnitJenjangRingkasDoc, UserRingkasDoc } from './user.swagger';
 
 /** Route yayasan (tanpa X-Jenjang). SUPER_ADMIN lolos semua @Roles(); ADMIN_JENJANG dibatasi ke jenjangnya di UserService. */
 @ApiTags('users')
@@ -61,5 +61,34 @@ export class UserController {
   @Roles('SUPER_ADMIN') @Put(':id/roles')
   setRoles(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetUserRolesDto, @CurrentUser() actor: AuthUser) {
     return this.users.setRoles(id, dto, actor);
+  }
+}
+
+/** Referensi untuk form "Kelola role" (USL-025, BUG-006). Route yayasan, hanya SUPER_ADMIN seperti `PUT /users/:id/roles`. */
+@ApiTags('roles')
+@ApiBearerAuth(SKEMA_BEARER)
+@Controller('roles')
+export class RoleController {
+  constructor(private readonly users: UserService) {}
+
+  @ApiOperation({ summary: 'Daftar role', description: 'SQL: roles. Sumber id_role untuk PUT /users/:id/roles, urut level_hierarki tertinggi dulu.' })
+  @ApiEnvelope({ data: [RoleRefDoc] })
+  @Roles('SUPER_ADMIN') @Get()
+  list() {
+    return this.users.daftarRole();
+  }
+}
+
+@ApiTags('unit-jenjang')
+@ApiBearerAuth(SKEMA_BEARER)
+@Controller('unit-jenjang')
+export class UnitJenjangController {
+  constructor(private readonly users: UserService) {}
+
+  @ApiOperation({ summary: 'Daftar unit jenjang', description: 'SQL: unit_jenjang. Sumber id_unit_jenjang untuk PUT /users/:id/roles, urut SD, SMP, MTS, SMA, SMK.' })
+  @ApiEnvelope({ data: [UnitJenjangRingkasDoc] })
+  @Roles('SUPER_ADMIN') @Get()
+  list() {
+    return this.users.daftarUnitJenjang();
   }
 }

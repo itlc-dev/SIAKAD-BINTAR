@@ -6,7 +6,7 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import { OrangTuaService } from './orang-tua.service';
 import {
-  CreateOrangTuaDto, CreateSiswaDto, ListOrangTuaQueryDto, ListSiswaQueryDto, SetOrtuSiswaDto, UpdateSiswaDto,
+  CreateOrangTuaDto, CreateSiswaDto, ListOrangTuaQueryDto, ListSiswaQueryDto, SetOrtuSiswaDto, UpdateOrangTuaDto, UpdateSiswaDto,
 } from './siswa.dto';
 import { SiswaService } from './siswa.service';
 
@@ -20,32 +20,35 @@ export class SiswaController {
   constructor(private readonly siswa: SiswaService, private readonly ortu: OrangTuaService) {}
 
   /** `GET /siswa/me` harus dideklarasikan sebelum `:id`, kalau tidak "me" ditolak ParseUUIDPipe. */
-  @ApiOperation({ summary: 'GET /siswa/me (saya)', description: 'SQL: siswa.' })
+  @ApiOperation({ summary: 'GET /siswa/me (saya)', description: 'SQL: siswa, siswaOrtu, orangTua.' })
   @Roles('SISWA') @Get('me')
   saya(@CurrentUser() user: AuthUser) {
     return this.siswa.saya(user);
   }
 
   /** GURU dan WALI_KELAS hanya melihat siswa di rombel yang mereka walikan atau ajar (disaring di service). */
-  @ApiOperation({ summary: 'GET /siswa (list)', description: 'SQL: orangTua.' })
+  @ApiOperation({ summary: 'GET /siswa (list)', description: 'SQL: siswa, penempatanSiswa, rombel, pengampuMapel (saringan id_rombel dan GURU/WALI_KELAS).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK') @Get()
   list(@Query() q: ListSiswaQueryDto, @CurrentUser() user: AuthUser) {
     return this.siswa.list(q, user);
   }
 
-  @ApiOperation({ summary: 'POST /siswa (buat)', description: 'SQL: users, user_roles, roles, unit_jenjang, user_jenjang_access, refresh_tokens.' })
+  @ApiOperation({
+    summary: 'POST /siswa (buat)',
+    description: 'SQL: siswa, schema_yayasan.wilayah, users, user_roles, roles, unit_jenjang, user_jenjang_access (akun siswa, username NISN).',
+  })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Post()
   buat(@Body() dto: CreateSiswaDto, @Aktor() aktor: AktorDb) {
     return this.siswa.buat(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'GET /siswa/:id (detail)', description: 'SQL: siswa.' })
+  @ApiOperation({ summary: 'GET /siswa/:id (detail)', description: 'SQL: siswa, siswaOrtu, orangTua, penempatanSiswa, rombel (saringan GURU/WALI_KELAS).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK') @Get(':id')
   detail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.siswa.detail(id, user);
   }
 
-  @ApiOperation({ summary: 'PATCH /siswa/:id (ubah)', description: 'SQL: siswa, wilayah.' })
+  @ApiOperation({ summary: 'PATCH /siswa/:id (ubah)', description: 'SQL: siswa, schema_yayasan.wilayah, users (nama, email, no_hp ikut disalin ke akun).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Patch(':id')
   ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSiswaDto, @Aktor() aktor: AktorDb) {
     return this.siswa.ubah(id, dto, aktor);
@@ -57,27 +60,36 @@ export class SiswaController {
     return this.siswa.hapus(id, aktor);
   }
 
-  @ApiOperation({ summary: 'PUT /siswa/:id/orang-tua (setOrangTua)', description: 'SQL: orangTua, siswaOrtu, siswa.' })
+  @ApiOperation({ summary: 'PUT /siswa/:id/orang-tua (setOrangTua)', description: 'SQL: siswa (FOR UPDATE), orangTua, siswaOrtu.' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Put(':id/orang-tua')
   setOrangTua(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetOrtuSiswaDto, @Aktor() aktor: AktorDb) {
     return this.ortu.setUntukSiswa(id, dto, aktor);
   }
 }
 
+@ApiTags('orang-tua')
+@ApiBearerAuth(SKEMA_BEARER)
+@ApiSecurity(SKEMA_JENJANG)
 @Controller('orang-tua')
 @JenjangScope()
 export class OrangTuaController {
   constructor(private readonly ortu: OrangTuaService) {}
 
-  @ApiOperation({ summary: 'GET /siswa (list)', description: 'SQL: orangTua.' })
+  @ApiOperation({ summary: 'GET /orang-tua (list)', description: 'SQL: orangTua.' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Get()
   list(@Query() q: ListOrangTuaQueryDto) {
     return this.ortu.list(q);
   }
 
-  @ApiOperation({ summary: 'POST /siswa (buat)', description: 'SQL: users, user_roles, roles, unit_jenjang, user_jenjang_access, refresh_tokens.' })
+  @ApiOperation({ summary: 'POST /orang-tua (buat)', description: 'SQL: orangTua. Dibuat tanpa akun (id_user NULL) dan tanpa NIK (F3-10).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Post()
   buat(@Body() dto: CreateOrangTuaDto, @Aktor() aktor: AktorDb) {
     return this.ortu.buat(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /orang-tua/:id (ubah)', description: 'SQL: orangTua. Tanpa NIK dan id_user; tidak ada DELETE (USL-025).' })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Patch(':id')
+  ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrangTuaDto, @Aktor() aktor: AktorDb) {
+    return this.ortu.ubah(id, dto, aktor);
   }
 }
