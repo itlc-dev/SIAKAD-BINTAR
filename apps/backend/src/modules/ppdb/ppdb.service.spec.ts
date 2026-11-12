@@ -87,16 +87,35 @@ describe('helper PPDB', () => {
 });
 
 describe('CaptchaService', () => {
-  const dengan = (kunci: string | undefined, balas: () => Promise<Response>) => {
+  const dengan = (kunci: string | undefined, balas: () => Promise<Response>, produksi = false) => {
     const c = new CaptchaService();
     c.kunci = () => kunci;
+    c.produksi = () => produksi;
     c.fetcher = balas as never;
     return c;
   };
   const json = (b: unknown, status = 200) => async () => new Response(JSON.stringify(b), { status });
+  const takBolehDipanggil = async (): Promise<Response> => { throw new Error('tidak boleh dipanggil'); };
 
-  it('tanpa kunci server: dilewati', async () => {
-    await expect(dengan(undefined, async () => { throw new Error('tidak boleh dipanggil'); }).verifikasi(undefined, '1.1.1.1')).resolves.toBeUndefined();
+  it('tanpa kunci server di laptop pengembang: dilewati', async () => {
+    await expect(dengan(undefined, takBolehDipanggil).verifikasi(undefined, '1.1.1.1')).resolves.toBeUndefined();
+  });
+  it('tanpa kunci server di produksi: 503, tidak pernah dilewati diam-diam (BUG-014)', async () => {
+    const c = dengan(undefined, takBolehDipanggil, true);
+    await expect(c.verifikasi('tok', '1.1.1.1')).rejects.toThrow(ServiceUnavailableException);
+    // Panggilan kedua (peringatan sudah tercatat) tetap ditolak.
+    await expect(c.verifikasi(undefined, undefined)).rejects.toThrow('captcha belum dikonfigurasi');
+  });
+  it('produksi dibaca dari NODE_ENV', () => {
+    const asli = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      expect(new CaptchaService().produksi()).toBe(true);
+      process.env.NODE_ENV = 'development';
+      expect(new CaptchaService().produksi()).toBe(false);
+    } finally {
+      process.env.NODE_ENV = asli;
+    }
   });
   it('kunci ada tetapi token kosong: 400', async () => {
     await expect(dengan('s', json({ success: true })).verifikasi(undefined, undefined)).rejects.toThrow(BadRequestException);
