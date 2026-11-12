@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { bentrokUnik } from './akun-pegawai.service';
@@ -60,6 +60,53 @@ describe('GuruService.list dan get', () => {
     await svc.get('g-1');
     expect(panggilan.findFirst.where).toEqual({ id: 'g-1', deleted_at: null });
     await expect(buat({ guru: null }).svc.get('g-x')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('GuruService.remove (USL-009 b, BUG-013)', () => {
+  const hapus = (o: { kunci?: Baris[]; wali?: Baris[]; ampu?: number } = {}) => {
+    const catatan: Baris = { dihapus: false, dicabut: false, waliWhere: undefined, ampuWhere: undefined };
+    const tx = {
+      $queryRaw: async () => o.kunci ?? [{ id: 'g-1' }],
+      guru: {
+        findFirst: async () => baris(),
+        update: async () => { catatan.dihapus = true; },
+      },
+      rombel: { findMany: async (a: Baris) => { catatan.waliWhere = a.where; return o.wali ?? []; } },
+      pengampuMapel: { count: async (a: Baris) => { catatan.ampuWhere = a.where; return o.ampu ?? 0; } },
+    };
+    const tenant = { jenjang: 'SD', transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx) };
+    const akun = { cabut: async () => { catatan.dicabut = true; } };
+    return { svc: new GuruService(tenant as never, akun as never), catatan };
+  };
+  const aktor = { id: 'u-9', roles: ['ADMIN_JENJANG'] };
+
+  it('guru yang masih wali kelas semester aktif ditolak 409 dengan nama rombelnya, tanpa menghapus', async () => {
+    const { svc, catatan } = hapus({ wali: [{ nama_rombel: '1-A' }, { nama_rombel: '1-B' }] });
+    await expect(svc.remove('g-1', aktor)).rejects.toThrow('Guru masih wali kelas 1-A, 1-B pada semester aktif');
+    await expect(svc.remove('g-1', aktor)).rejects.toBeInstanceOf(ConflictException);
+    expect(catatan.waliWhere).toEqual({ id_wali_kelas: 'g-1', semester: { is_active: true } });
+    expect(catatan.dihapus).toBe(false);
+    expect(catatan.dicabut).toBe(false);
+  });
+
+  it('guru yang masih mengampu aktif pada semester aktif ditolak 409', async () => {
+    const { svc, catatan } = hapus({ ampu: 2 });
+    await expect(svc.remove('g-1', aktor)).rejects.toThrow('Guru masih mengampu 2 mata pelajaran pada semester aktif');
+    expect(catatan.ampuWhere).toEqual({ id_guru: 'g-1', is_active: true, semester: { is_active: true } });
+    expect(catatan.dihapus).toBe(false);
+  });
+
+  it('tanpa penugasan semester aktif: dihapus dan hak akun dicabut', async () => {
+    const { svc, catatan } = hapus();
+    const r = await svc.remove('g-1', aktor);
+    expect(r.message).toBe('Guru dihapus');
+    expect(catatan.dihapus).toBe(true);
+    expect(catatan.dicabut).toBe(true);
+  });
+
+  it('guru tidak ada (kunci kosong) = 404', async () => {
+    await expect(hapus({ kunci: [] }).svc.remove('g-x', aktor)).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 
