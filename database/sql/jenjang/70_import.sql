@@ -129,6 +129,13 @@ BEGIN
   JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang
   WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
 
+  -- BUG-021: koreksi nama siswa yang sudah ada ikut ke akunnya, sama seperti PATCH /siswa/:id (akun-siswa.service.ts
+  -- ubahProfil). Dijalankan sebelum MERGE, jadi hanya mengenai siswa lama; akun siswa baru sudah dibuat dengan nama dari berkas.
+  UPDATE schema_yayasan.users u SET nama_lengkap = s.nama_lengkap, updated_at = now()
+  FROM fn_import_siswa_sumber(p_id_batch) s
+  JOIN siswa t ON t.nisn = s.nisn AND t.deleted_at IS NULL
+  WHERE u.id = t.id_user AND u.deleted_at IS NULL AND u.nama_lengkap IS DISTINCT FROM s.nama_lengkap;
+
   MERGE INTO siswa t
   USING fn_import_siswa_sumber(p_id_batch) s ON t.nisn = s.nisn AND t.deleted_at IS NULL
   WHEN MATCHED THEN UPDATE SET

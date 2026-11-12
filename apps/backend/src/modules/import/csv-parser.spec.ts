@@ -41,12 +41,32 @@ describe('CsvStreamParser', () => {
     expect(utuh).toEqual([['nisn', 'nama', 'ket'], ['1', 'Bu"di', 'a\r\nb'], ['2', 'Sari', '']]);
   });
 
-  it('nomor baris dihitung dari header = 1 dan melewati baris kosong', () => {
-    const nomor: number[] = [];
-    const p = new CsvStreamParser((_c, n) => nomor.push(n));
-    p.write('a\n\n1\n2\n');
+  /** Nomor baris fisik tiap rekaman, untuk teks yang dipotong-potong sesuai `potongan`. */
+  function nomor(...potongan: string[]): number[] {
+    const hasil: number[] = [];
+    const p = new CsvStreamParser((_c, n) => hasil.push(n));
+    for (const t of potongan) p.write(t);
     p.end();
-    expect(nomor).toEqual([1, 2, 3]);
+    return hasil;
+  }
+
+  it('nomor baris = baris fisik di berkas (header = 1): baris kosong yang dilewati ikut dihitung (BUG-021)', () => {
+    expect(nomor('a\n\n1\n2\n')).toEqual([1, 3, 4]);
+    expect(nomor('a\r\n\r\n\r\n1\r\n2')).toEqual([1, 4, 5]);
+    expect(nomor('a\r\r1\r')).toEqual([1, 3]);
+  });
+
+  it('nomor baris: sel berkutip berisi baris baru menghabiskan beberapa baris fisik (BUG-021)', () => {
+    // Rekaman kedua mulai di baris 2 dan berakhir di baris 4; rekaman ketiga di baris 5.
+    expect(nomor('a,b\n1,"x\r\ny\nz"\n2,w\n')).toEqual([1, 2, 5]);
+  });
+
+  it('nomor baris tidak berubah oleh pemotongan di mana pun, termasuk di antara CR dan LF', () => {
+    const teks = 'nisn,nama,ket\r\n\r\n1,"Bu""di","a\r\nb"\r\n\r\n2,Sari,\r\n';
+    const utuh = nomor(teks);
+    expect(utuh).toEqual([1, 3, 6]);
+    for (let i = 1; i < teks.length; i++) expect(nomor(teks.slice(0, i), teks.slice(i))).toEqual(utuh);
+    for (let i = 0; i < teks.length; i++) expect(nomor(...teks.split('').slice(0, i), teks.slice(i))).toEqual(utuh);
   });
 
   it('kutip yang tidak ditutup sampai akhir berkas ditolak', () => {
