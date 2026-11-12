@@ -49,16 +49,21 @@ SIAKAD-BINTAR dirancang untuk menjawab masalah tersebut dengan satu sistem yang 
 
 ## Features
 
+Daftar fitur resmi ditetapkan di [`docs/03_rencana/SCOPE.md`](docs/03_rencana/SCOPE.md).
+
 | Area | Main functions |
 |--------|--------------|
-| Penerimaan siswa baru (PPDB) | Pendaftaran daring, unggah berkas persyaratan, verifikasi, seleksi, dan penetapan siswa |
-| Master Data | Siswa, orang tua atau wali, guru, staf, kelas, rombongan belajar, ruangan, serta impor data massal dari berkas CSV dengan validasi per baris |
-| Kurikulum | Mata pelajaran, pengampu, tujuan pembelajaran, bobot penilaian, dan dukungan Kurikulum Merdeka serta Kurikulum 2013 |
-| Penilaian dan rapor | Nilai formatif dan sumatif, rapor intrakurikuler dan kokurikuler, projek profil pelajar, leger, kenaikan kelas, dan rapor PDF |
-| Keuangan | Tagihan berkala, pembayaran di kasir, dispensasi, laporan keuangan per jenjang dan konsolidasi yayasan |
-| Ujian | Kartu ujian yang terhubung dengan status pembayaran, jadwal ujian, penempatan ruang, dan nomor peserta |
-| Kegiatan sekolah | Jadwal pelajaran, absensi, surat digital, arsip, perpustakaan, inventaris, dan pengaduan |
+| Presensi | Presensi siswa online dengan rekap bulanan untuk rapor |
+| Penilaian | Input nilai online bulanan menggantikan Excel, untuk Kurikulum Merdeka dan Kurikulum 2013 |
+| Rapor | Rapor dihitung otomatis: nilai akhir, predikat, deskripsi, kokurikuler, PKL dan UKK SMK, leger, kenaikan kelas, rapor tengah semester, PDF, dan ekspor per jenjang |
+| Kasir dan ujian | Tagihan SPP, pembayaran di kasir, kartu ujian yang aktif otomatis sesuai status pembayaran, dispensasi, serta manajemen ujian tanpa kertas (jadwal, ruang, nomor peserta, pengawas) |
+| Surat dan dokumen | Surat-menyurat dengan tanda tangan ber-QR dan verifikasi dokumen, arsip dokumen fisik ke digital |
+| Kegiatan sekolah | Roster pelajaran tanpa bentrok, kalender akademik, direktori tendik, pengaduan ke guru BK atau yayasan, papan pengumuman |
+| Portal siswa | Pusat semua interaksi siswa dengan sekolah: nilai, rapor, jadwal, presensi, tagihan, kartu ujian, kalender, pengaduan |
+| Dasbor | Hasil olah data untuk siswa, guru, kepala sekolah, bendahara, dan yayasan lintas jenjang |
 | Akun dan akses | Satu akun untuk setiap orang lintas jenjang, aktivasi akun pada login pertama, pengaturan ulang sandi oleh admin dengan alasan dan riwayat |
+
+Dalam pengembangan untuk versi berikutnya: penerimaan siswa baru (PPDB), perpustakaan, inventaris aset, presensi guru.
 
 Sistem menyediakan portal terpisah untuk setiap kelompok pengguna:
 
@@ -181,7 +186,7 @@ Seluruh perubahan masuk melalui pull request yang ditinjau anggota tim lain. Riw
 ## Roadmap
 
 <!-- PROGRESS:start -->
-**Progress: 28% / 100%** `▓▓▓░░░░░░░` (25 done, 7 in progress, 69 planned, 101 tasks in total)
+**Progress: 31% / 100%** `▓▓▓░░░░░░░` (29 done, 8 in progress, 68 planned, 105 tasks in total)
 <!-- PROGRESS:end -->
 
 | Phase | Scope | Status |

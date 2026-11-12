@@ -3,6 +3,7 @@
 <!-- Apa yang berubah, kenapa, dan cara mengujinya. Satu PR = satu tugas. Aturan: docs/03_rencana/00_ATURAN.md §6. -->
 
 Tugas: T2-??
+Fitur: R?
 Closes #
 
 <!-- Ganti "T2-??" dengan ID dari docs/03_rencana/ROADMAP.md (F0-01 s.d. F6-10, T2-01 s.d. T2-12) atau USL-0xx.
