@@ -24,7 +24,7 @@ describe('Swagger (F1-07)', () => {
   describe('di luar production', () => {
     let app: INestApplication;
     let doc: {
-      paths: Record<string, Record<string, { description?: string; security?: unknown[]; tags?: string[] }>>;
+      paths: Record<string, Record<string, { description?: string; security?: unknown[]; tags?: string[]; summary?: string }>>;
       components: { securitySchemes: Record<string, unknown>; schemas: Record<string, unknown> };
     };
 
@@ -46,6 +46,29 @@ describe('Swagger (F1-07)', () => {
       const ops = Object.values(doc.paths).flatMap((m) => Object.values(m));
       expect(ops.length).toBeGreaterThanOrEqual(10);
       for (const op of ops) expect(op.description).toMatch(/^SQL: /);
+    });
+
+    it('setiap operasi bertag, dan judul berbentuk "METHOD /path" cocok dengan route aslinya (BUG-022)', () => {
+      const salah: string[] = [];
+      for (const [path, ops] of Object.entries(doc.paths)) {
+        for (const [method, op] of Object.entries(ops)) {
+          if (!op.tags?.length) salah.push(`${method.toUpperCase()} ${path}: tanpa tag`);
+          const judul = op.summary?.match(/^(GET|POST|PUT|PATCH|DELETE) (\/\S*)/);
+          if (!judul) continue;
+          const asli = path.replace(/^\/api\/v1/, '').replace(/\{(\w+)\}/g, ':$1');
+          if (judul[1] !== method.toUpperCase() || judul[2] !== asli) salah.push(`${method.toUpperCase()} ${path}: judul "${op.summary}"`);
+        }
+      }
+      expect(salah).toEqual([]);
+    });
+
+    it('route jenjang baru USL-025 terdokumentasi dengan X-Jenjang; referensi role dan unit jenjang tanpa X-Jenjang', () => {
+      const keamanan = (p: string, m: string) => doc.paths[p]?.[m]?.security;
+      for (const [p, m] of [['/api/v1/rombel/{id}', 'get'], ['/api/v1/rombel/{id}/siswa', 'get'], ['/api/v1/orang-tua/{id}', 'patch']] as const) {
+        expect(keamanan(p, m)).toEqual(expect.arrayContaining([{ bearer: [] }, { 'X-Jenjang': [] }]));
+      }
+      expect(keamanan('/api/v1/roles', 'get')).toEqual([{ bearer: [] }]);
+      expect(keamanan('/api/v1/unit-jenjang', 'get')).toEqual([{ bearer: [] }]);
     });
 
     it('mendeklarasikan skema bearer dan X-Jenjang, dan route terlindungi memakai bearer', () => {

@@ -17,31 +17,31 @@ import { StafService } from './staf.service';
 export class StafController {
   constructor(private readonly staf: StafService) {}
 
-  @ApiOperation({ summary: 'GET /staf (list)', description: 'SQL: guru.' })
+  @ApiOperation({ summary: 'GET /staf (list)', description: 'SQL: staf, schema_yayasan.users, user_roles, roles, unit_jenjang (username, email, role).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Get()
   list(@Query() q: ListPegawaiQueryDto) {
     return this.staf.list(q);
   }
 
-  @ApiOperation({ summary: 'GET /staf/:id (get)', description: 'SQL: guru.' })
+  @ApiOperation({ summary: 'GET /staf/:id (get)', description: 'SQL: staf, schema_yayasan.users, user_roles, roles, unit_jenjang (username, email, role).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.staf.get(id);
   }
 
-  @ApiOperation({ summary: 'POST /staf (create)', description: 'SQL: guru.' })
+  @ApiOperation({ summary: 'POST /staf (create)', description: 'SQL: staf, users, user_roles, roles, unit_jenjang, user_jenjang_access (akun staf).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Post()
   create(@Body() dto: CreateStafDto, @Aktor() aktor: AktorDb) {
     return this.staf.create(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /staf/:id (update)', description: 'SQL: guru, users.' })
+  @ApiOperation({ summary: 'PATCH /staf/:id (update)', description: 'SQL: staf, users, user_roles, refresh_tokens (ganti role mencabut sesi).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Patch(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateStafDto, @Aktor() aktor: AktorDb) {
     return this.staf.update(id, dto, aktor);
   }
 
-  @ApiOperation({ summary: 'DELETE /staf/:id (remove)', description: 'SQL: guru, user_jenjang_access, user_roles, users, refresh_tokens.' })
+  @ApiOperation({ summary: 'DELETE /staf/:id (remove)', description: 'SQL: staf, user_jenjang_access, user_roles, users, refresh_tokens.' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Delete(':id') @HttpCode(200)
   remove(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
     return this.staf.remove(id, aktor);
