@@ -185,3 +185,33 @@ describe('OrangTuaService.setUntukSiswa', () => {
     expect(r.data).toMatchObject({ jumlah: 0, dilepas: 1 });
   });
 });
+
+describe('OrangTuaService.ubah (PATCH /orang-tua/:id, USL-025)', () => {
+  const ortuBaris = (o: Baris = {}) => ({
+    id: 'o-1', id_user: null, nama_lengkap: 'Siti', hubungan: 'IBU', pekerjaan: null, pendidikan_terakhir: null, no_hp: null,
+    email: null, alamat: null, penghasilan_bulanan: null, created_at: tgl, updated_at: tgl, ...o,
+  });
+
+  it('hanya kolom yang dikirim yang diteruskan; email huruf kecil; respons tanpa NIK', async () => {
+    let data: Baris = {};
+    const svc = new OrangTuaService(tenant({
+      orangTua: {
+        findUnique: async () => ({ id: 'o-1' }),
+        update: async (a: Baris) => { data = a.data; return ortuBaris({ nama_lengkap: 'Siti Aminah', email: 'siti@contoh.id', penghasilan_bulanan: 3000000 }); },
+      },
+    }) as never);
+    const r = await svc.ubah('o-1', { nama_lengkap: 'Siti Aminah', email: 'Siti@Contoh.ID' }, aktor);
+    expect(data).toMatchObject({ nama_lengkap: 'Siti Aminah', email: 'siti@contoh.id', hubungan: undefined, no_hp: undefined });
+    expect(r.message).toBe('Orang tua diperbarui');
+    expect(r.data).toMatchObject({ id: 'o-1', nama_lengkap: 'Siti Aminah', penghasilan_bulanan: 3000000 });
+    expect(r.data).not.toHaveProperty('nik');
+    expect(r.data).not.toHaveProperty('nik_enc');
+  });
+
+  it('orang tua tidak ada = 404 tanpa update', async () => {
+    let diubah = false;
+    const svc = new OrangTuaService(tenant({ orangTua: { findUnique: async () => null, update: async () => { diubah = true; } } }) as never);
+    await expect(svc.ubah('o-x', { nama_lengkap: 'X' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    expect(diubah).toBe(false);
+  });
+});
