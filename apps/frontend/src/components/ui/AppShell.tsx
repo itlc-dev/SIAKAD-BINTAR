@@ -17,7 +17,12 @@ export interface AppShellProps {
   /** Halaman yang sedang dibuka: menentukan portal, menu aktif, dan breadcrumb. */
   def: RouteDef;
   children: ReactNode;
+  /** `longgar` untuk portal Siswa/Ortu (R19): padding konten lebih kecil di ponsel. Bawaan `normal` (R1: 30 px). */
+  kepadatan?: 'normal' | 'longgar';
 }
+
+/** Di bawah 992 px sidebar menjadi lapisan geser (R2) dan tidak boleh langsung menutupi konten saat halaman dibuka. */
+const sidebarAwalTampil = () => typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 992px)').matches;
 
 const inisial = (nama: string) =>
   nama
@@ -28,8 +33,8 @@ const inisial = (nama: string) =>
     .join('');
 
 /** AppShell R1-R3: sidebar gelap 256 px, header solid aksen 56 px, breadcrumb putih, kanvas abu, footer satu baris. */
-export function AppShell({ def, children }: AppShellProps) {
-  const [sidebarTampil, setSidebarTampil] = useState(true);
+export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps) {
+  const [sidebarTampil, setSidebarTampil] = useState(sidebarAwalTampil);
   const navigate = useNavigate();
   const { me, keluar } = useSesi();
   const unit = host.jenjang ?? 'YAYASAN';
@@ -144,7 +149,12 @@ export function AppShell({ def, children }: AppShellProps) {
           </CBreadcrumb>
         </div>
 
-        <main className="flex-grow-1 py-4" style={{ paddingInline: 30 }}>{children}</main>
+        <main
+          className={kepadatan === 'longgar' ? 'flex-grow-1 py-3 px-3 px-md-4' : 'flex-grow-1 py-4'}
+          style={kepadatan === 'longgar' ? undefined : { paddingInline: 30 }}
+        >
+          {children}
+        </main>
 
         <CFooter className="px-4">
           <small>© Yayasan Pendidikan Bina Taruna · SIAKAD</small>
