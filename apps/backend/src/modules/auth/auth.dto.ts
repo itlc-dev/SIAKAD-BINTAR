@@ -10,3 +10,9 @@ export class LoginDto {
 export class RefreshDto {
   @ApiProperty({ minLength: 20, maxLength: 200 }) @IsString() @MinLength(20) @MaxLength(200) refresh_token!: string;
 }
+
+/** POST /auth/ganti-sandi (T2-04). Aturan isi (minimal 8, bukan NISN/tanggal lahir/sandi lama) diperiksa service: 422 per field. */
+export class GantiSandiDto {
+  @ApiProperty({ maxLength: 72, format: 'password' }) @IsString() @MinLength(1) @MaxLength(72) sandi_lama!: string;
+  @ApiProperty({ maxLength: 72, format: 'password' }) @IsString() @MinLength(1) @MaxLength(72) sandi_baru!: string;
+}

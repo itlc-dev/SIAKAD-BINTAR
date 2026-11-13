@@ -10,7 +10,7 @@ describe('TokenService', () => {
   it('access token bisa diverifikasi dan membawa sub, jenjang, roles', () => {
     const { token, expires_in } = svc.signAccess(payload);
     expect(expires_in).toBe(900);
-    expect(svc.verifyAccess(token)).toEqual(payload);
+    expect(svc.verifyAccess(token)).toEqual({ ...payload, must_change_password: false });
   });
 
   it('menolak token yang ditandatangani rahasia lain', () => {

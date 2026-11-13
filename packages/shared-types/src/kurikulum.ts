@@ -1,0 +1,93 @@
+import type { Fase, ProgramKeahlian } from './kelas';
+
+/**
+ * Kontrak modul `kurikulum` bagian mata pelajaran dan pengampu (F3-02 MVP, sprint Putaran 1).
+ * Sumber: API_AND_DB_LOGIC.md §1 baris Kurikulum/TP (`/mapel`, `/pengampu`), erd.md `mata_pelajaran`, `pengampu_mapel`.
+ * Lingkup materi, TP, bobot, dan `/kurikulum/berlaku` menyusul (di luar MVP).
+ */
+
+/** Sama dengan CHECK `mata_pelajaran.kelompok_mapel`. */
+export const KELOMPOK_MAPEL_LIST = ['UMUM', 'PILIHAN', 'MULOK', 'KEJURUAN'] as const;
+export type KelompokMapel = (typeof KELOMPOK_MAPEL_LIST)[number];
+
+export interface MataPelajaran {
+  id: string;
+  id_induk: string | null;
+  kode_mapel: string;
+  nama_mapel: string;
+  /** Nama yang dicetak di rapor bila berbeda dari `nama_mapel`. */
+  nama_rapor: string | null;
+  kelompok_mapel: KelompokMapel;
+  tingkat: string | null;
+  fase: Fase | null;
+  jam_per_minggu: number | null;
+  program_keahlian: ProgramKeahlian | null;
+  urutan_rapor: number;
+  is_muatan_lokal: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// GET /mapel (AJ, WK, GM). Urut `urutan_rapor`, lalu `kode_mapel`.
+export interface ListMapelQuery {
+  /** Mencari kode atau nama (`ILIKE`). */
+  q?: string;
+  tingkat?: string;
+  kelompok_mapel?: KelompokMapel;
+  is_active?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+// POST /mapel (AJ, WK). `kode_mapel` unik per jenjang (409 bila sudah ada).
+export interface CreateMapelRequest {
+  kode_mapel: string;
+  nama_mapel: string;
+  nama_rapor?: string;
+  kelompok_mapel?: KelompokMapel;
+  tingkat?: string;
+  fase?: Fase;
+  jam_per_minggu?: number;
+  /** Hanya SMK. */
+  program_keahlian?: ProgramKeahlian;
+  urutan_rapor?: number;
+  is_muatan_lokal?: boolean;
+}
+
+// PATCH /mapel/:id (AJ, WK). Menonaktifkan mapel (`is_active: false`) tidak menghapus pengampu dan nilai lama.
+export type UpdateMapelRequest = Partial<Omit<CreateMapelRequest, 'kode_mapel'>> & { is_active?: boolean };
+
+/** Baris `GET /pengampu`, dengan nama untuk ditampilkan. */
+export interface Pengampu {
+  id: string;
+  id_guru: string;
+  id_mata_pelajaran: string;
+  id_rombel: string;
+  id_semester: string;
+  is_active: boolean;
+  nama_guru: string;
+  kode_mapel: string;
+  nama_mapel: string;
+  nama_rombel: string;
+  created_at: string;
+}
+
+// GET /pengampu (AJ, WK; GURU hanya miliknya sendiri). Urut nama rombel, lalu nama mapel.
+export interface ListPengampuQuery {
+  id_semester?: string;
+  id_rombel?: string;
+  id_guru?: string;
+  id_mata_pelajaran?: string;
+  page?: number;
+  limit?: number;
+}
+
+// POST /pengampu (AJ, WK). Kombinasi guru + mapel + rombel + semester unik (409). Rombel wajib milik semester itu (422).
+export interface CreatePengampuRequest {
+  id_guru: string;
+  id_mata_pelajaran: string;
+  id_rombel: string;
+  id_semester: string;
+}
+// DELETE /pengampu/:id (AJ, WK). Ditolak 409 bila sudah dipakai jadwal atau nilai: nonaktifkan lewat data baru, bukan hapus.

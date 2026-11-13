@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import type { AccessTokenPayload } from '@siakad/shared-types';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { FiturDikunciGuard } from '../src/common/guards/fitur-dikunci.guard';
 import { paged } from '../src/common/api-result';
 import { AsetService } from '../src/modules/inventaris/aset.service';
 import { TokenService } from '../src/modules/auth/token.service';
@@ -35,7 +36,11 @@ describe('/inventaris/{kategori,aset}: gerbang akses (tanpa database)', () => {
     return r;
   };
 
+  // Sprint MVP (F3-14): fitur ini DIKUNCI (503). Uji gerbang di bawah tetap menjaga kodenya untuk saat dibuka lagi,
+  // jadi guard kunci dilewati khusus di blok ini. Kuncinya sendiri diuji di blok "terkunci" paling bawah.
+  const asliKunci = FiturDikunciGuard.prototype.canActivate;
   beforeAll(async () => {
+    FiturDikunciGuard.prototype.canActivate = () => true;
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -44,7 +49,10 @@ describe('/inventaris/{kategori,aset}: gerbang akses (tanpa database)', () => {
     // Hanya `list` yang diganti stub supaya uji gerbang tidak menyentuh database; metode lain tetap kode asli.
     (app.get(AsetService) as { list: unknown }).list = async () => paged([], 1, 20, 0);
   });
-  afterAll(async () => app.close());
+  afterAll(async () => {
+    FiturDikunciGuard.prototype.canActivate = asliKunci;
+    await app.close();
+  });
 
   const semua = [
     ['get', '/kategori'], ['post', '/kategori'], ['get', '/aset'], ['post', '/aset'], ['patch', `/aset/${ID}`], ['delete', `/aset/${ID}`],
@@ -99,5 +107,21 @@ describe('/inventaris/{kategori,aset}: gerbang akses (tanpa database)', () => {
     const p = await kirim('post', `/aset/${ID}/pemeliharaan`, tu).send({ tanggal: '04-11-2026', jenis_pemeliharaan: 'x', biaya: -5 }).expect(400);
     expect(p.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['tanggal', 'biaya']));
     await kirim('post', '/aset/bukan-uuid/pemeliharaan', tu).send({ tanggal: '2026-11-04', jenis_pemeliharaan: 'x' }).expect(400);
+  });
+});
+
+describe('F3-14: fitur terkunci', () => {
+  let app: INestApplication;
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    await app.init();
+  });
+  afterAll(async () => app.close());
+
+  it('route ditolak 503 FITUR_DALAM_PENGEMBANGAN sebelum auth, tanpa menyentuh database', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/inventaris/aset').set({ Authorization: `Bearer ${new TokenService().signAccess({ sub: 'u-1', jenjang: ['SD'], roles: [{ role: 'STAF_TU', jenjang: 'SD' }] }).token}`, 'X-Jenjang': 'SD' }).expect(503);
+    expect(res.body).toMatchObject({ success: false, message: 'Fitur ini sedang dalam pengembangan', kode: 'FITUR_DALAM_PENGEMBANGAN' });
   });
 });

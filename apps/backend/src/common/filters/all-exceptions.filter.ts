@@ -1,5 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import type { ApiFieldError, ApiResponse } from '@siakad/shared-types';
+import { KODE_GALAT_LIST, type ApiFieldError, type ApiResponse, type KodeGalat } from '@siakad/shared-types';
 import type { Response } from 'express';
 
 interface PrismaLikeError {
@@ -66,6 +66,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Terjadi kesalahan pada server';
     let errors: ApiFieldError[] | null = null;
+    let kode: KodeGalat | undefined;
 
     const db = fromDatabase(exception as PrismaLikeError);
     if (db) {
@@ -73,8 +74,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (db.alarm) this.log.error(exception);
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
-      const body = exception.getResponse() as { message?: string | ApiFieldError[] } | string;
+      const body = exception.getResponse() as { message?: string | ApiFieldError[]; kode?: string } | string;
       const detail = typeof body === 'string' ? body : body.message;
+      // Kode mesin (Tahap 2): hanya nilai dari KODE_GALAT_LIST yang diteruskan ke klien.
+      if (typeof body !== 'string' && KODE_GALAT_LIST.includes(body.kode as KodeGalat)) kode = body.kode as KodeGalat;
       if (Array.isArray(detail)) {
         message = 'Validasi gagal';
         errors = detail;
@@ -84,7 +87,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     } else {
       this.log.error(exception); // Detail hanya di log, tidak dikirim ke klien
     }
-    const payload: ApiResponse<null> = { success: false, message, data: null, meta: null, errors };
+    const payload: ApiResponse<null> = { success: false, message, data: null, meta: null, errors, ...(kode ? { kode } : {}) };
     res.status(status).json(payload);
   }
 }

@@ -1,10 +1,10 @@
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { Authenticated, CurrentUser, Public, type AuthUser } from '../../common/guards/access';
+import { Authenticated, BolehSandiBelumDiganti, CurrentUser, Public, type AuthUser } from '../../common/guards/access';
 import { ok } from '../../common/api-result';
 import { ApiEnvelope, SKEMA_BEARER } from '../../common/swagger';
-import { LoginDto, RefreshDto } from './auth.dto';
+import { GantiSandiDto, LoginDto, RefreshDto } from './auth.dto';
 import { AuthMeDoc, LoginResponseDoc, TokenPairDoc } from './auth.swagger';
 import { AuthService } from './auth.service';
 
@@ -40,7 +40,7 @@ export class AuthController {
   })
   @ApiBearerAuth(SKEMA_BEARER)
   @ApiEnvelope({ description: 'Logout berhasil' })
-  @Authenticated() @Post('logout') @HttpCode(200)
+  @Authenticated() @BolehSandiBelumDiganti() @Post('logout') @HttpCode(200)
   async logout(@Body() dto: RefreshDto, @CurrentUser() user: AuthUser) {
     await this.auth.logout(user.sub, dto.refresh_token);
     return ok(null, 'Logout berhasil');
@@ -52,8 +52,21 @@ export class AuthController {
   })
   @ApiBearerAuth(SKEMA_BEARER)
   @ApiEnvelope({ data: AuthMeDoc })
-  @Authenticated() @Get('me')
+  @Authenticated() @BolehSandiBelumDiganti() @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     return ok(await this.auth.me(user.sub));
+  }
+
+  @ApiOperation({
+    summary: 'Ganti kata sandi (aktivasi akun)',
+    description: 'SQL: users (password_hash, activated_at), refresh_tokens. Semua user yang sudah login, termasuk token terbatas akun '
+      + 'belum aktif. Sandi baru minimal 8 karakter, bukan sandi lama, NISN, atau tanggal lahir ddMMyyyy (422 per field). '
+      + 'Berhasil: activated_at diisi, semua refresh token dicabut, pasangan token baru tanpa pembatasan.',
+  })
+  @ApiBearerAuth(SKEMA_BEARER)
+  @ApiEnvelope({ data: LoginResponseDoc, description: 'Kata sandi diganti' })
+  @Authenticated() @BolehSandiBelumDiganti() @Post('ganti-sandi') @HttpCode(200)
+  async gantiSandi(@Body() dto: GantiSandiDto, @CurrentUser() user: AuthUser, @Req() req: Request) {
+    return ok(await this.auth.gantiSandi(user.sub, dto.sandi_lama, dto.sandi_baru, req.header('user-agent')), 'Kata sandi berhasil diganti');
   }
 }

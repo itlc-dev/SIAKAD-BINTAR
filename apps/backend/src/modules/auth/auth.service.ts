@@ -1,5 +1,9 @@
-import { Injectable, UnauthorizedException, HttpException, HttpStatus } from '@nestjs/common';
-import { JENJANG_LIST, type AuthMe, type Jenjang, type LoginResponse, type RoleAssignment, type Role, type TokenPair } from '@siakad/shared-types';
+import { Injectable, UnauthorizedException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
+import {
+  JENJANG_LIST, SANDI_MIN_PANJANG, type ApiFieldError, type AuthMe, type GantiSandiResponse, type Jenjang, type LoginResponse,
+  type RoleAssignment, type Role, type TokenPair,
+} from '@siakad/shared-types';
+import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { LoginRateLimiter } from './login-rate-limiter';
 import { PasswordService } from './password.service';
@@ -10,7 +14,8 @@ const GAGAL_LOGIN = 'Username atau kata sandi salah';
 /** Profil + role + jenjang untuk satu user aktif. Dipakai login, refresh, dan GET /auth/me. */
 export function susunProfil(u: {
   id: string; username: string; nama_lengkap: string; email: string | null; avatar_url: string | null;
-  user_roles: { role: { nama_role: string }; unit_jenjang: { kode_jenjang: string; is_active: boolean } | null }[];
+  activated_at: Date | null;
+  user_roles:{ role: { nama_role: string }; unit_jenjang: { kode_jenjang: string; is_active: boolean } | null }[];
   user_jenjang_access: { unit_jenjang: { kode_jenjang: string; is_active: boolean } }[];
 }): AuthMe {
   const roles: RoleAssignment[] = u.user_roles
@@ -22,8 +27,30 @@ export function susunProfil(u: {
     : JENJANG_LIST.filter((j) =>
         u.user_jenjang_access.some((a) => a.unit_jenjang.is_active && a.unit_jenjang.kode_jenjang === j)
         || roles.some((r) => r.jenjang === j));
-  // SEMENTARA (T2-04): kolom `users.activated_at` baru ada setelah T2-02, jadi semua akun dianggap aktif sampai T2-04.
-  return { id: u.id, username: u.username, nama_lengkap: u.nama_lengkap, email: u.email, avatar_url: u.avatar_url, roles, jenjang, must_change_password: false };
+  // T2-04: akun belum aktif (activated_at NULL) wajib ganti sandi. Akun yang hanya ber-role ORANG_TUA selalu aktif (kontrak AuthMe).
+  const hanyaOrtu = roles.length > 0 && roles.every((r) => r.role === 'ORANG_TUA');
+  const must_change_password = u.activated_at === null && !hanyaOrtu;
+  return { id: u.id, username: u.username, nama_lengkap: u.nama_lengkap, email: u.email, avatar_url: u.avatar_url, roles, jenjang, must_change_password };
+}
+
+/** `ddMMyyyy` dari kolom DATE (disimpan UTC tengah malam oleh Prisma). */
+export function formatTanggalSandi(d: Date): string {
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${dd}${mm}${d.getUTCFullYear()}`;
+}
+
+/**
+ * Aturan sandi baru (T2-04, API_AND_DB_LOGIC.md §1.2): minimal SANDI_MIN_PANJANG, tidak sama dengan sandi lama, NISN, atau
+ * tanggal lahir `ddMMyyyy`. Mengembalikan galat per field; kosong = lolos.
+ */
+export function periksaSandiBaru(baru: string, lama: string, terlarang: { nisn: string[]; tanggal: string[] }): ApiFieldError[] {
+  const galat: ApiFieldError[] = [];
+  if (baru.length < SANDI_MIN_PANJANG) galat.push({ field: 'sandi_baru', message: `Kata sandi baru minimal ${SANDI_MIN_PANJANG} karakter` });
+  if (baru === lama) galat.push({ field: 'sandi_baru', message: 'Kata sandi baru tidak boleh sama dengan kata sandi lama' });
+  if (terlarang.nisn.includes(baru)) galat.push({ field: 'sandi_baru', message: 'Kata sandi baru tidak boleh sama dengan NISN' });
+  if (terlarang.tanggal.includes(baru)) galat.push({ field: 'sandi_baru', message: 'Kata sandi baru tidak boleh sama dengan tanggal lahir' });
+  return galat;
 }
 
 const INCLUDE_PROFIL = {
@@ -35,6 +62,7 @@ const INCLUDE_PROFIL = {
 export class AuthService {
   constructor(
     private readonly tenant: TenantPrisma,
+    private readonly manager: PrismaManager,
     private readonly password: PasswordService,
     private readonly tokens: TokenService,
     private readonly limiter: LoginRateLimiter,
@@ -94,8 +122,47 @@ export class AuthService {
     return susunProfil(user);
   }
 
+  /**
+   * POST /auth/ganti-sandi (T2-04). Boleh dipanggil token terbatas. Berhasil: hash baru, `activated_at` diisi (sekali),
+   * SEMUA refresh token user dicabut, lalu pasangan token baru tanpa pembatasan diterbitkan.
+   */
+  async gantiSandi(idUser: string, sandiLama: string, sandiBaru: string, device: string | undefined): Promise<GantiSandiResponse> {
+    const db = this.tenant.yayasan;
+    const user = await db.user.findFirst({ where: { id: idUser, deleted_at: null, is_active: true }, include: INCLUDE_PROFIL });
+    if (!user) throw new UnauthorizedException('Akun tidak aktif');
+    if (!user.password_hash || !(await this.password.verify(sandiLama, user.password_hash))) {
+      throw new UnprocessableEntityException([{ field: 'sandi_lama', message: 'Kata sandi lama salah' }]);
+    }
+    const galat = periksaSandiBaru(sandiBaru, sandiLama, await this.dataTerlarang(user.id, susunProfil(user).jenjang));
+    if (galat.length) throw new UnprocessableEntityException(galat);
+
+    const hash = await this.password.hash(sandiBaru);
+    await db.$transaction([
+      db.user.update({ where: { id: user.id }, data: { password_hash: hash, activated_at: user.activated_at ?? new Date() } }),
+      db.refreshToken.updateMany({ where: { id_user: user.id, is_revoked: false }, data: { is_revoked: true } }),
+    ]);
+    const profil = susunProfil({ ...user, activated_at: user.activated_at ?? new Date() });
+    return { ...(await this.terbitkan(profil, device)), user: profil };
+  }
+
+  /** NISN dan tanggal lahir milik user di setiap jenjang aksesnya (siswa, guru). Staf tidak menyimpan tanggal lahir. */
+  private async dataTerlarang(idUser: string, jenjang: Jenjang[]): Promise<{ nisn: string[]; tanggal: string[] }> {
+    const nisn: string[] = [];
+    const tanggal: string[] = [];
+    for (const j of jenjang) {
+      const db = this.manager.jenjang(j);
+      const siswa = await db.siswa.findFirst({ where: { id_user: idUser, deleted_at: null }, select: { nisn: true, tanggal_lahir: true } });
+      const guru = await db.guru.findFirst({ where: { id_user: idUser, deleted_at: null }, select: { tanggal_lahir: true } });
+      if (siswa?.nisn) nisn.push(siswa.nisn);
+      for (const t of [siswa?.tanggal_lahir, guru?.tanggal_lahir]) if (t) tanggal.push(formatTanggalSandi(t));
+    }
+    return { nisn, tanggal };
+  }
+
   private async terbitkan(profil: AuthMe, device: string | undefined): Promise<TokenPair> {
-    const access = this.tokens.signAccess({ sub: profil.id, jenjang: profil.jenjang, roles: profil.roles });
+    const access = this.tokens.signAccess({
+      sub: profil.id, jenjang: profil.jenjang, roles: profil.roles, must_change_password: profil.must_change_password,
+    });
     const refresh = this.tokens.buatRefresh();
     await this.tenant.yayasan.refreshToken.create({
       data: { id_user: profil.id, token_hash: refresh.hash, device_info: device?.slice(0, 255) ?? null, expires_at: refresh.expires_at },
