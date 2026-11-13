@@ -1,16 +1,14 @@
+import { KOLOM_IMPOR_SISWA } from '@siakad/shared-types';
 import type { JenisImport } from '../../components/ui/ImportWizard';
 
-/** SEMENTARA: kolom templat per jenis menunggu kontrak (GAP-37, ditetapkan Bayu di F2-07 dan dipublikasikan di `GET /import/template/:jenis`). */
+/**
+ * Jenis impor yang didukung `POST /import/batch` (`JENIS_IMPOR_LIST` di shared-types): hanya SISWA. Impor guru belum ada di
+ * backend, jadi tidak ada `IMPORT_GURU` dan halaman Guru tidak menampilkan tombol Import (BUG-007).
+ * Kolom templat = `KOLOM_IMPOR_SISWA`, header baku backend.
+ */
 export const IMPORT_SISWA: JenisImport = {
   kode: 'siswa',
   label: 'Siswa',
-  endpoint: '/siswa/import',
-  kolom: ['nisn', 'nis', 'nama_lengkap', 'tempat_lahir', 'tanggal_lahir', 'jenis_kelamin', 'agama', 'tahun_masuk'],
-};
-
-export const IMPORT_GURU: JenisImport = {
-  kode: 'guru',
-  label: 'Guru',
-  endpoint: '/guru/import',
-  kolom: ['nip', 'nuptk', 'nama_lengkap', 'jabatan', 'status_kepegawaian', 'no_hp', 'email'],
+  jenis: 'SISWA',
+  kolom: [...KOLOM_IMPOR_SISWA],
 };

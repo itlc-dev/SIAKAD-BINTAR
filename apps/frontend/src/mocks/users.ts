@@ -1,12 +1,22 @@
-import { JENJANG_LIST, ROLE_LIST } from '@siakad/shared-types';
+import { JENJANG_LIST, ROLE_LIST, type RoleRef, type UnitJenjangRingkas } from '@siakad/shared-types';
 import { http } from 'msw';
 import type { UserBaris } from '../features/master/tipe';
 import { galat, ok, penggunaDari } from './auth';
-import { crud, galatField, str, wajib } from './master';
+import { bodyAsing, crud, galatField, str, wajib } from './master';
 
-/** Mock /users (ADM-04). SEMENTARA: kontrak password awal, `GET /roles`, dan `GET /unit-jenjang` belum ada (GAP-02). */
+/**
+ * Mock /users, /roles, /unit-jenjang (ADM-04). Mengikuti `user.dto.ts` (BUG-006): POST butuh `username` dan `password`, PUT roles memakai
+ * `{ id_role, id_unit_jenjang }`. `POST /users/bulk-generate` sengaja tidak dimock: endpoint-nya Tahap 2 (USL-012), belum ada (BUG-010).
+ */
 const API = import.meta.env.VITE_API_BASE_URL;
 const NAMA = ['Rina Marlina', 'Teguh Wibowo', 'Sari Indah', 'Hendra Gunawan', 'Yuni Astuti', 'Dedi Kurniawan', 'Wulan Dari', 'Rudi Hartono'];
+
+const uuid = (awalan: string, i: number) => `${awalan}-0000-4000-8000-${String(i).padStart(12, '0')}`;
+const ROLE_MOCK: RoleRef[] = ROLE_LIST.map((r, i) => ({ id: uuid('70000000', i + 1), nama_role: r, deskripsi: null, level_hierarki: (ROLE_LIST.length - i) * 10 }));
+const UNIT_MOCK: UnitJenjangRingkas[] = JENJANG_LIST.map((j, i) => ({ id: uuid('71000000', i + 1), kode_jenjang: j, nama_jenjang: j, is_active: true }));
+const POLA_USERNAME = /^[a-z0-9][a-z0-9._-]{2,49}$/;
+const BUAT = ['username', 'nama_lengkap', 'email', 'no_hp', 'password'];
+const UBAH = ['nama_lengkap', 'email', 'no_hp', 'is_active'];
 
 const users: UserBaris[] = Array.from({ length: 22 }, (_, i) => ({
   id: `60000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
@@ -29,30 +39,58 @@ const daftar = crud<UserBaris>({
   paramLain: ['jenjang'],
   filter: { param: 'role', cocok: (u, v) => u.roles.some((r) => r.role === v) },
   buat: (b, semua) => {
+    const asing = bodyAsing(b, BUAT);
+    if (asing) return asing;
     if (!wajib(b, 'nama_lengkap')) return galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong');
-    const nomor = semua.length + 1;
-    return { id: crypto.randomUUID(), nama_lengkap: String(b.nama_lengkap), username: `user${nomor}`, email: str(b.email), no_hp: str(b.no_hp), is_active: true, last_login_at: null, roles: [] };
+    const username = str(b.username) ?? '';
+    if (!POLA_USERNAME.test(username)) return galatField('username', 'username 3-50 karakter: huruf kecil, angka, titik, garis bawah, atau strip');
+    const sandi = str(b.password) ?? '';
+    if (sandi.length < 8 || sandi.length > 72) return galatField('password', 'password must be longer than or equal to 8 characters');
+    if (semua.some((u) => u.username === username)) return galat(409, 'Data sudah ada');
+    return { id: crypto.randomUUID(), nama_lengkap: String(b.nama_lengkap), username, email: str(b.email), no_hp: str(b.no_hp), is_active: true, last_login_at: null, roles: [] };
   },
-  ubah: (lama, b) => ({ ...lama, nama_lengkap: str(b.nama_lengkap) ?? lama.nama_lengkap, email: str(b.email) ?? lama.email, no_hp: str(b.no_hp) ?? lama.no_hp }),
+  // PATCH: `is_active` mengaktifkan atau menonaktifkan akun (bisa dibalik), berbeda dari DELETE (BUG-009).
+  ubah: (lama, b) =>
+    bodyAsing(b, UBAH) ?? {
+      ...lama,
+      nama_lengkap: str(b.nama_lengkap) ?? lama.nama_lengkap,
+      email: str(b.email) ?? lama.email,
+      no_hp: str(b.no_hp) ?? lama.no_hp,
+      is_active: typeof b.is_active === 'boolean' ? b.is_active : lama.is_active,
+    },
   hapus: true,
 });
 
 export const userHandlers = [
   ...daftar,
-  // Hanya SUPER_ADMIN yang boleh mengubah role (kontrak). Peran valid dicek terhadap ROLE_LIST dan JENJANG_LIST.
+  // Referensi untuk "Kelola role" (SA).
+  http.get(`${API}/roles`, ({ request }) => {
+    const pengguna = penggunaDari(request);
+    if (!pengguna) return galat(401, 'Unauthorized');
+    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN')) return galat(403, 'Role Anda tidak diizinkan');
+    return ok(ROLE_MOCK);
+  }),
+  http.get(`${API}/unit-jenjang`, ({ request }) => {
+    const pengguna = penggunaDari(request);
+    if (!pengguna) return galat(401, 'Unauthorized');
+    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN')) return galat(403, 'Role Anda tidak diizinkan');
+    return ok(UNIT_MOCK);
+  }),
+  // Hanya SUPER_ADMIN yang boleh mengubah role (kontrak). Body `{ roles: [{ id_role, id_unit_jenjang }] }`, keduanya UUID dari referensi.
   http.put(`${API}/users/:id/roles`, async ({ request }) => {
     const pengguna = penggunaDari(request);
     if (!pengguna) return galat(401, 'Unauthorized');
     if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN')) return galat(403, 'Role Anda tidak diizinkan');
-    const { roles } = (await request.json()) as { roles: { role: string; jenjang: string | null }[] };
-    const salah = roles.findIndex((r) => !(ROLE_LIST as readonly string[]).includes(r.role) || (r.jenjang !== null && !(JENJANG_LIST as readonly string[]).includes(r.jenjang)));
-    if (salah >= 0) return galat(400, 'Validasi gagal', [{ field: `roles.${salah}.role`, message: 'role atau jenjang tidak valid' }]);
+    const { roles } = (await request.json()) as { roles?: Record<string, unknown>[] };
+    if (!Array.isArray(roles)) return galat(400, 'Validasi gagal', [{ field: 'roles', message: 'roles must be an array' }]);
+    for (const [i, r] of roles.entries()) {
+      const asing = Object.keys(r).filter((k) => k !== 'id_role' && k !== 'id_unit_jenjang');
+      if (asing.length) return galat(400, 'Validasi gagal', asing.map((f) => ({ field: `roles.${i}.${f}`, message: `property ${f} should not exist` })));
+      if (!ROLE_MOCK.some((x) => x.id === r.id_role)) return galat(400, 'Validasi gagal', [{ field: `roles.${i}.id_role`, message: 'id_role must be a UUID' }]);
+      if (r.id_unit_jenjang !== null && !UNIT_MOCK.some((x) => x.id === r.id_unit_jenjang)) {
+        return galat(400, 'Validasi gagal', [{ field: `roles.${i}.id_unit_jenjang`, message: 'id_unit_jenjang must be a UUID' }]);
+      }
+    }
     return ok({ jumlah_role: roles.length });
-  }),
-  http.post(`${API}/users/bulk-generate`, async ({ request }) => {
-    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
-    const { sumber } = (await request.json()) as { sumber: string };
-    if (!['SISWA', 'GURU', 'ORTU'].includes(sumber)) return galat(400, 'Validasi gagal', [{ field: 'sumber', message: 'sumber harus SISWA, GURU, atau ORTU' }]);
-    return ok({ dibuat: 40, dilewati: 12, gagal: [{ alasan: 'Username bertabrakan', jumlah: 2 }] });
   }),
 ];

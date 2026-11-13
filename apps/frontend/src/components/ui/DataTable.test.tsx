@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { DataTable, type DataTableProps } from './DataTable';
+import { DataTable, halamanTerkoreksi, type DataTableProps } from './DataTable';
 
 interface Baris { id: string; nama: string }
 const kolom = [{ judul: 'Nama', sel: (b: Baris) => b.nama }];
@@ -33,5 +33,15 @@ describe('DataTable', () => {
   it('tanpaCari menyembunyikan kolom cari', () => {
     expect(html({})).toContain('Cari:');
     expect(html({ tanpaCari: true })).not.toContain('Cari:');
+  });
+
+  it('BUG-018: halamanTerkoreksi memindahkan halaman yang melewati jumlah halaman ke halaman terakhir', () => {
+    expect(halamanTerkoreksi(2, 10, 10)).toBe(1); // 11 data → 10 data setelah hapus, halaman 2 tidak ada lagi
+    expect(halamanTerkoreksi(5, 57, 10)).toBe(5);
+    expect(halamanTerkoreksi(9, 57, 10)).toBe(6);
+  });
+
+  it('BUG-018: total 0 tidak dikoreksi (data belum dimuat atau memang kosong)', () => {
+    expect(halamanTerkoreksi(3, 0, 10)).toBe(3);
   });
 });

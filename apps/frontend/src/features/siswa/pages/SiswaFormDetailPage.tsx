@@ -9,12 +9,11 @@ import { FormBuilder, validasi, type FieldDef, type NilaiForm } from '../../../c
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { hasRole } from '../../../lib/access';
 import { ambil, ApiError } from '../../../lib/api-client';
-import { hariIni, tanggalIndonesia } from '../../../lib/format';
+import { tanggalIndonesia } from '../../../lib/format';
 import { useSesi } from '../../auth/sesi';
 import { AGAMA, HUBUNGAN_ORTU, JENIS_KELAMIN, opsi, type OrangTua } from '../../master/tipe';
-import { teks } from '../../master/util';
 import { ambilSiswa, buatSiswaLengkap, simpanOrangTuaSiswa, ubahSiswa, type OrangTuaSiswa, type SiswaDetail } from '../api';
-import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, keHubungan } from '../payload';
+import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, keHubungan, periksaSiswa } from '../payload';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
@@ -22,33 +21,17 @@ const FIELDS: FieldDef[] = [
   { nama: 'nisn', label: 'NISN', wajib: true, maxLength: 10 },
   { nama: 'nis', label: 'NIS', wajib: true, maxLength: 20 },
   { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
-  { nama: 'tempat_lahir', label: 'Tempat Lahir', wajib: true, maxLength: 100 },
+  { nama: 'tempat_lahir', label: 'Tempat Lahir', maxLength: 100 },
   { nama: 'tanggal_lahir', label: 'Tanggal Lahir', tipe: 'date', wajib: true },
   { nama: 'jenis_kelamin', label: 'Jenis Kelamin', tipe: 'select', wajib: true, pilihan: JENIS_KELAMIN.map((j) => ({ ...j })) },
-  { nama: 'agama', label: 'Agama', tipe: 'select', wajib: true, pilihan: opsi(AGAMA) },
+  { nama: 'agama', label: 'Agama', tipe: 'select', pilihan: opsi(AGAMA) },
   { nama: 'alamat', label: 'Alamat', tipe: 'textarea', maxLength: 500 },
   { nama: 'no_hp', label: 'No HP', maxLength: 20 },
   { nama: 'email', label: 'Email', maxLength: 150 },
-  { nama: 'tahun_masuk', label: 'Tahun Masuk', tipe: 'number', wajib: true, min: 2000, max: 2100 },
+  { nama: 'tahun_masuk', label: 'Tahun Masuk', tipe: 'number', min: 2000, max: 2100 },
 ];
 
 const AWAL: NilaiForm = { nisn: '', nis: '', nama_lengkap: '', tempat_lahir: '', tanggal_lahir: '', jenis_kelamin: '', agama: '', alamat: '', no_hp: '', email: '', tahun_masuk: '' };
-
-/** Validasi klien yang meniru kontrak (server tetap penentu). */
-function periksa(n: NilaiForm): ApiFieldError[] {
-  const galat: ApiFieldError[] = [];
-  const nisn = teks(n.nisn);
-  if (nisn && !/^\d{10}$/.test(nisn)) galat.push({ field: 'nisn', message: 'NISN harus 10 digit angka' });
-  const lahir = teks(n.tanggal_lahir);
-  if (lahir && lahir > hariIni()) galat.push({ field: 'tanggal_lahir', message: 'Tanggal lahir tidak boleh di masa depan' });
-  const email = teks(n.email);
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) galat.push({ field: 'email', message: 'Format email tidak valid' });
-  const hp = teks(n.no_hp);
-  if (hp && !/^(\+62|62|0)8\d{7,12}$/.test(hp.replace(/[\s-]/g, ''))) galat.push({ field: 'no_hp', message: 'Format nomor HP Indonesia tidak valid' });
-  const masuk = teks(n.tahun_masuk);
-  if (masuk && !/^\d{4}$/.test(masuk)) galat.push({ field: 'tahun_masuk', message: 'Tahun masuk harus 4 digit' });
-  return galat;
-}
 
 /**
  * ADM-06: `/admin/siswa/baru`, `/admin/siswa/:id`, `/admin/siswa/:id/ubah`. NISN dan NIK tidak dipakai di judul tab browser
@@ -93,7 +76,7 @@ function FormSiswa({ siswa }: { siswa?: SiswaDetail }) {
   });
 
   function kirimForm() {
-    const lokal = [...validasi(fields, nilai), ...periksa(nilai)];
+    const lokal = [...validasi(fields, nilai), ...periksaSiswa(nilai)];
     setGalat(lokal.length ? lokal : null);
     if (lokal.length === 0) simpan.mutate();
   }
@@ -114,20 +97,18 @@ function FormSiswa({ siswa }: { siswa?: SiswaDetail }) {
   );
 }
 
-type Tab = 'profil' | 'orang-tua' | 'kehadiran' | 'tagihan';
+// Tab Kehadiran dan Tagihan tidak ada: `GET /absensi/rekap` dan `GET /keuangan/tagihan` belum ada di backend (modul `absensi` dan
+// `keuangan` belum dibuat). Tab ditambahkan kembali setelah endpoint-nya ada (BUG-010).
+type Tab = 'profil' | 'orang-tua';
 
 function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
   const me = useSesi((s) => s.me);
   const [tab, setTab] = useState<Tab>('profil');
   const navigate = useNavigate();
-  const ada = (roles: Parameters<typeof hasRole>[1]) => me !== null && hasRole(me, ['SUPER_ADMIN', ...roles], host.jenjang);
-  const bolehUbah = ada(['ADMIN_JENJANG', 'STAF_TU']);
-  // Tab yang endpoint-nya tidak boleh diakses role user tidak ditampilkan (bukan kosong).
+  const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'STAF_TU'], host.jenjang);
   const tabs: { kode: Tab; label: string }[] = [
     { kode: 'profil', label: 'Profil' },
     { kode: 'orang-tua', label: 'Orang Tua/Wali' },
-    ...(ada(['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WALI_KELAS', 'GURU_BK']) ? [{ kode: 'kehadiran' as const, label: 'Kehadiran' }] : []),
-    ...(ada(['ADMIN_JENJANG', 'KEPALA_SEKOLAH']) ? [{ kode: 'tagihan' as const, label: 'Tagihan' }] : []),
   ];
 
   return (
@@ -148,8 +129,6 @@ function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
       </CNav>
       {tab === 'profil' && <Profil siswa={siswa} />}
       {tab === 'orang-tua' && <OrangTuaTab siswa={siswa} bolehUbah={bolehUbah} />}
-      {tab === 'kehadiran' && <RekapTab judul="Rekap Kehadiran" path="/absensi/rekap" idSiswa={siswa.id} kolom={['Bulan', 'Hadir', 'Sakit', 'Izin', 'Alpha']} />}
-      {tab === 'tagihan' && <RekapTab judul="Tagihan" path="/keuangan/tagihan" idSiswa={siswa.id} kolom={['Tagihan', 'Jumlah', 'Status']} />}
     </>
   );
 }
@@ -300,33 +279,6 @@ function PilihOrangTuaModal(p: { sudah: Set<string>; onPilih: (o: OrangTua) => v
       </CModalBody>
       <CModalFooter><CButton color="secondary" variant="outline" onClick={p.onTutup}>Tutup</CButton></CModalFooter>
     </CModal>
-  );
-}
-
-/** Tab ringkasan (kehadiran, tagihan). SEMENTARA: bentuk baris menunggu modul absensi dan keuangan (F2-xx, F3-xx). */
-function RekapTab(p: { judul: string; path: string; idSiswa: string; kolom: string[] }) {
-  const q = useQuery({ queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', p.path, p.idSiswa], queryFn: () => ambil<Record<string, string | number>[]>(p.path, { params: { id_siswa: p.idSiswa } }) });
-  const baris = q.data?.data ?? [];
-  return (
-    <PanelCard judul={p.judul}>
-      {q.isError ? (
-        <p className="text-danger mb-0">{pesanGalat(q.error)}</p>
-      ) : (
-        <CTable small bordered className="table-aksen mb-0">
-          <thead><tr>{p.kolom.map((k) => <th key={k}>{k}</th>)}</tr></thead>
-          <tbody>
-            {baris.length === 0 ? (
-              <tr><td colSpan={p.kolom.length} className="text-center text-body-secondary">Tidak ada data yang ditampilkan</td></tr>
-            ) : (
-              baris.map((b, i) => (
-                // Baris ringkasan tanpa id dari server: indeks aman karena daftar hanya dibaca.
-                <tr key={i}>{p.kolom.map((k) => <td key={k}>{b[k.toLowerCase()] ?? '-'}</td>)}</tr>
-              ))
-            )}
-          </tbody>
-        </CTable>
-      )}
-    </PanelCard>
   );
 }
 

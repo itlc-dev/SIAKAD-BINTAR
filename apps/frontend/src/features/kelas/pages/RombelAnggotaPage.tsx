@@ -1,4 +1,5 @@
-import { CAlert, CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CProgress, CSpinner } from '@coreui/react';
+import { CAlert, CBadge, CButton, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CProgress, CSpinner } from '@coreui/react';
+import type { AnggotaRombel, HasilPenempatan, Siswa } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useBlocker, useParams } from 'react-router-dom';
@@ -6,32 +7,20 @@ import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { hasRole } from '../../../lib/access';
-import { ambil, ApiError, kirim, http } from '../../../lib/api-client';
+import { ambil, ApiError, taruh } from '../../../lib/api-client';
 import { useSesi } from '../../auth/sesi';
-import type { Guru, Kelas, Rombel, Semester } from '../../master/tipe';
+import type { Guru, Kelas, Rombel } from '../../master/tipe';
 import { daftarSemester } from '../api';
-
-/**
- * SEMENTARA: `GET /siswa?id_rombel=` dan `POST /rombel/:id/naik-kelas` belum ada di backend (PR #123 hanya `PUT /rombel/:id/siswa`).
- * Bentuk respons mengikuti halaman spesifikasi ADM-13 dan dipakai lewat mock MSW.
- */
-interface Anggota {
-  id: string;
-  nis: string;
-  nisn: string;
-  nama_lengkap: string;
-  jenis_kelamin: 'L' | 'P';
-  nomor_urut: number | null;
-  status_penempatan: 'AKTIF' | 'SELESAI';
-}
-interface Entri { id: string; nis: string; nisn: string; nama_lengkap: string; jenis_kelamin: 'L' | 'P'; nomor_urut: string }
-interface SiswaCari { id: string; nis: string; nisn: string; nama_lengkap: string; jenis_kelamin: 'L' | 'P' }
-interface HasilNaik { dipindahkan: number }
+import { alasanTidakBolehUbah, bodyPenempatan, entriDariSiswa, keEntri, nomorBerikut, periksaAnggota, ringkasPerubahan, type Entri } from '../anggota';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
-const keEntri = (a: Anggota): Entri => ({ id: a.id, nis: a.nis, nisn: a.nisn, nama_lengkap: a.nama_lengkap, jenis_kelamin: a.jenis_kelamin, nomor_urut: String(a.nomor_urut ?? '') });
 
-/** ADM-13. Lihat: AJ, GM, WLK. Ubah anggota dan naik kelas: AJ. */
+/**
+ * ADM-13. Lihat: AJ, GM, WLK. Ubah anggota: AJ.
+ * Rombel dari `GET /rombel/:id` (BUG-011), anggota dari `GET /rombel/:id/siswa` dengan `nomor_urut` (BUG-004), simpan lewat
+ * `PUT /rombel/:id/siswa`. Naik kelas tidak ada di sini: `POST /rombel/:id/naik-kelas` tidak pernah ada di backend, kenaikan
+ * kelas = `/kelas/kenaikan` (`sp_kenaikan_kelas`) dan belum dibuat (BUG-010).
+ */
 export function RombelAnggotaPage() {
   const { id = '' } = useParams();
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -41,25 +30,24 @@ export function RombelAnggotaPage() {
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const [edit, setEdit] = useState<Entri[] | null>(null);
   const [picker, setPicker] = useState(false);
-  const [naik, setNaik] = useState(false);
 
-  // Tidak ada `GET /rombel/:id` di kontrak: rombel diambil dari daftar (ADM-13 "Endpoint").
-  const rombelQ = useQuery({ queryKey: [jenjang, 'rombel', 'semua'], queryFn: () => ambil<Rombel[]>('/rombel', { params: { limit: 100 } }) });
-  const rombel = rombelQ.data?.data.find((r) => r.id === id);
+  const rombelQ = useQuery({ queryKey: [jenjang, 'rombel', 'detail', id], queryFn: () => ambil<Rombel>(`/rombel/${id}`), enabled: id !== '' });
+  const rombel = rombelQ.data?.data;
   const kelasQ = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambil<Kelas[]>('/kelas', { params: { limit: 100 } }), retry: false });
   const guruQ = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambil<Guru[]>('/guru', { params: { limit: 100 } }), retry: false });
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
-  const anggotaQ = useQuery({
-    queryKey: [jenjang, 'rombel-anggota', id],
-    queryFn: () => ambil<Anggota[]>('/siswa', { params: { id_rombel: id, limit: 100 } }),
-    enabled: id !== '',
-  });
+  const anggotaQ = useQuery({ queryKey: [jenjang, 'rombel-anggota', id], queryFn: () => ambil<AnggotaRombel[]>(`/rombel/${id}/siswa`), enabled: id !== '' });
 
   const kapasitas = kelasQ.data?.data.find((k) => k.id === rombel?.id_kelas)?.kapasitas ?? null;
   const wali = guruQ.data?.data.find((g) => g.id === rombel?.id_wali_kelas)?.nama_lengkap;
   const semester = semQ.data?.data.find((s) => s.id === rombel?.id_semester);
   const server = useMemo(() => anggotaQ.data?.data ?? [], [anggotaQ.data]);
-  const aktifServer = server.filter((a) => a.status_penempatan === 'AKTIF');
+  const alasanTahan = alasanTidakBolehUbah({
+    memuat: anggotaQ.isLoading || anggotaQ.isFetching,
+    galat: anggotaQ.isError,
+    jumlahAnggota: server.length,
+    jumlahRombel: rombel?.jumlah_siswa ?? 0,
+  });
 
   // Peringatan perubahan belum tersimpan: tutup tab dan pindah halaman di dalam aplikasi.
   const kotor = edit !== null;
@@ -75,18 +63,9 @@ export function RombelAnggotaPage() {
     return () => window.removeEventListener('beforeunload', tahan);
   }, [kotor]);
 
-  function validasiKlien(daftar: Entri[]): string | null {
-    if (kapasitas !== null && daftar.length > kapasitas) return `Jumlah siswa (${daftar.length}) melebihi kapasitas kelas (${kapasitas})`;
-    const nomor = daftar.map((e) => Number(e.nomor_urut));
-    if (nomor.some((n) => !Number.isInteger(n) || n < 1)) return 'Nomor urut harus bilangan bulat lebih dari 0';
-    if (new Set(nomor).size !== nomor.length) return 'Nomor urut tidak boleh sama';
-    return null;
-  }
-
   const simpan = useMutation({
     // Mengirim SELURUH daftar (PUT menggantikan seluruh daftar siswa aktif di rombel).
-    mutationFn: (daftar: Entri[]) =>
-      http.put(`/rombel/${id}/siswa`, { siswa: daftar.map((e) => ({ id_siswa: e.id, nomor_urut: Number(e.nomor_urut) })) }),
+    mutationFn: (daftar: Entri[]) => taruh<HasilPenempatan>(`/rombel/${id}/siswa`, bodyPenempatan(daftar)),
     onSuccess: async () => {
       setEdit(null);
       await qc.invalidateQueries({ queryKey: [jenjang] });
@@ -95,14 +74,20 @@ export function RombelAnggotaPage() {
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
 
-  function kirimSimpan() {
+  async function kirimSimpan() {
     if (!edit) return;
-    const salah = validasiKlien(edit);
-    if (salah) dialog.gagal(salah);
-    else simpan.mutate(edit);
+    const salah = periksaAnggota(edit, kapasitas);
+    if (salah) return dialog.gagal(salah);
+    // Siswa yang tidak ada di daftar dikeluarkan dari rombel: minta konfirmasi supaya tidak terjadi tanpa disadari.
+    const { dikeluarkan } = ringkasPerubahan(server, edit);
+    if (dikeluarkan > 0) {
+      const ya = await dialog.konfirmasi({ pesan: `${dikeluarkan} siswa akan dikeluarkan dari rombel ini. Lanjutkan?`, tombol: 'Ya, Simpan!' });
+      if (!ya) return;
+    }
+    simpan.mutate(edit);
   }
 
-  function tambahSiswa(s: SiswaCari) {
+  function tambahSiswa(s: Siswa) {
     setEdit((lama) => {
       const daftar = lama ?? [];
       if (daftar.some((e) => e.id === s.id)) return daftar;
@@ -110,8 +95,7 @@ export function RombelAnggotaPage() {
         dialog.gagal(`Kapasitas kelas ${kapasitas} siswa sudah penuh`);
         return daftar;
       }
-      const maks = daftar.reduce((m, e) => Math.max(m, Number(e.nomor_urut) || 0), 0);
-      return [...daftar, { ...s, nomor_urut: String(maks + 1) }];
+      return [...daftar, entriDariSiswa(s, nomorBerikut(daftar))];
     });
   }
 
@@ -148,18 +132,18 @@ export function RombelAnggotaPage() {
               <CButton size="sm" color="secondary" variant="outline" onClick={() => setPicker(true)}>+ Tambah siswa</CButton>
               <CButton size="sm" color="secondary" variant="outline" onClick={urutkanNama}>Urutkan menurut nama</CButton>
               <CButton size="sm" color="secondary" variant="outline" disabled={simpan.isPending} onClick={() => setEdit(null)}>Batal</CButton>
-              <CButton size="sm" color="primary" disabled={simpan.isPending} onClick={kirimSimpan}>
+              <CButton size="sm" color="primary" disabled={simpan.isPending} onClick={() => void kirimSimpan()}>
                 {simpan.isPending && <CSpinner size="sm" className="me-2" />}Simpan
               </CButton>
             </>
           ) : (
-            <>
-              <CButton size="sm" color="primary" onClick={() => setEdit(aktifServer.map(keEntri))}>Ubah anggota</CButton>
-              <CButton size="sm" color="warning" variant="outline" onClick={() => setNaik(true)}>Naik kelas</CButton>
-            </>
+            <CButton size="sm" color="primary" disabled={alasanTahan !== null} title={alasanTahan ?? undefined} onClick={() => setEdit(server.map(keEntri))}>
+              Ubah anggota
+            </CButton>
           ))
         }
       >
+        {bolehUbah && !edit && alasanTahan !== null && !anggotaQ.isFetching && <CAlert color="warning" className="py-2">{alasanTahan}</CAlert>}
         <div className="table-responsive">
           <table className="table table-sm table-bordered table-striped table-aksen mb-0">
             <thead>
@@ -169,7 +153,9 @@ export function RombelAnggotaPage() {
               </tr>
             </thead>
             <tbody>
-              {(edit ?? server).length === 0 ? (
+              {anggotaQ.isError ? (
+                <tr><td colSpan={edit ? 7 : 6} className="text-center text-danger py-4">{pesanGalat(anggotaQ.error)}</td></tr>
+              ) : (edit ?? server).length === 0 ? (
                 <tr><td colSpan={edit ? 7 : 6} className="text-center text-body-secondary py-4">Tidak ada data yang ditampilkan</td></tr>
               ) : edit ? (
                 edit.map((e) => (
@@ -183,7 +169,7 @@ export function RombelAnggotaPage() {
                         onChange={(ev) => setEdit((d) => d && d.map((x) => (x.id === e.id ? { ...x, nomor_urut: ev.target.value } : x)))}
                       />
                     </td>
-                    <td>{e.nis}</td><td>{e.nisn}</td><td>{e.nama_lengkap}</td><td className="text-center">{e.jenis_kelamin}</td>
+                    <td>{e.nis}</td><td>{e.nisn || '-'}</td><td>{e.nama_lengkap}</td><td className="text-center">{e.jenis_kelamin}</td>
                     <td className="text-center"><CBadge color="success">AKTIF</CBadge></td>
                     <td className="text-center">
                       <CButton size="sm" color="danger" variant="outline" onClick={() => setEdit((d) => d && d.filter((x) => x.id !== e.id))}>Keluarkan</CButton>
@@ -192,8 +178,8 @@ export function RombelAnggotaPage() {
                 ))
               ) : (
                 server.map((a) => (
-                  <tr key={a.id}>
-                    <td className="text-center">{a.nomor_urut ?? '-'}</td><td>{a.nis}</td><td>{a.nisn}</td><td>{a.nama_lengkap}</td>
+                  <tr key={a.id_siswa}>
+                    <td className="text-center">{a.nomor_urut ?? '-'}</td><td>{a.nis}</td><td>{a.nisn ?? '-'}</td><td>{a.nama_lengkap}</td>
                     <td className="text-center">{a.jenis_kelamin}</td>
                     <td className="text-center"><CBadge color={a.status_penempatan === 'AKTIF' ? 'success' : 'secondary'}>{a.status_penempatan}</CBadge></td>
                   </tr>
@@ -205,25 +191,12 @@ export function RombelAnggotaPage() {
       </PanelCard>
 
       {picker && <PilihSiswaModal sudah={new Set((edit ?? []).map((e) => e.id))} onPilih={tambahSiswa} onTutup={() => setPicker(false)} />}
-      {naik && (
-        <NaikKelasModal
-          rombel={rombel}
-          anggota={aktifServer}
-          semesterList={semQ.data?.data ?? []}
-          onTutup={() => setNaik(false)}
-          onSelesai={async (r) => {
-            setNaik(false);
-            await qc.invalidateQueries({ queryKey: [jenjang] });
-            dialog.sukses(r);
-          }}
-        />
-      )}
     </>
   );
 }
 
 /** Pencarian siswa jenjang ini. GAP-28: filter "belum punya rombel di semester ini" belum ada di kontrak. */
-function PilihSiswaModal(p: { sudah: Set<string>; onPilih: (s: SiswaCari) => void; onTutup: () => void }) {
+function PilihSiswaModal(p: { sudah: Set<string>; onPilih: (s: Siswa) => void; onTutup: () => void }) {
   const [cari, setCari] = useState('');
   const [tunda, setTunda] = useState('');
   useEffect(() => {
@@ -232,7 +205,7 @@ function PilihSiswaModal(p: { sudah: Set<string>; onPilih: (s: SiswaCari) => voi
   }, [cari]);
   const hasil = useQuery({
     queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', 'picker', tunda],
-    queryFn: () => ambil<SiswaCari[]>('/siswa', { params: { q: tunda || undefined, limit: 10 } }),
+    queryFn: () => ambil<Siswa[]>('/siswa', { params: { q: tunda || undefined, limit: 10 } }),
   });
   return (
     <CModal visible backdrop="static" onClose={p.onTutup}>
@@ -251,57 +224,6 @@ function PilihSiswaModal(p: { sudah: Set<string>; onPilih: (s: SiswaCari) => voi
         </ul>
       </CModalBody>
       <CModalFooter><CButton color="secondary" variant="outline" onClick={p.onTutup}>Tutup</CButton></CModalFooter>
-    </CModal>
-  );
-}
-
-/** Dialog naik kelas: rombel tujuan (semester lain), siswa tercentang (default semua), ringkasan hasil. */
-function NaikKelasModal(p: {
-  rombel: Rombel;
-  anggota: Anggota[];
-  semesterList: Semester[];
-  onTutup: () => void;
-  onSelesai: (ringkasan: string) => Promise<void>;
-}) {
-  const [tujuan, setTujuan] = useState('');
-  const [terpilih, setTerpilih] = useState<Set<string>>(() => new Set(p.anggota.map((a) => a.id)));
-  const dialog = useDialog();
-  const daftar = useQuery({ queryKey: [host.jenjang ?? 'YAYASAN', 'rombel', 'semua'], queryFn: () => ambil<Rombel[]>('/rombel', { params: { limit: 100 } }) });
-  const kandidat = (daftar.data?.data ?? []).filter((r) => r.id_semester !== p.rombel.id_semester);
-
-  const kirimNaik = useMutation({
-    mutationFn: () => kirim<HasilNaik>(`/rombel/${p.rombel.id}/naik-kelas`, { id_rombel_tujuan: tujuan, id_siswa: [...terpilih] }),
-    onSuccess: async (r) => {
-      const t = kandidat.find((x) => x.id === tujuan);
-      const sem = p.semesterList.find((s) => s.id === t?.id_semester);
-      await p.onSelesai(`${r.data.dipindahkan} siswa dipindahkan ke ${t?.nama_rombel ?? 'rombel tujuan'}${sem ? ` semester ${sem.nama}` : ''}.`);
-    },
-    onError: (e) => dialog.gagal(pesanGalat(e)),
-  });
-
-  const geser = (id: string) => setTerpilih((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-
-  return (
-    <CModal visible size="lg" backdrop="static" onClose={p.onTutup}>
-      <CModalHeader><CModalTitle>Naik Kelas · {p.rombel.nama_rombel}</CModalTitle></CModalHeader>
-      <CModalBody>
-        <CFormSelect aria-label="Rombel tujuan" value={tujuan} onChange={(e) => setTujuan(e.target.value)} className="mb-3">
-          <option value="">Pilih rombel tujuan (semester lain)…</option>
-          {kandidat.map((r) => <option key={r.id} value={r.id}>{r.nama_rombel}</option>)}
-        </CFormSelect>
-        <p className="text-body-secondary small">
-          Siswa yang tidak dicentang (tinggal kelas) tetap di rombel ini dan perlu ditempatkan manual ke rombel semester berikutnya.
-        </p>
-        {p.anggota.map((a) => (
-          <CFormCheck key={a.id} id={`naik-${a.id}`} label={`${a.nama_lengkap} (${a.nis})`} checked={terpilih.has(a.id)} onChange={() => geser(a.id)} />
-        ))}
-      </CModalBody>
-      <CModalFooter>
-        <CButton color="secondary" variant="outline" onClick={p.onTutup} disabled={kirimNaik.isPending}>Batal</CButton>
-        <CButton color="primary" disabled={!tujuan || terpilih.size === 0 || kirimNaik.isPending} onClick={() => kirimNaik.mutate()}>
-          {kirimNaik.isPending && <CSpinner size="sm" className="me-2" />}Pindahkan {terpilih.size} siswa
-        </CButton>
-      </CModalFooter>
     </CModal>
   );
 }

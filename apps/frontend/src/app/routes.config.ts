@@ -1,5 +1,6 @@
 import { cilBuilding, cilCalendar, cilEducation, cilLockLocked, cilPeople, cilSchool, cilUser } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
+import { matchPath } from 'react-router-dom';
 
 /**
  * Satu sumber untuk route dan menu (PLAN frontend §5.3). Menu sidebar dan route guard dibangun dari daftar ini, jadi tidak
@@ -17,6 +18,35 @@ export interface RouteDef {
   /** Meniru `@JenjangScope('SMK')`: menu disembunyikan di jenjang lain, URL langsung menampilkan 403. */
   hanyaJenjang?: Jenjang[];
   menu?: { grup: string; label: string; ikon: string | string[] };
+  /** Judul breadcrumb untuk route tanpa menu (BUG-019). Route bermenu memakai `menu.label`. */
+  judul?: string;
+  /** Kode route bermenu yang menaungi route ini: menu itu tetap tersorot dan menjadi bagian breadcrumb (BUG-019). */
+  induk?: string;
+}
+
+/**
+ * Apakah `next` (path nyata, boleh memuat query dan hash) mengarah ke salah satu route di `daftar` (BUG-016).
+ * Path dicocokkan dengan pola route (`/admin/siswa/:id`), bukan dibandingkan sama persis. Hanya path internal: alamat
+ * absolut atau `//host` ditolak supaya `?next=` tidak menjadi open redirect.
+ */
+export function nextCocokRoute(next: string, daftar: RouteDef[]): boolean {
+  if (!next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return false;
+  const pathname = next.split(/[?#]/)[0] ?? '';
+  return daftar.some((r) => matchPath({ path: r.path, end: true }, pathname) !== null);
+}
+
+/** Kode route yang menu sidebar-nya disorot untuk halaman ini. */
+export const kodeMenuAktif = (def: RouteDef): string => def.induk ?? def.kode;
+
+/** Breadcrumb: Beranda / grup menu / (menu induk) / judul halaman. Tidak pernah menampilkan kode halaman. */
+export function jejakRoute(def: RouteDef, semua: RouteDef[] = ROUTES): string[] {
+  const induk = def.induk ? semua.find((r) => r.kode === def.induk) : undefined;
+  const menu = def.menu ?? induk?.menu;
+  const jejak = ['Beranda'];
+  if (menu) jejak.push(menu.grup);
+  if (induk?.menu) jejak.push(induk.menu.label);
+  jejak.push(def.menu?.label ?? def.judul ?? menu?.label ?? 'Halaman');
+  return jejak;
 }
 
 export const ROUTES: RouteDef[] = [
@@ -29,14 +59,16 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Data Master', label: 'Siswa', ikon: cilPeople },
   },
   // ADM-06: tiga route, satu halaman. Lihat: semua role ADM-05. Tambah dan ubah: AJ dan TU.
-  { kode: 'ADM-06B', path: '/admin/siswa/baru', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'] },
+  { kode: 'ADM-06B', path: '/admin/siswa/baru', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'], judul: 'Tambah Siswa', induk: 'ADM-05' },
   {
     kode: 'ADM-06',
     path: '/admin/siswa/:id',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK'],
+    judul: 'Detail Siswa',
+    induk: 'ADM-05',
   },
-  { kode: 'ADM-06U', path: '/admin/siswa/:id/ubah', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'] },
+  { kode: 'ADM-06U', path: '/admin/siswa/:id/ubah', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'], judul: 'Ubah Siswa', induk: 'ADM-05' },
   {
     kode: 'ADM-04',
     path: '/admin/users',
@@ -52,7 +84,7 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Data Master', label: 'Guru & Staf', ikon: cilEducation },
   },
   // Tab Staf pada halaman yang sama (ADM-08): tanpa menu sendiri.
-  { kode: 'ADM-08S', path: '/admin/staf', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'] },
+  { kode: 'ADM-08S', path: '/admin/staf', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'], judul: 'Staf', induk: 'ADM-08' },
   {
     kode: 'ADM-09',
     path: '/admin/orang-tua',
@@ -81,7 +113,7 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'],
     menu: { grup: 'Akademik', label: 'Rombel', ikon: cilPeople },
   },
-  { kode: 'ADM-13', path: '/admin/rombel/:id', portal: 'admin', roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'] },
+  { kode: 'ADM-13', path: '/admin/rombel/:id', portal: 'admin', roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'], judul: 'Anggota Rombel', induk: 'ADM-12' },
   {
     kode: 'ADM-33',
     path: '/admin/inventaris/master',

@@ -1,87 +1,110 @@
-import { CAlert, CButton, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CProgress, CTable } from '@coreui/react';
-import type { ApiFieldError } from '@siakad/shared-types';
-import { useMutation } from '@tanstack/react-query';
+import { CAlert, CButton, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CPagination, CPaginationItem, CProgress, CSpinner, CTable } from '@coreui/react';
+import type { DetailImpor, JenisImpor, TerapkanImporResult, UnggahImporResult } from '@siakad/shared-types';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ApiError, kirim } from '../../lib/api-client';
+import { ambil, ApiError, kirim } from '../../lib/api-client';
 import { unduhCsv } from '../../lib/download';
+import { adalahCsv, barisKesalahanCsv } from './import-util';
 
 /**
- * ADM-07: satu dialog untuk semua jenis impor. Frontend tidak membaca isi berkas (parsing di backend). Backend memvalidasi
- * semua baris dulu lalu menyimpan dalam satu transaksi, jadi hasilnya berhasil seluruhnya atau gagal seluruhnya.
+ * ADM-07: satu dialog untuk semua jenis impor, tiga langkah sesuai kontrak `/import/batch` (BUG-007):
+ * 1. unggah CSV mentah (`POST /import/batch?jenis=`, `Content-Type: text/csv`), backend langsung memvalidasi;
+ * 2. pratinjau dari `GET /import/batch/:id`: ringkasan batch, kolom yang diabaikan, dan baris gagal (berpaginasi);
+ * 3. "Terapkan" (`POST /import/batch/:id/terapkan`, hanya AJ): baris valid masuk, baris bergalat dilewati.
+ * Frontend tidak membaca isi berkas (parsing di backend). Hanya `.csv`.
  */
 export interface JenisImport {
-  /** Dipakai untuk nama berkas templat. */
+  /** Dipakai untuk nama berkas templat dan kesalahan. */
   kode: string;
   label: string;
-  endpoint: string;
-  /** Baris judul templat. SEMENTARA: daftar final menunggu kontrak (GAP-37, Bayu). */
+  /** Nilai `?jenis=` (`JENIS_IMPOR_LIST` di shared-types). */
+  jenis: JenisImpor;
+  /** Baris judul templat (header baku backend). */
   kolom: string[];
 }
 
-interface HasilImport {
-  baris_diimpor: number;
-}
-
-const EKSTENSI_BOLEH = /\.(csv|xlsx)$/i;
-
-/** `baris.12.nisn` → { baris: 12, kolom: 'nisn' }. Isi baris sengaja tidak ditampilkan (bisa memuat NIK atau nama). */
-function uraikan(e: ApiFieldError): { baris: string; kolom: string; pesan: string } {
-  const m = /^baris\.(\d+)\.(.+)$/.exec(e.field);
-  return { baris: m?.[1] ?? '-', kolom: m?.[2] ?? e.field, pesan: e.message };
-}
+const BARIS_PER_HALAMAN = 20;
+const pesanGalat = (err: unknown) => (err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server');
 
 export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: JenisImport; onSelesai: () => void }) {
   const [berkas, setBerkas] = useState<File | null>(null);
   const [progres, setProgres] = useState(0);
-  const [hasil, setHasil] = useState<HasilImport | null>(null);
-  const [galat, setGalat] = useState<{ pesan: string; baris: ApiFieldError[] } | null>(null);
+  const [unggahan, setUnggahan] = useState<UnggahImporResult | null>(null);
+  const [hasil, setHasil] = useState<TerapkanImporResult | null>(null);
+  const [halaman, setHalaman] = useState(1);
+  const [galat, setGalat] = useState<string | null>(null);
   const [salahFormat, setSalahFormat] = useState(false);
 
   const unggah = useMutation({
-    mutationFn: (f: File) => {
-      const body = new FormData();
-      body.append('file', f);
-      return kirim<HasilImport>(p.jenis.endpoint, body, {
+    mutationFn: (f: File) =>
+      kirim<UnggahImporResult>('/import/batch', f, {
+        params: { jenis: p.jenis.jenis, nama_berkas: f.name },
+        headers: { 'Content-Type': 'text/csv' },
         onUploadProgress: (e) => setProgres(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
-      });
+      }),
+    onSuccess: (r) => {
+      setUnggahan(r.data);
+      setHalaman(1);
+      setGalat(null);
     },
+    onError: (err) => setGalat(pesanGalat(err)),
+  });
+
+  const idBatch = unggahan?.batch.id;
+  const detail = useQuery({
+    queryKey: ['import', 'batch', idBatch, halaman],
+    queryFn: () => ambil<DetailImpor>(`/import/batch/${idBatch}`, { params: { page: halaman, limit: BARIS_PER_HALAMAN } }),
+    enabled: idBatch !== undefined && hasil === null,
+  });
+
+  const terapkan = useMutation({
+    mutationFn: () => kirim<TerapkanImporResult>(`/import/batch/${idBatch}/terapkan`),
     onSuccess: (r) => {
       setHasil(r.data);
       setGalat(null);
       p.onSelesai();
     },
-    onError: (err) => {
-      setHasil(null);
-      setGalat({
-        pesan: err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server',
-        baris: err instanceof ApiError ? (err.errors ?? []) : [],
-      });
-    },
+    onError: (err) => setGalat(pesanGalat(err)),
   });
 
   function pilih(f: File | null) {
-    setHasil(null);
     setGalat(null);
     setProgres(0);
-    const valid = f === null || EKSTENSI_BOLEH.test(f.name);
+    const valid = f === null || adalahCsv(f.name);
     setSalahFormat(!valid);
     setBerkas(valid ? f : null);
   }
 
-  const kesalahan = (galat?.baris ?? []).map(uraikan);
+  function tutup() {
+    setBerkas(null);
+    setUnggahan(null);
+    setHasil(null);
+    setGalat(null);
+    setProgres(0);
+    setSalahFormat(false);
+    p.onTutup();
+  }
+
+  const batch = unggahan?.batch;
+  const baris = detail.data?.data.baris_gagal ?? [];
+  const totalHalaman = detail.data?.meta?.total_pages ?? 1;
+  const sibuk = unggah.isPending || terapkan.isPending;
 
   return (
-    <CModal visible={p.tampil} size="lg" backdrop="static" onClose={p.onTutup}>
+    <CModal visible={p.tampil} size="lg" backdrop="static" onClose={tutup}>
       <CModalHeader>
         <CModalTitle>Import {p.jenis.label}</CModalTitle>
       </CModalHeader>
       <CModalBody>
         {hasil ? (
-          <CAlert color="success" className="mb-0">{hasil.baris_diimpor} baris diimpor.</CAlert>
-        ) : (
+          <CAlert color="success" className="mb-0">
+            {hasil.ditambah} ditambah, {hasil.diperbarui} diperbarui, {hasil.dilewati} dilewati (bergalat).
+          </CAlert>
+        ) : !batch ? (
           <>
             <p>
-              Semua baris diperiksa dulu. Jika ada satu baris salah, tidak ada data yang disimpan.
+              Unggah berkas CSV. Semua baris diperiksa dulu dan hasilnya ditampilkan sebelum data disimpan. Baris yang bergalat dilewati
+              saat diterapkan, baris yang valid tetap masuk.
             </p>
             <div className="mb-3">
               <CButton size="sm" color="secondary" variant="outline" onClick={() => unduhCsv(`templat-${p.jenis.kode}.csv`, [p.jenis.kolom])}>
@@ -90,49 +113,65 @@ export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: J
             </div>
             <CFormInput
               type="file"
-              accept=".csv,.xlsx"
+              accept=".csv,text/csv"
               aria-label="Berkas import"
               invalid={salahFormat}
-              feedbackInvalid="Format berkas harus .csv atau .xlsx"
+              feedbackInvalid="Format berkas harus .csv"
               disabled={unggah.isPending}
               onChange={(e) => pilih(e.target.files?.[0] ?? null)}
             />
             {unggah.isPending && <CProgress className="mt-3" value={progres}>{progres}%</CProgress>}
-            {galat && (
-              <CAlert color="danger" className="mt-3 mb-0">
-                <div>{galat.pesan}</div>
-                {kesalahan.length > 0 && (
-                  <>
-                    <CTable small bordered className="mt-2 bg-body">
-                      <thead>
-                        <tr><th>Baris</th><th>Kolom</th><th>Pesan</th></tr>
-                      </thead>
-                      <tbody>
-                        {kesalahan.map((k) => (
-                          <tr key={`${k.baris}-${k.kolom}-${k.pesan}`}><td>{k.baris}</td><td>{k.kolom}</td><td>{k.pesan}</td></tr>
-                        ))}
-                      </tbody>
-                    </CTable>
-                    <CButton
-                      size="sm"
-                      color="danger"
-                      variant="outline"
-                      onClick={() => unduhCsv(`kesalahan-${p.jenis.kode}.csv`, [['baris', 'kolom', 'pesan'], ...kesalahan.map((k) => [k.baris, k.kolom, k.pesan])])}
-                    >
-                      Unduh daftar kesalahan
-                    </CButton>
-                  </>
+          </>
+        ) : (
+          <>
+            <CAlert color={batch.baris_gagal > 0 ? 'warning' : 'info'}>
+              <div><strong>{batch.nama_berkas}</strong>: {batch.total_baris} baris, {batch.baris_valid} valid, {batch.baris_gagal} bergalat.</div>
+              {unggahan.kolom_diabaikan.length > 0 && <div className="small mt-1">Kolom diabaikan (bukan bagian templat): {unggahan.kolom_diabaikan.join(', ')}</div>}
+            </CAlert>
+            {batch.baris_gagal > 0 && (
+              <>
+                {detail.isLoading ? (
+                  <CSpinner size="sm" />
+                ) : detail.isError ? (
+                  <p className="text-danger">{pesanGalat(detail.error)}</p>
+                ) : (
+                  <CTable small bordered className="bg-body">
+                    <thead>
+                      <tr><th style={{ width: '6rem' }}>Baris</th><th>Galat</th></tr>
+                    </thead>
+                    <tbody>
+                      {baris.map((b) => (
+                        <tr key={b.no_baris}><td>{b.no_baris}</td><td>{b.galat.join('; ')}</td></tr>
+                      ))}
+                    </tbody>
+                  </CTable>
                 )}
-              </CAlert>
+                {totalHalaman > 1 && (
+                  <CPagination size="sm" aria-label="Halaman galat">
+                    <CPaginationItem disabled={halaman <= 1} onClick={() => setHalaman(halaman - 1)}>Sebelumnya</CPaginationItem>
+                    <CPaginationItem disabled>{halaman} / {totalHalaman}</CPaginationItem>
+                    <CPaginationItem disabled={halaman >= totalHalaman} onClick={() => setHalaman(halaman + 1)}>Berikutnya</CPaginationItem>
+                  </CPagination>
+                )}
+                <CButton size="sm" color="danger" variant="outline" disabled={baris.length === 0} onClick={() => unduhCsv(`kesalahan-${p.jenis.kode}.csv`, barisKesalahanCsv(baris))}>
+                  Unduh daftar kesalahan (halaman ini)
+                </CButton>
+              </>
             )}
           </>
         )}
+        {galat && <CAlert color="danger" className="mt-3 mb-0">{galat}</CAlert>}
       </CModalBody>
       <CModalFooter>
-        <CButton color="secondary" variant="outline" onClick={p.onTutup} disabled={unggah.isPending}>{hasil ? 'Tutup' : 'Batal'}</CButton>
-        {!hasil && (
-          <CButton color="primary" disabled={!berkas || unggah.isPending} onClick={() => berkas && unggah.mutate(berkas)}>
-            Unggah
+        <CButton color="secondary" variant="outline" onClick={tutup} disabled={sibuk}>{hasil ? 'Tutup' : 'Batal'}</CButton>
+        {!batch && (
+          <CButton color="primary" disabled={!berkas || sibuk} onClick={() => berkas && unggah.mutate(berkas)}>
+            {unggah.isPending && <CSpinner size="sm" className="me-2" />}Unggah
+          </CButton>
+        )}
+        {batch && !hasil && (
+          <CButton color="primary" disabled={sibuk || batch.baris_valid === 0} onClick={() => terapkan.mutate()}>
+            {terapkan.isPending && <CSpinner size="sm" className="me-2" />}Terapkan {batch.baris_valid} baris
           </CButton>
         )}
       </CModalFooter>

@@ -11,11 +11,15 @@ import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { hasRole } from '../../../lib/access';
 import { useSesi } from '../../auth/sesi';
-import { daftarSiswa, hapusSiswa, type SiswaBaris } from '../api';
+import type { Siswa } from '@siakad/shared-types';
+import { daftarSiswa, hapusSiswa } from '../api';
 
-const WARNA_STATUS = { AKTIF: 'success', LULUS: 'info', PINDAH: 'warning' } as const;
+const WARNA_STATUS: Record<string, string> = { AKTIF: 'success', LULUS: 'info', PINDAH: 'warning', KELUAR: 'secondary' };
 
-/** ADM-05. SEMENTARA: bentuk respons `/siswa` menunggu F2-03 (mock MSW). */
+/**
+ * ADM-05. Baris = `Siswa` (kontrak F2-03). Kolom Rombel dan Akun tidak ada: `GET /siswa` tidak mengirim keduanya (BUG-003).
+ * Menampilkannya butuh usulan perubahan kontrak ke pemilik modul `siswa`.
+ */
 export function SiswaDaftarPage() {
   const [halaman, setHalaman] = useState(1);
   const [batas, setBatas] = useState(10);
@@ -54,19 +58,17 @@ export function SiswaDaftarPage() {
     onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
   });
 
-  async function konfirmasiHapus(s: SiswaBaris) {
+  async function konfirmasiHapus(s: Siswa) {
     const ya = await dialog.konfirmasi({ pesan: `Siswa ${s.nama_lengkap} tidak akan tampil lagi. NISN tetap tercatat.` });
     if (ya) hapus.mutate(s.id);
   }
 
-  const kolom: Kolom<SiswaBaris>[] = [
-    { judul: 'NIS / NISN', sel: (s) => `${s.nis} / ${s.nisn}` },
+  const kolom: Kolom<Siswa>[] = [
+    { judul: 'NIS / NISN', sel: (s) => `${s.nis} / ${s.nisn ?? '-'}` },
     { judul: 'Nama Lengkap', sel: (s) => <Link to={`/admin/siswa/${s.id}`}>{s.nama_lengkap}</Link> },
     { judul: 'L/P', rata: 'tengah', sel: (s) => s.jenis_kelamin },
-    { judul: 'Rombel', sel: (s) => s.rombel },
-    { judul: 'Tahun Masuk', rata: 'kanan', sel: (s) => s.tahun_masuk },
-    { judul: 'Status', sel: (s) => <CBadge color={WARNA_STATUS[s.status_siswa]}>{s.status_siswa}</CBadge> },
-    { judul: 'Akun', rata: 'tengah', sel: (s) => (s.punya_akun ? 'Sudah' : 'Belum') },
+    { judul: 'Tahun Masuk', rata: 'kanan', sel: (s) => s.tahun_masuk ?? '-' },
+    { judul: 'Status', sel: (s) => <CBadge color={WARNA_STATUS[s.status_siswa] ?? 'secondary'}>{s.status_siswa}</CBadge> },
     {
       judul: 'Aksi',
       rata: 'tengah',

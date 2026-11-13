@@ -2,7 +2,7 @@ import type { AuthMe, Jenjang } from '@siakad/shared-types';
 import { bolehBuka } from '../lib/access';
 import { HALAMAN } from './halaman';
 import { host } from './host';
-import { ROUTES, type Portal, type RouteDef } from './routes.config';
+import { nextCocokRoute, ROUTES, type Portal, type RouteDef } from './routes.config';
 
 const KUNCI_PORTAL = 'portal.terakhir';
 
@@ -69,7 +69,7 @@ function portalTerakhir(): Portal | null {
  */
 export function tujuanSetelahLogin(me: AuthMe, next: string | null): string | null {
   const terbuka = routeTerbuka(me);
-  if (next && terbuka.some((r) => r.path === next)) return next;
+  if (next && nextCocokRoute(next, terbuka)) return next;
   const portal = portalTersedia(me);
   if (portal.length === 0) return null;
   if (portal.length === 1) return halamanAwalPortal(me, portal[0]);

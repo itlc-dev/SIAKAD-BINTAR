@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HALAMAN } from './halaman';
-import { ROUTES } from './routes.config';
+import { jejakRoute, kodeMenuAktif, nextCocokRoute, ROUTES } from './routes.config';
 
 describe('konfigurasi route', () => {
   const nonPublik = ROUTES.filter((r) => r.portal !== 'publik');
@@ -17,6 +17,44 @@ describe('konfigurasi route', () => {
   it('setiap halaman terdaftar punya route (tidak ada halaman yatim)', () => {
     const kode = new Set(ROUTES.map((r) => r.kode));
     for (const k of Object.keys(HALAMAN)) expect(kode.has(k), `${k} ada di HALAMAN tetapi tidak di ROUTES`).toBe(true);
+  });
+
+  it('BUG-019: route tanpa menu punya judul dan induk bermenu (breadcrumb tidak memakai kode halaman)', () => {
+    for (const r of ROUTES.filter((x) => x.portal !== 'publik' && !x.menu)) {
+      expect(r.judul, `${r.kode} tanpa judul`).toBeTruthy();
+      const induk = ROUTES.find((x) => x.kode === r.induk);
+      expect(induk?.menu, `${r.kode} tanpa induk bermenu`).toBeDefined();
+      expect(induk?.portal).toBe(r.portal);
+    }
+  });
+
+  it('BUG-019: jejak dan menu aktif', () => {
+    const ubah = ROUTES.find((r) => r.kode === 'ADM-06U')!;
+    expect(jejakRoute(ubah)).toEqual(['Beranda', 'Data Master', 'Siswa', 'Ubah Siswa']);
+    expect(kodeMenuAktif(ubah)).toBe('ADM-05');
+    const staf = ROUTES.find((r) => r.kode === 'ADM-08S')!;
+    expect(kodeMenuAktif(staf)).toBe('ADM-08');
+    const daftar = ROUTES.find((r) => r.kode === 'ADM-05')!;
+    expect(jejakRoute(daftar)).toEqual(['Beranda', 'Data Master', 'Siswa']);
+    for (const r of ROUTES) expect(jejakRoute(r).join('/')).not.toMatch(/(ADM|PUB)-\d/);
+  });
+
+  it('BUG-016: next ber-parameter dan ber-query dicocokkan dengan pola route', () => {
+    const admin = ROUTES.filter((r) => r.portal === 'admin');
+    expect(nextCocokRoute('/admin/siswa', admin)).toBe(true);
+    expect(nextCocokRoute('/admin/siswa/0b1d6c0e-1111-4222-8333-444455556666', admin)).toBe(true);
+    expect(nextCocokRoute('/admin/siswa/abc/ubah?tab=ortu#x', admin)).toBe(true);
+    expect(nextCocokRoute('/admin/rombel/abc?semester=s1', admin)).toBe(true);
+  });
+
+  it('BUG-016: next yang tidak terdaftar atau bukan path internal ditolak', () => {
+    const admin = ROUTES.filter((r) => r.portal === 'admin');
+    expect(nextCocokRoute('/admin/tidak-ada', admin)).toBe(false);
+    expect(nextCocokRoute('/admin/siswa/a/b/c', admin)).toBe(false);
+    expect(nextCocokRoute('https://contoh.test/admin/siswa', admin)).toBe(false);
+    expect(nextCocokRoute('//contoh.test/admin/siswa', admin)).toBe(false);
+    expect(nextCocokRoute('/\\contoh.test', admin)).toBe(false);
+    expect(nextCocokRoute('', admin)).toBe(false);
   });
 
   it('route yang punya menu juga punya halaman (menu tidak mengarah ke 404)', () => {

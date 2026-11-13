@@ -1,6 +1,6 @@
-import type { ApiResponse } from '@siakad/shared-types';
+import type { ApiResponse, Guru, OrangTua, Staf } from '@siakad/shared-types';
 import { http, HttpResponse } from 'msw';
-import type { Guru, Kategori, Kelas, OrangTua, Ruangan, Staf } from '../features/master/tipe';
+import type { Kategori, Kelas, Ruangan } from '../features/master/tipe';
 import { galat, ok, penggunaDari } from './auth';
 import { paramAsing } from './param';
 
@@ -37,7 +37,8 @@ export interface OpsiCrud<T extends { id: string }> {
   paramLain?: string[];
   /** Mengembalikan baris baru, atau Response galat. */
   buat: (body: Record<string, unknown>, semua: T[]) => T | Response;
-  ubah?: (lama: T, body: Record<string, unknown>) => T;
+  /** Mengembalikan baris baru, atau Response galat (mis. field di luar DTO). */
+  ubah?: (lama: T, body: Record<string, unknown>) => T | Response;
   hapus?: boolean;
 }
 
@@ -72,6 +73,7 @@ export function crud<T extends { id: string }>(o: OpsiCrud<T>) {
         const lama = semua.find((b) => b.id === params.id);
         if (!lama) return galat(404, 'Data tidak ditemukan');
         const baru = o.ubah!(lama, (await request.json()) as Record<string, unknown>);
+        if (baru instanceof Response) return baru;
         semua = semua.map((b) => (b.id === baru.id ? baru : b));
         return ok(baru);
       }),
@@ -94,46 +96,87 @@ export const wajib = (b: Record<string, unknown>, field: string) => typeof b[fie
 export const galatField = (field: string, message: string) => galat(400, 'Validasi gagal', [{ field, message }]);
 export const str = (v: unknown) => (typeof v === 'string' ? v : null);
 
-// ---- Guru, staf, orang tua ----
+/** Meniru `forbidNonWhitelisted`: field di luar DTO ditolak 400 `property X should not exist`. */
+export function bodyAsing(b: Record<string, unknown>, dikenal: readonly string[]): Response | null {
+  const salah = Object.keys(b).filter((k) => !dikenal.includes(k)).map((f) => ({ field: f, message: `property ${f} should not exist` }));
+  return salah.length ? galat(400, 'Validasi gagal', salah) : null;
+}
+
+const POLA_USERNAME = /^[a-z0-9][a-z0-9._-]{2,49}$/;
+const WAKTU = '2026-07-01T00:00:00.000Z';
+
+// ---- Guru, staf, orang tua (bentuk `Guru`, `Staf`, `OrangTua` dari shared-types) ----
 const GURU: Guru[] = Array.from({ length: 24 }, (_, i) => ({
   id: uuid('20000000', i + 1),
+  id_user: uuid('29000000', i + 1),
+  username: `guru${i + 1}`,
   nip: i % 4 === 3 ? null : `1985${String(10000000 + i * 113)}`,
   nuptk: i % 3 === 0 ? `55${String(10000000 + i * 71)}` : null,
   nama_lengkap: `${NAMA[i % NAMA.length]} ${i + 1}`,
+  tempat_lahir: null,
+  tanggal_lahir: null,
+  jenis_kelamin: null,
+  agama: null,
+  pendidikan_terakhir: null,
   jabatan: i % 5 === 0 ? 'Wali Kelas' : 'Guru Mapel',
   status_kepegawaian: ['PNS', 'GTY', 'GTT', 'HONORER'][i % 4] ?? 'GTT',
   no_hp: `0812${String(30000000 + i * 91)}`,
   email: null,
   is_active: i % 9 !== 8,
-  punya_akun: i % 3 !== 0,
+  created_at: WAKTU,
+  updated_at: WAKTU,
 }));
 
 const STAF: Staf[] = Array.from({ length: 8 }, (_, i) => ({
   id: uuid('21000000', i + 1),
+  id_user: uuid('28000000', i + 1),
+  username: `staf${i + 1}`,
+  email: null,
   nip: null,
   nama_lengkap: `${NAMA[(i + 3) % NAMA.length]} ${i + 1}`,
   jabatan: i % 2 === 0 ? 'Staf TU' : 'Operator',
   bagian: ['Tata Usaha', 'Keuangan', 'Perpustakaan', 'Sarpras'][i % 4] ?? null,
   status_kepegawaian: i % 3 === 0 ? 'GTY' : 'HONORER',
   no_hp: `0813${String(40000000 + i * 57)}`,
+  role: 'STAF_TU',
   is_active: true,
+  created_at: WAKTU,
+  updated_at: WAKTU,
 }));
 
 const ORTU: OrangTua[] = Array.from({ length: 31 }, (_, i) => ({
   id: uuid('22000000', i + 1),
+  id_user: i % 4 !== 0 ? uuid('27000000', i + 1) : null,
   nama_lengkap: `${NAMA[(i + 5) % NAMA.length]} ${i + 1}`,
   hubungan: ['AYAH', 'IBU', 'WALI'][i % 3] ?? 'WALI',
-  nik: `3201${String(100000000000 + i * 7919)}`,
   pekerjaan: i % 2 === 0 ? 'Wiraswasta' : 'Karyawan Swasta',
+  pendidikan_terakhir: null,
   no_hp: `0856${String(50000000 + i * 43)}`,
   email: null,
   alamat: 'Jl. Contoh No. 1',
   penghasilan_bulanan: 3000000 + i * 100000,
-  jumlah_anak: (i % 3) + 1,
-  punya_akun: i % 4 !== 0,
+  created_at: WAKTU,
+  updated_at: WAKTU,
 }));
 
 const cocokNama = (b: { nama_lengkap: string }) => b.nama_lengkap;
+
+// Field DTO (`guru.dto.ts`, `staf.dto.ts`, `siswa.dto.ts`). Mock menolak field lain 400 seperti `forbidNonWhitelisted` (BUG-005, BUG-008).
+const PROFIL = ['nip', 'jabatan', 'status_kepegawaian', 'no_hp'];
+const GURU_BUAT = [...PROFIL, 'username', 'email', 'password', 'nama_lengkap', 'nuptk', 'tempat_lahir', 'tanggal_lahir', 'jenis_kelamin', 'agama', 'pendidikan_terakhir'];
+const GURU_UBAH = [...PROFIL, 'nama_lengkap', 'email', 'nuptk', 'tempat_lahir', 'tanggal_lahir', 'jenis_kelamin', 'agama', 'pendidikan_terakhir', 'is_active'];
+const STAF_BUAT = [...PROFIL, 'username', 'email', 'password', 'nama_lengkap', 'role', 'bagian'];
+const STAF_UBAH = [...PROFIL, 'nama_lengkap', 'email', 'role', 'bagian', 'is_active'];
+const ORTU_BUAT = ['nama_lengkap', 'hubungan', 'pekerjaan', 'pendidikan_terakhir', 'no_hp', 'email', 'alamat', 'penghasilan_bulanan'];
+
+/** Aturan akun `CreateGuruDto`/`CreateStafDto`: sandi 8-72 karakter, username berpola, dan username atau email wajib salah satu. */
+function galatAkun(b: Record<string, unknown>): Response | null {
+  const sandi = str(b.password);
+  if (sandi === null || sandi.length < 8 || sandi.length > 72) return galatField('password', 'password must be longer than or equal to 8 characters');
+  if (b.username !== undefined && !POLA_USERNAME.test(String(b.username))) return galatField('username', 'username 3-50 karakter: huruf kecil, angka, titik, garis bawah, atau strip');
+  if (!str(b.username) && !str(b.email)) return galat(400, 'Isi username atau email');
+  return null;
+}
 
 // ---- Ruangan, kategori ----
 const RUANGAN: Ruangan[] = [
@@ -176,45 +219,62 @@ export const masterHandlers = [
     path: '/guru',
     data: GURU,
     cari: { param: 'q', teks: (g) => [g.nama_lengkap, g.nip ?? '', g.nuptk ?? ''] },
+    paramLain: ['is_active'],
     buat: (b) => {
+      const asing = bodyAsing(b, GURU_BUAT);
+      if (asing) return asing;
       if (!wajib(b, 'nama_lengkap')) return galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong');
       if (str(b.nama_lengkap)?.toUpperCase() === 'TOLAK') return galatField('nama_lengkap', 'nama_lengkap tidak boleh memakai kata TOLAK');
+      const akun = galatAkun(b);
+      if (akun) return akun;
+      const username = str(b.username) ?? String(b.email).split('@')[0] ?? 'guru';
       return {
-        id: crypto.randomUUID(), nip: str(b.nip), nuptk: str(b.nuptk), nama_lengkap: String(b.nama_lengkap), jabatan: str(b.jabatan),
-        status_kepegawaian: String(b.status_kepegawaian ?? 'GTT'), no_hp: str(b.no_hp), email: str(b.email), is_active: b.is_active !== false, punya_akun: false,
+        id: crypto.randomUUID(), id_user: crypto.randomUUID(), username, nip: str(b.nip), nuptk: str(b.nuptk), nama_lengkap: String(b.nama_lengkap),
+        tempat_lahir: str(b.tempat_lahir), tanggal_lahir: str(b.tanggal_lahir), jenis_kelamin: b.jenis_kelamin === 'L' || b.jenis_kelamin === 'P' ? b.jenis_kelamin : null,
+        agama: str(b.agama), pendidikan_terakhir: str(b.pendidikan_terakhir), jabatan: str(b.jabatan), status_kepegawaian: str(b.status_kepegawaian),
+        no_hp: str(b.no_hp), email: str(b.email), is_active: true, created_at: WAKTU, updated_at: WAKTU,
       };
     },
-    ubah: (lama, b) => ({ ...lama, ...b }) as Guru,
+    ubah: (lama, b) => bodyAsing(b, GURU_UBAH) ?? ({ ...lama, ...b } as Guru),
     hapus: true,
   }),
   ...crud<Staf>({
     path: '/staf',
     data: STAF,
     cari: { param: 'q', teks: (s) => [cocokNama(s), s.nip ?? ''] },
-    buat: (b) =>
-      wajib(b, 'nama_lengkap')
-        ? { id: crypto.randomUUID(), nip: str(b.nip), nama_lengkap: String(b.nama_lengkap), jabatan: str(b.jabatan), bagian: str(b.bagian),
-            status_kepegawaian: String(b.status_kepegawaian ?? 'HONORER'), no_hp: str(b.no_hp), is_active: b.is_active !== false }
-        : galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong'),
-    ubah: (lama, b) => ({ ...lama, ...b }) as Staf,
+    paramLain: ['is_active'],
+    buat: (b) => {
+      const asing = bodyAsing(b, STAF_BUAT);
+      if (asing) return asing;
+      if (!wajib(b, 'nama_lengkap')) return galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong');
+      const akun = galatAkun(b);
+      if (akun) return akun;
+      const role = b.role === 'KASIR' || b.role === 'BENDAHARA' ? b.role : 'STAF_TU';
+      return {
+        id: crypto.randomUUID(), id_user: crypto.randomUUID(), username: str(b.username) ?? String(b.email).split('@')[0] ?? 'staf', email: str(b.email),
+        nip: str(b.nip), nama_lengkap: String(b.nama_lengkap), jabatan: str(b.jabatan), bagian: str(b.bagian), status_kepegawaian: str(b.status_kepegawaian),
+        no_hp: str(b.no_hp), role, is_active: true, created_at: WAKTU, updated_at: WAKTU,
+      };
+    },
+    ubah: (lama, b) => bodyAsing(b, STAF_UBAH) ?? ({ ...lama, ...b } as Staf),
     hapus: true,
   }),
+  // Orang tua: GET, POST, dan PATCH (USL-025). Tidak ada DELETE (BUG-008). `nik` dan `id_user` ditolak 400 (NIK di F3-10).
   ...crud<OrangTua>({
     path: '/orang-tua',
     data: ORTU,
-    cari: { param: 'q', teks: (o) => [o.nama_lengkap, o.no_hp] },
+    cari: { param: 'q', teks: (o) => [o.nama_lengkap, o.no_hp ?? ''] },
     buat: (b) => {
+      const asing = bodyAsing(b, ORTU_BUAT);
+      if (asing) return asing;
       if (!wajib(b, 'nama_lengkap')) return galatField('nama_lengkap', 'nama_lengkap tidak boleh kosong');
-      const nik = str(b.nik);
-      if (nik && !/^\d{16}$/.test(nik)) return galatField('nik', 'nik harus 16 digit angka');
       return {
-        id: crypto.randomUUID(), nama_lengkap: String(b.nama_lengkap), hubungan: String(b.hubungan ?? 'WALI'), nik, pekerjaan: str(b.pekerjaan),
-        no_hp: String(b.no_hp ?? ''), email: str(b.email), alamat: str(b.alamat),
-        penghasilan_bulanan: typeof b.penghasilan_bulanan === 'number' ? b.penghasilan_bulanan : null, jumlah_anak: 0, punya_akun: false,
+        id: crypto.randomUUID(), id_user: null, nama_lengkap: String(b.nama_lengkap), hubungan: str(b.hubungan), pekerjaan: str(b.pekerjaan),
+        pendidikan_terakhir: str(b.pendidikan_terakhir), no_hp: str(b.no_hp), email: str(b.email), alamat: str(b.alamat),
+        penghasilan_bulanan: typeof b.penghasilan_bulanan === 'number' ? b.penghasilan_bulanan : null, created_at: WAKTU, updated_at: WAKTU,
       };
     },
-    ubah: (lama, b) => ({ ...lama, ...b }) as OrangTua,
-    hapus: true,
+    ubah: (lama, b) => bodyAsing(b, ORTU_BUAT) ?? ({ ...lama, ...b } as OrangTua),
   }),
   // PR #114: GET/POST /inventaris/ruangan. Kode ganda dijawab 409.
   ...crud<Ruangan>({

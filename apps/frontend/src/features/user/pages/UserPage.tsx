@@ -1,29 +1,33 @@
 import { CAlert, CBadge, CButton, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner } from '@coreui/react';
-import { JENJANG_LIST, ROLE_LIST, type Jenjang, type Role } from '@siakad/shared-types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { JENJANG_LIST, ROLE_LIST, type RoleAssignment, type RoleRef, type UnitJenjangRingkas } from '@siakad/shared-types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { hasRole } from '../../../lib/access';
-import { ApiError, http, kirim } from '../../../lib/api-client';
+import { ambil, ApiError, taruh, ubah } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
 import { NAMA_ROLE, NAMA_UNIT } from '../../../lib/enums';
 import { useSesi } from '../../auth/sesi';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { UserBaris } from '../../master/tipe';
-import { keIsian, teks, teksOpsional } from '../../master/util';
+import { keIsian } from '../../master/util';
+import { adaGlobalBukanSuperAdmin, barisAwal, bodyBuatUser, bodyRoles, bodyUbahUser, periksaUser, type BarisRole } from '../payload';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
-const labelRole = (r: { role: string; jenjang: string | null }) =>
-  `${NAMA_ROLE[r.role as Role] ?? r.role} · ${r.jenjang ? NAMA_UNIT[r.jenjang] ?? r.jenjang : 'Semua'}`;
+const labelRole = (r: RoleAssignment) =>
+  `${NAMA_ROLE[r.role] ?? r.role} · ${r.jenjang ? NAMA_UNIT[r.jenjang] ?? r.jenjang : 'Semua'}`;
 
-/** ADM-04. AJ: tambah, ubah, nonaktifkan, generate massal. SA: ditambah kelola role. Username dan password awal belum dikontrakkan (GAP-02). */
+/**
+ * ADM-04. AJ: tambah, ubah, aktifkan/nonaktifkan, hapus. SA: ditambah kelola role.
+ * Payload mengikuti DTO (`../payload`, BUG-006). "Nonaktifkan" = `PATCH /users/:id { is_active: false }` (bisa dibalik),
+ * "Hapus" = `DELETE /users/:id` (soft delete, akun hilang dan username dibebaskan; BUG-009). Generate akun massal tidak ada:
+ * `POST /users/bulk-generate` adalah Tahap 2 (USL-012) dan belum dibuat (BUG-010).
+ */
 export function UserPage() {
   const me = useSesi((s) => s.me);
   const [roleUser, setRoleUser] = useState<UserBaris | null>(null);
-  const [massal, setMassal] = useState(false);
   const bolehRole = me !== null && hasRole(me, ['SUPER_ADMIN'], null);
-  const bolehMassal = host.jenjang !== null; // butuh X-Jenjang: hanya di subdomain jenjang
 
   const konfig: MasterConfig<UserBaris> = {
     judul: 'Data User',
@@ -47,27 +51,32 @@ export function UserPage() {
       { judul: 'Status', rata: 'tengah', sel: (u) => <CBadge color={u.is_active ? 'success' : 'secondary'}>{u.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
       { judul: 'Login Terakhir', sel: (u) => (u.last_login_at ? tanggalIndonesia(u.last_login_at) : 'Belum pernah') },
     ],
-    fields: [
+    // `username` dan `password` hanya saat tambah: `UpdateUserDto` tidak memilikinya.
+    fields: (_nilai, mode) => [
+      ...(mode === 'tambah' ? [{ nama: 'username', label: 'Username', wajib: true, maxLength: 50, placeholder: 'huruf kecil, angka, titik, _ atau -' }] : []),
       { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
-      { nama: 'email', label: 'Email', maxLength: 150 },
+      { nama: 'email', label: 'Email', maxLength: 255 },
       { nama: 'no_hp', label: 'No HP', maxLength: 20 },
+      ...(mode === 'tambah' ? [{ nama: 'password', label: 'Kata Sandi', tipe: 'password' as const, wajib: true, maxLength: 72, placeholder: '8-72 karakter' }] : []),
     ],
-    awal: { nama_lengkap: '', email: '', no_hp: '' },
-    keBody: (n) => ({ nama_lengkap: teks(n.nama_lengkap), email: teksOpsional(n.email), no_hp: teksOpsional(n.no_hp) }),
+    awal: { username: '', nama_lengkap: '', email: '', no_hp: '', password: '' },
+    periksa: periksaUser,
+    keBody: (n, mode) => (mode === 'tambah' ? { ...bodyBuatUser(n) } : { ...bodyUbahUser(n) }),
     dariBaris: (u) => ({ nama_lengkap: u.nama_lengkap, email: keIsian(u.email), no_hp: keIsian(u.no_hp) }),
-    // Soft delete: label "Nonaktifkan", bukan "Hapus".
     hapus: {
-      label: 'Nonaktifkan',
-      tombol: 'Ya, Nonaktifkan!',
-      pesan: (u) => `Akun ${u.nama_lengkap} tidak bisa login lagi. Data riwayatnya tetap tersimpan.`,
+      label: 'Hapus',
+      tombol: 'Ya, Hapus Akun!',
+      pesan: (u) =>
+        `Akun ${u.nama_lengkap} akan DIHAPUS, bukan dinonaktifkan: tidak bisa login lagi, hilang dari daftar ini, dan username-nya bisa dipakai akun baru. Untuk menonaktifkan sementara, pakai tombol Nonaktifkan.`,
     },
     roleUbah: ['ADMIN_JENJANG'],
-    catatanForm: 'Username dan kata sandi awal ditetapkan setelah kontraknya jelas (GAP-02).',
-    aksiHeader: bolehMassal && (
-      <CButton size="sm" color="secondary" variant="outline" onClick={() => setMassal(true)}>Generate akun massal</CButton>
+    catatanForm: 'Kata sandi awal diserahkan langsung ke pemilik akun. Username tidak bisa diubah setelah dibuat.',
+    aksiBaris: (u) => (
+      <>
+        <TombolAktif user={u} />
+        {bolehRole && <CButton size="sm" color="secondary" variant="outline" onClick={() => setRoleUser(u)}>Kelola role</CButton>}
+      </>
     ),
-    aksiBaris: (u) =>
-      bolehRole ? <CButton size="sm" color="secondary" variant="outline" onClick={() => setRoleUser(u)}>Kelola role</CButton> : null,
   };
 
   return (
@@ -75,39 +84,91 @@ export function UserPage() {
       <h4 className="mb-3">Manajemen User & Role</h4>
       <MasterCrud config={konfig} />
       {roleUser && <KelolaRoleModal user={roleUser} onTutup={() => setRoleUser(null)} />}
-      {massal && <GenerateMassalModal onTutup={() => setMassal(false)} />}
     </>
   );
 }
 
-interface BarisRole { role: string; jenjang: string }
+/** Aktifkan atau nonaktifkan akun (bisa dibalik): `PATCH /users/:id { is_active }`. Menonaktifkan meminta konfirmasi. */
+function TombolAktif({ user }: { user: UserBaris }) {
+  const dialog = useDialog();
+  const qc = useQueryClient();
+  const ganti = useMutation({
+    mutationFn: (aktif: boolean) => ubah<UserBaris>(`/users/${user.id}`, { is_active: aktif }),
+    onSuccess: async (_r, aktif) => {
+      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'users'] });
+      dialog.sukses(aktif ? 'Akun diaktifkan' : 'Akun dinonaktifkan');
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
 
-/** Satu baris `{ role, jenjang }`; jenjang kosong = "Semua jenjang" (`id_unit_jenjang` null). Simpan mengirim seluruh daftar. */
+  async function klik() {
+    if (user.is_active) {
+      const ya = await dialog.konfirmasi({ pesan: `Akun ${user.nama_lengkap} tidak bisa login selama dinonaktifkan. Data dan riwayatnya tetap ada dan akun bisa diaktifkan lagi.`, tombol: 'Ya, Nonaktifkan!' });
+      if (!ya) return;
+    }
+    ganti.mutate(!user.is_active);
+  }
+
+  return (
+    <CButton size="sm" color={user.is_active ? 'warning' : 'success'} variant="outline" disabled={ganti.isPending} onClick={() => void klik()}>
+      {user.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+    </CButton>
+  );
+}
+
+/** Dialog "Kelola role" (SA): memuat `GET /roles` dan `GET /unit-jenjang` dulu, karena body butuh UUID keduanya. */
 function KelolaRoleModal({ user, onTutup }: { user: UserBaris; onTutup: () => void }) {
-  const [baris, setBaris] = useState<BarisRole[]>(user.roles.map((r) => ({ role: r.role, jenjang: r.jenjang ?? '' })));
+  const roleQ = useQuery({ queryKey: ['YAYASAN', 'roles'], queryFn: () => ambil<RoleRef[]>('/roles'), staleTime: 5 * 60_000 });
+  const unitQ = useQuery({ queryKey: ['YAYASAN', 'unit-jenjang'], queryFn: () => ambil<UnitJenjangRingkas[]>('/unit-jenjang'), staleTime: 5 * 60_000 });
+
+  return (
+    <CModal visible size="lg" backdrop="static" onClose={onTutup}>
+      <CModalHeader><CModalTitle>Kelola Role · {user.nama_lengkap}</CModalTitle></CModalHeader>
+      {roleQ.data && unitQ.data ? (
+        <FormRole user={user} daftarRole={roleQ.data.data} daftarUnit={unitQ.data.data} onTutup={onTutup} />
+      ) : (
+        <>
+          <CModalBody>
+            {roleQ.isError || unitQ.isError ? <CAlert color="danger" className="mb-0">{pesanGalat(roleQ.error ?? unitQ.error)}</CAlert> : <CSpinner />}
+          </CModalBody>
+          <CModalFooter><CButton color="secondary" variant="outline" onClick={onTutup}>Tutup</CButton></CModalFooter>
+        </>
+      )}
+    </CModal>
+  );
+}
+
+/** Satu baris `{ id_role, id_unit_jenjang }`; jenjang kosong = "Semua jenjang" (null). Simpan mengirim seluruh daftar. */
+function FormRole(p: { user: UserBaris; daftarRole: RoleRef[]; daftarUnit: UnitJenjangRingkas[]; onTutup: () => void }) {
+  const [awal] = useState(() => barisAwal(p.user.roles, p.daftarRole, p.daftarUnit));
+  const [baris, setBaris] = useState<BarisRole[]>(awal.baris);
   const dialog = useDialog();
   const qc = useQueryClient();
 
   const simpan = useMutation({
-    mutationFn: () => http.put(`/users/${user.id}/roles`, { roles: baris.map((b) => ({ role: b.role, jenjang: (b.jenjang || null) as Jenjang | null })) }),
+    mutationFn: () => taruh<unknown>(`/users/${p.user.id}/roles`, bodyRoles(baris)),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'users'] });
-      onTutup();
+      p.onTutup();
       dialog.sukses('Data berhasil disimpan');
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
 
-  const ubah = (i: number, p: Partial<BarisRole>) => setBaris((d) => d.map((b, n) => (n === i ? { ...b, ...p } : b)));
-  // Delta D1: role global untuk selain SUPER_ADMIN berlaku di kelima jenjang.
-  const globalBukanSA = baris.some((b) => b.jenjang === '' && b.role !== '' && b.role !== 'SUPER_ADMIN');
-  const kosong = baris.some((b) => b.role === '');
+  const ubahBaris = (i: number, d: Partial<BarisRole>) => setBaris((b) => b.map((x, n) => (n === i ? { ...x, ...d } : x)));
+  const kosong = baris.some((b) => b.id_role === '');
+  // Role yang tidak dikenali referensi tidak ikut dimuat; menyimpan akan menggantinya. Minta SA menyadarinya.
+  const bawaHilang = awal.hilang > 0;
 
   return (
-    <CModal visible size="lg" backdrop="static" onClose={onTutup}>
-      <CModalHeader><CModalTitle>Kelola Role · {user.nama_lengkap}</CModalTitle></CModalHeader>
+    <>
       <CModalBody>
-        {globalBukanSA && (
+        {bawaHilang && (
+          <CAlert color="danger">
+            {awal.hilang} role pada akun ini tidak ada di daftar referensi dan tidak ditampilkan. Menyimpan akan menghapusnya dari akun.
+          </CAlert>
+        )}
+        {adaGlobalBukanSuperAdmin(baris, p.daftarRole) && (
           <CAlert color="warning">
             Role selain Super Admin dengan "Semua jenjang" berlaku di kelima jenjang sekaligus. Pastikan itu memang yang dimaksud.
           </CAlert>
@@ -115,86 +176,32 @@ function KelolaRoleModal({ user, onTutup }: { user: UserBaris; onTutup: () => vo
         {baris.map((b, i) => (
           // Baris tidak punya id stabil, jadi indeks dipakai sebagai kunci (daftar hanya berubah lewat tombol di bawah).
           <div key={i} className="d-flex gap-2 mb-2">
-            <CFormSelect aria-label={`Role ${i + 1}`} value={b.role} onChange={(e) => ubah(i, { role: e.target.value })}>
+            <CFormSelect aria-label={`Role ${i + 1}`} value={b.id_role} onChange={(e) => ubahBaris(i, { id_role: e.target.value })}>
               <option value="">Pilih role…</option>
-              {ROLE_LIST.map((r) => <option key={r} value={r}>{NAMA_ROLE[r]}</option>)}
+              {p.daftarRole.map((r) => <option key={r.id} value={r.id}>{NAMA_ROLE[r.nama_role] ?? r.nama_role}</option>)}
             </CFormSelect>
-            <CFormSelect aria-label={`Jenjang ${i + 1}`} value={b.jenjang} onChange={(e) => ubah(i, { jenjang: e.target.value })}>
+            <CFormSelect aria-label={`Jenjang ${i + 1}`} value={b.id_unit_jenjang} onChange={(e) => ubahBaris(i, { id_unit_jenjang: e.target.value })}>
               <option value="">Semua jenjang</option>
-              {JENJANG_LIST.map((j) => <option key={j} value={j}>{NAMA_UNIT[j] ?? j}</option>)}
+              {p.daftarUnit.map((u) => <option key={u.id} value={u.id}>{NAMA_UNIT[u.kode_jenjang] ?? u.nama_jenjang}</option>)}
             </CFormSelect>
             <CButton color="danger" variant="outline" onClick={() => setBaris((d) => d.filter((_, n) => n !== i))}>Hapus</CButton>
           </div>
         ))}
-        <CButton size="sm" color="primary" variant="outline" onClick={() => setBaris((d) => [...d, { role: '', jenjang: host.jenjang ?? '' }])}>+ Tambah role</CButton>
+        <CButton
+          size="sm"
+          color="primary"
+          variant="outline"
+          onClick={() => setBaris((d) => [...d, { id_role: '', id_unit_jenjang: p.daftarUnit.find((u) => u.kode_jenjang === host.jenjang)?.id ?? '' }])}
+        >
+          + Tambah role
+        </CButton>
       </CModalBody>
       <CModalFooter>
-        <CButton color="secondary" variant="outline" onClick={onTutup} disabled={simpan.isPending}>Batal</CButton>
+        <CButton color="secondary" variant="outline" onClick={p.onTutup} disabled={simpan.isPending}>Batal</CButton>
         <CButton color="primary" disabled={simpan.isPending || kosong} onClick={() => simpan.mutate()}>
           {simpan.isPending && <CSpinner size="sm" className="me-2" />}Simpan
         </CButton>
       </CModalFooter>
-    </CModal>
-  );
-}
-
-interface LaporanMassal { dibuat: number; dilewati: number; gagal: { alasan: string; jumlah: number }[] }
-
-/** Generate akun dari siswa, guru, atau orang tua. Laporan hasil tidak memuat password (cara penyerahannya belum ada, GAP-02). */
-function GenerateMassalModal({ onTutup }: { onTutup: () => void }) {
-  const [sumber, setSumber] = useState('');
-  const [laporan, setLaporan] = useState<LaporanMassal | null>(null);
-  const dialog = useDialog();
-  const qc = useQueryClient();
-
-  const generate = useMutation({
-    mutationFn: () => kirim<LaporanMassal>('/users/bulk-generate', { sumber }),
-    onSuccess: async (r) => {
-      setLaporan(r.data);
-      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'users'] });
-    },
-    onError: (e) => dialog.gagal(pesanGalat(e)),
-  });
-
-  async function jalankan() {
-    const ya = await dialog.konfirmasi({
-      pesan: `Akun dibuat untuk semua ${sumber.toLowerCase()} jenjang ${NAMA_UNIT[host.jenjang ?? ''] ?? ''} yang belum punya akun. Lanjutkan?`,
-      tombol: 'Ya, Buat Akun!',
-    });
-    if (ya) generate.mutate();
-  }
-
-  return (
-    <CModal visible backdrop="static" onClose={onTutup}>
-      <CModalHeader><CModalTitle>Generate Akun Massal</CModalTitle></CModalHeader>
-      <CModalBody>
-        {laporan ? (
-          <>
-            <CAlert color="success">{laporan.dibuat} akun dibuat. {laporan.dilewati} dilewati (sudah punya akun).</CAlert>
-            {laporan.gagal.length > 0 && (
-              <CAlert color="danger" className="mb-0">
-                Gagal:
-                <ul className="mb-0">{laporan.gagal.map((g) => <li key={g.alasan}>{g.jumlah} · {g.alasan}</li>)}</ul>
-              </CAlert>
-            )}
-          </>
-        ) : (
-          <CFormSelect aria-label="Sumber akun" value={sumber} onChange={(e) => setSumber(e.target.value)}>
-            <option value="">Pilih sumber…</option>
-            <option value="SISWA">Siswa</option>
-            <option value="GURU">Guru</option>
-            <option value="ORTU">Orang tua</option>
-          </CFormSelect>
-        )}
-      </CModalBody>
-      <CModalFooter>
-        <CButton color="secondary" variant="outline" onClick={onTutup} disabled={generate.isPending}>{laporan ? 'Tutup' : 'Batal'}</CButton>
-        {!laporan && (
-          <CButton color="primary" disabled={!sumber || generate.isPending} onClick={() => void jalankan()}>
-            {generate.isPending && <CSpinner size="sm" className="me-2" />}Generate
-          </CButton>
-        )}
-      </CModalFooter>
-    </CModal>
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import type { AuthMe } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { bolehBuka, hasRole } from './access';
+import { bolehBuka, hasRole, roleDiJenjang } from './access';
 
 const user = (roles: AuthMe['roles']): Pick<AuthMe, 'roles'> => ({ roles });
 
@@ -19,6 +19,21 @@ describe('hasRole', () => {
 
   it('role yang tidak diminta ditolak', () => {
     expect(hasRole(user([{ role: 'GURU', jenjang: 'SD' }]), ['STAF_TU'], 'SD')).toBe(false);
+  });
+});
+
+describe('roleDiJenjang (BUG-019)', () => {
+  const roles: AuthMe['roles'] = [
+    { role: 'ADMIN_JENJANG', jenjang: 'SMP' },
+    { role: 'GURU', jenjang: 'SD' },
+    { role: 'SUPER_ADMIN', jenjang: null },
+  ];
+  it('hanya role jenjang aktif dan role global', () => {
+    expect(roleDiJenjang(roles, 'SD').map((r) => r.role)).toEqual(['GURU', 'SUPER_ADMIN']);
+    expect(roleDiJenjang(roles, 'SMP').map((r) => r.role)).toEqual(['ADMIN_JENJANG', 'SUPER_ADMIN']);
+  });
+  it('host yayasan (jenjang null) hanya melihat role global', () => {
+    expect(roleDiJenjang(roles, null).map((r) => r.role)).toEqual(['SUPER_ADMIN']);
   });
 });
 

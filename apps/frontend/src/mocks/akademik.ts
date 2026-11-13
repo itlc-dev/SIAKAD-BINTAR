@@ -1,3 +1,4 @@
+import type { AnggotaRombel, HasilPenempatan } from '@siakad/shared-types';
 import { http } from 'msw';
 import type { Rombel, Semester, TahunAjaran } from '../features/master/tipe';
 import { galat, ok, penggunaDari } from './auth';
@@ -6,7 +7,8 @@ import { SISWA_DUMMY } from './siswa';
 
 /**
  * Mock tahun ajaran, semester, rombel, dan penempatan (F2-08). Bentuk mengikuti PR #123 (feat/kelas-modul).
- * SEMENTARA (belum ada di backend): `GET /siswa?id_rombel=` dan `POST /rombel/:id/naik-kelas`.
+ * `GET /rombel/:id`, `GET /rombel/:id/siswa`, dan `PUT /rombel/:id/siswa` mengikuti USL-025. `POST /rombel/:id/naik-kelas` sengaja
+ * tidak dimock: endpoint-nya tidak ada (kenaikan kelas = `/kelas/kenaikan`, belum dibuat; BUG-010).
  */
 const API = import.meta.env.VITE_API_BASE_URL;
 const uuid = (awalan: string, i: number) => `${awalan}-0000-4000-8000-${String(i).padStart(12, '0')}`;
@@ -53,15 +55,19 @@ function keRombel(r: RombelDb): Rombel {
   return { ...r, jumlah_siswa: aktifDi(r.id).length, nama_kelas: k?.nama_kelas ?? '-', tingkat: k?.tingkat ?? '-' };
 }
 
-/** Anggota rombel untuk `GET /siswa?id_rombel=`. Dipakai handler siswa di handlers.ts. */
-export function anggotaRombelDari(idRombel: string) {
-  return (anggota[idRombel] ?? [])
-    .map((p) => {
+/** Id siswa penempatan AKTIF satu rombel, urut nomor urut. Dipakai `GET /siswa?id_rombel=` di handlers.ts. */
+export const idSiswaAktifRombel = (idRombel: string): string[] => [...aktifDi(idRombel)].sort((a, b) => a.nomor_urut - b.nomor_urut).map((p) => p.id_siswa);
+
+/** `AnggotaRombel` (kontrak USL-025): bawaan hanya AKTIF, urut nomor urut. */
+function anggotaRombelDari(idRombel: string): AnggotaRombel[] {
+  return [...aktifDi(idRombel)]
+    .sort((a, b) => a.nomor_urut - b.nomor_urut)
+    .flatMap((p) => {
       const s = SISWA_DUMMY.find((x) => x.id === p.id_siswa);
-      return s ? { id: s.id, nis: s.nis, nisn: s.nisn, nama_lengkap: s.nama_lengkap, jenis_kelamin: s.jenis_kelamin, nomor_urut: p.nomor_urut, status_penempatan: p.status } : null;
-    })
-    .filter((x) => x !== null)
-    .sort((a, b) => a.nomor_urut - b.nomor_urut);
+      return s
+        ? [{ id_penempatan: `${idRombel}:${s.id}`, id_siswa: s.id, nisn: s.nisn, nis: s.nis, nama_lengkap: s.nama_lengkap, jenis_kelamin: s.jenis_kelamin, status_siswa: s.status_siswa, nomor_urut: p.nomor_urut, status_penempatan: p.status } satisfies AnggotaRombel]
+        : [];
+    });
 }
 
 const tanggalSah = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -118,6 +124,17 @@ export const akademikHandlers = [
     rombelDb = [baru, ...rombelDb];
     return ok(keRombel(baru), 'OK', 201);
   }),
+  // USL-025: detail satu rombel (BUG-011). Tidak lagi dicari dari daftar 100 baris pertama.
+  http.get(`${API}/rombel/:id`, ({ request, params }) => {
+    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
+    const r = rombelDb.find((x) => x.id === params.id);
+    return r ? ok(keRombel(r)) : galat(404, 'Data tidak ditemukan');
+  }),
+  http.get(`${API}/rombel/:id/siswa`, ({ request, params }) => {
+    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
+    if (!rombelDb.some((x) => x.id === params.id)) return galat(404, 'Data tidak ditemukan');
+    return ok(anggotaRombelDari(String(params.id)));
+  }),
   http.patch(`${API}/rombel/:id`, async ({ request, params }) => {
     if (!penggunaDari(request)) return galat(401, 'Unauthorized');
     const lama = rombelDb.find((r) => r.id === params.id);
@@ -139,26 +156,26 @@ export const akademikHandlers = [
     const r = rombelDb.find((x) => x.id === params.id);
     if (!r) return galat(404, 'Data tidak ditemukan');
     const { siswa } = (await request.json()) as { siswa: { id_siswa: string; nomor_urut?: number }[] };
+    // Seperti backend: nomor urut ganda (di dalam payload, atau bentrok dengan siswa lama yang nomornya dipertahankan) ditolak 422.
+    const lama = new Map(aktifDi(r.id).map((p) => [p.id_siswa, p.nomor_urut]));
+    const akhir = siswa.map((s) => s.nomor_urut ?? lama.get(s.id_siswa) ?? null);
+    const terisi = akhir.filter((n): n is number => n !== null);
+    if (new Set(terisi).size !== terisi.length) return galat(422, 'Nomor urut tidak boleh sama dalam satu rombel');
     const kap = KELAS_MOCK.find((k) => k.id === r.id_kelas)?.kapasitas;
     if (kap && siswa.length > kap) return galat(422, `Jumlah siswa melebihi kapasitas kelas (${kap})`);
     const bentrok = rombelDb.some((o) => o.id !== r.id && o.id_semester === r.id_semester && siswa.some((s) => aktifDi(o.id).some((p) => p.id_siswa === s.id_siswa)));
     if (bentrok) return galat(409, 'Ada siswa yang sudah punya rombel lain di semester ini');
     const selesai = (anggota[r.id] ?? []).filter((p) => p.status === 'SELESAI');
-    anggota[r.id] = [...selesai, ...siswa.map((s, i): Penempatan => ({ id_siswa: s.id_siswa, nomor_urut: s.nomor_urut ?? i + 1, status: 'AKTIF' }))];
-    return ok({ id_rombel: r.id, jumlah_siswa: siswa.length });
-  }),
-
-  http.post(`${API}/rombel/:id/naik-kelas`, async ({ request, params }) => {
-    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
-    const asal = rombelDb.find((x) => x.id === params.id);
-    const { id_rombel_tujuan, id_siswa } = (await request.json()) as { id_rombel_tujuan: string; id_siswa: string[] };
-    const tujuan = rombelDb.find((x) => x.id === id_rombel_tujuan);
-    if (!asal || !tujuan) return galat(404, 'Data tidak ditemukan');
-    if (tujuan.id_semester === asal.id_semester) return galat(422, 'Rombel tujuan harus berada di semester lain');
-    anggota[asal.id] = (anggota[asal.id] ?? []).map((p) => (id_siswa.includes(p.id_siswa) && p.status === 'AKTIF' ? { ...p, status: 'SELESAI' } : p));
-    const sudah = aktifDi(tujuan.id).length;
-    anggota[tujuan.id] = [...(anggota[tujuan.id] ?? []), ...id_siswa.map((s, i): Penempatan => ({ id_siswa: s, nomor_urut: sudah + i + 1, status: 'AKTIF' }))];
-    return ok({ dipindahkan: id_siswa.length });
+    let berikut = terisi.reduce((m, n) => Math.max(m, n), 0);
+    anggota[r.id] = [...selesai, ...siswa.map((s, i): Penempatan => ({ id_siswa: s.id_siswa, nomor_urut: akhir[i] ?? ++berikut, status: 'AKTIF' }))];
+    const baru = new Set(siswa.map((s) => s.id_siswa));
+    const hasil: HasilPenempatan = {
+      id_rombel: r.id,
+      jumlah_siswa: siswa.length,
+      ditambah: siswa.filter((s) => !lama.has(s.id_siswa)).length,
+      diubah: siswa.filter((s, i) => lama.has(s.id_siswa) && lama.get(s.id_siswa) !== akhir[i]).length,
+      dikeluarkan: [...lama.keys()].filter((id) => !baru.has(id)).length,
+    };
+    return ok(hasil);
   }),
 ];
-
