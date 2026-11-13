@@ -117,7 +117,7 @@ Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_ap
 
 - **Deterministik.** Nama, tanggal, nilai, status, dan nominal diturunkan dari `setseed(0.42)` atau md5 kunci baris. Dua database kosong yang diseed menghasilkan isi yang identik (checksum per tabel sama), dan menjalankan ulang tidak mengubah apa pun. Id baris juga deterministik: `pg_temp.uid(kunci)` = md5 kunci dengan bit versi 4 dan varian RFC 4122 dipasang, sehingga lolos `@IsUUID()` dan `ParseUUIDPipe` di API (md5 mentah hanya sah ±7%, temuan review #115).
 - **Tidak ada data asli.** Nama fiktif, NISN/NIS berawalan `99`, NIP/NUPTK berawalan `9999`, alamat jalan umum, nomor telepon acak. Desa/kelurahan memakai data wilayah publik Kota Medan (`12.71`). NIK tidak diisi.
-- **Satu tahun ajaran** `2026/2027`, 2 semester. Nilai dan absensi diisi untuk kedua semester (uji beban), termasuk yang belum berjalan.
+- **Satu tahun ajaran** `2026/2027`, 2 semester. Siswa hanya ditempatkan di rombel semester berjalan (ganjil); rombel genap disiapkan kosong dan terisi lewat kenaikan otomatis (KEP-21). Nilai dan absensi mengikuti penempatan, jadi hanya ada untuk semester ganjil (BUG-023). Absensi mengisi 100 hari sekolah pertama (13-07 s.d. 27-11-2026).
 - Tingkat ditulis angka (`'1'` … `'12'`), fase `A`-`F`. SMK punya program `TR` dan `BM`; mapel kejuruan hanya diajar di program yang sama.
 - **Tidak dibuat:** rapor (`sp_hitung_rapor_rombel`, F4-01), kartu ujian (`fn_evaluasi_kartu`, F4-03), periode input nilai, jadwal, ujian, surat, perpustakaan, inventaris aset, PKL/UKK. Keuangan ditulis langsung ke tabel karena `sp_bayar_tagihan` belum ada; itu bukan contoh cara menulis uang di kode.
 
