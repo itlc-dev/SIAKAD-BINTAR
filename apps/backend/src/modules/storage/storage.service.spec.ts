@@ -1,8 +1,8 @@
-import { BadRequestException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { Request } from 'express';
-import { bacaKonfigR2, type BerkasStore } from './berkas-store';
+import { bacaKonfigR2, BerkasHilangError, type BerkasStore } from './berkas-store';
 import { deteksiMime, MAKS_BYTE, StorageService } from './storage.service';
 
 // Basis data dan R2 ditiru. Unggahan multipart nyata diurai busboy, jadi alur stream, magic bytes, hash, dan batas ukuran diuji sungguhan.
@@ -36,6 +36,7 @@ function siapkan(o: { store?: BerkasStore | null; simpanGagal?: Error } = {}) {
       disimpan.push({ key, isi: Buffer.concat(bagian), mime });
     },
     hapus: async (keys) => { dihapus.push(keys); },
+    baca: async () => { throw new Error('baca tidak dipakai di uji ini'); },
   } : o.store;
   return { svc: new StorageService(prisma as never, store), sql, disimpan, dihapus, kandidat, prisma };
 }
@@ -210,5 +211,37 @@ describe('StorageService.upload: sebelumSimpan', () => {
       sebelumSimpan: async () => { await new Promise((r) => setTimeout(r, 20)); urutan.push(`hook; sql=${sql.length}`); },
     });
     expect(urutan).toEqual(['hook; sql=0']);
+  });
+});
+
+describe('StorageService.buka', () => {
+  const baris = { r2_object_key: 'sd/absensi/2026/abc', mime_type: 'application/pdf', original_filename: 'surat.pdf', size_bytes: 12n };
+  const buat = (rows: unknown[], baca: BerkasStore['baca']) => {
+    const store: BerkasStore = { bucket: 'b', simpan: async () => undefined, hapus: async () => undefined, baca };
+    const prisma = { yayasan: { $queryRaw: async () => rows } };
+    return new StorageService(prisma as never, store);
+  };
+
+  it('hanya berkas ATTACHED (dipilih lewat kueri); mengembalikan aliran, mime, nama, dan ukuran sebagai number', async () => {
+    const svc = buat([baris], async () => Readable.from(['isi']));
+    const r = await svc.buka('11111111-1111-4111-8111-111111111111');
+    expect(r).toMatchObject({ mime: 'application/pdf', nama: 'surat.pdf', ukuran: 12 });
+    expect(r.stream).toBeInstanceOf(Readable);
+  });
+
+  it('tidak ada baris ATTACHED = 404; objek hilang di penyimpanan = 404 (bukan 500)', async () => {
+    await expect(buat([], async () => Readable.from([])).buka('11111111-1111-4111-8111-111111111111')).rejects.toBeInstanceOf(NotFoundException);
+    const hilang = buat([baris], async () => { throw new BerkasHilangError('sd/absensi/2026/abc'); });
+    await expect(hilang.buka('11111111-1111-4111-8111-111111111111')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('penyimpanan belum dikonfigurasi = 503', async () => {
+    const svc = new StorageService({ yayasan: { $queryRaw: async () => [] } } as never, null);
+    await expect(svc.buka('11111111-1111-4111-8111-111111111111')).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('galat lain dari penyimpanan diteruskan apa adanya', async () => {
+    const svc = buat([baris], async () => { throw new Error('disk rusak'); });
+    await expect(svc.buka('11111111-1111-4111-8111-111111111111')).rejects.toThrow('disk rusak');
   });
 });

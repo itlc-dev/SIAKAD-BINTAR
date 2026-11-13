@@ -17,3 +17,7 @@ graphify-out/.needs_update
 
 # Bundel docs/04_frontend untuk tool AI (scripts/bundle-frontend-plan.mjs), dibuat ulang kapan saja
 .bundle/
+
+# Berkas unggahan lokal (BERKAS_DIR, USL-018)
+/data/
+/apps/backend/data/

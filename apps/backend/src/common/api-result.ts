@@ -1,4 +1,4 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, NestInterceptor, StreamableFile } from '@nestjs/common';
 import type { ApiMeta, ApiResponse } from '@siakad/shared-types';
 import { map, type Observable } from 'rxjs';
 
@@ -11,8 +11,10 @@ export const paged = <T>(data: T[], page: number, limit: number, total: number) 
 
 @Injectable()
 export class ResponseInterceptor implements NestInterceptor {
-  intercept(_ctx: ExecutionContext, next: CallHandler): Observable<ApiResponse<unknown>> {
+  intercept(_ctx: ExecutionContext, next: CallHandler): Observable<ApiResponse<unknown> | StreamableFile> {
     return next.handle().pipe(map((r) => {
+      // Unduhan berkas (mis. GET /absensi/:id/bukti) dikirim apa adanya, bukan dibungkus envelope JSON.
+      if (r instanceof StreamableFile) return r;
       const result = r instanceof ApiResult ? r : new ApiResult(r);
       return { success: true, message: result.message, data: result.data, meta: result.meta, errors: null };
     }));

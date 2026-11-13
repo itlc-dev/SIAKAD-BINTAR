@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
+import { Readable } from 'node:stream';
 import { AbsensiService, hariIniWib } from './absensi.service';
 
 // Tabel palsu di test: bentuknya sengaja longgar.
@@ -17,9 +18,13 @@ const anggota = [
   { id_siswa: 's-2', nomor_urut: 2, siswa: { nis: '002', nama_lengkap: 'Budi' } },
 ];
 
+/** StorageService palsu. Dipakai ulang oleh absensi.bukti.spec.ts lewat salinan; di sini hanya kebutuhan konstruktor. */
+const penyimpanan = () => ({ upload: async () => ({ id: 'obj-1' }), attachStorage: async () => undefined, buka: async () => ({ stream: Readable.from(['x']), mime: 'application/pdf', nama: 'x.pdf', ukuran: 1 }) });
+
 function tenant(tabel: Baris, sql: string[] = []) {
   const tx = {
     $executeRaw: async (s: string[]) => { sql.push(s.join('?')); return 2; },
+    $queryRaw: async (s: string[]) => { sql.push(s.join('?')); return [{ n: 3 }]; },
     rombel: { findUnique: async () => rombel },
     semester: { findUnique: async () => semesterAktif },
     penempatanSiswa: { findMany: async () => anggota },
@@ -40,26 +45,26 @@ describe('hariIniWib', () => {
 describe('AbsensiService.harian', () => {
   it('semua anggota aktif tampil; yang belum diisi bernilai null (bukan HADIR)', async () => {
     const svc = new AbsensiService(tenant({
-      absensiHarian: { findMany: async () => [{ id: 'a-1', id_siswa: 's-1', status_kehadiran: 'SAKIT', keterangan: 'Demam' }] },
-    }) as never);
+      absensiHarian: { findMany: async () => [{ id: 'a-1', id_siswa: 's-1', status_kehadiran: 'SAKIT', keterangan: 'Demam', id_storage_object_bukti: 'obj-9' }] },
+    }) as never, penyimpanan() as never);
     const r = await svc.harian({ id_rombel: 'r-1', tanggal: hariIni }, user('WALI_KELAS'));
     expect(r.baris).toEqual([
-      { id_siswa: 's-1', nomor_urut: 1, nis: '001', nama_lengkap: 'Andi', id: 'a-1', status_kehadiran: 'SAKIT', keterangan: 'Demam' },
-      { id_siswa: 's-2', nomor_urut: 2, nis: '002', nama_lengkap: 'Budi', id: null, status_kehadiran: null, keterangan: null },
+      { id_siswa: 's-1', nomor_urut: 1, nis: '001', nama_lengkap: 'Andi', id: 'a-1', status_kehadiran: 'SAKIT', keterangan: 'Demam', ada_bukti: true },
+      { id_siswa: 's-2', nomor_urut: 2, nis: '002', nama_lengkap: 'Budi', id: null, status_kehadiran: null, keterangan: null, ada_bukti: false },
     ]);
   });
 
   it('guru yang bukan wali kelas rombel itu = 403; admin jenjang boleh', async () => {
-    const svc = new AbsensiService(tenant({}) as never);
+    const svc = new AbsensiService(tenant({}) as never, penyimpanan() as never);
     await expect(svc.harian({ id_rombel: 'r-1', tanggal: hariIni }, user('GURU', 'u-lain'))).rejects.toBeInstanceOf(ForbiddenException);
     await expect(svc.harian({ id_rombel: 'r-1', tanggal: hariIni }, user('ADMIN_JENJANG', 'u-admin'))).resolves.toBeDefined();
   });
 
   it('tanggal di luar semester aktif = 422', async () => {
-    const svc = new AbsensiService(tenant({}) as never);
+    const svc = new AbsensiService(tenant({}) as never, penyimpanan() as never);
     const jauh = geser(-90).toISOString().slice(0, 10);
     await expect(svc.harian({ id_rombel: 'r-1', tanggal: jauh }, user('WALI_KELAS'))).rejects.toThrow(/di luar semester aktif/);
-    const tidakAktif = new AbsensiService(tenant({ semester: { findUnique: async () => ({ ...semesterAktif, is_active: false }) } }) as never);
+    const tidakAktif = new AbsensiService(tenant({ semester: { findUnique: async () => ({ ...semesterAktif, is_active: false }) } }) as never, penyimpanan() as never);
     await expect(tidakAktif.harian({ id_rombel: 'r-1', tanggal: hariIni }, user('WALI_KELAS'))).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 });
@@ -69,17 +74,17 @@ describe('AbsensiService.simpan', () => {
 
   it('wali kelas: satu upsert lalu rekap bulan itu dihitung ulang di transaksi yang sama', async () => {
     const sql: string[] = [];
-    const svc = new AbsensiService(tenant({}, sql) as never);
+    const svc = new AbsensiService(tenant({}, sql) as never, penyimpanan() as never);
     const r = await svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items }, user('WALI_KELAS'), aktor());
     expect(sql).toHaveLength(2);
     expect(sql[0]).toContain('ON CONFLICT (id_siswa, tanggal) DO UPDATE');
-    expect(sql[1]).toContain('INSERT INTO rekap_absensi_bulanan');
+    expect(sql[1]).toContain('sp_hitung_rekap_absensi');
     expect(r.data).toEqual({ disimpan: 2, rekap: { bulan: Number(hariIni.slice(5, 7)), tahun: Number(hariIni.slice(0, 4)) } });
   });
 
   it('bukan wali kelas rombel itu = 403 dan tidak menulis apa pun', async () => {
     const sql: string[] = [];
-    const svc = new AbsensiService(tenant({}, sql) as never);
+    const svc = new AbsensiService(tenant({}, sql) as never, penyimpanan() as never);
     await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items }, user('WALI_KELAS', 'u-lain'), aktor('u-lain')))
       .rejects.toBeInstanceOf(ForbiddenException);
     // Kepala sekolah boleh membaca, tetapi tidak menulis.
@@ -89,7 +94,7 @@ describe('AbsensiService.simpan', () => {
   });
 
   it('tanggal besok = 422; siswa bukan anggota = 422; siswa ganda = 422', async () => {
-    const svc = new AbsensiService(tenant({}) as never);
+    const svc = new AbsensiService(tenant({}) as never, penyimpanan() as never);
     const besok = geser(1).toISOString().slice(0, 10);
     await expect(svc.simpan({ id_rombel: 'r-1', tanggal: besok }, { items }, user('WALI_KELAS'), aktor())).rejects.toThrow(/akan datang/);
     await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items: [{ id_siswa: 's-9', status_kehadiran: 'HADIR' }] }, user('WALI_KELAS'), aktor()))
@@ -110,14 +115,14 @@ describe('AbsensiService.rekap', () => {
     const svc = new AbsensiService(tenant({
       siswa: { findFirst: async () => ({ id: 's-1' }) },
       rekapAbsensiBulanan: { findMany: async (a: Baris) => { where = a.where; return [baris]; } },
-    }) as never);
+    }) as never, penyimpanan() as never);
     const r = await svc.rekap({ id_siswa: 's-lain', bulan: 11, tahun: 2026 }, user('SISWA'));
     expect(where).toEqual({ bulan: 11, tahun: 2026, id_siswa: 's-1' });
     expect(r[0]).toMatchObject({ nama_lengkap: 'Andi', persentase_kehadiran: 90 });
   });
 
   it('admin wajib filter; wali kelas hanya rombel perwaliannya; orang tua hanya anaknya', async () => {
-    const svc = new AbsensiService(tenant({ siswaOrtu: { findFirst: async () => null }, rekapAbsensiBulanan: { findMany: async () => [] } }) as never);
+    const svc = new AbsensiService(tenant({ siswaOrtu: { findFirst: async () => null }, rekapAbsensiBulanan: { findMany: async () => [] } }) as never, penyimpanan() as never);
     await expect(svc.rekap({}, user('ADMIN_JENJANG'))).rejects.toBeInstanceOf(BadRequestException);
     await expect(svc.rekap({ id_rombel: 'r-1' }, user('WALI_KELAS', 'u-lain'))).rejects.toBeInstanceOf(ForbiddenException);
     await expect(svc.rekap({ id_rombel: 'r-1' }, user('WALI_KELAS'))).resolves.toEqual([]);

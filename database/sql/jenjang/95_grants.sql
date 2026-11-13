@@ -48,7 +48,9 @@ BEGIN
     -- 24_kenaikan.sql (KEP-21 kenaikan otomatis). Helper ikut di-GRANT karena dipanggil dari trigger atas nama siakad_app.
     'sp_kenaikan_kelas(uuid, uuid, uuid)', 'sp_salin_rombel_semester(uuid, uuid)', 'sp_naikkan_siswa(uuid, uuid)',
     'sp_kenaikan_otomatis(uuid)', 'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid, uuid, uuid)', 'fn_tingkat_akhir()',
-    'fn_fase_tingkat(integer)'
+    'fn_fase_tingkat(integer)',
+    -- 26_rekap_absensi.sql (F3-03: PUT absensi, job malam, koreksi manual)
+    'sp_hitung_rekap_absensi(uuid, integer, integer, uuid[])'
   ] LOOP
     IF to_regprocedure(format('%I.%s', s, f)) IS NOT NULL THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%s TO siakad_app', s, f);

@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import busboy from 'busboy';
 import type { Request } from 'express';
@@ -8,7 +8,7 @@ import { Readable } from 'node:stream';
 import type { Prisma as JenjangPrisma } from '../../generated/jenjang';
 import type { Prisma as YayasanPrisma } from '../../generated/yayasan';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
-import { BERKAS_STORE, type BerkasStore } from './berkas-store';
+import { BERKAS_STORE, BerkasHilangError, type BerkasStore } from './berkas-store';
 
 export const MIME_DIIZINKAN: ReadonlySet<string> = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 export const MAKS_BYTE = 10 * 1024 * 1024;
@@ -50,7 +50,7 @@ export class StorageService {
   constructor(private readonly prisma: PrismaManager, @Inject(BERKAS_STORE) private readonly store: BerkasStore | null) {}
 
   private butuhStore(): BerkasStore {
-    if (!this.store) throw new ServiceUnavailableException('Penyimpanan berkas (R2) belum dikonfigurasi');
+    if (!this.store) throw new ServiceUnavailableException('Penyimpanan berkas belum dikonfigurasi (isi BERKAS_DIR, atau R2_* untuk R2)');
     return this.store;
   }
 
@@ -177,6 +177,28 @@ export class StorageService {
     return { id };
   }
 
+  /**
+   * Membuka berkas berstatus `ATTACHED` untuk diunduh. Pemeriksaan HAK AKSES ada di pemanggil (modul pemilik berkas): metode ini hanya
+   * tahu id objek. Berkas `PENDING` atau `ORPHANED` dijawab 404 seperti berkas yang tidak ada, supaya status internal tidak bocor.
+   */
+  async buka(id: string): Promise<{ stream: Readable; mime: string; nama: string; ukuran: number | null }> {
+    const store = this.butuhStore();
+    const baris = await this.prisma.yayasan.$queryRaw<{ r2_object_key: string; mime_type: string; original_filename: string; size_bytes: bigint | number | null }[]>`
+      SELECT r2_object_key, mime_type, original_filename, size_bytes FROM storage_objects
+      WHERE id = ${id}::uuid AND status_berkas = 'ATTACHED'`;
+    const b = baris[0];
+    if (!b) throw new NotFoundException('Berkas tidak ditemukan');
+    try {
+      return { stream: await store.baca(b.r2_object_key), mime: b.mime_type, nama: b.original_filename, ukuran: b.size_bytes === null ? null : Number(b.size_bytes) };
+    } catch (err) {
+      if (err instanceof BerkasHilangError) {
+        this.log.error(`${err.message} (id ${id})`);
+        throw new NotFoundException('Berkas tidak ditemukan');
+      }
+      throw err;
+    }
+  }
+
   /** Dipanggil di dalam `$transaction` (client jenjang atau yayasan) agar atomik dengan record pemilik. */
   async attachStorage(tx: TxRaw, id: string, modul: string, idRecord: string): Promise<void> {
     const n = await tx.$executeRaw`
@@ -192,7 +214,7 @@ export class StorageService {
    */
   async garbageCollect(): Promise<number> {
     if (!this.store) {
-      this.log.warn('GC dilewati: R2 belum dikonfigurasi');
+      this.log.warn('GC dilewati: penyimpanan berkas belum dikonfigurasi');
       return 0;
     }
     const db = this.prisma.yayasan;

@@ -25,6 +25,8 @@ export interface AbsensiHarianBaris {
   id: string | null;
   status_kehadiran: StatusKehadiran | null;
   keterangan: string | null;
+  /** Ada berkas bukti (surat sakit/izin) yang terlampir pada catatan ini. Unduh: GET /absensi/:id/bukti. */
+  ada_bukti: boolean;
 }
 
 export interface AbsensiHarian {
@@ -76,4 +78,25 @@ export interface RekapAbsensi {
   /** SEMENTARA: jumlah hari yang tercatat (GAP-13). ADM-26 menyembunyikannya. */
   total_hari_efektif: number;
   persentase_kehadiran: number;
+}
+
+// POST /absensi/:id/bukti (multipart `file`: PDF, JPEG, atau PNG, maks 10 MB; WLK rombel itu, AJ). Hanya catatan SAKIT atau IZIN.
+// Unggahan baru menggantikan bukti lama (berkas lama dibersihkan GC). Penyimpanan: disk VPS 2 (USL-018).
+export interface BuktiAbsensiHasil {
+  id: string;
+  ada_bukti: true;
+}
+
+// POST /absensi/rekap/hitung (AJ). Koreksi manual: hitung ulang rekap semua siswa semester aktif untuk satu bulan.
+// Isi `bulan` dan `tahun` bersamaan; kosong = bulan ini (WIB). Job malam memanggil fungsi SQL yang sama.
+export interface HitungRekapRequest {
+  bulan?: number;
+  tahun?: number;
+}
+
+export interface HitungRekapHasil {
+  bulan: number;
+  tahun: number;
+  /** Jumlah baris rekap yang ditulis ulang. */
+  baris: number;
 }

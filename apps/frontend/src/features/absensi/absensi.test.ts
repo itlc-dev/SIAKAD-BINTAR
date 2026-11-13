@@ -1,9 +1,9 @@
 import type { AbsensiHarianBaris, RekapAbsensi } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { dariServer, jumlahBerubah, keBody, perluPerhatian, ringkasan, selisihHari, tandaiSemuaHadir, urutRekap } from './absensi';
+import { bolehBukti, dariServer, jumlahBerubah, keBody, MAKS_BYTE_BUKTI, perluPerhatian, periksaBerkasBukti, ringkasan, selisihHari, tandaiSemuaHadir, urutRekap } from './absensi';
 
 const baris = (id: string, status: AbsensiHarianBaris['status_kehadiran'] = null, keterangan: string | null = null): AbsensiHarianBaris => ({
-  id_siswa: id, nomor_urut: null, nis: null, nama_lengkap: id, id: status ? `a-${id}` : null, status_kehadiran: status, keterangan,
+  id_siswa: id, nomor_urut: null, nis: null, nama_lengkap: id, id: status ? `a-${id}` : null, status_kehadiran: status, keterangan, ada_bukti: false,
 });
 const SERVER = [baris('s1', 'SAKIT', 'Demam'), baris('s2'), baris('s3')];
 
@@ -45,5 +45,34 @@ describe('rekap', () => {
     expect(urutRekap([r('Budi', 1, 95), r('Ani', 3, 70), r('Citra', 3, 85)]).map((x) => x.nama_lengkap)).toEqual(['Ani', 'Citra', 'Budi']);
     expect(perluPerhatian(r('Ani', 3, 79.99))).toBe(true);
     expect(perluPerhatian(r('Ani', 3, 80))).toBe(false);
+  });
+});
+
+describe('bukti sakit/izin', () => {
+  it('hanya catatan SAKIT atau IZIN yang sudah tersimpan dan tidak sedang diubah', () => {
+    const sakit = baris('s1', 'SAKIT');
+    const izin = baris('s2', 'IZIN');
+    const hadir = baris('s3', 'HADIR');
+    const belum = baris('s4');
+    const isian = dariServer([sakit, izin, hadir, belum]);
+    expect(bolehBukti(sakit, isian)).toBe(true);
+    expect(bolehBukti(izin, isian)).toBe(true);
+    expect(bolehBukti(hadir, isian)).toBe(false);
+    expect(bolehBukti(belum, isian)).toBe(false);
+  });
+
+  it('status diubah di layar tetapi belum disimpan = belum boleh unggah', () => {
+    const sakit = baris('s1', 'SAKIT');
+    const isian = { ...dariServer([sakit]), s1: { status: 'HADIR' as const, keterangan: '' } };
+    expect(bolehBukti(sakit, isian)).toBe(false);
+  });
+
+  it('berkas: PDF, JPEG, PNG sampai 10 MB; selain itu, kosong, atau terlalu besar ditolak', () => {
+    expect(periksaBerkasBukti({ type: 'application/pdf', size: 1024 })).toBeNull();
+    expect(periksaBerkasBukti({ type: 'image/jpeg', size: MAKS_BYTE_BUKTI })).toBeNull();
+    expect(periksaBerkasBukti({ type: 'image/png', size: 1 })).toBeNull();
+    expect(periksaBerkasBukti({ type: 'image/gif', size: 1024 })).toMatch(/PDF, JPEG, atau PNG/);
+    expect(periksaBerkasBukti({ type: 'application/pdf', size: 0 })).toMatch(/kosong/);
+    expect(periksaBerkasBukti({ type: 'application/pdf', size: MAKS_BYTE_BUKTI + 1 })).toMatch(/10 MB/);
   });
 });

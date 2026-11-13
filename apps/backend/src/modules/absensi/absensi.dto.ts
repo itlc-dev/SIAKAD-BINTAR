@@ -22,6 +22,11 @@ export class SimpanAbsensiDto {
   items!: SimpanAbsensiItemDto[];
 }
 
+export class HitungRekapDto {
+  @IsOptional() @IsInt() @Min(1) @Max(12) bulan?: number;
+  @IsOptional() @IsInt() @Min(2000) @Max(2100) tahun?: number;
+}
+
 export class RekapAbsensiQueryDto {
   @IsOptional() @IsUUID() id_rombel?: string;
   @IsOptional() @IsUUID() id_siswa?: string;

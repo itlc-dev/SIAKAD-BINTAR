@@ -58,3 +58,22 @@ export const AMBANG_KEHADIRAN = 80;
 export const urutRekap = (data: RekapAbsensi[]): RekapAbsensi[] =>
   [...data].sort((a, b) => b.total_alpha - a.total_alpha || a.nama_lengkap.localeCompare(b.nama_lengkap));
 export const perluPerhatian = (r: RekapAbsensi): boolean => r.persentase_kehadiran < AMBANG_KEHADIRAN;
+
+/** Bukti sakit/izin (POST /absensi/:id/bukti): sama dengan batas server (StorageService). */
+export const MAKS_BYTE_BUKTI = 10 * 1024 * 1024;
+export const TIPE_BUKTI = ['application/pdf', 'image/jpeg', 'image/png'] as const;
+
+/** Bukti hanya untuk catatan SAKIT atau IZIN yang SUDAH tersimpan di server dan tidak sedang diubah di layar. */
+export function bolehBukti(b: AbsensiHarianBaris, isian: PetaIsian): boolean {
+  if (b.id === null || (b.status_kehadiran !== 'SAKIT' && b.status_kehadiran !== 'IZIN')) return false;
+  const x = isian[b.id_siswa];
+  return x === undefined || x.status === b.status_kehadiran;
+}
+
+/** Pesan galat bila berkas tidak layak diunggah, null bila layak. Server tetap memeriksa isi (magic bytes). */
+export function periksaBerkasBukti(berkas: { type: string; size: number }): string | null {
+  if (!(TIPE_BUKTI as readonly string[]).includes(berkas.type)) return 'Berkas harus PDF, JPEG, atau PNG';
+  if (berkas.size === 0) return 'Berkas kosong';
+  if (berkas.size > MAKS_BYTE_BUKTI) return 'Ukuran berkas melebihi 10 MB';
+  return null;
+}

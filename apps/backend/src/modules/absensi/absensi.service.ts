@@ -1,10 +1,12 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { AbsensiHarian, RekapAbsensi, SimpanAbsensiHasil, StatusKehadiran } from '@siakad/shared-types';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, StreamableFile, UnprocessableEntityException } from '@nestjs/common';
+import type { AbsensiHarian, BuktiAbsensiHasil, HitungRekapHasil, Jenjang, RekapAbsensi, SimpanAbsensiHasil, StatusKehadiran } from '@siakad/shared-types';
+import type { Request } from 'express';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import type { AbsensiHarianQueryDto, RekapAbsensiQueryDto, SimpanAbsensiDto } from './absensi.dto';
+import { StorageService } from '../storage/storage.service';
+import type { AbsensiHarianQueryDto, HitungRekapDto, RekapAbsensiQueryDto, SimpanAbsensiDto } from './absensi.dto';
 
 type Db = Prisma.TransactionClient;
 
@@ -18,12 +20,14 @@ const ROLE_LIHAT_SEMUA = ['SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'GUR
 
 /**
  * Modul `absensi` (F3-03 MVP).
- * SEMENTARA: KEP-07 belum diputuskan. Absensi = harian per rombel, ditulis wali kelas rombel itu atau ADMIN_JENJANG (GAP-13
- * opsi A). Job malam `rekap-absensi` belum ada, jadi rekap bulan yang disentuh dihitung ulang di transaksi PUT yang sama.
+ * SEMENTARA: KEP-07 belum diputuskan sekolah. Absensi = harian per rombel, ditulis wali kelas rombel itu atau ADMIN_JENJANG (GAP-13
+ * opsi A). Rekap bulanan dihitung `sp_hitung_rekap_absensi` (26_rekap_absensi.sql) oleh tiga jalur dengan rumus yang sama: PUT
+ * (siswa yang baru ditulis, transaksi yang sama), job malam `database/scripts/rekap-absensi.mjs` (semua siswa), dan
+ * `POST /absensi/rekap/hitung` (koreksi manual AJ). Bukti sakit/izin disimpan lewat StorageService (disk VPS 2, USL-018).
  */
 @Injectable()
 export class AbsensiService {
-  constructor(private readonly tenant: TenantPrisma) {}
+  constructor(private readonly tenant: TenantPrisma, private readonly storage: StorageService) {}
 
   async harian(q: AbsensiHarianQueryDto, user: AuthUser): Promise<AbsensiHarian> {
     const db = this.tenant.db;
@@ -32,7 +36,7 @@ export class AbsensiService {
     const anggota = await this.anggotaAktif(db, q.id_rombel);
     const isian = await db.absensiHarian.findMany({
       where: { tanggal: dariTanggal(q.tanggal), id_siswa: { in: anggota.map((a) => a.id_siswa) } },
-      select: { id: true, id_siswa: true, status_kehadiran: true, keterangan: true },
+      select: { id: true, id_siswa: true, status_kehadiran: true, keterangan: true, id_storage_object_bukti: true },
     });
     const per = new Map(isian.map((a) => [a.id_siswa, a]));
     return {
@@ -42,6 +46,7 @@ export class AbsensiService {
         return {
           id_siswa: a.id_siswa, nomor_urut: a.nomor_urut, nis: a.siswa.nis, nama_lengkap: a.siswa.nama_lengkap,
           id: x?.id ?? null, status_kehadiran: (x?.status_kehadiran as StatusKehadiran | undefined) ?? null, keterangan: x?.keterangan ?? null,
+          ada_bukti: !!x?.id_storage_object_bukti,
         };
       }),
     };
@@ -70,25 +75,9 @@ export class AbsensiService {
           SET status_kehadiran = EXCLUDED.status_kehadiran, keterangan = EXCLUDED.keterangan, id_rombel = EXCLUDED.id_rombel,
               id_guru_pencatat = EXCLUDED.id_guru_pencatat, updated_at = now()`;
 
-      // SEMENTARA: pengganti job malam rekap-absensi (API_AND_DB_LOGIC.md §4.4). Rumus sama dengan seed 60_absensi.sql:
-      // hari efektif = hari yang tercatat. Rombel = rombel catatan terakhir bulan itu (siswa pindah rombel di tengah bulan).
-      await tx.$executeRaw`
-        INSERT INTO rekap_absensi_bulanan (id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin,
-                                           total_alpha, total_hari_efektif, persentase_kehadiran)
-        SELECT a.id_siswa, (array_agg(a.id_rombel ORDER BY a.tanggal DESC))[1], ${rombel.id_semester}::uuid, ${bulan}::int, ${tahun}::int,
-               count(*) FILTER (WHERE a.status_kehadiran = 'HADIR'), count(*) FILTER (WHERE a.status_kehadiran = 'SAKIT'),
-               count(*) FILTER (WHERE a.status_kehadiran = 'IZIN'),  count(*) FILTER (WHERE a.status_kehadiran = 'ALPHA'),
-               count(*), round(100.0 * count(*) FILTER (WHERE a.status_kehadiran = 'HADIR') / count(*), 2)
-        FROM absensi_harian a
-        JOIN rombel r ON r.id = a.id_rombel AND r.id_semester = ${rombel.id_semester}::uuid
-        WHERE a.id_siswa = ANY(${ids}::uuid[])
-          AND a.tanggal >= make_date(${tahun}::int, ${bulan}::int, 1)
-          AND a.tanggal < make_date(${tahun}::int, ${bulan}::int, 1) + interval '1 month'
-        GROUP BY a.id_siswa
-        ON CONFLICT (id_siswa, id_semester, bulan, tahun) DO UPDATE
-          SET id_rombel = EXCLUDED.id_rombel, total_hadir = EXCLUDED.total_hadir, total_sakit = EXCLUDED.total_sakit,
-              total_izin = EXCLUDED.total_izin, total_alpha = EXCLUDED.total_alpha, total_hari_efektif = EXCLUDED.total_hari_efektif,
-              persentase_kehadiran = EXCLUDED.persentase_kehadiran, updated_at = now()`;
+      // Rekap bulan itu untuk siswa yang baru ditulis, di transaksi yang sama (rumus: 26_rekap_absensi.sql). Job malam memperbaiki
+      // selisih untuk semua siswa.
+      await tx.$queryRaw`SELECT sp_hitung_rekap_absensi(${rombel.id_semester}::uuid, ${bulan}::int, ${tahun}::int, ${ids}::uuid[])`;
       return n;
     });
     const hasil: SimpanAbsensiHasil = { disimpan, rekap: { bulan, tahun } };
@@ -142,17 +131,103 @@ export class AbsensiService {
   }
 
   /**
+   * Koreksi manual (AJ): hitung ulang rekap semua siswa semester aktif untuk satu bulan. Rumus dan hasil sama dengan job malam
+   * (`database/scripts/rekap-absensi.mjs`), karena keduanya memanggil `sp_hitung_rekap_absensi`.
+   */
+  async hitungUlangRekap(dto: HitungRekapDto, aktor: Aktor) {
+    if ((dto.bulan === undefined) !== (dto.tahun === undefined)) throw new BadRequestException('Isi bulan dan tahun bersamaan');
+    const sekarang = hariIniWib();
+    const bulan = dto.bulan ?? Number(sekarang.slice(5, 7));
+    const tahun = dto.tahun ?? Number(sekarang.slice(0, 4));
+    const baris = await this.tenant.transaksi(aktor, async (tx) => {
+      const aktif = await tx.semester.findMany({ where: { is_active: true }, select: { id: true } });
+      if (!aktif.length) throw new UnprocessableEntityException('Tidak ada semester aktif');
+      let total = 0;
+      for (const sem of aktif) {
+        const r = await tx.$queryRaw<{ n: number }[]>`SELECT sp_hitung_rekap_absensi(${sem.id}::uuid, ${bulan}::int, ${tahun}::int) AS n`;
+        total += Number(r[0]?.n ?? 0);
+      }
+      return total;
+    });
+    const hasil: HitungRekapHasil = { bulan, tahun, baris };
+    return ok(hasil, `Rekap ${bulan}/${tahun} dihitung ulang (${baris} baris)`);
+  }
+
+  /**
+   * Unggah bukti sakit/izin (multipart `file`). Pemeriksaan hak dan status dilakukan SEBELUM byte pertama diunggah (callback
+   * `sebelumSimpan`) dan diulang di dalam transaksi yang menautkan objek; unggahan baru menggantikan bukti lama (berkas lama
+   * menjadi yatim dan dibersihkan GC). `db` dan `jenjang` dibaca sebelum stream dan diteruskan eksplisit: callback busboy berjalan di
+   * luar konteks AsyncLocalStorage, jadi `this.tenant.jenjang` di dalamnya melempar "Route ini belum memakai @JenjangScope()".
+   */
+  async unggahBukti(req: Request, id: string, user: AuthUser, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
+    const db = this.tenant.db;
+    const { id: idObjek } = await this.storage.upload(req, jenjang, 'absensi', {
+      sebelumSimpan: async () => {
+        await this.periksaBukti(db, id, user, jenjang);
+      },
+    });
+    await this.tenant.transaksi(aktor, async (tx) => {
+      await this.periksaBukti(tx, id, user, jenjang);
+      await this.storage.attachStorage(tx, idObjek, 'absensi', id);
+      await tx.absensiHarian.update({ where: { id }, data: { id_storage_object_bukti: idObjek } });
+    });
+    const hasil: BuktiAbsensiHasil = { id, ada_bukti: true };
+    return ok(hasil, 'Bukti absensi diunggah');
+  }
+
+  /** Unduh bukti. Staf: AJ, KS, BK, atau wali kelas rombel itu. Siswa: miliknya. Orang tua: anaknya. */
+  async bukaBukti(id: string, user: AuthUser) {
+    const db = this.tenant.db;
+    const jenjang = this.tenant.jenjang;
+    const rec = await db.absensiHarian.findUnique({ where: { id }, select: { id_siswa: true, id_rombel: true, id_storage_object_bukti: true } });
+    if (!rec?.id_storage_object_bukti) throw new NotFoundException('Bukti absensi tidak ditemukan');
+
+    if (hasRole(user, [...ROLE_LIHAT_SEMUA], jenjang)) {
+      // boleh melihat semua rombel
+    } else if (hasRole(user, ['WALI_KELAS', 'GURU'], jenjang)) {
+      await this.rombelBoleh(db, rec.id_rombel, user, true, jenjang);
+    } else if (hasRole(user, ['SISWA'], jenjang)) {
+      const siswa = await db.siswa.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
+      if (siswa?.id !== rec.id_siswa) throw new ForbiddenException('Bukan bukti absensi Anda');
+    } else if (hasRole(user, ['ORANG_TUA'], jenjang)) {
+      const anak = await db.siswaOrtu.findFirst({ where: { id_siswa: rec.id_siswa, orang_tua: { id_user: user.sub } }, select: { id: true } });
+      if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
+    } else {
+      throw new ForbiddenException('Role Anda tidak diizinkan');
+    }
+
+    const b = await this.storage.buka(rec.id_storage_object_bukti);
+    return new StreamableFile(b.stream, {
+      type: b.mime,
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(b.nama)}`,
+      ...(b.ukuran !== null ? { length: b.ukuran } : {}),
+    });
+  }
+
+  /** Bukti hanya untuk catatan SAKIT atau IZIN pada semester aktif, oleh wali kelas rombel itu atau AJ. */
+  private async periksaBukti(db: Db, id: string, user: AuthUser, jenjang: Jenjang) {
+    const rec = await db.absensiHarian.findUnique({ where: { id }, select: { id_rombel: true, status_kehadiran: true, tanggal: true } });
+    if (!rec) throw new NotFoundException('Catatan absensi tidak ditemukan');
+    const rombel = await this.rombelBoleh(db, rec.id_rombel, user, false, jenjang);
+    if (rec.status_kehadiran !== 'SAKIT' && rec.status_kehadiran !== 'IZIN') {
+      throw new UnprocessableEntityException('Bukti hanya untuk catatan SAKIT atau IZIN');
+    }
+    await this.periksaTanggal(db, rombel.id_semester, keTanggal(rec.tanggal), false);
+  }
+
+  /**
    * Rombel boleh diakses bila user AJ (atau KS/BK untuk baca) atau wali kelas rombel itu (`rombel.id_wali_kelas` = guru user).
    * SEMENTARA: KEP-07. Guru mapel tidak menulis absensi harian (GAP-13 opsi A).
    */
-  private async rombelBoleh(db: Db, idRombel: string, user: AuthUser, baca: boolean) {
+  private async rombelBoleh(db: Db, idRombel: string, user: AuthUser, baca: boolean, jenjang: Jenjang = this.tenant.jenjang) {
     const rombel = await db.rombel.findUnique({
       where: { id: idRombel },
       select: { id: true, nama_rombel: true, id_semester: true, wali_kelas: { select: { id_user: true } } },
     });
     if (!rombel) throw new NotFoundException('Rombel tidak ditemukan');
     const bebas = baca ? [...ROLE_LIHAT_SEMUA] : (['SUPER_ADMIN', 'ADMIN_JENJANG'] as const);
-    if (hasRole(user, [...bebas], this.tenant.jenjang)) return rombel;
+    if (hasRole(user, [...bebas], jenjang)) return rombel;
     if (rombel.wali_kelas?.id_user !== user.sub) throw new ForbiddenException(`Anda bukan wali kelas ${rombel.nama_rombel}`);
     return rombel;
   }

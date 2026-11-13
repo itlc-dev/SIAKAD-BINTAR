@@ -3,15 +3,15 @@ import {
 } from '@coreui/react';
 import { STATUS_KEHADIRAN_LIST } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { sekarangWib } from '../../jadwal/grid';
-import { dariServer, jumlahBerubah, keBody, LABEL_STATUS, ringkasan, selisihHari, tandaiSemuaHadir, type PetaIsian } from '../absensi';
-import { absensiHarian, simpanAbsensi } from '../api';
+import { bolehBukti, dariServer, jumlahBerubah, keBody, LABEL_STATUS, periksaBerkasBukti, ringkasan, selisihHari, tandaiSemuaHadir, type PetaIsian } from '../absensi';
+import { absensiHarian, lihatBukti, simpanAbsensi, unggahBukti } from '../api';
 import { usePilihanRombel } from '../pilihan-rombel';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -19,7 +19,8 @@ const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi
 /**
  * ADM-25 Input Absensi Harian. Tulis: wali kelas rombel itu (dan AJ). SEMENTARA: KEP-07, GAP-13 opsi A (guru mapel tidak
  * menulis). Tanggal default hari ini, tidak boleh masa depan. Baris yang belum disentuh tidak dikirim (belum diisi ≠ hadir).
- * Unggah bukti surat (`POST /absensi/:id/bukti`) di luar MVP.
+ * Bukti surat sakit/izin (`POST` dan `GET /absensi/:id/bukti`): hanya untuk catatan SAKIT/IZIN yang sudah tersimpan; unggahan baru
+ * menggantikan yang lama. Berkas disimpan di disk VPS 2 (USL-018).
  */
 export function AbsensiHarianPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -31,6 +32,8 @@ export function AbsensiHarianPage() {
   const idRombel = params.get('id_rombel') || pilihan.daftar[0]?.id || '';
   const tanggal = params.get('tanggal') || hariIni;
   const [isian, setIsian] = useState<PetaIsian>({});
+  const pilihBerkas = useRef<HTMLInputElement>(null);
+  const [targetBukti, setTargetBukti] = useState<string | null>(null);
 
   const q = useQuery({
     queryKey: [jenjang, 'absensi', 'harian', idRombel, tanggal],
@@ -49,6 +52,25 @@ export function AbsensiHarianPage() {
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
+
+  const unggah = useMutation({
+    mutationFn: ({ id, berkas }: { id: string; berkas: File }) => unggahBukti(id, berkas),
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: [jenjang, 'absensi', 'harian'] });
+      dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+  const lihat = useMutation({ mutationFn: (id: string) => lihatBukti(id), onError: (e) => dialog.gagal(pesanGalat(e)) });
+  const saatBerkasDipilih = (berkas: File | undefined) => {
+    const id = targetBukti;
+    setTargetBukti(null);
+    if (pilihBerkas.current) pilihBerkas.current.value = '';
+    if (!berkas || !id) return;
+    const galat = periksaBerkasBukti(berkas);
+    if (galat) dialog.gagal(galat);
+    else unggah.mutate({ id, berkas });
+  };
 
   const atur = (kunci: 'id_rombel' | 'tanggal', nilai: string) => {
     const p = new URLSearchParams(params);
@@ -95,6 +117,7 @@ export function AbsensiHarianPage() {
                     <CTableHeaderCell>Nama</CTableHeaderCell>
                     <CTableHeaderCell>Status</CTableHeaderCell>
                     <CTableHeaderCell>Keterangan</CTableHeaderCell>
+                    <CTableHeaderCell style={{ width: 150 }}>Bukti</CTableHeaderCell>
                   </CTableRow>
                 </CTableHead>
                 <CTableBody>
@@ -118,11 +141,23 @@ export function AbsensiHarianPage() {
                           <CFormInput size="sm" maxLength={255} value={x.keterangan} placeholder={x.status === 'SAKIT' || x.status === 'IZIN' ? 'Disarankan diisi' : ''}
                             onChange={(e) => setIsian({ ...isian, [b.id_siswa]: { ...x, keterangan: e.target.value } })} />
                         </CTableDataCell>
+                        <CTableDataCell>
+                          {bolehBukti(b, isian) && b.id ? (
+                            <div className="d-flex gap-1">
+                              <CButton size="sm" color="secondary" variant="outline" disabled={unggah.isPending}
+                                onClick={() => { setTargetBukti(b.id); pilihBerkas.current?.click(); }}>
+                                {b.ada_bukti ? 'Ganti' : 'Unggah'}
+                              </CButton>
+                              {b.ada_bukti && <CButton size="sm" color="info" variant="outline" disabled={lihat.isPending} onClick={() => lihat.mutate(b.id as string)}>Lihat</CButton>}
+                            </div>
+                          ) : b.ada_bukti ? <CBadge color="info">Ada bukti</CBadge> : null}
+                        </CTableDataCell>
                       </CTableRow>
                     );
                   })}
                 </CTableBody>
               </CTable>
+              <input ref={pilihBerkas} type="file" hidden accept="application/pdf,image/jpeg,image/png" onChange={(e) => saatBerkasDipilih(e.target.files?.[0])} />
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div className="d-flex gap-2 flex-wrap">
                   {STATUS_KEHADIRAN_LIST.map((s) => <CBadge key={s} color={LABEL_STATUS[s].warna}>{s} {r[s]}</CBadge>)}
