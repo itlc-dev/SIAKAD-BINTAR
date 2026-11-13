@@ -1,0 +1,156 @@
+/**
+ * Kontrak modul `penilaian` (F5-02 MVP, sprint Putaran 3).
+ * Sumber: API_AND_DB_LOGIC.md §1.2 baris Penilaian/Rapor, §1.3 (`/penilaian/sumatif/grid`, `/penilaian/periode-input`),
+ * §3.6 (periode input), §6.3 (optimistic lock `versi`). Tabel: `penilaian_sumatif`, `penilaian_formatif`, `periode_input_nilai`.
+ * Grid K13 (`/penilaian/k13/grid`), `/penilaian/progres`, dan pratinjau deskripsi di luar MVP.
+ */
+
+/** Sama dengan CHECK `penilaian_sumatif.jenis_sumatif`. SLM per TP, STS tengah semester, SAS akhir semester. */
+export const JENIS_SUMATIF_LIST = ['SLM', 'STS', 'SAS'] as const;
+export type JenisSumatif = (typeof JENIS_SUMATIF_LIST)[number];
+
+/** Sama dengan CHECK `periode_input_nilai.jenis`. HARIAN = formatif dan SLM. */
+export const JENIS_PERIODE_INPUT_LIST = ['HARIAN', 'STS', 'SAS', 'KOKURIKULER'] as const;
+export type JenisPeriodeInput = (typeof JENIS_PERIODE_INPUT_LIST)[number];
+
+/** `kurikulum.jenis_penilaian` rombel. Grid MVP hanya untuk MERDEKA; K13 menampilkan pesan "dalam pengembangan". */
+export type JenisKurikulum = 'MERDEKA' | 'K13';
+
+/** Batas nilai (domain `nilai_angka` = numeric(5,2) 0-100). Divalidasi DTO dan database. */
+export const NILAI_MIN = 0;
+export const NILAI_MAKS = 100;
+
+/** Kepala grid: pengampu yang sedang dinilai. */
+export interface PengampuNilaiInfo {
+  id: string;
+  id_semester: string;
+  id_rombel: string;
+  nama_rombel: string;
+  id_mata_pelajaran: string;
+  nama_mapel: string;
+  tingkat: string;
+  /** Null bila kurikulum rombel belum diatur. */
+  jenis_kurikulum: JenisKurikulum | null;
+}
+
+/** Satu sel nilai. `versi` null = sel belum pernah diisi (simpan pertama = INSERT). */
+export interface SelNilai {
+  nilai: number | null;
+  versi: number | null;
+}
+
+/**
+ * Kolom grid sumatif. `kunci` = `SLM:<id_tp>`, `STS`, atau `SAS`; dipakai sebagai kunci `sel` dan di `errors[].field`
+ * (`nilai[<id_siswa>][<kunci>]`).
+ */
+export interface KolomSumatif {
+  kunci: string;
+  jenis_sumatif: JenisSumatif;
+  id_tujuan_pembelajaran: string | null;
+  id_lingkup_materi: string | null;
+  /** `kode_tp` untuk SLM, `STS`/`SAS` untuk lainnya. */
+  kode: string;
+  /** Deskripsi TP atau nama ujian, untuk tooltip kepala kolom. */
+  label: string;
+  /** Nama lingkup materi (pengelompok kepala kolom SLM). */
+  nama_lingkup_materi: string | null;
+}
+
+export interface BarisNilai<S> {
+  id_siswa: string;
+  nomor_urut: number | null;
+  nis: string | null;
+  nama_lengkap: string;
+  /** Rapor mapel siswa ini sudah dikunci (disetujui): baris baca-saja (GAP-26). */
+  terkunci: boolean;
+  sel: S;
+}
+
+// GET /penilaian/sumatif/grid?id_pengampu= (GM pengampu sendiri, AJ). Baris = siswa AKTIF rombel, urut nomor_urut.
+export interface SumatifGrid {
+  pengampu: PengampuNilaiInfo;
+  /** SLM per TP (urut LM lalu TP), lalu STS, lalu SAS. Kosong bila kurikulum bukan MERDEKA. */
+  kolom: KolomSumatif[];
+  baris: BarisNilai<Record<string, SelNilai>>[];
+}
+
+/** Satu sel yang diubah. `nilai` null = hapus nilai yang sudah ada. `versi` = versi yang dipegang klien (null untuk sel baru). */
+export interface SimpanSumatifItem {
+  id_siswa: string;
+  jenis_sumatif: JenisSumatif;
+  /** Wajib untuk SLM, null untuk STS/SAS. */
+  id_tujuan_pembelajaran: string | null;
+  nilai: number | null;
+  versi: number | null;
+}
+
+// PUT /penilaian/sumatif/grid?id_pengampu= (GM pengampu sendiri, AJ). Satu transaksi; satu sel usang = 409 seluruhnya,
+// `errors[]` berisi sel yang usang (`field = nilai[<id_siswa>][<kunci>]`). Periode input ditutup = 423. Nilai di luar 0-100 = 400.
+export interface SimpanSumatifRequest {
+  items: SimpanSumatifItem[];
+}
+
+/** Sel setelah disimpan: versi baru dipakai untuk simpan berikutnya. */
+export interface SelTersimpan {
+  id_siswa: string;
+  kunci: string;
+  nilai: number | null;
+  versi: number | null;
+}
+
+export interface SimpanNilaiHasil {
+  disimpan: number;
+  dihapus: number;
+  sel: SelTersimpan[];
+}
+
+// GET /penilaian/formatif?id_pengampu=&id_tp= (GM pengampu sendiri, AJ). Satu kolom (TP terpilih); kunci sel = id_tp.
+export interface FormatifGrid {
+  pengampu: PengampuNilaiInfo;
+  tujuan_pembelajaran: { id: string; kode_tp: string; deskripsi_tp: string; nama_lingkup_materi: string | null }[];
+  id_tp: string;
+  baris: BarisNilai<SelNilai & { teknik_penilaian: string | null }>[];
+}
+
+export interface SimpanFormatifItem {
+  id_siswa: string;
+  nilai: number | null;
+  versi: number | null;
+  /** Teknik bebas (GAP-07 belum diputuskan). Kosong = tidak diubah, atau null untuk sel baru. */
+  teknik_penilaian?: string | null;
+}
+
+// PUT /penilaian/formatif?id_pengampu=&id_tp= (aturan 409/423/400 sama dengan grid sumatif; kunci sel = id_tp).
+export interface SimpanFormatifRequest {
+  items: SimpanFormatifItem[];
+}
+
+export interface PeriodeInputNilai {
+  id: string;
+  id_semester: string;
+  /** Null = semua rombel. */
+  id_rombel: string | null;
+  nama_rombel: string | null;
+  jenis: JenisPeriodeInput;
+  mulai: string;
+  selesai: string;
+  /** Sekarang di dalam rentang [mulai, selesai). */
+  berlaku: boolean;
+  created_at: string;
+}
+
+// GET /penilaian/periode-input?id_semester= (AJ, WK, GM). Kosong = semester aktif.
+export interface ListPeriodeInputQuery {
+  id_semester?: string;
+}
+
+// POST /penilaian/periode-input (AJ, WK). Tumpang tindih dengan periode lain (semester + jenis + rombel sama) = 409.
+// Selama ada periode untuk kombinasi itu, nilai hanya bisa diubah di dalam rentang (di luar = 423), kecuali AJ.
+export interface CreatePeriodeInputRequest {
+  id_semester?: string;
+  id_rombel?: string | null;
+  jenis: JenisPeriodeInput;
+  /** ISO 8601. */
+  mulai: string;
+  selesai: string;
+}

@@ -1,0 +1,70 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
+  ValidateIf, ValidateNested,
+} from 'class-validator';
+import { JENIS_PERIODE_INPUT_LIST, JENIS_SUMATIF_LIST, NILAI_MAKS, NILAI_MIN, type JenisPeriodeInput, type JenisSumatif } from '@siakad/shared-types';
+
+/** Batas satu PUT grid: 60 siswa × (16 TP + STS + SAS) dengan cadangan. */
+const MAKS_SEL = 1500;
+
+export class GridQueryDto {
+  @IsUUID() id_pengampu!: string;
+}
+
+export class FormatifQueryDto extends GridQueryDto {
+  /** Kosong = TP pertama mapel itu (urut LM, lalu TP). Wajib untuk PUT. */
+  @IsOptional() @IsUUID() id_tp?: string;
+}
+
+/** Nilai 0-100, maksimal dua desimal (domain `nilai_angka`). Null = hapus sel. */
+const Nilai = () => (target: object, key: string) => {
+  ValidateIf((_, v) => v !== null)(target, key);
+  IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })(target, key);
+  Min(NILAI_MIN)(target, key);
+  Max(NILAI_MAKS)(target, key);
+};
+
+/** `versi` yang dipegang klien; null = sel baru. */
+const Versi = () => (target: object, key: string) => {
+  ValidateIf((_, v) => v !== null)(target, key);
+  IsInt()(target, key);
+  Min(1)(target, key);
+};
+
+export class SimpanSumatifItemDto {
+  @IsUUID() id_siswa!: string;
+  @IsIn(JENIS_SUMATIF_LIST) jenis_sumatif!: JenisSumatif;
+  @ValidateIf((_, v) => v !== null) @IsUUID() id_tujuan_pembelajaran!: string | null;
+  @Nilai() nilai!: number | null;
+  @Versi() versi!: number | null;
+}
+
+export class SimpanSumatifDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAKS_SEL) @ValidateNested({ each: true }) @Type(() => SimpanSumatifItemDto)
+  items!: SimpanSumatifItemDto[];
+}
+
+export class SimpanFormatifItemDto {
+  @IsUUID() id_siswa!: string;
+  @Nilai() nilai!: number | null;
+  @Versi() versi!: number | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(30) teknik_penilaian?: string | null;
+}
+
+export class SimpanFormatifDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAKS_SEL) @ValidateNested({ each: true }) @Type(() => SimpanFormatifItemDto)
+  items!: SimpanFormatifItemDto[];
+}
+
+export class ListPeriodeInputQueryDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+}
+
+export class CreatePeriodeInputDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() id_rombel?: string | null;
+  @IsIn(JENIS_PERIODE_INPUT_LIST) jenis!: JenisPeriodeInput;
+  @IsISO8601({ strict: true }) mulai!: string;
+  @IsISO8601({ strict: true }) selesai!: string;
+}

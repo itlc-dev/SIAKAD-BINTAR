@@ -50,7 +50,14 @@ BEGIN
     'sp_kenaikan_otomatis(uuid)', 'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid, uuid, uuid)', 'fn_tingkat_akhir()',
     'fn_fase_tingkat(integer)',
     -- 26_rekap_absensi.sql (F3-03: PUT absensi, job malam, koreksi manual)
-    'sp_hitung_rekap_absensi(uuid, integer, integer, uuid[])'
+    'sp_hitung_rekap_absensi(uuid, integer, integer, uuid[])',
+    -- Putaran 3: 20_rapor.sql (F4-09). fn_hitung_rapor_*, sp_hitung_rapor_* SECURITY DEFINER di berkasnya (menulis tabel rapor).
+    'sp_hitung_rapor_rombel(uuid, character varying)', 'sp_hitung_rapor_mapel(uuid, uuid, character varying)',
+    'fn_hitung_rapor_merdeka(pengampu_mapel, kelas, siswa, character varying)',
+    'fn_hitung_rapor_k13(pengampu_mapel, kelas, siswa, character varying)',
+    'fn_konfigurasi_bobot(pengampu_mapel, kelas)', 'fn_predikat(numeric, uuid, character varying, uuid)',
+    'fn_kalimat(text, text, text)', 'fn_sapaan(template_deskripsi, siswa)', 'fn_template_deskripsi(character varying, uuid)',
+    'fn_rata_per_tp(uuid, uuid, uuid, character varying)'
   ] LOOP
     IF to_regprocedure(format('%I.%s', s, f)) IS NOT NULL THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%s TO siakad_app', s, f);
