@@ -1,5 +1,5 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from 'axios';
-import type { ApiFieldError, ApiMeta, ApiResponse, Jenjang } from '@siakad/shared-types';
+import type { ApiFieldError, ApiMeta, ApiResponse, Jenjang, KodeGalat } from '@siakad/shared-types';
 import { host } from '../app/host';
 import { session } from './session';
 
@@ -16,9 +16,17 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly errors: ApiFieldError[] | null,
+    /** Kode mesin dari envelope (`KODE_GALAT_LIST`), mis. `SANDI_HARUS_DIGANTI`. */
+    readonly kode: KodeGalat | null = null,
   ) {
     super(message);
   }
+}
+
+/** T2-08: dipanggil saat server menjawab 403 `SANDI_HARUS_DIGANTI` (token terbatas). Didaftarkan oleh store sesi. */
+let saatSandiHarusDiganti: (() => void) | null = null;
+export function onSandiHarusDiganti(fn: () => void) {
+  saatSandiHarusDiganti = fn;
 }
 
 const TANPA_REFRESH = ['/auth/login', '/auth/refresh'];
@@ -53,7 +61,8 @@ http.interceptors.response.use(undefined, async (err: AxiosError<ApiResponse<nul
     session.berakhir();
   }
   const body = await bodyError(err.response?.data);
-  throw new ApiError(err.response?.status ?? 0, body?.message ?? 'Tidak dapat terhubung ke server', body?.errors ?? null);
+  if (body?.kode === 'SANDI_HARUS_DIGANTI') saatSandiHarusDiganti?.();
+  throw new ApiError(err.response?.status ?? 0, body?.message ?? 'Tidak dapat terhubung ke server', body?.errors ?? null, body?.kode ?? null);
 });
 
 export interface Hasil<T> {

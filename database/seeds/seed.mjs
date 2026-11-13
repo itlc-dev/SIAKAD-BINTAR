@@ -74,6 +74,8 @@ const SINTETIS_JENJANG = ['sintetis/10_akademik.sql', 'sintetis/20_guru_staf.sql
 // interval_predikat butuh semester, jadi jalan setelah sintetis/10_akademik (atau setelah admin membuat semester).
 const REFERENSI_JENJANG_AKHIR = ['referensi/jenjang/20_interval_predikat.sql'];
 const SINTETIS_JENJANG_AKHIR = ['sintetis/50_penilaian.sql', 'sintetis/60_absensi.sql', 'sintetis/70_keuangan.sql'];
+// Setelah semua jenjang: status aktivasi akun demo (T2-04). Lihat sintetis/90_aktivasi_demo.sql.
+const SINTETIS_YAYASAN_AKHIR = ['sintetis/90_aktivasi_demo.sql'];
 
 const rencana = [];
 const tambah = (schema, berkas) => berkas.forEach((b) => rencana.push({ schema, berkas: b }));
@@ -87,6 +89,7 @@ for (const j of jenjang) {
   if (opsi.sintetis) tambah(schema, REFERENSI_JENJANG_AKHIR);
   if (opsi.sintetis) tambah(schema, SINTETIS_JENJANG_AKHIR);
 }
+if (opsi.sintetis) tambah('schema_yayasan', SINTETIS_YAYASAN_AKHIR);
 
 for (const { berkas } of rencana) {
   if (!existsSync(join(root, berkas))) gagal(`berkas ${berkas} tidak ada`);

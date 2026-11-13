@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { ROUTES } from './routes.config';
 
 type Halaman = () => Promise<{ default: ComponentType }>;
 
@@ -15,9 +16,16 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-33': () => import('../features/inventaris/pages/MasterInventarisPage').then((m) => ({ default: m.MasterInventarisPage })),
   'ADM-10': () => import('../features/kelas/pages/TahunAjaranPage').then((m) => ({ default: m.TahunAjaranPage })),
   'ADM-12': () => import('../features/kelas/pages/RombelPage').then((m) => ({ default: m.RombelPage })),
+  'ADM-14': () => import('../features/kurikulum/pages/MapelPage').then((m) => ({ default: m.MapelPage })),
+  'ADM-15': () => import('../features/kurikulum/pages/PengampuPage').then((m) => ({ default: m.PengampuPage })),
   'ADM-13': () => import('../features/kelas/pages/RombelAnggotaPage').then((m) => ({ default: m.RombelAnggotaPage })),
   'ADM-04': () => import('../features/user/pages/UserPage').then((m) => ({ default: m.UserPage })),
   'ADM-06': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaDetailPage })),
   'ADM-06B': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaBaruPage })),
   'ADM-06U': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaUbahPage })),
 };
+
+/** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
+const FITUR_DALAM_PENGEMBANGAN: Halaman = () =>
+  import('../features/sistem/pages/FiturDalamPengembanganPage').then((m) => ({ default: m.FiturDalamPengembanganPage }));
+for (const r of ROUTES) if (r.dikunci && !HALAMAN[r.kode]) HALAMAN[r.kode] = FITUR_DALAM_PENGEMBANGAN;

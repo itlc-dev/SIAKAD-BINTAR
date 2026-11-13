@@ -1,7 +1,8 @@
 import type { ApiResponse, Siswa, SiswaDetail, SiswaOrtuRingkas } from '@siakad/shared-types';
 import { http, HttpResponse } from 'msw';
-import { akademikHandlers, anggotaRombelDari } from './akademik';
+import { akademikHandlers, idSiswaAktifRombel } from './akademik';
 import { authHandlers, galat, ok, penggunaDari } from './auth';
+import { importHandlers } from './import';
 import { masterHandlers } from './master';
 import { userHandlers } from './users';
 import { SISWA_DUMMY, type SiswaBaris } from './siswa';
@@ -21,31 +22,38 @@ function tolakAsing(b: Record<string, unknown>, dikenal: string[]) {
   return salah.length ? galat(400, 'Validasi gagal', salah) : null;
 }
 
-/** Bentuk `SiswaDetail` kontrak F2-03, termasuk `orang_tua` (BUG-001). */
-function detailDari(s: SiswaBaris): SiswaDetail {
+/** Bentuk `Siswa` kontrak F2-03 (`GET /siswa`, BUG-003). */
+function siswaDari(s: SiswaBaris): Siswa {
   return {
     id: s.id, id_user: `u-${s.id}`, nisn: s.nisn, nis: s.nis, nama_lengkap: s.nama_lengkap, nama_panggilan: null, tempat_lahir: 'Jakarta',
     tanggal_lahir: '2015-05-17', jenis_kelamin: s.jenis_kelamin, agama: 'ISLAM', alamat: null, kode_wilayah: null, no_hp: null, email: null,
     status_siswa: s.status_siswa, tahun_masuk: String(s.tahun_masuk), atribut_spesifik: {}, created_at: '2026-07-01T00:00:00.000Z',
-    updated_at: '2026-07-01T00:00:00.000Z', ...ekstra[s.id], orang_tua: orangTuaSiswa[s.id] ?? [],
+    updated_at: '2026-07-01T00:00:00.000Z', ...ekstra[s.id],
   };
 }
+
+/** Bentuk `SiswaDetail` kontrak F2-03, termasuk `orang_tua` (BUG-001). */
+const detailDari = (s: SiswaBaris): SiswaDetail => ({ ...siswaDari(s), orang_tua: orangTuaSiswa[s.id] ?? [] });
 
 export const handlers = [
   ...authHandlers,
   ...masterHandlers,
   ...akademikHandlers,
   ...userHandlers,
+  ...importHandlers,
 
-  // GET /siswa?page=&limit=&q= (ADM-05). SEMENTARA: bentuk respons menunggu F2-03.
+  // GET /siswa?page=&limit=&q=&id_rombel= (ADM-05, ADM-13). Baris berbentuk `Siswa` (BUG-003, BUG-004).
   http.get(`${API}/siswa`, ({ request }) => {
     if (!penggunaDari(request)) return galat(401, 'Unauthorized');
     const url = new URL(request.url);
     const page = Number(url.searchParams.get('page') ?? 1);
     const limit = Number(url.searchParams.get('limit') ?? 20);
-    // ADM-13: anggota satu rombel (SEMENTARA, belum ada di backend).
+    // Filter `id_rombel`: hanya penempatan AKTIF, bentuk tetap `Siswa` (tanpa nomor urut, itu di `GET /rombel/:id/siswa`).
     const idRombel = url.searchParams.get('id_rombel');
-    if (idRombel) return HttpResponse.json<ApiResponse<unknown>>({ success: true, message: 'OK', data: anggotaRombelDari(idRombel), meta: { page: 1, limit, total: anggotaRombelDari(idRombel).length, total_pages: 1 }, errors: null });
+    if (idRombel) {
+      const anggota = idSiswaAktifRombel(idRombel).flatMap((id) => siswa.filter((s) => s.id === id)).map(siswaDari);
+      return HttpResponse.json<ApiResponse<unknown>>({ success: true, message: 'OK', data: anggota, meta: { page: 1, limit, total: anggota.length, total_pages: 1 }, errors: null });
+    }
     // Mock meniru backend: parameter selain yang dikenal DTO ditolak 400, supaya `search` tidak lolos diam-diam lagi.
     const dikenal = new Set(['page', 'limit', 'q', 'id_rombel']);
     const asing = [...url.searchParams.keys()].filter((k) => !dikenal.has(k));
@@ -55,7 +63,7 @@ export const handlers = [
     const body: ApiResponse<unknown> = {
       success: true,
       message: 'OK',
-      data: cocok.slice((page - 1) * limit, page * limit),
+      data: cocok.slice((page - 1) * limit, page * limit).map(siswaDari),
       meta: { page, limit, total: cocok.length, total_pages: Math.ceil(cocok.length / limit) },
       errors: null,
     };
@@ -72,7 +80,7 @@ export const handlers = [
     if ((b.nama_lengkap ?? '').toUpperCase() === 'TOLAK') {
       return galat(400, 'Validasi gagal', [{ field: 'nama_lengkap', message: 'nama_lengkap tidak boleh memakai kata TOLAK' }]);
     }
-    const baru: SiswaBaris = { id: crypto.randomUUID(), nis: b.nis ?? '', nisn: b.nisn ?? '', nama_lengkap: b.nama_lengkap ?? '', jenis_kelamin: b.jenis_kelamin ?? 'L', rombel: '-', tahun_masuk: Number(b.tahun_masuk ?? 2026), status_siswa: 'AKTIF', punya_akun: false };
+    const baru: SiswaBaris = { id: crypto.randomUUID(), nis: b.nis ?? '', nisn: b.nisn ?? '', nama_lengkap: b.nama_lengkap ?? '', jenis_kelamin: b.jenis_kelamin ?? 'L', tahun_masuk: Number(b.tahun_masuk ?? 2026), status_siswa: 'AKTIF' };
     siswa = [baru, ...siswa];
     ekstra[baru.id] = b;
     return ok(detailDari(baru), 'OK', 201);
@@ -105,23 +113,8 @@ export const handlers = [
     return ok(null);
   }),
 
-  // Import: berkas bernama *salah* mensimulasikan gagal seluruhnya dengan galat per baris; selain itu berhasil.
-  http.post(`${API}/siswa/import`, async ({ request }) => {
-    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
-    const form = await request.formData();
-    const f = form.get('file');
-    if (f instanceof File && /salah/i.test(f.name)) {
-      return galat(400, 'Import gagal, tidak ada baris yang disimpan', [{ field: 'baris.12.nisn', message: 'NISN sudah dipakai' }, { field: 'baris.15.tanggal_lahir', message: 'Format tanggal YYYY-MM-DD' }]);
-    }
-    return ok({ baris_diimpor: 25 });
-  }),
-  http.post(`${API}/guru/import`, async ({ request }) => {
-    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
-    return ok({ baris_diimpor: 12 });
-  }),
-
-  http.get(`${API}/absensi/rekap`, ({ request }) => (penggunaDari(request) ? ok([{ bulan: 'Agustus 2026', hadir: 20, sakit: 1, izin: 0, alpha: 0 }, { bulan: 'September 2026', hadir: 19, sakit: 0, izin: 1, alpha: 1 }]) : galat(401, 'Unauthorized'))),
-  http.get(`${API}/keuangan/tagihan`, ({ request }) => (penggunaDari(request) ? ok([{ tagihan: 'SPP Oktober 2026', jumlah: '350.000', status: 'LUNAS' }, { tagihan: 'SPP November 2026', jumlah: '350.000', status: 'BELUM' }]) : galat(401, 'Unauthorized'))),
+  // Import siswa ada di `./import` (`/import/batch`, BUG-007). Rekap absensi dan tagihan tidak dimock: modulnya belum ada di
+  // backend dan tab-nya disembunyikan (BUG-010), jadi tidak ada mock fiktif yang menutupi 404.
 
   http.delete(`${API}/siswa/:id`, ({ request, params }) => {
     if (!penggunaDari(request)) return galat(401, 'Unauthorized');

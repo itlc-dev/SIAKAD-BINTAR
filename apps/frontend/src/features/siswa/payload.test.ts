@@ -1,6 +1,6 @@
 import type { SiswaDetail } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, keHubungan } from './payload';
+import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, keHubungan, periksaSiswa } from './payload';
 
 // Field yang diterima DTO backend (`siswa.dto.ts`). Field lain ditolak 400 karena `forbidNonWhitelisted`.
 const CREATE_DTO = ['nisn', 'nis', 'nama_lengkap', 'nama_panggilan', 'tempat_lahir', 'tanggal_lahir', 'jenis_kelamin', 'agama', 'alamat', 'kode_wilayah', 'no_hp', 'email', 'tahun_masuk', 'atribut_spesifik'];
@@ -38,6 +38,39 @@ describe('bodyUbahSiswa (BUG-002)', () => {
     expect(Object.keys(b).every((k) => UPDATE_DTO.includes(k))).toBe(true);
     expect(b).not.toHaveProperty('nisn');
     expect(b).not.toHaveProperty('status_siswa');
+  });
+});
+
+describe('field opsional dan No HP (BUG-017)', () => {
+  const KOSONG = { ...FORM, tempat_lahir: '', agama: '', tahun_masuk: '' };
+
+  it('tempat lahir, agama, tahun masuk kosong dihilangkan dari body (bukan string kosong)', () => {
+    for (const b of [bodyBuatSiswa(KOSONG), bodyUbahSiswa(KOSONG)]) {
+      expect(b.tempat_lahir).toBeUndefined();
+      expect(b.agama).toBeUndefined();
+      expect(b.tahun_masuk).toBeUndefined();
+    }
+  });
+
+  it('siswa hasil impor tanpa field opsional lolos validasi klien', () => {
+    expect(periksaSiswa(KOSONG, '2026-11-13')).toEqual([]);
+  });
+
+  it('No HP rumah dan format yang sama dengan DTO diterima', () => {
+    for (const hp of ['021-5551234', '+62 812 3456 7890', '081234567890']) {
+      expect(periksaSiswa({ ...FORM, no_hp: hp }, '2026-11-13')).toEqual([]);
+    }
+  });
+
+  it('No HP dengan huruf atau di luar 6-20 karakter ditolak', () => {
+    for (const hp of ['08123abc', '12345', '0'.repeat(21)]) {
+      expect(periksaSiswa({ ...FORM, no_hp: hp }, '2026-11-13').map((g) => g.field)).toEqual(['no_hp']);
+    }
+  });
+
+  it('tanggal lahir masa depan dan tahun masuk bukan 4 digit ditolak', () => {
+    const galat = periksaSiswa({ ...FORM, tanggal_lahir: '2030-01-01', tahun_masuk: '24' }, '2026-11-13').map((g) => g.field);
+    expect(galat).toEqual(['tanggal_lahir', 'tahun_masuk']);
   });
 });
 

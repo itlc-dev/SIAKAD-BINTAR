@@ -109,6 +109,8 @@ Kata sandi semua akun: **`Siakad#Dev2026`** (bcrypt cost 10, nilai tetap). `<j>`
 | `<j>.s0001` … | SISWA |
 | `<j>.ortu001` … `<j>.ortu005` | ORANG_TUA (ibu siswa 1-5) |
 
+**Aktivasi (T2-04, `sintetis/90_aktivasi_demo.sql`):** semua akun aktif kecuali `<j>.s0001` s.d. `<j>.s0003`, yang sengaja **belum aktif**: login dengan sandi di atas langsung dipaksa ganti sandi. Seed ulang mengembalikan ketiganya ke belum aktif.
+
 Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_app` berhasil, dengan role dan jenjang yang benar.
 
 ## Sifat data

@@ -2,9 +2,11 @@
  * SEMENTARA (F2-08): bentuk payload data master dipakai lokal sampai tipenya ada di `packages/shared-types`.
  * - Kelas, Rombel, TahunAjaran, Semester: sama dengan `shared-types/src/kelas.ts` di PR #123 (cabang feat/kelas-modul).
  * - Ruangan: sama dengan `shared-types/src/inventaris.ts` di PR #114 (cabang feat/ruangan-modul).
- * - Guru, Staf, OrangTua, Kategori, User: kontrak belum ada di backend (menunggu F2-03/F2-04, Bayu dan Yosua), bentuknya
- *   mengikuti kolom di halaman spesifikasi ADM-xx. Ganti dengan impor dari `@siakad/shared-types` begitu tersedia.
+ * - Guru, Staf, OrangTua: tipe resmi dari `@siakad/shared-types` (diekspor ulang di bawah).
+ * - Kategori, User: SEMENTARA, bentuknya mengikuti kolom di halaman spesifikasi ADM-xx.
  */
+
+import type { RoleAssignment } from '@siakad/shared-types';
 
 export interface TahunAjaran {
   id: string;
@@ -64,44 +66,8 @@ export interface Kategori {
   nama_kategori: string;
 }
 
-export interface Guru {
-  id: string;
-  nip: string | null;
-  nuptk: string | null;
-  nama_lengkap: string;
-  jabatan: string | null;
-  status_kepegawaian: string;
-  no_hp: string | null;
-  email: string | null;
-  is_active: boolean;
-  punya_akun: boolean;
-}
-
-export interface Staf {
-  id: string;
-  nip: string | null;
-  nama_lengkap: string;
-  jabatan: string | null;
-  bagian: string | null;
-  status_kepegawaian: string;
-  no_hp: string | null;
-  is_active: boolean;
-}
-
-/** `nik` dan `penghasilan_bulanan` hanya muncul di form/detail, tidak di kolom daftar (ADM-09). */
-export interface OrangTua {
-  id: string;
-  nama_lengkap: string;
-  hubungan: string;
-  nik: string | null;
-  pekerjaan: string | null;
-  no_hp: string;
-  email: string | null;
-  alamat: string | null;
-  penghasilan_bulanan: number | null;
-  jumlah_anak: number;
-  punya_akun: boolean;
-}
+/** Kontrak F2-03 dan F2-04 (`packages/shared-types`): `Guru`, `Staf`, `OrangTua` (BUG-005, BUG-008). */
+export type { Guru, OrangTua, Staf } from '@siakad/shared-types';
 
 export interface UserBaris {
   id: string;
@@ -111,7 +77,7 @@ export interface UserBaris {
   no_hp: string | null;
   is_active: boolean;
   last_login_at: string | null;
-  roles: { role: string; jenjang: string | null }[];
+  roles: RoleAssignment[];
 }
 
 /** Pilihan enum sementara (GAP-07 belum menetapkan nilainya). */

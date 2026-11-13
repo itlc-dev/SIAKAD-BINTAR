@@ -37,6 +37,8 @@ export interface MasterConfig<T extends { id: string }> {
   kolom: Kolom<T>[];
   fields: FieldDef[] | ((nilai: NilaiForm, mode: 'tambah' | 'ubah') => FieldDef[]);
   awal: NilaiForm;
+  /** Validasi lintas field yang tidak bisa dinyatakan per field (mis. "isi username atau email"). Dipanggil setelah `validasi`. */
+  periksa?: (nilai: NilaiForm, mode: 'tambah' | 'ubah') => ApiFieldError[];
   /** Nilai form → body API. */
   keBody: (nilai: NilaiForm, mode: 'tambah' | 'ubah') => Record<string, unknown>;
   /** Mengisi form dari baris. Tanpa ini, tombol Ubah tidak ada. */
@@ -232,7 +234,7 @@ function MasterForm<T extends { id: string }>(p: { config: MasterConfig<T>; mode
   });
 
   function kirimForm() {
-    const lokal = validasi(fields, nilai);
+    const lokal = [...validasi(fields, nilai), ...(c.periksa?.(nilai, p.mode) ?? [])];
     setGalat(lokal.length ? lokal : null);
     if (lokal.length === 0) simpan.mutate();
   }

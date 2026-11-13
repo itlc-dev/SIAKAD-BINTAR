@@ -6,8 +6,10 @@ export interface ApiFieldError { field: string; message: string }
  * - `SANDI_HARUS_DIGANTI` (403, Tahap 2): token terbatas akun belum aktif memanggil route selain ganti sandi, `/auth/me`,
  *   dan logout. Frontend membuka halaman ganti sandi.
  * - `PORTAL_TIDAK_SESUAI` (403, Tahap 2): akun `ORANG_TUA` login di portal SIAKAD, atau role lain di portal orang tua.
+ * - `FITUR_DALAM_PENGEMBANGAN` (503, F3-14): route fitur yang dikunci `SCOPE.md` §3 (PPDB, aset, pemeliharaan, dst.).
+ *   Frontend menampilkan "Fitur ini sedang dalam pengembangan".
  */
-export const KODE_GALAT_LIST = ['SANDI_HARUS_DIGANTI', 'PORTAL_TIDAK_SESUAI'] as const;
+export const KODE_GALAT_LIST = ['SANDI_HARUS_DIGANTI', 'PORTAL_TIDAK_SESUAI', 'FITUR_DALAM_PENGEMBANGAN'] as const;
 export type KodeGalat = (typeof KODE_GALAT_LIST)[number];
 
 export interface ApiResponse<T> {

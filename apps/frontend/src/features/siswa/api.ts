@@ -1,30 +1,27 @@
-import type { SiswaDetail } from '@siakad/shared-types';
+import type { Siswa, SiswaDetail } from '@siakad/shared-types';
 import { ambil, hapus, kirim, taruh, ubah } from '../../lib/api-client';
-import type { SiswaBaris } from '../../mocks/siswa';
 import { paramDaftarSiswa, type ListSiswaQuery } from './query';
-
-// SEMENTARA: tipe payload siswa belum ada di shared-types (F2-03, Yosua). Dipakai SiswaBaris dari mocks sampai itu ada.
-export type { SiswaBaris };
 
 export { paramDaftarSiswa, type ListSiswaQuery } from './query';
 
-export const daftarSiswa = (q: ListSiswaQuery) => ambil<SiswaBaris[]>('/siswa', { params: paramDaftarSiswa(q) });
+/** `GET /siswa` mengirim `Siswa` (kontrak F2-03). Tidak ada `rombel` maupun `punya_akun` (BUG-003). */
+export const daftarSiswa = (q: ListSiswaQuery) => ambil<Siswa[]>('/siswa', { params: paramDaftarSiswa(q) });
 export const hapusSiswa = (id: string) => hapus<null>(`/siswa/${id}`);
 
-export type { SiswaDetail }; // Kontrak F2-03. Orang tua ikut di `orang_tua`; tidak ada GET /siswa/:id/orang-tua (BUG-001).
+export type { Siswa, SiswaDetail }; // Kontrak F2-03. Orang tua ikut di `orang_tua`; tidak ada GET /siswa/:id/orang-tua (BUG-001).
 
 export interface BuatSiswaLengkap {
   nisn: string;
   nis: string;
   nama_lengkap: string;
-  tempat_lahir: string;
+  tempat_lahir?: string;
   tanggal_lahir: string;
   jenis_kelamin: 'L' | 'P';
-  agama: string;
+  agama?: string;
   alamat?: string;
   no_hp?: string;
   email?: string;
-  tahun_masuk: string; // 4 digit (CreateSiswaDto). status_siswa tidak dikirim: diubah lewat alurnya sendiri (BUG-002).
+  tahun_masuk?: string; // 4 digit (CreateSiswaDto). status_siswa tidak dikirim: diubah lewat alurnya sendiri (BUG-002).
 }
 
 export interface OrangTuaSiswa {

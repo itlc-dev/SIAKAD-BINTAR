@@ -1,20 +1,32 @@
-import { CBadge, CButton, CNav, CNavItem, CNavLink } from '@coreui/react';
-import { useState } from 'react';
+import { CBadge, CNav, CNavItem, CNavLink } from '@coreui/react';
+import { ROLE_STAF_LIST } from '@siakad/shared-types';
+import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
-import { ImportWizard } from '../../../components/ui/ImportWizard';
+import type { FieldDef } from '../../../components/ui/FormBuilder';
 import { hasRole } from '../../../lib/access';
-import { useQueryClient } from '@tanstack/react-query';
+import { NAMA_ROLE } from '../../../lib/enums';
 import { useSesi } from '../../auth/sesi';
-import { IMPORT_GURU } from '../../master/import-jenis';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import { STATUS_KEPEGAWAIAN, opsi, type Guru, type Staf } from '../../master/tipe';
-import { aktif, keIsian, teks, teksOpsional } from '../../master/util';
+import { bodyGuru, bodyStaf, dariGuru, dariStaf, periksaAkunBaru } from '../payload';
 
 const CATATAN = 'Perubahan hanya berlaku untuk jenjang ini.';
+const CATATAN_AKUN = `${CATATAN} Akun login dibuat bersamaan: isi username atau email, dan kata sandi awal.`;
 const PESAN_HAPUS =
   'Data tidak akan tampil lagi. Guru yang menjadi wali kelas atau pengampu aktif sebaiknya dinonaktifkan, bukan dihapus.';
 
+/** Field akun hanya ada saat tambah: `username` dan `password` tidak bisa diubah lewat `PATCH` (lewat `/users`). */
+const fieldAkun = (): FieldDef[] => [
+  { nama: 'username', label: 'Username', maxLength: 50, placeholder: 'Kosongkan bila memakai email' },
+  { nama: 'email', label: 'Email', maxLength: 255 },
+  { nama: 'password', label: 'Kata Sandi', tipe: 'password', wajib: true, maxLength: 72, placeholder: '8-72 karakter' },
+];
+
+/**
+ * ADM-08, tab Guru. Payload tambah dan ubah mengikuti DTO masing-masing (`../payload`, BUG-005). Kolom "Akun" dihapus:
+ * setiap guru yang dibuat backend punya akun, yang ditampilkan sekarang `username`.
+ */
 const GURU: MasterConfig<Guru> = {
   judul: 'Data Guru',
   item: 'Guru',
@@ -24,94 +36,86 @@ const GURU: MasterConfig<Guru> = {
     { judul: 'NIP', sel: (g) => g.nip ?? '-' },
     { judul: 'NUPTK', sel: (g) => g.nuptk ?? '-' },
     { judul: 'Nama', sel: (g) => g.nama_lengkap },
+    { judul: 'Username', sel: (g) => g.username ?? '-' },
     { judul: 'Jabatan', sel: (g) => g.jabatan ?? '-' },
-    { judul: 'Status', sel: (g) => g.status_kepegawaian },
+    { judul: 'Status', sel: (g) => g.status_kepegawaian ?? '-' },
     { judul: 'No HP', sel: (g) => g.no_hp ?? '-' },
     { judul: 'Aktif', rata: 'tengah', sel: (g) => <CBadge color={g.is_active ? 'success' : 'secondary'}>{g.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
-    { judul: 'Akun', rata: 'tengah', sel: (g) => (g.punya_akun ? 'Sudah' : 'Belum') },
   ],
-  fields: [
+  fields: (_nilai, mode) => [
     { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
+    ...(mode === 'tambah' ? fieldAkun() : [{ nama: 'email', label: 'Email', maxLength: 255 }]),
     { nama: 'nip', label: 'NIP', maxLength: 30 },
     { nama: 'nuptk', label: 'NUPTK', maxLength: 30 },
     { nama: 'jabatan', label: 'Jabatan', maxLength: 100 },
-    { nama: 'status_kepegawaian', label: 'Status Kepegawaian', tipe: 'select', wajib: true, pilihan: opsi(STATUS_KEPEGAWAIAN) },
+    { nama: 'status_kepegawaian', label: 'Status Kepegawaian', tipe: 'select', pilihan: opsi(STATUS_KEPEGAWAIAN) },
     { nama: 'no_hp', label: 'No HP', maxLength: 20 },
-    { nama: 'email', label: 'Email', maxLength: 150 },
-    { nama: 'is_active', label: 'Aktif', tipe: 'switch' },
+    ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
   ],
-  awal: { nama_lengkap: '', nip: '', nuptk: '', jabatan: '', status_kepegawaian: '', no_hp: '', email: '', is_active: true },
-  keBody: (n) => ({
-    nama_lengkap: teks(n.nama_lengkap),
-    nip: teksOpsional(n.nip),
-    nuptk: teksOpsional(n.nuptk),
-    jabatan: teksOpsional(n.jabatan),
-    status_kepegawaian: teks(n.status_kepegawaian),
-    no_hp: teksOpsional(n.no_hp),
-    email: teksOpsional(n.email),
-    is_active: aktif(n.is_active),
-  }),
-  dariBaris: (g) => ({
-    nama_lengkap: g.nama_lengkap, nip: keIsian(g.nip), nuptk: keIsian(g.nuptk), jabatan: keIsian(g.jabatan),
-    status_kepegawaian: g.status_kepegawaian, no_hp: keIsian(g.no_hp), email: keIsian(g.email), is_active: g.is_active,
-  }),
+  awal: { nama_lengkap: '', username: '', email: '', password: '', nip: '', nuptk: '', jabatan: '', status_kepegawaian: '', no_hp: '', is_active: true },
+  periksa: periksaAkunBaru,
+  keBody: (n, mode) => (mode === 'tambah' ? { ...bodyGuru(n, 'tambah') } : { ...bodyGuru(n, 'ubah') }),
+  dariBaris: dariGuru,
   hapus: { pesan: () => PESAN_HAPUS },
   roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],
-  catatanForm: CATATAN,
+  catatanForm: CATATAN_AKUN,
 };
 
-const STAF: MasterConfig<Staf> = {
-  judul: 'Data Staf',
-  item: 'Staf',
-  kunci: 'staf',
-  path: '/staf',
-  kolom: [
-    { judul: 'NIP', sel: (s) => s.nip ?? '-' },
-    { judul: 'Nama', sel: (s) => s.nama_lengkap },
-    { judul: 'Jabatan', sel: (s) => s.jabatan ?? '-' },
-    { judul: 'Bagian', sel: (s) => s.bagian ?? '-' },
-    { judul: 'Status', sel: (s) => s.status_kepegawaian },
-    { judul: 'No HP', sel: (s) => s.no_hp ?? '-' },
-    { judul: 'Aktif', rata: 'tengah', sel: (s) => <CBadge color={s.is_active ? 'success' : 'secondary'}>{s.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
-  ],
-  fields: [
-    { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
-    { nama: 'nip', label: 'NIP', maxLength: 30 },
-    { nama: 'jabatan', label: 'Jabatan', maxLength: 100 },
-    { nama: 'bagian', label: 'Bagian', maxLength: 100 },
-    { nama: 'status_kepegawaian', label: 'Status Kepegawaian', tipe: 'select', wajib: true, pilihan: opsi(STATUS_KEPEGAWAIAN) },
-    { nama: 'no_hp', label: 'No HP', maxLength: 20 },
-    { nama: 'is_active', label: 'Aktif', tipe: 'switch' },
-  ],
-  awal: { nama_lengkap: '', nip: '', jabatan: '', bagian: '', status_kepegawaian: '', no_hp: '', is_active: true },
-  keBody: (n) => ({
-    nama_lengkap: teks(n.nama_lengkap),
-    nip: teksOpsional(n.nip),
-    jabatan: teksOpsional(n.jabatan),
-    bagian: teksOpsional(n.bagian),
-    status_kepegawaian: teks(n.status_kepegawaian),
-    no_hp: teksOpsional(n.no_hp),
-    is_active: aktif(n.is_active),
-  }),
-  dariBaris: (s) => ({
-    nama_lengkap: s.nama_lengkap, nip: keIsian(s.nip), jabatan: keIsian(s.jabatan), bagian: keIsian(s.bagian),
-    status_kepegawaian: s.status_kepegawaian, no_hp: keIsian(s.no_hp), is_active: s.is_active,
-  }),
-  hapus: { pesan: () => 'Data staf tidak akan tampil lagi. Jika ia masih dirujuk data lain, sebaiknya dinonaktifkan.' },
-  roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],
-  catatanForm: CATATAN,
-};
+/** Peran keuangan (KASIR, BENDAHARA) hanya boleh diberikan AJ: TU tidak melihat field peran dan akunnya tetap STAF_TU. */
+function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
+  return {
+    judul: 'Data Staf',
+    item: 'Staf',
+    kunci: 'staf',
+    path: '/staf',
+    kolom: [
+      { judul: 'NIP', sel: (s) => s.nip ?? '-' },
+      { judul: 'Nama', sel: (s) => s.nama_lengkap },
+      { judul: 'Username', sel: (s) => s.username ?? '-' },
+      { judul: 'Peran', sel: (s) => (s.role ? NAMA_ROLE[s.role] : '-') },
+      { judul: 'Jabatan', sel: (s) => s.jabatan ?? '-' },
+      { judul: 'Bagian', sel: (s) => s.bagian ?? '-' },
+      { judul: 'Status', sel: (s) => s.status_kepegawaian ?? '-' },
+      { judul: 'No HP', sel: (s) => s.no_hp ?? '-' },
+      { judul: 'Aktif', rata: 'tengah', sel: (s) => <CBadge color={s.is_active ? 'success' : 'secondary'}>{s.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
+    ],
+    fields: (_nilai, mode) => [
+      { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
+      ...(mode === 'tambah' ? fieldAkun() : [{ nama: 'email', label: 'Email', maxLength: 255 }]),
+      ...(bolehPeran ? [{ nama: 'role', label: 'Peran', tipe: 'select' as const, pilihan: ROLE_STAF_LIST.map((r) => ({ nilai: r, label: NAMA_ROLE[r] })) }] : []),
+      { nama: 'nip', label: 'NIP', maxLength: 30 },
+      { nama: 'jabatan', label: 'Jabatan', maxLength: 100 },
+      { nama: 'bagian', label: 'Bagian', maxLength: 100 },
+      { nama: 'status_kepegawaian', label: 'Status Kepegawaian', tipe: 'select', pilihan: opsi(STATUS_KEPEGAWAIAN) },
+      { nama: 'no_hp', label: 'No HP', maxLength: 20 },
+      ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
+    ],
+    awal: { nama_lengkap: '', username: '', email: '', password: '', role: '', nip: '', jabatan: '', bagian: '', status_kepegawaian: '', no_hp: '', is_active: true },
+    periksa: periksaAkunBaru,
+    keBody: (n, mode) => {
+      const body = mode === 'tambah' ? { ...bodyStaf(n, 'tambah') } : { ...bodyStaf(n, 'ubah') };
+      // Tanpa hak mengatur peran, `role` tidak dikirim sama sekali (akun tetap STAF_TU / peran semula).
+      if (!bolehPeran) delete body.role;
+      return body;
+    },
+    dariBaris: dariStaf,
+    hapus: { pesan: () => 'Data staf tidak akan tampil lagi. Jika ia masih dirujuk data lain, sebaiknya dinonaktifkan.' },
+    roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],
+    catatanForm: CATATAN_AKUN,
+  };
+}
 
-/** ADM-08. Dua tab dalam satu halaman: `/admin/guru` dan `/admin/staf`. */
+/**
+ * ADM-08. Dua tab dalam satu halaman: `/admin/guru` dan `/admin/staf`. Tombol Import tidak ada: `POST /import/batch` hanya
+ * mendukung jenis SISWA, jenis GURU belum ada di backend (BUG-007).
+ */
 export function GuruStafPage() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const me = useSesi((s) => s.me);
-  const qc = useQueryClient();
-  const [importTampil, setImportTampil] = useState(false);
   const tabStaf = pathname.endsWith('/staf');
-  // Import guru hanya AJ (TU tidak melihat tombolnya).
-  const bolehImport = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
+  const bolehPeran = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
+  const STAF = useMemo(() => buatStaf(bolehPeran), [bolehPeran]);
 
   return (
     <>
@@ -124,26 +128,7 @@ export function GuruStafPage() {
           <CNavLink href="#" active={tabStaf} onClick={(e) => { e.preventDefault(); void navigate('/admin/staf'); }}>Staf</CNavLink>
         </CNavItem>
       </CNav>
-      {tabStaf ? (
-        <MasterCrud config={STAF} />
-      ) : (
-        <>
-          <MasterCrud
-            config={{
-              ...GURU,
-              aksiHeader: bolehImport && (
-                <CButton size="sm" color="secondary" variant="outline" onClick={() => setImportTampil(true)}>Import</CButton>
-              ),
-            }}
-          />
-          <ImportWizard
-            tampil={importTampil}
-            onTutup={() => setImportTampil(false)}
-            jenis={IMPORT_GURU}
-            onSelesai={() => void qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'guru'] })}
-          />
-        </>
-      )}
+      {tabStaf ? <MasterCrud config={STAF} /> : <MasterCrud config={GURU} />}
     </>
   );
 }

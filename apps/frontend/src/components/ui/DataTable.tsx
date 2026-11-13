@@ -1,5 +1,5 @@
 import { CFormInput, CFormSelect, CPagination, CPaginationItem, CTable } from '@coreui/react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, type ReactNode } from 'react';
 
 export interface Kolom<T> {
   judul: string;
@@ -28,9 +28,27 @@ export interface DataTableProps<T> {
 
 const PILIHAN_BATAS = [10, 20, 50, 100];
 
+/**
+ * Halaman yang valid untuk `total` dan `batas` (BUG-018). Setelah baris terakhir di halaman terakhir dihapus, halaman aktif
+ * melewati jumlah halaman. Total 0 tidak dikoreksi: itu data yang belum dimuat atau memang kosong.
+ */
+export function halamanTerkoreksi(halaman: number, total: number, batas: number): number {
+  if (total <= 0) return halaman;
+  return Math.min(halaman, Math.max(1, Math.ceil(total / batas)));
+}
+
 /** Perangkat tabel bergaya DataTables berbahasa Indonesia (R6-R7). */
 export function DataTable<T>(p: DataTableProps<T>) {
   const totalHalaman = Math.max(1, Math.ceil(p.total / p.batas));
+  const { halaman, loading, onHalaman, total, batas } = p;
+
+  // Data stale selama `loading` bisa membuat total lama: koreksi hanya setelah data terbaru dimuat.
+  useEffect(() => {
+    if (loading) return;
+    const benar = halamanTerkoreksi(halaman, total, batas);
+    if (benar !== halaman) onHalaman(benar);
+  }, [halaman, total, batas, loading, onHalaman]);
+
   const awal = p.total === 0 ? 0 : (p.halaman - 1) * p.batas + 1;
   const akhir = Math.min(p.total, p.halaman * p.batas);
 

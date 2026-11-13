@@ -1,5 +1,6 @@
-import { HUBUNGAN_ORTU_LIST, type HubunganOrtu, type SiswaDetail, type SiswaOrtuRingkas } from '@siakad/shared-types';
+import { HUBUNGAN_ORTU_LIST, type ApiFieldError, type HubunganOrtu, type SiswaDetail, type SiswaOrtuRingkas } from '@siakad/shared-types';
 import type { NilaiForm } from '../../components/ui/FormBuilder';
+import { hariIni } from '../../lib/format';
 import { keIsian, teks, teksOpsional } from '../master/util';
 import type { BuatSiswaLengkap } from './api';
 
@@ -10,15 +11,35 @@ import type { BuatSiswaLengkap } from './api';
 export const bodyUbahSiswa = (n: NilaiForm): Omit<BuatSiswaLengkap, 'nisn'> => ({
   nis: teks(n.nis),
   nama_lengkap: teks(n.nama_lengkap),
-  tempat_lahir: teks(n.tempat_lahir),
+  // Opsional di DTO (BUG-017): kosong dihilangkan dari body, bukan dikirim "" (DTO menolak string kosong).
+  tempat_lahir: teksOpsional(n.tempat_lahir),
   tanggal_lahir: teks(n.tanggal_lahir),
   jenis_kelamin: teks(n.jenis_kelamin) === 'P' ? 'P' : 'L',
-  agama: teks(n.agama),
+  agama: teksOpsional(n.agama),
   alamat: teksOpsional(n.alamat),
   no_hp: teksOpsional(n.no_hp),
   email: teksOpsional(n.email),
-  tahun_masuk: teks(n.tahun_masuk),
+  tahun_masuk: teksOpsional(n.tahun_masuk),
 });
+
+/** Pola No HP `CreateSiswaDto`/`UpdateSiswaDto` (`POLA_HP`): angka, `+`, `-`, spasi; 6-20 karakter. Telepon rumah ikut sah. */
+export const POLA_NO_HP = /^[0-9+\-\s]{6,20}$/;
+
+/** Validasi klien yang meniru DTO (server tetap penentu). Field opsional di DTO tidak diwajibkan di sini (BUG-017). */
+export function periksaSiswa(n: NilaiForm, hari: string = hariIni()): ApiFieldError[] {
+  const galat: ApiFieldError[] = [];
+  const nisn = teks(n.nisn);
+  if (nisn && !/^\d{10}$/.test(nisn)) galat.push({ field: 'nisn', message: 'NISN harus 10 digit angka' });
+  const lahir = teks(n.tanggal_lahir);
+  if (lahir && lahir > hari) galat.push({ field: 'tanggal_lahir', message: 'Tanggal lahir tidak boleh di masa depan' });
+  const email = teks(n.email);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) galat.push({ field: 'email', message: 'Format email tidak valid' });
+  const hp = teks(n.no_hp);
+  if (hp && !POLA_NO_HP.test(hp)) galat.push({ field: 'no_hp', message: 'No HP hanya boleh angka, +, -, dan spasi (6-20 karakter)' });
+  const masuk = teks(n.tahun_masuk);
+  if (masuk && !/^\d{4}$/.test(masuk)) galat.push({ field: 'tahun_masuk', message: 'Tahun masuk harus 4 digit' });
+  return galat;
+}
 
 /** Body `POST /siswa` (`CreateSiswaDto`). `tahun_masuk` string 4 digit, bukan angka. */
 export const bodyBuatSiswa = (n: NilaiForm): BuatSiswaLengkap => ({ nisn: teks(n.nisn), ...bodyUbahSiswa(n) });

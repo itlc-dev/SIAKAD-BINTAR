@@ -7,6 +7,7 @@ export * from './import';
 export * from './inventaris';
 export * from './jadwal';
 export * from './kelas';
+export * from './kurikulum';
 export * from './ppdb';
 export * from './siswa';
 export * from './tenant';

@@ -9,8 +9,9 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { host, simpanJenjangDev } from '../../app/host';
 import { halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, routeTerbuka } from '../../app/portal';
-import type { RouteDef } from '../../app/routes.config';
+import { jejakRoute, kodeMenuAktif, type RouteDef } from '../../app/routes.config';
 import { useSesi } from '../../features/auth/sesi';
+import { roleDiJenjang } from '../../lib/access';
 import { NAMA_ROLE, NAMA_UNIT } from '../../lib/enums';
 
 export interface AppShellProps {
@@ -43,7 +44,9 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
   const menu = me ? routeTerbuka(me).filter((r) => r.menu && r.portal === def.portal) : [];
   const grup = [...new Set(menu.map((r) => r.menu!.grup))];
   const portal = me ? portalTersedia(me) : [];
-  const peranTampil = me?.roles[0] ? NAMA_ROLE[me.roles[0].role] : '';
+  // Hanya role yang berlaku di jenjang host ini: akun multi-jenjang tidak boleh tampil dengan peran jenjang lain.
+  const peranDiHost = me ? roleDiJenjang(me.roles, host.jenjang)[0] : undefined;
+  const peranTampil = peranDiHost ? NAMA_ROLE[peranDiHost.role] : '';
 
   const buka = (path: string) => (e: { preventDefault: () => void }) => {
     e.preventDefault();
@@ -63,7 +66,7 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
               {menu
                 .filter((r) => r.menu!.grup === g)
                 .map((r) => (
-                  <CNavLink key={r.kode} href={r.path} active={r.kode === def.kode} onClick={buka(r.path)}>
+                  <CNavLink key={r.kode} href={r.path} active={r.kode === kodeMenuAktif(def)} onClick={buka(r.path)}>
                     {r.menu!.ikon && <CIcon customClassName="nav-icon" icon={r.menu!.ikon} />}
                     {r.menu!.label}
                   </CNavLink>
@@ -143,7 +146,7 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
 
         <div className="bg-white border-bottom px-4 pt-3">
           <CBreadcrumb>
-            {['Beranda', def.menu?.grup ?? def.kode, def.menu?.label ?? def.kode].map((b, i, semua) => (
+            {jejakRoute(def).map((b, i, semua) => (
               <CBreadcrumbItem key={`${b}-${i}`} active={i === semua.length - 1}>{b}</CBreadcrumbItem>
             ))}
           </CBreadcrumb>

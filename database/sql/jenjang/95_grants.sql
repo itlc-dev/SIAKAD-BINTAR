@@ -8,6 +8,7 @@
 DO $grants$
 DECLARE
   s text := current_schema();
+  f text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_app') THEN
     RAISE NOTICE 'siakad_app belum ada (bootstrap belum dijalankan): 95_grants.sql dilewati untuk %', s;
@@ -35,5 +36,19 @@ BEGIN
   -- Fungsi lain ditambahkan oleh loop SECURITY DEFINER tahap 2 (F4-01); satu baris ini berdiri sendiri sampai saat itu.
   EXECUTE format('REVOKE ALL ON FUNCTION %I.sp_finalisasi_ppdb(uuid, text, text) FROM PUBLIC', s);
   EXECUTE format('GRANT EXECUTE ON FUNCTION %I.sp_finalisasi_ppdb(uuid, text, text) TO siakad_app', s);
+
+  -- Sprint MVP (CLAUDE.md §0): fungsi yang dipanggil aplikasi sebagai siakad_app. Default privilege di atas mencabut EXECUTE dari
+  -- PUBLIC untuk setiap fungsi baru, jadi tiap fungsi (termasuk helper fn_* yang dipanggil fungsi SECURITY INVOKER) wajib
+  -- disebut di sini. Fungsi yang belum ada di-skip (to_regprocedure NULL), jadi daftar boleh mendahului berkas SQL-nya.
+  -- Putaran berikutnya MENAMBAH baris di daftar ini (nilai, rapor, kasir/kartu), bukan menulis GRANT terpisah.
+  FOREACH f IN ARRAY ARRAY[
+    -- 15_jadwal.sql (F3-01; dipakai modul jadwal F4-08 dan ujian F4-07)
+    'sp_simpan_jadwal(uuid, uuid, uuid, uuid)', 'sp_generate_penempatan(uuid, character varying)', 'sp_umumkan_penempatan(uuid)',
+    'sp_pindah_peserta(uuid, uuid, uuid, integer)', 'fn_prefix_peserta(uuid)', 'fn_kandidat_peserta(uuid)'
+  ] LOOP
+    IF to_regprocedure(format('%I.%s', s, f)) IS NOT NULL THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%s TO siakad_app', s, f);
+    END IF;
+  END LOOP;
 END
 $grants$;

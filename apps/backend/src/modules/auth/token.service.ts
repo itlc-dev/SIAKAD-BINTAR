@@ -17,7 +17,8 @@ function rahasia(nama: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET'): string {
 export class TokenService {
   signAccess(payload: AccessTokenPayload): { token: string; expires_in: number } {
     const token = jwt.sign(
-      { jenjang: payload.jenjang, roles: payload.roles },
+      // Klaim `must_change_password` hanya ditulis bila true, jadi token biasa tidak berubah bentuk.
+      { jenjang: payload.jenjang, roles: payload.roles, ...(payload.must_change_password ? { must_change_password: true } : {}) },
       rahasia('JWT_ACCESS_SECRET'),
       { algorithm: 'HS256', subject: payload.sub, expiresIn: ACCESS_TTL_DETIK },
     );
@@ -29,7 +30,7 @@ export class TokenService {
     try {
       const d = jwt.verify(token, secret, { algorithms: ['HS256'] }) as jwt.JwtPayload;
       if (typeof d.sub !== 'string' || !Array.isArray(d.jenjang) || !Array.isArray(d.roles)) throw new Error('payload');
-      return { sub: d.sub, jenjang: d.jenjang, roles: d.roles };
+      return { sub: d.sub, jenjang: d.jenjang, roles: d.roles, must_change_password: d.must_change_password === true };
     } catch {
       throw new UnauthorizedException('Token tidak valid atau kedaluwarsa');
     }

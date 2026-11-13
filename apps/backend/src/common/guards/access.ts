@@ -8,6 +8,8 @@ export interface AuthUser {
   jenjang: Jenjang[];
   /** jenjang null = role berlaku global (Delta D1 di API_AND_DB_LOGIC.md). */
   roles: { role: Role; jenjang: Jenjang | null }[];
+  /** Token terbatas akun belum aktif (Tahap 2, T2-04). JwtAuthGuard menolak route selain yang bertanda @BolehSandiBelumDiganti(). */
+  must_change_password?: boolean;
 }
 
 export const IS_PUBLIC = 'is_public';
@@ -20,6 +22,9 @@ export const Public = () => SetMetadata(IS_PUBLIC, true);
  * (`/auth/me`, `/auth/logout`). Jangan dipakai pada route yang membaca atau menulis data orang lain.
  */
 export const Authenticated = () => SetMetadata(AUTHENTICATED, true);
+export const BOLEH_SANDI_BELUM_DIGANTI = 'boleh_sandi_belum_diganti';
+/** Route yang tetap boleh dipanggil token terbatas (T2-04): hanya `/auth/me`, `/auth/logout`, `/auth/ganti-sandi`. */
+export const BolehSandiBelumDiganti = () => SetMetadata(BOLEH_SANDI_BELUM_DIGANTI, true);
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
 /** Tanpa argumen: wajib X-Jenjang + punya akses. Dengan argumen: hanya jenjang tersebut, mis. @JenjangScope('SMK'). */
 export const JenjangScope = (...allowed: Jenjang[]) => SetMetadata(JENJANG_SCOPE, allowed);
