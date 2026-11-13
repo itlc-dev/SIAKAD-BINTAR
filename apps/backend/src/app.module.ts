@@ -4,6 +4,7 @@ import { ResponseInterceptor } from './common/api-result';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JenjangScopeGuard, RolesGuard } from './common/guards/access';
 import { JenjangMiddleware } from './common/middleware/jenjang.middleware';
+import { AbsensiModule } from './modules/absensi/absensi.module';
 import { ArsipModule } from './modules/arsip/arsip.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -11,6 +12,7 @@ import { GuruModule } from './modules/guru/guru.module';
 import { HealthModule } from './modules/health/health.module';
 import { ImportModule } from './modules/import/import.module';
 import { InventarisModule } from './modules/inventaris/inventaris.module';
+import { JadwalModule } from './modules/jadwal/jadwal.module';
 import { KelasModule } from './modules/kelas/kelas.module';
 import { KurikulumModule } from './modules/kurikulum/kurikulum.module';
 import { PpdbModule } from './modules/ppdb/ppdb.module';
@@ -24,7 +26,7 @@ import { PrismaModule } from './prisma/prisma.module';
 
 // Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (docs/02_arsitektur/LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
 @Module({
-  imports: [ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, KelasModule, KurikulumModule, PpdbModule, PrismaModule, QueueModule, SiswaModule, StorageModule, UserModule],
+  imports: [AbsensiModule, ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, JadwalModule, KelasModule, KurikulumModule, PpdbModule, PrismaModule, QueueModule, SiswaModule, StorageModule, UserModule],
   providers: [
     // Urutan APP_GUARD menentukan urutan eksekusi (CLAUDE.md §3.1): JWT, lalu jenjang, lalu role.
     // F3-14: fitur terkunci ditolak paling awal, termasuk route @Public().
