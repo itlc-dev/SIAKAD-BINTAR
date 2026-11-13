@@ -49,7 +49,8 @@ BEGIN
   END IF;
   -- P1: guru G1 di rombel R1. P2: G1 di rombel lain (bentrok guru). P3: rombel R1 dengan guru lain (bentrok rombel).
   -- P4 dan P5: guru dan rombel masing-masing berbeda dari semua yang lain (bentrok ruang, ruang kosong, kapasitas).
-  SELECT * INTO p1 FROM pengampu_mapel WHERE is_active ORDER BY id LIMIT 1;
+  -- Semester yang sedang berjalan: hanya di sana siswa punya penempatan AKTIF (seed sejak BUG-023; semester berikutnya terisi lewat kenaikan otomatis).
+  SELECT * INTO p1 FROM pengampu_mapel WHERE is_active AND id_semester = (SELECT id FROM semester WHERE is_active) ORDER BY id LIMIT 1;
   s := p1.id_semester;
   SELECT * INTO p2 FROM pengampu_mapel WHERE is_active AND id_semester = s AND id_guru = p1.id_guru AND id_rombel <> p1.id_rombel ORDER BY id LIMIT 1;
   SELECT * INTO p3 FROM pengampu_mapel WHERE is_active AND id_semester = s AND id_rombel = p1.id_rombel AND id_guru <> p1.id_guru ORDER BY id LIMIT 1;
