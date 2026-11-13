@@ -186,7 +186,7 @@ Seluruh perubahan masuk melalui pull request yang ditinjau anggota tim lain. Riw
 ## Roadmap
 
 <!-- PROGRESS:start -->
-**Progress: 31% / 100%** `▓▓▓░░░░░░░` (29 done, 8 in progress, 68 planned, 105 tasks in total)
+**Progress: 40% / 100%** `▓▓▓▓░░░░░░` (37 done, 9 in progress, 59 planned, 105 tasks in total)
 <!-- PROGRESS:end -->
 
 | Phase | Scope | Status |
