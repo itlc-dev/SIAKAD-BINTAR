@@ -1,7 +1,7 @@
 import {
-  cilBook, cilBuilding, cilCalendar, cilChartLine, cilCloudDownload, cilCommentSquare, cilDevices, cilEducation, cilEnvelopeClosed,
-  cilFingerprint, cilFolderOpen, cilLibrary, cilLockLocked, cilMoney, cilPeople, cilSchool, cilSpeedometer, cilStar, cilTask, cilUser,
-  cilUserPlus,
+  cilBook, cilBuilding, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
+  cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilLockLocked, cilMoney, cilNotes, cilPeople, cilSchool,
+  cilSpeedometer, cilStar, cilTask, cilUser, cilUserPlus,
 } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { matchPath } from 'react-router-dom';
@@ -148,6 +148,52 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Ruangan & Kategori', ikon: cilBuilding },
+  },
+
+  // ── Putaran 2 (F4-08 jadwal, F3-03 absensi) ──
+  {
+    kode: 'ADM-40',
+    path: '/admin/jadwal/jam',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
+    menu: { grup: 'Akademik', label: 'Jam Pelajaran', ikon: cilClock },
+  },
+  {
+    kode: 'ADM-41',
+    path: '/admin/jadwal',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Akademik', label: 'Jadwal Pelajaran', ikon: cilCalendar },
+  },
+  {
+    kode: 'ADM-44',
+    path: '/admin/jadwal/saya',
+    portal: 'admin',
+    roles: ['GURU', 'WALI_KELAS'],
+    menu: { grup: 'Akademik', label: 'Jadwal Saya', ikon: cilCalendarCheck },
+  },
+  // SEMENTARA: KEP-07. Tulis hanya wali kelas rombel itu (GAP-13 opsi A); AJ melihat dan boleh mengoreksi.
+  {
+    kode: 'ADM-25',
+    path: '/admin/absensi',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WALI_KELAS'],
+    menu: { grup: 'Akademik', label: 'Absensi Harian', ikon: cilNotes },
+  },
+  {
+    kode: 'ADM-26',
+    path: '/admin/absensi/rekap',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WALI_KELAS', 'GURU_BK'],
+    menu: { grup: 'Akademik', label: 'Rekap Absensi', ikon: cilChartPie },
+  },
+  // SO-10: orang tua menyusul pemilih anak (GAP-22); backend sudah menerima ORANG_TUA dengan id_siswa.
+  {
+    kode: 'SO-10',
+    path: '/jadwal',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Akademik', label: 'Jadwal', ikon: cilCalendar },
   },
 
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──

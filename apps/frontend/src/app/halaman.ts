@@ -23,6 +23,12 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-06': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaDetailPage })),
   'ADM-06B': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaBaruPage })),
   'ADM-06U': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaUbahPage })),
+  'ADM-40': () => import('../features/jadwal/pages/JamPelajaranPage').then((m) => ({ default: m.JamPelajaranPage })),
+  'ADM-41': () => import('../features/jadwal/pages/JadwalPelajaranPage').then((m) => ({ default: m.JadwalPelajaranPage })),
+  'ADM-44': () => import('../features/jadwal/pages/JadwalSayaGuruPage').then((m) => ({ default: m.JadwalSayaGuruPage })),
+  'ADM-25': () => import('../features/absensi/pages/AbsensiHarianPage').then((m) => ({ default: m.AbsensiHarianPage })),
+  'ADM-26': () => import('../features/absensi/pages/RekapAbsensiPage').then((m) => ({ default: m.RekapAbsensiPage })),
+  'SO-10': () => import('../features/jadwal/pages/JadwalSiswaPage').then((m) => ({ default: m.JadwalSiswaPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
