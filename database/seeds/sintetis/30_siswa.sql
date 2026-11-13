@@ -1,5 +1,5 @@
 -- database/seeds/sintetis/30_siswa.sql (F1-08, Bayu). Dijalankan pada tiap schema jenjang, SETELAH 10 dan 20. IDEMPOTEN.
--- Siswa (+ akun SISWA), orang tua (ayah dan ibu per siswa), penempatan di rombel kedua semester, jumlah_siswa rombel.
+-- Siswa (+ akun SISWA), orang tua (ayah dan ibu per siswa), penempatan di rombel semester berjalan, jumlah_siswa rombel.
 -- Akun demo: <j>.s0001 ... (SISWA), <j>.ortu001 ... <j>.ortu005 (ORANG_TUA, ibu dari siswa 1-5). Kata sandi: Siakad#Dev2026.
 -- NISN dan NIS sintetis memakai awalan 99 supaya tidak mungkin sama dengan nomor sungguhan. Nama, alamat, dan nomor
 -- telepon fiktif. Desa/kelurahan diambil dari data wilayah publik Kota Medan (12.71). DILARANG data siswa asli.
@@ -102,11 +102,14 @@ CROSS JOIN (SELECT CASE p.jenjang WHEN 'SD' THEN '1' WHEN 'SMP' THEN '2' WHEN 'M
                    CASE p.jenjang WHEN 'SD' THEN 1 WHEN 'SMP' THEN 7 WHEN 'MTS' THEN 7 ELSE 10 END AS t_awal FROM _p p) jk
 ON CONFLICT (id) DO NOTHING;
 
--- Penempatan di rombel kedua semester. jumlah_siswa dihitung ulang dari penempatan AKTIF.
-INSERT INTO penempatan_siswa (id, id_siswa, id_rombel, status)
-SELECT pg_temp.sid('penempatan', s.no * 10 + v.ke), pg_temp.sid('siswa', s.no),
-       CASE v.ke WHEN 1 THEN s.id_sem1 ELSE s.id_sem2 END, 'AKTIF'
-FROM _s s, (VALUES (1), (2)) AS v(ke)
+-- Penempatan HANYA di rombel semester berjalan (ganjil). Rombel genap disiapkan (10_akademik) tetapi kosong: siswa masuk ke
+-- sana otomatis saat rapor ganjilnya DISETUJUI (24_kenaikan.sql, KEP-21). Sebelumnya siswa ditempatkan AKTIF di kedua
+-- semester sekaligus sehingga "rombel siswa sekarang" ganda dan nilai/absensi semester yang belum berjalan ikut terisi (BUG-023).
+-- nomor_urut = urutan nama di rombel, supaya rapor, absensi, dan kenaikan punya urutan tetap.
+INSERT INTO penempatan_siswa (id, id_siswa, id_rombel, nomor_urut, status)
+SELECT pg_temp.sid('penempatan', s.no * 10 + 1), pg_temp.sid('siswa', s.no), s.id_sem1,
+       row_number() OVER (PARTITION BY s.id_sem1 ORDER BY s.no)::int, 'AKTIF'
+FROM _s s
 ON CONFLICT (id) DO NOTHING;
 
 UPDATE rombel r SET jumlah_siswa = c.jml
