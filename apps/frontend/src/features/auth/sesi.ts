@@ -1,6 +1,6 @@
-import type { AuthMe, LoginResponse } from '@siakad/shared-types';
+import type { AuthMe, GantiSandiResponse, LoginResponse } from '@siakad/shared-types';
 import { create } from 'zustand';
-import { ambil, kirim } from '../../lib/api-client';
+import { ambil, kirim, onSandiHarusDiganti } from '../../lib/api-client';
 import { queryClient } from '../../lib/query-client';
 import { session } from '../../lib/session';
 
@@ -12,6 +12,8 @@ interface SesiState {
   pesan: string | null;
   pulihkan: () => Promise<void>;
   masuk: (username: string, password: string) => Promise<AuthMe>;
+  /** T2-08: aktivasi akun. Berhasil = token baru tanpa pembatasan, `me.must_change_password` false. */
+  gantiSandi: (sandiLama: string, sandiBaru: string) => Promise<AuthMe>;
   keluar: () => Promise<void>;
 }
 
@@ -40,6 +42,14 @@ export const useSesi = create<SesiState>((set) => ({
     return data.user;
   },
 
+  async gantiSandi(sandi_lama, sandi_baru) {
+    const { data } = await kirim<GantiSandiResponse>('/auth/ganti-sandi', { sandi_lama, sandi_baru });
+    session.simpan(data);
+    queryClient.clear();
+    set({ status: 'masuk', me: data.user, pesan: null });
+    return data.user;
+  },
+
   async keluar() {
     const rt = session.refreshToken();
     try {
@@ -57,4 +67,10 @@ export const useSesi = create<SesiState>((set) => ({
 session.onBerakhir(() => {
   queryClient.clear();
   useSesi.setState({ status: 'keluar', me: null, pesan: 'Sesi berakhir. Silakan masuk kembali.' });
+});
+
+// Token terbatas memanggil route lain (mis. tab lama): tandai sesi agar WajibLogin membuka halaman ganti sandi.
+onSandiHarusDiganti(() => {
+  const { me } = useSesi.getState();
+  if (me && !me.must_change_password) useSesi.setState({ me: { ...me, must_change_password: true } });
 });

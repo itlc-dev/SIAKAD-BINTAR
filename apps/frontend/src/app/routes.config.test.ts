@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HALAMAN } from './halaman';
-import { jejakRoute, kodeMenuAktif, nextCocokRoute, ROUTES } from './routes.config';
+import { jejakRoute, kodeMenuAktif, nextCocokRoute, routeDikunci, ROUTES } from './routes.config';
 
 describe('konfigurasi route', () => {
   const nonPublik = ROUTES.filter((r) => r.portal !== 'publik');
@@ -59,5 +59,16 @@ describe('konfigurasi route', () => {
 
   it('route yang punya menu juga punya halaman (menu tidak mengarah ke 404)', () => {
     for (const r of ROUTES.filter((x) => x.menu)) expect(HALAMAN[r.kode], `${r.kode} bermenu tanpa halaman`).toBeDefined();
+  });
+
+  it('F3-15: route dikunci bermenu, berhalaman, dan dikenali dari path; route MVP tidak dikunci', () => {
+    const dikunci = ROUTES.filter((r) => r.dikunci);
+    expect(dikunci.length).toBeGreaterThan(0);
+    for (const r of dikunci) {
+      expect(r.menu, `${r.kode} dikunci tanpa menu`).toBeDefined();
+      expect(HALAMAN[r.kode], `${r.kode} dikunci tanpa halaman`).toBeDefined();
+    }
+    expect(routeDikunci('/admin/surat')?.kode).toBe('ADM-28');
+    expect(routeDikunci('/admin/mapel')).toBeUndefined();
   });
 });

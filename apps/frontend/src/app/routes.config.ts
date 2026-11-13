@@ -1,4 +1,8 @@
-import { cilBuilding, cilCalendar, cilEducation, cilLockLocked, cilPeople, cilSchool, cilUser } from '@coreui/icons';
+import {
+  cilBook, cilBuilding, cilCalendar, cilChartLine, cilCloudDownload, cilCommentSquare, cilDevices, cilEducation, cilEnvelopeClosed,
+  cilFingerprint, cilFolderOpen, cilLibrary, cilLockLocked, cilMoney, cilPeople, cilSchool, cilSpeedometer, cilStar, cilTask, cilUser,
+  cilUserPlus,
+} from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { matchPath } from 'react-router-dom';
 
@@ -22,6 +26,11 @@ export interface RouteDef {
   judul?: string;
   /** Kode route bermenu yang menaungi route ini: menu itu tetap tersorot dan menjadi bagian breadcrumb (BUG-019). */
   induk?: string;
+  /**
+   * F3-15 (SCOPE.md §3, sprint MVP §0.2): menu tampil, tetapi halamannya "Fitur ini sedang dalam pengembangan"
+   * (`FiturDalamPengembanganPage`, didaftarkan otomatis di `halaman.ts`). Tidak ada tautan mati atau 404 saat demo.
+   */
+  dikunci?: { keterangan: string };
 }
 
 /**
@@ -33,6 +42,11 @@ export function nextCocokRoute(next: string, daftar: RouteDef[]): boolean {
   if (!next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return false;
   const pathname = next.split(/[?#]/)[0] ?? '';
   return daftar.some((r) => matchPath({ path: r.path, end: true }, pathname) !== null);
+}
+
+/** F3-15: route terkunci yang cocok dengan `pathname`, untuk halaman "Fitur Dalam Pengembangan". */
+export function routeDikunci(pathname: string, daftar: RouteDef[] = ROUTES): RouteDef | undefined {
+  return daftar.find((r) => r.dikunci && matchPath({ path: r.path, end: true }, pathname) !== null);
 }
 
 /** Kode route yang menu sidebar-nya disorot untuk halaman ini. */
@@ -115,10 +129,56 @@ export const ROUTES: RouteDef[] = [
   },
   { kode: 'ADM-13', path: '/admin/rombel/:id', portal: 'admin', roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'], judul: 'Anggota Rombel', induk: 'ADM-12' },
   {
+    kode: 'ADM-14',
+    path: '/admin/mapel',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU'],
+    menu: { grup: 'Akademik', label: 'Mata Pelajaran', ikon: cilBook },
+  },
+  {
+    kode: 'ADM-15',
+    path: '/admin/pengampu',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS'],
+    menu: { grup: 'Akademik', label: 'Pengampu Mapel', ikon: cilTask },
+  },
+  {
     kode: 'ADM-33',
     path: '/admin/inventaris/master',
     portal: 'admin',
     roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Ruangan & Kategori', ikon: cilBuilding },
   },
+
+  // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──
+  { kode: 'ADM-28', path: '/admin/surat', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Layanan', label: 'Surat Digital', ikon: cilEnvelopeClosed }, dikunci: { keterangan: 'Template surat, draf, dan tanda tangan kepala sekolah.' } },
+  { kode: 'ADM-30', path: '/admin/arsip', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Layanan', label: 'Arsip Dokumen', ikon: cilFolderOpen }, dikunci: { keterangan: 'Layar arsip dokumen sekolah.' } },
+  { kode: 'ADM-39', path: '/admin/pengaduan', portal: 'admin', roles: ['GURU_BK', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Pengaduan siswa dan orang tua beserta tindak lanjutnya.' } },
+  { kode: 'R2', path: '/admin/presensi-guru', portal: 'admin', roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Akademik', label: 'Presensi Guru', ikon: cilFingerprint }, dikunci: { keterangan: 'Presensi guru dijadwalkan untuk versi berikutnya.' } },
+  { kode: 'PRESTASI', path: '/admin/prestasi', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'],
+    menu: { grup: 'Data Master', label: 'Prestasi Siswa', ikon: cilStar }, dikunci: { keterangan: 'Pencatatan prestasi siswa dijadwalkan untuk versi berikutnya.' } },
+  { kode: 'ADM-53', path: '/admin/rapor/ekspor', portal: 'admin', roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Rapor', label: 'Ekspor Rapor ZIP', ikon: cilCloudDownload }, dikunci: { keterangan: 'Ekspor rapor PDF per jenjang dalam satu berkas ZIP.' } },
+  { kode: 'KSR-07A', path: '/admin/keuangan/laporan', portal: 'admin', roles: ['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG'],
+    menu: { grup: 'Keuangan', label: 'Laporan Keuangan', ikon: cilChartLine }, dikunci: { keterangan: 'Laporan harian, tunggakan, dan dispensasi. Pembayaran SPP tetap tersedia.' } },
+  { kode: 'ADM-34', path: '/admin/inventaris', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Sarana', label: 'Aset', ikon: cilDevices }, dikunci: { keterangan: 'Inventaris aset dan pemeliharaan. Data ruangan tetap tersedia.' } },
+  { kode: 'ADM-31', path: '/admin/perpustakaan', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG'],
+    menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
+  { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'PPDB', label: 'Pendaftar PPDB', ikon: cilUserPlus }, dikunci: { keterangan: 'Dibuka menjelang tahun ajaran baru, setelah diskusi dengan pihak sekolah.' } },
+  { kode: 'YAY-01', path: '/yayasan/dasbor', portal: 'yayasan', roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Dasbor Yayasan', ikon: cilSpeedometer }, dikunci: { keterangan: 'Ringkasan lintas jenjang untuk pengurus yayasan.' } },
+  { kode: 'YAY-05', path: '/yayasan/keuangan', portal: 'yayasan', roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney }, dikunci: { keterangan: 'Rekap keuangan seluruh jenjang.' } },
+  { kode: 'SO-06', path: '/pengaduan', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
+    menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Kirim dan pantau pengaduan ke sekolah.' } },
+  { kode: 'SO-07', path: '/perpustakaan', portal: 'siswa-ortu', roles: ['SISWA'],
+    menu: { grup: 'Layanan', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan pinjaman saya.' } },
+  { kode: 'SO-08', path: '/surat', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
+    menu: { grup: 'Layanan', label: 'Surat', ikon: cilEnvelopeClosed }, dikunci: { keterangan: 'Permohonan dan unduhan surat keterangan.' } },
 ];
