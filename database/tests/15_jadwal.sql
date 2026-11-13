@@ -1,0 +1,292 @@
+-- database/tests/15_jadwal.sql (F3-01, Vasha). Uji bentrok jadwal pelajaran (guru, ruang, rombel), slot jam, jadwal ujian, pengawas,
+-- dan penempatan peserta ujian untuk database/sql/jenjang/15_jadwal.sql. Spesifikasi: API_AND_DB_LOGIC.md §3.3.
+-- Pakai (runner: node database/tests/run-jadwal.mjs), atau langsung pada satu schema jenjang yang sudah di-deploy dan di-seed:
+--   PGOPTIONS="-c search_path=schema_smk" psql -v ON_ERROR_STOP=1 -U siakad_owner -d <db> -f database/tests/15_jadwal.sql
+-- Prasyarat: seed sintetis seeds/sintetis/10_akademik, 20_guru_staf, 30_siswa pada schema itu (pengampu, rombel, ruangan, siswa).
+-- Dijalankan sebagai siakad_owner: hak EXECUTE fungsi sp_* untuk siakad_app menunggu loop fungsi tahap 2 (95_grants.sql, F4-01).
+-- Seluruhnya berada dalam satu transaksi yang di-ROLLBACK, jadi tidak meninggalkan data. Gagal bila satu kasus tidak sesuai harapan.
+\set ON_ERROR_STOP on
+BEGIN;
+
+CREATE TEMP TABLE hasil (no serial, nama text, lulus boolean, rincian text);
+CREATE TEMP TABLE fx (k text PRIMARY KEY, v uuid);
+
+-- Menjalankan p_sql. p_state NULL = harus berhasil. Bila tidak NULL = harus gagal dengan SQLSTATE itu dan pesan memuat p_pesan.
+CREATE FUNCTION pg_temp.uji(p_nama text, p_sql text, p_state text DEFAULT NULL, p_pesan text DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE v_state text; v_msg text; v_ok boolean; v_rinci text;
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  END;
+  IF p_state IS NULL THEN
+    v_ok := v_state IS NULL;
+    v_rinci := CASE WHEN v_ok THEN 'berhasil' ELSE format('seharusnya berhasil, tetapi %s: %s', v_state, v_msg) END;
+  ELSE
+    -- coalesce: bila kasus berhasil padahal harus ditolak, v_state NULL membuat perbandingan NULL, yang tanpa coalesce lolos sebagai bukan-gagal.
+    v_ok := coalesce(v_state = p_state AND (p_pesan IS NULL OR v_msg ILIKE '%' || p_pesan || '%'), false);
+    v_rinci := CASE WHEN v_ok THEN format('ditolak %s: %s', v_state, v_msg)
+                    WHEN v_state IS NULL THEN format('seharusnya ditolak %s, tetapi berhasil', p_state)
+                    ELSE format('seharusnya %s (%s), tetapi %s: %s', p_state, coalesce(p_pesan, '-'), v_state, v_msg) END;
+  END IF;
+  INSERT INTO pg_temp.hasil (nama, lulus, rincian) VALUES (p_nama, v_ok, v_rinci);
+END $$;
+
+-- Pernyataan benar/salah atas data (bukan galat).
+CREATE FUNCTION pg_temp.cek(p_nama text, p_kondisi boolean, p_rinci text DEFAULT '') RETURNS void
+LANGUAGE sql AS $$ INSERT INTO pg_temp.hasil (nama, lulus, rincian) VALUES (p_nama, coalesce(p_kondisi, false), p_rinci) $$;
+
+CREATE FUNCTION pg_temp.f(p_k text) RETURNS uuid LANGUAGE sql AS $$ SELECT v FROM pg_temp.fx WHERE k = p_k $$;
+
+-- ─── Fixture dari seed ───────────────────────────────────────────────────────────────────────────────────────────
+DO $$
+DECLARE s uuid; p1 record; p2 record; p3 record; p4 record; p5 record;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pengampu_mapel) OR NOT EXISTS (SELECT 1 FROM penempatan_siswa) THEN
+    RAISE EXCEPTION 'Seed sintetis belum dijalankan pada % (10_akademik, 20_guru_staf, 30_siswa)', current_schema();
+  END IF;
+  -- P1: guru G1 di rombel R1. P2: G1 di rombel lain (bentrok guru). P3: rombel R1 dengan guru lain (bentrok rombel).
+  -- P4 dan P5: guru dan rombel masing-masing berbeda dari semua yang lain (bentrok ruang, ruang kosong, kapasitas).
+  SELECT * INTO p1 FROM pengampu_mapel WHERE is_active ORDER BY id LIMIT 1;
+  s := p1.id_semester;
+  SELECT * INTO p2 FROM pengampu_mapel WHERE is_active AND id_semester = s AND id_guru = p1.id_guru AND id_rombel <> p1.id_rombel ORDER BY id LIMIT 1;
+  SELECT * INTO p3 FROM pengampu_mapel WHERE is_active AND id_semester = s AND id_rombel = p1.id_rombel AND id_guru <> p1.id_guru ORDER BY id LIMIT 1;
+  SELECT * INTO p4 FROM pengampu_mapel WHERE is_active AND id_semester = s AND id_guru NOT IN (p1.id_guru, p3.id_guru)
+    AND id_rombel NOT IN (p1.id_rombel, p2.id_rombel) ORDER BY id LIMIT 1;
+  SELECT * INTO p5 FROM pengampu_mapel WHERE is_active AND id_semester = s AND id_guru NOT IN (p1.id_guru, p3.id_guru, p4.id_guru)
+    AND id_rombel NOT IN (p1.id_rombel, p2.id_rombel, p4.id_rombel) ORDER BY id LIMIT 1;
+  IF p2.id IS NULL OR p3.id IS NULL OR p4.id IS NULL OR p5.id IS NULL THEN
+    RAISE EXCEPTION 'Seed tidak cukup untuk fixture jadwal (butuh 5 pengampu dengan pola guru/rombel tertentu)';
+  END IF;
+  INSERT INTO pg_temp.fx VALUES ('S', s), ('P1', p1.id), ('P2', p2.id), ('P3', p3.id), ('P4', p4.id), ('P5', p5.id),
+    ('G1', p1.id_guru), ('R1', p1.id_rombel), ('R2', p2.id_rombel), ('R4', p4.id_rombel), ('R5', p5.id_rombel);
+  INSERT INTO pg_temp.fx SELECT 'RUANG_R1', id_ruangan FROM rombel WHERE id = p1.id_rombel AND id_ruangan IS NOT NULL;
+  -- Ruangan bebas pemakaian rombel mana pun di fixture, kapasitas besar.
+  INSERT INTO pg_temp.fx SELECT 'RUANG_X', id FROM ruangan
+    WHERE id NOT IN (SELECT id_ruangan FROM rombel WHERE id_ruangan IS NOT NULL) ORDER BY kode_ruangan LIMIT 1;
+  UPDATE ruangan SET kapasitas = 100 WHERE id = pg_temp.f('RUANG_X');
+  -- Slot (hari 6, jam_ke 91-93 supaya tidak bertabrakan dengan data lain): dua jam pelajaran dan satu istirahat.
+  INSERT INTO slot_jam (id, hari, jam_ke, jam_mulai, jam_selesai, jenis) VALUES
+    (gen_random_uuid(), 6, 91, '22:00', '22:45', 'PELAJARAN'),
+    (gen_random_uuid(), 6, 92, '22:45', '23:30', 'PELAJARAN'),
+    (gen_random_uuid(), 6, 93, '23:30', '23:59', 'ISTIRAHAT'),
+    (gen_random_uuid(), 6, 94, '21:00', '21:45', 'PELAJARAN');
+  INSERT INTO pg_temp.fx SELECT 'SLOT' || (jam_ke - 90), id FROM slot_jam WHERE hari = 6 AND jam_ke BETWEEN 91 AND 94;
+END $$;
+
+-- ─── A. Jadwal pelajaran: bentrok guru, rombel, ruang (sp_simpan_jadwal) ─────────────────────────────────────────
+SELECT pg_temp.uji('A1 simpan jadwal baru (P1, slot 1)', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P1'), pg_temp.f('SLOT1')));
+SELECT pg_temp.cek('A2 id_guru, id_rombel, id_semester disalin dari pengampu; ruang = ruang induk rombel',
+  (SELECT j.id_guru = pm.id_guru AND j.id_rombel = pm.id_rombel AND j.id_semester = pm.id_semester
+          AND j.id_ruangan IS NOT DISTINCT FROM (SELECT id_ruangan FROM rombel WHERE id = pm.id_rombel)
+   FROM jadwal_pelajaran j JOIN pengampu_mapel pm ON pm.id = j.id_pengampu WHERE j.id_pengampu = pg_temp.f('P1')));
+-- Ruang dipakai bergantian supaya tiap kasus hanya melanggar SATU aturan: P2 memakai ruang induk R2 (beda dari R1).
+SELECT pg_temp.uji('A3 bentrok GURU: guru yang sama, slot sama, rombel dan ruang berbeda', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P2'), pg_temp.f('SLOT1')),
+  'BT409', 'Guru sudah mengajar pada jam ini');
+SELECT pg_temp.uji('A4 bentrok ROMBEL: rombel yang sama, slot sama, guru dan ruang berbeda', format('SELECT sp_simpan_jadwal(NULL, %L, %L, %L)', pg_temp.f('P3'), pg_temp.f('SLOT1'), pg_temp.f('RUANG_X')),
+  'BT409', 'Rombel sudah punya pelajaran pada jam ini');
+SELECT pg_temp.uji('A5 bentrok RUANG: ruang yang sama, slot sama, guru dan rombel berbeda', format('SELECT sp_simpan_jadwal(NULL, %L, %L, %L)', pg_temp.f('P4'), pg_temp.f('SLOT1'), pg_temp.f('RUANG_R1')),
+  'BT409', 'Ruangan sudah dipakai pada jam ini');
+SELECT pg_temp.uji('A6 slot yang sama boleh dipakai guru, rombel, dan ruang lain', format('SELECT sp_simpan_jadwal(NULL, %L, %L, %L)', pg_temp.f('P4'), pg_temp.f('SLOT1'), pg_temp.f('RUANG_X')));
+SELECT pg_temp.uji('A7 slot berbeda untuk guru yang sama berhasil', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P2'), pg_temp.f('SLOT2')));
+
+-- Ruang NULL (rombel tanpa ruang induk dan tanpa ruang eksplisit) tidak dicek bentrok.
+UPDATE rombel SET id_ruangan = NULL WHERE id IN (pg_temp.f('R4'), pg_temp.f('R5'));
+UPDATE rombel SET jumlah_siswa = 30 WHERE id = pg_temp.f('R5');
+SELECT pg_temp.uji('A8a jadwal tanpa ruang, slot 4 (P5)', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P5'), pg_temp.f('SLOT4')));
+SELECT pg_temp.uji('A8b jadwal tanpa ruang, slot 4 yang sama (P4): dua ruang NULL tidak dianggap bentrok', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P4'), pg_temp.f('SLOT4')));
+SELECT pg_temp.cek('A9 id_ruangan tersimpan NULL pada keduanya', (SELECT count(*) = 2 FROM jadwal_pelajaran WHERE id_slot_jam = pg_temp.f('SLOT4') AND id_ruangan IS NULL));
+
+-- Validasi di dalam fungsi.
+UPDATE ruangan SET kapasitas = 5 WHERE id = pg_temp.f('RUANG_X');
+SELECT pg_temp.uji('A10 ruang tidak muat untuk jumlah siswa rombel', format('SELECT sp_simpan_jadwal(NULL, %L, %L, %L)', pg_temp.f('P5'), pg_temp.f('SLOT2'), pg_temp.f('RUANG_X')),
+  'BT422', 'tidak muat');
+UPDATE ruangan SET kapasitas = 100 WHERE id = pg_temp.f('RUANG_X');
+SELECT pg_temp.uji('A11 slot istirahat tidak bisa diisi pelajaran', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P5'), pg_temp.f('SLOT3')),
+  'BT422', 'istirahat');
+SELECT pg_temp.uji('A12 pengampu tidak ada', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', gen_random_uuid(), pg_temp.f('SLOT2')), 'BT404', 'Pengampu tidak ditemukan');
+SELECT pg_temp.uji('A13 slot tidak ada', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P5'), gen_random_uuid()), 'BT404', 'Slot jam tidak ditemukan');
+SELECT pg_temp.uji('A14 ruangan tidak ada', format('SELECT sp_simpan_jadwal(NULL, %L, %L, %L)', pg_temp.f('P5'), pg_temp.f('SLOT2'), gen_random_uuid()), 'BT404', 'Ruangan tidak ditemukan');
+UPDATE pengampu_mapel SET is_active = false WHERE id = pg_temp.f('P5');
+SELECT pg_temp.uji('A15 pengampu tidak aktif', format('SELECT sp_simpan_jadwal(NULL, %L, %L, NULL)', pg_temp.f('P5'), pg_temp.f('SLOT2')), 'BT409', 'tidak aktif');
+UPDATE pengampu_mapel SET is_active = true WHERE id = pg_temp.f('P5');
+
+-- Memindahkan jadwal yang ada.
+SELECT pg_temp.uji('A16 pindah jadwal P1 ke slot 2 yang sudah dipakai guru G1 (P2): bentrok guru',
+  format('SELECT sp_simpan_jadwal(%L, NULL, %L, NULL)', (SELECT id FROM jadwal_pelajaran WHERE id_pengampu = pg_temp.f('P1')), pg_temp.f('SLOT2')),
+  'BT409', 'Guru sudah mengajar pada jam ini');
+SELECT pg_temp.uji('A17 pindah jadwal P1 ke slot 4 (kosong)',
+  format('SELECT sp_simpan_jadwal(%L, NULL, %L, NULL)', (SELECT id FROM jadwal_pelajaran WHERE id_pengampu = pg_temp.f('P1')), pg_temp.f('SLOT4')));
+SELECT pg_temp.cek('A18 pindah mempertahankan ruang dan pengampu',
+  (SELECT id_slot_jam = pg_temp.f('SLOT4') AND id_ruangan = pg_temp.f('RUANG_R1') FROM jadwal_pelajaran WHERE id_pengampu = pg_temp.f('P1')));
+SELECT pg_temp.uji('A19 pindah jadwal yang tidak ada', format('SELECT sp_simpan_jadwal(%L, NULL, %L, NULL)', gen_random_uuid(), pg_temp.f('SLOT2')), 'BT404', 'Jadwal tidak ditemukan');
+
+-- ─── B. Jaring pengaman unique index (dua admin menyimpan bersamaan: INSERT langsung tanpa fungsi) ───────────────
+SELECT pg_temp.uji('B1 INSERT langsung: guru ganda ditolak uq_jadwal_guru (P1 ke slot 2, guru G1 sudah di sana lewat P2)',
+  format('INSERT INTO jadwal_pelajaran (id_pengampu, id_slot_jam, id_ruangan) VALUES (%L, %L, NULL)', pg_temp.f('P1'), pg_temp.f('SLOT2')),
+  '23505', 'uq_jadwal_guru');
+SELECT pg_temp.uji('B2 INSERT langsung: rombel ganda ditolak uq_jadwal_rombel',
+  format('INSERT INTO jadwal_pelajaran (id_pengampu, id_slot_jam, id_ruangan) VALUES (%L, %L, %L)', pg_temp.f('P3'), pg_temp.f('SLOT4'), pg_temp.f('RUANG_X')),
+  '23505', 'uq_jadwal_rombel');
+SELECT pg_temp.uji('B3 INSERT langsung: ruang ganda ditolak uq_jadwal_ruang',
+  format('INSERT INTO jadwal_pelajaran (id_pengampu, id_slot_jam, id_ruangan) VALUES (%L, %L, %L)', pg_temp.f('P5'), pg_temp.f('SLOT1'), pg_temp.f('RUANG_X')),
+  '23505', 'uq_jadwal_ruang');
+SELECT pg_temp.uji('B4 INSERT langsung dengan id_guru dan id_rombel palsu: trigger menimpa dengan nilai pengampu',
+  format('INSERT INTO jadwal_pelajaran (id_semester, id_pengampu, id_guru, id_rombel, id_slot_jam) SELECT %L, %L, %L, %L, %L',
+    pg_temp.f('S'), pg_temp.f('P5'), pg_temp.f('G1'), pg_temp.f('R1'), pg_temp.f('SLOT2')));
+SELECT pg_temp.cek('B5 nilai palsu tidak tersimpan',
+  (SELECT j.id_guru = pm.id_guru AND j.id_rombel = pm.id_rombel FROM jadwal_pelajaran j JOIN pengampu_mapel pm ON pm.id = j.id_pengampu
+   WHERE j.id_pengampu = pg_temp.f('P5') AND j.id_slot_jam = pg_temp.f('SLOT2')));
+SELECT pg_temp.uji('B6 INSERT langsung dengan pengampu tidak ada: BT404',
+  format('INSERT INTO jadwal_pelajaran (id_semester, id_pengampu, id_guru, id_rombel, id_slot_jam) SELECT %L, %L, %L, %L, %L',
+    pg_temp.f('S'), gen_random_uuid(), pg_temp.f('G1'), pg_temp.f('R1'), pg_temp.f('SLOT2')), 'BT404', 'Pengampu tidak ditemukan');
+
+-- ─── C. Slot jam ─────────────────────────────────────────────────────────────────────────────────────────────────
+SELECT pg_temp.uji('C1 slot bertumpuk pada hari yang sama ditolak', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (6, 95, ''22:30'', ''23:00'')', 'BT409', 'bertumpuk');
+SELECT pg_temp.uji('C2 slot yang bersambung (selesai = mulai berikutnya) boleh', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (6, 96, ''20:00'', ''21:00'')');
+SELECT pg_temp.uji('C3 jam selesai sebelum jam mulai ditolak CHECK', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (6, 97, ''20:00'', ''19:00'')', '23514', 'ck_slot_waktu');
+SELECT pg_temp.uji('C4 hari di luar 1-6 ditolak CHECK', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (7, 1, ''06:00'', ''06:30'')', '23514', 'ck_slot_hari');
+SELECT pg_temp.uji('C5 jenis di luar PELAJARAN/ISTIRAHAT ditolak CHECK', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai, jenis) VALUES (6, 98, ''05:00'', ''05:30'', ''LAIN'')', '23514', 'ck_slot_jenis');
+SELECT pg_temp.uji('C6 hapus slot yang dipakai jadwal ditolak', format('DELETE FROM slot_jam WHERE id = %L', pg_temp.f('SLOT4')), 'BT409', 'masih dipakai');
+SELECT pg_temp.uji('C7 hapus slot yang tidak dipakai berhasil', format('DELETE FROM slot_jam WHERE id = %L', pg_temp.f('SLOT3')));
+
+-- ─── D. Beban jam ────────────────────────────────────────────────────────────────────────────────────────────────
+SELECT pg_temp.cek('D1 v_jadwal_beban menghitung jam terpasang per pengampu',
+  (SELECT jam_terpasang = 1 FROM v_jadwal_beban WHERE id_pengampu = pg_temp.f('P1'))
+  AND (SELECT jam_terpasang = 1 FROM v_jadwal_beban WHERE id_pengampu = pg_temp.f('P2'))
+  AND (SELECT jam_terpasang = 0 FROM v_jadwal_beban WHERE id_pengampu = pg_temp.f('P3')));
+
+-- ─── E. Jadwal ujian dan pengawas ────────────────────────────────────────────────────────────────────────────────
+DO $$
+DECLARE s uuid := pg_temp.f('S'); pa uuid := gen_random_uuid(); pb uuid := gen_random_uuid(); m uuid[]; ra uuid[]; ru1 uuid; ru2 uuid;
+BEGIN
+  INSERT INTO periode_ujian (id, id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES
+    (pa, s, 'PAS', '2026-12-01', '2026-12-05'), (pb, s, 'PTS', '2026-10-01', '2026-10-05');
+  INSERT INTO sesi_ujian (id_periode_ujian, no_sesi, jam_mulai, jam_selesai) VALUES (pa, 1, '07:30', '09:30'), (pa, 2, '10:00', '12:00'), (pb, 1, '07:30', '09:30');
+  INSERT INTO pg_temp.fx SELECT 'PERIODE_A', pa UNION ALL SELECT 'PERIODE_B', pb;
+  INSERT INTO pg_temp.fx SELECT 'SESI_A' || no_sesi, id FROM sesi_ujian WHERE id_periode_ujian = pa;
+  INSERT INTO pg_temp.fx SELECT 'SESI_B1', id FROM sesi_ujian WHERE id_periode_ujian = pb;
+  SELECT array_agg(id ORDER BY kode_mapel) INTO m FROM (SELECT id, kode_mapel FROM mata_pelajaran ORDER BY kode_mapel LIMIT 2) q;
+  INSERT INTO pg_temp.fx VALUES ('MAPEL1', m[1]), ('MAPEL2', m[2]);
+  -- Dua ruang ujian dari ruangan berkapasitas.
+  SELECT array_agg(id ORDER BY kode_ruangan) INTO ra FROM (SELECT id, kode_ruangan FROM ruangan WHERE kapasitas >= 20 ORDER BY kode_ruangan LIMIT 2) q;
+  ru1 := ra[1]; ru2 := ra[2];
+  INSERT INTO ruang_ujian (id_periode_ujian, id_ruangan, kapasitas_ujian, urutan) VALUES (pa, ru1, 10, 1), (pa, ru2, 10, 2);
+  INSERT INTO pg_temp.fx SELECT 'RU' || urutan, id FROM ruang_ujian WHERE id_periode_ujian = pa;
+  INSERT INTO pg_temp.fx VALUES ('RUANGAN1', ru1);
+END $$;
+
+SELECT pg_temp.uji('E1 jadwal ujian pertama berhasil', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat) VALUES (%L, %L, ''2026-12-02'', %L, ''X'')',
+  pg_temp.f('PERIODE_A'), pg_temp.f('SESI_A1'), pg_temp.f('MAPEL1')));
+SELECT pg_temp.uji('E2 kelompok yang sama, tanggal dan sesi sama, mapel lain: bentrok', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat) VALUES (%L, %L, ''2026-12-02'', %L, ''X'')',
+  pg_temp.f('PERIODE_A'), pg_temp.f('SESI_A1'), pg_temp.f('MAPEL2')), 'BT409', 'sudah punya ujian');
+SELECT pg_temp.uji('E3 tingkat lain pada sesi yang sama boleh', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat) VALUES (%L, %L, ''2026-12-02'', %L, ''XI'')',
+  pg_temp.f('PERIODE_A'), pg_temp.f('SESI_A1'), pg_temp.f('MAPEL2')));
+SELECT pg_temp.uji('E4 program keahlian berbeda pada tingkat dan sesi yang sama boleh', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat, program_keahlian) VALUES (%L, %L, ''2026-12-02'', %L, ''X'', ''TR'')',
+  pg_temp.f('PERIODE_A'), pg_temp.f('SESI_A1'), pg_temp.f('MAPEL2')));
+SELECT pg_temp.uji('E5 program keahlian yang sama (TR) pada tingkat dan sesi yang sama: bentrok', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat, program_keahlian) VALUES (%L, %L, ''2026-12-02'', %L, ''X'', ''TR'')',
+  pg_temp.f('PERIODE_A'), pg_temp.f('SESI_A1'), pg_temp.f('MAPEL1')), 'BT409', 'sudah punya ujian');
+SELECT pg_temp.uji('E6 tanggal di luar periode ditolak', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat) VALUES (%L, %L, ''2026-12-09'', %L, ''XII'')',
+  pg_temp.f('PERIODE_A'), pg_temp.f('SESI_A1'), pg_temp.f('MAPEL1')), 'BT422', 'luar periode');
+SELECT pg_temp.uji('E7 sesi milik periode lain ditolak', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat) VALUES (%L, %L, ''2026-12-03'', %L, ''XII'')',
+  pg_temp.f('PERIODE_A'), pg_temp.f('SESI_B1'), pg_temp.f('MAPEL1')), 'BT422', 'bukan milik periode');
+SELECT pg_temp.uji('E8 periode tidak ada: BT404 (trigger lebih dulu dari FK)', format('INSERT INTO jadwal_ujian (id_periode_ujian, id_sesi_ujian, tanggal, id_mata_pelajaran, tingkat) VALUES (%L, %L, ''2026-12-03'', %L, ''XII'')',
+  gen_random_uuid(), pg_temp.f('SESI_A1'), pg_temp.f('MAPEL1')), 'BT404', 'Periode ujian tidak ditemukan');
+SELECT pg_temp.uji('E9 kapasitas ujian melebihi kapasitas ruangan ditolak', format('UPDATE ruang_ujian SET kapasitas_ujian = (SELECT kapasitas + 1 FROM ruangan WHERE id = %L) WHERE id = %L', pg_temp.f('RUANGAN1'), pg_temp.f('RU1')),
+  'BT422', 'melebihi kapasitas');
+SELECT pg_temp.uji('E10 kapasitas ujian nol ditolak CHECK', format('UPDATE ruang_ujian SET kapasitas_ujian = 0 WHERE id = %L', pg_temp.f('RU1')), '23514', 'ck_ruang_kapasitas');
+SELECT pg_temp.uji('E11 pengawas pertama berhasil', format('INSERT INTO pengawas_ujian (id_periode_ujian, id_ruang_ujian, id_sesi_ujian, tanggal, id_guru) VALUES (%L, %L, %L, ''2026-12-02'', %L)',
+  pg_temp.f('PERIODE_A'), pg_temp.f('RU1'), pg_temp.f('SESI_A1'), pg_temp.f('G1')));
+SELECT pg_temp.uji('E12 guru yang sama mengawasi ruang lain pada sesi yang sama: bentrok', format('INSERT INTO pengawas_ujian (id_periode_ujian, id_ruang_ujian, id_sesi_ujian, tanggal, id_guru) VALUES (%L, %L, %L, ''2026-12-02'', %L)',
+  pg_temp.f('PERIODE_A'), pg_temp.f('RU2'), pg_temp.f('SESI_A1'), pg_temp.f('G1')), 'BT409', 'sudah mengawasi');
+SELECT pg_temp.uji('E13 guru yang sama pada sesi berikutnya boleh', format('INSERT INTO pengawas_ujian (id_periode_ujian, id_ruang_ujian, id_sesi_ujian, tanggal, id_guru) VALUES (%L, %L, %L, ''2026-12-02'', %L)',
+  pg_temp.f('PERIODE_A'), pg_temp.f('RU2'), pg_temp.f('SESI_A2'), pg_temp.f('G1')));
+SELECT pg_temp.uji('E14 dua pengawas pada satu ruang boleh (guru lain)', format('INSERT INTO pengawas_ujian (id_periode_ujian, id_ruang_ujian, id_sesi_ujian, tanggal, id_guru) VALUES (%L, %L, %L, ''2026-12-02'', %L)',
+  pg_temp.f('PERIODE_A'), pg_temp.f('RU1'), pg_temp.f('SESI_A1'), (SELECT id_guru FROM pengampu_mapel WHERE id = pg_temp.f('P3'))));
+SELECT pg_temp.uji('E15 ruang dari periode lain ditolak', format('INSERT INTO pengawas_ujian (id_periode_ujian, id_ruang_ujian, id_sesi_ujian, tanggal, id_guru) VALUES (%L, %L, %L, ''2026-10-02'', %L)',
+  pg_temp.f('PERIODE_B'), pg_temp.f('RU1'), pg_temp.f('SESI_B1'), pg_temp.f('G1')), 'BT422', 'bukan milik periode');
+SELECT pg_temp.uji('E16 hapus sesi yang dipakai jadwal ditolak', format('DELETE FROM sesi_ujian WHERE id = %L', pg_temp.f('SESI_A1')), 'BT409', 'masih dipakai');
+SELECT pg_temp.uji('E17 status penempatan di luar BELUM/DRAFT/DIUMUMKAN ditolak CHECK', format('UPDATE periode_ujian SET status_penempatan = ''LAIN'' WHERE id = %L', pg_temp.f('PERIODE_A')), '23514', 'ck_periode_penempatan');
+
+-- ─── F. Penempatan peserta ujian ─────────────────────────────────────────────────────────────────────────────────
+-- Periode C memakai semua siswa aktif berrombel pada semester fixture, dengan ruang ujian secukupnya.
+DO $$
+DECLARE pc uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO periode_ujian (id, id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (pc, pg_temp.f('S'), 'PAS', '2026-12-08', '2026-12-12');
+  INSERT INTO pg_temp.fx VALUES ('PERIODE_C', pc);
+END $$;
+
+SELECT pg_temp.uji('F1 generate tanpa ruang ujian: kapasitas kurang', format('SELECT sp_generate_penempatan(%L, ''CAMPUR'')', pg_temp.f('PERIODE_C')), 'BT422', 'Kapasitas ruang ujian');
+SELECT pg_temp.uji('F2 strategi tidak dikenal', format('SELECT sp_generate_penempatan(%L, ''ACAK'')', pg_temp.f('PERIODE_C')), 'BT422', 'tidak dikenal');
+SELECT pg_temp.uji('F3 periode tidak ada', format('SELECT sp_generate_penempatan(%L, ''CAMPUR'')', gen_random_uuid()), 'BT404', 'Periode ujian tidak ditemukan');
+-- Ruang ujian: semua ruangan berkapasitas, kapasitas ujian = kapasitas fisik, sampai muat.
+INSERT INTO ruang_ujian (id_periode_ujian, id_ruangan, kapasitas_ujian, urutan)
+SELECT pg_temp.f('PERIODE_C'), id, kapasitas, row_number() OVER (ORDER BY kode_ruangan) FROM ruangan WHERE kapasitas > 0 ORDER BY kode_ruangan;
+SELECT pg_temp.uji('F4 generate CAMPUR berhasil', format('SELECT sp_generate_penempatan(%L, ''CAMPUR'')', pg_temp.f('PERIODE_C')));
+SELECT pg_temp.cek('F5 jumlah peserta = jumlah kandidat; status DRAFT',
+  (SELECT count(*) FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C')) = (SELECT count(*) FROM fn_kandidat_peserta(pg_temp.f('PERIODE_C')))
+  AND (SELECT status_penempatan FROM periode_ujian WHERE id = pg_temp.f('PERIODE_C')) = 'DRAFT');
+SELECT pg_temp.cek('F6 nomor peserta berformat <JENJANG>-<TAHUN>-<SEMESTER>-PAS-0001 dan unik, berurutan',
+  (SELECT min(no_peserta) ~ '^[A-Z]+-2026-[12]-PAS-0001$' AND count(DISTINCT no_peserta) = count(*) FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C')),
+  (SELECT min(no_peserta) FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C')));
+SELECT pg_temp.cek('F7 tidak ada siswa ganda dan tiap kursi terisi satu orang',
+  (SELECT count(DISTINCT id_siswa) = count(*) AND count(DISTINCT (id_ruang_ujian, no_kursi)) = count(*) FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C')));
+SELECT pg_temp.cek('F8 CAMPUR: dua peserta pertama berasal dari rombel berbeda',
+  (SELECT count(DISTINCT ps.id_rombel) = 2 FROM (SELECT id_siswa FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C') ORDER BY no_peserta LIMIT 2) pu
+   JOIN penempatan_siswa ps ON ps.id_siswa = pu.id_siswa AND ps.status = 'AKTIF'
+   JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = pg_temp.f('S')));
+SELECT pg_temp.uji('F9 generate ulang saat DRAFT (BERURUTAN) berhasil', format('SELECT sp_generate_penempatan(%L, ''BERURUTAN'')', pg_temp.f('PERIODE_C')));
+SELECT pg_temp.cek('F10 BERURUTAN: dua peserta pertama dari rombel yang sama (rombel pertama punya >= 2 siswa)',
+  (SELECT count(DISTINCT ps.id_rombel) = 1 FROM (SELECT id_siswa FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C') ORDER BY no_peserta LIMIT 2) pu
+   JOIN penempatan_siswa ps ON ps.id_siswa = pu.id_siswa AND ps.status = 'AKTIF'
+   JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = pg_temp.f('S')));
+SELECT pg_temp.uji('F11 umumkan berhasil', format('SELECT sp_umumkan_penempatan(%L)', pg_temp.f('PERIODE_C')));
+SELECT pg_temp.cek('F12 status DIUMUMKAN', (SELECT status_penempatan = 'DIUMUMKAN' FROM periode_ujian WHERE id = pg_temp.f('PERIODE_C')));
+SELECT pg_temp.uji('F13 generate setelah DIUMUMKAN terkunci (BT423)', format('SELECT sp_generate_penempatan(%L, ''CAMPUR'')', pg_temp.f('PERIODE_C')), 'BT423', 'sudah diumumkan');
+SELECT pg_temp.uji('F14 umumkan dua kali ditolak (BT409)', format('SELECT sp_umumkan_penempatan(%L)', pg_temp.f('PERIODE_C')), 'BT409', 'tidak dapat diumumkan');
+
+-- Pindah manual setelah DIUMUMKAN.
+DO $$
+DECLARE pc uuid := pg_temp.f('PERIODE_C'); v_ruang uuid; v_kursi int; v_siswa uuid; v_siswa2 uuid; v_ruang2 uuid; v_kursi2 int;
+BEGIN
+  SELECT ru.id, k INTO v_ruang, v_kursi FROM ruang_ujian ru CROSS JOIN LATERAL generate_series(1, ru.kapasitas_ujian) k
+  WHERE ru.id_periode_ujian = pc AND NOT EXISTS (SELECT 1 FROM peserta_ujian pu WHERE pu.id_ruang_ujian = ru.id AND pu.no_kursi = k) ORDER BY ru.urutan, k LIMIT 1;
+  SELECT id_siswa INTO v_siswa FROM peserta_ujian WHERE id_periode_ujian = pc ORDER BY no_peserta LIMIT 1;
+  SELECT id_siswa, id_ruang_ujian, no_kursi INTO v_siswa2, v_ruang2, v_kursi2 FROM peserta_ujian WHERE id_periode_ujian = pc ORDER BY no_peserta DESC LIMIT 1;
+  INSERT INTO pg_temp.fx VALUES ('RUANG_BEBAS', v_ruang), ('SISWA1', v_siswa), ('SISWA2', v_siswa2), ('RUANG_SISWA2', v_ruang2);
+  PERFORM set_config('uji.kursi_siswa2', v_kursi2::text, true);
+  INSERT INTO pg_temp.hasil (nama, lulus, rincian) VALUES ('G0 ada kursi kosong untuk uji pindah', v_ruang IS NOT NULL, coalesce(v_kursi::text, 'tidak ada'));
+  PERFORM set_config('uji.kursi_bebas', v_kursi::text, true);
+END $$;
+SELECT pg_temp.uji('G1 pindah ke kursi kosong berhasil', format('SELECT sp_pindah_peserta(%L, %L, %L, %s)', pg_temp.f('PERIODE_C'), pg_temp.f('SISWA1'), pg_temp.f('RUANG_BEBAS'), current_setting('uji.kursi_bebas')));
+SELECT pg_temp.uji('G2 pindah ke kursi yang sudah terisi: BT409', format('SELECT sp_pindah_peserta(%L, %L, %L, %s)', pg_temp.f('PERIODE_C'), pg_temp.f('SISWA2'), pg_temp.f('RUANG_BEBAS'), current_setting('uji.kursi_bebas')),
+  'BT409', 'Kursi');
+SELECT pg_temp.uji('G3 nomor kursi di luar kapasitas ruang: BT422', format('SELECT sp_pindah_peserta(%L, %L, %L, 0)', pg_temp.f('PERIODE_C'), pg_temp.f('SISWA2'), pg_temp.f('RUANG_BEBAS')), 'BT422', 'antara 1 dan');
+SELECT pg_temp.uji('G4 ruang bukan milik periode: BT404', format('SELECT sp_pindah_peserta(%L, %L, %L, 1)', pg_temp.f('PERIODE_C'), pg_temp.f('SISWA2'), pg_temp.f('RU1')), 'BT404', 'tidak terdaftar');
+SELECT pg_temp.uji('G5 siswa bukan peserta: BT422', format('SELECT sp_pindah_peserta(%L, %L, %L, 1)', pg_temp.f('PERIODE_C'), gen_random_uuid(), pg_temp.f('RUANG_BEBAS')), 'BT422', 'bukan peserta');
+-- Siswa kandidat yang belum bernomor (mis. pindahan): dibuatkan nomor berikutnya.
+DELETE FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C') AND id_siswa = pg_temp.f('SISWA2');
+SELECT pg_temp.uji('G6 kandidat tanpa nomor dibuatkan nomor baru', format('SELECT sp_pindah_peserta(%L, %L, %L, %s)', pg_temp.f('PERIODE_C'), pg_temp.f('SISWA2'), pg_temp.f('RUANG_SISWA2'), current_setting('uji.kursi_siswa2')));
+SELECT pg_temp.cek('G7 nomor baru = nomor terbesar + 1',
+  (SELECT substring(no_peserta FROM '\d+$')::int = (SELECT max(substring(no_peserta FROM '\d+$')::int) FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C'))
+   FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C') AND id_siswa = pg_temp.f('SISWA2')));
+SELECT pg_temp.uji('G8 hapus ruang ujian yang masih berisi peserta ditolak', format('DELETE FROM ruang_ujian WHERE id = %L', pg_temp.f('RUANG_BEBAS')), 'BT409', 'masih berisi peserta');
+
+-- ─── Ringkasan ───────────────────────────────────────────────────────────────────────────────────────────────────
+DO $$
+DECLARE r record; total int := 0; gagal int := 0;
+BEGIN
+  RAISE NOTICE 'Uji 15_jadwal pada schema %', current_schema();
+  FOR r IN SELECT * FROM pg_temp.hasil ORDER BY no LOOP
+    total := total + 1;
+    IF r.lulus IS NOT TRUE THEN gagal := gagal + 1; END IF;
+    RAISE NOTICE '% | % | %', CASE WHEN r.lulus IS TRUE THEN 'LULUS' ELSE 'GAGAL' END, r.nama, left(r.rincian, 160);
+  END LOOP;
+  RAISE NOTICE '% kasus, % gagal', total, gagal;
+  IF gagal > 0 THEN RAISE EXCEPTION 'Uji 15_jadwal GAGAL (% dari % kasus)', gagal, total; END IF;
+END $$;
+
+ROLLBACK;
