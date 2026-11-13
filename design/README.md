@@ -34,7 +34,8 @@ File: <https://www.figma.com/design/RelirXwmYPvLMvsno6ZM0N> ("SIAKAD Bina Taruna
 - **Paket Figma Starter hanya 1 mode per koleksi**, jadi tidak ada mode per jenjang. `warna/aksen`, `warna/aksen-gelap`, `warna/aksen-muda` beralias ke Yayasan. Ubah tujuan alias untuk melihat file dalam warna jenjang lain, atau naikkan paket agar bisa memakai mode.
 - Dibangun dari token repo, **bukan** dari Figma Kit CoreUI resmi (tidak terhubung). Ikon sidebar dan input masih kotak penanda (`Ikon (placeholder cil*)`), belum ikon `@coreui/icons`.
 - **Opacity paint yang terikat variabel tidak tersimpan** (terbaca 1): backdrop modal, baris belang tabel, header card, dan panel login tampil lebih pekat dari rencana (backdrop 55%, belang 45%, header card 40%, panel login 55%). Perbaikan (set `opacity` pada salinan `fills` setelah dibind, atau pakai opacity tingkat node untuk backdrop) belum sempat diuji karena kuota tool Figma Starter habis.
-- Belum ada: halaman wali kelas (R10), wireframe portal Siswa/Ortu (SO-01, 360 px) dan Kasir (KSR-01). PNG ADM-01 belum diekspor ulang setelah tabel "Pintasan Tugas" diperbaiki.
+- Sudah ada (2026-11-12): SO-01 Beranda Siswa/Ortu 360 px (R19), diekspor ke `figma/2026-11-12/SO-01-beranda-360.png`. Kolom jam jadwal belum rata (lebar teks jam belum dikunci 44 px).
+- Belum ada: halaman wali kelas bertab (R10, ADM-20), wireframe Kasir KSR-01 (tanpa shift, shift aktif, dialog tutup shift). Terhenti karena kuota tool MCP Figma paket Starter habis; lanjutkan setelah kuota pulih. PNG ADM-01 belum diekspor ulang setelah tabel "Pintasan Tugas" diperbaiki.
 - Warna masih placeholder (`SEMENTARA:`) sampai sekolah memberi warna resmi.
 
 Export tiap akhir minggu ke `design/figma/<tanggal>/` (PNG per frame penting). Final export H21 (`SPRINT_PLAN.md`).
