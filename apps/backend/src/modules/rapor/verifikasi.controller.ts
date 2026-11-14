@@ -33,7 +33,7 @@ interface BarisRapor { nama_lengkap: string; nis: string; semester: string; tahu
 export class VerifikasiController {
   constructor(private readonly manager: PrismaManager) {}
 
-  @ApiOperation({ summary: 'GET /verifikasi/:token', description: 'Publik. Memeriksa keaslian rapor dari QR. Tanpa nilai siswa.' })
+  @ApiOperation({ summary: 'GET /verifikasi/:token', description: 'SQL: storage_objects (schema_yayasan), rapor_catatan. Publik. Memeriksa keaslian rapor dari QR. Tanpa nilai siswa.' })
   @Public() @Get(':token')
   async periksa(@Param('token') token: string) {
     const t = uraiToken(token);
