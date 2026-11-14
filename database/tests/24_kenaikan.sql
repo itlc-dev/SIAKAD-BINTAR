@@ -88,7 +88,12 @@ SELECT pg_temp.cek('B4 TINGGAL -> rombel kelas yang sama (tingkat 10) di tahun a
    FROM f3, rombel r WHERE r.id = pg_temp.rombel_aktif(pg_temp.sis(2))));
 SELECT pg_temp.cek('B5 keputusan kosong -> tidak dipindah (menunggu keputusan)', pg_temp.rombel_aktif(pg_temp.sis(3)) = (SELECT r10g FROM r2));
 
+-- Putaran 4: fixture menandai rapor_catatan terkunci (is_locked) tanpa keputusan. Lewat aplikasi hal itu tidak mungkin lagi: trg_guard_locked
+-- (30_lock_guard.sql) menolak perubahan setelah disetujui, dan sp_ajukan_rapor menolak semester genap tanpa keputusan. Di sini pemilik tabel
+-- melepas penjaga sebentar hanya untuk menguji trigger KEP-21 (pengisian keputusan memicu pemindahan); DDL ikut di-ROLLBACK.
+ALTER TABLE rapor_catatan DISABLE TRIGGER trg_guard_locked;
 UPDATE rapor_catatan SET keputusan = 'NAIK' WHERE id_siswa = pg_temp.sis(3) AND id_semester = (SELECT sem2 FROM f);
+ALTER TABLE rapor_catatan ENABLE TRIGGER trg_guard_locked;
 SELECT pg_temp.cek('B6 keputusan diisi setelah disetujui -> langsung dipindah ke rombel yang sama dengan siswa NAIK lain',
   pg_temp.rombel_aktif(pg_temp.sis(3)) = pg_temp.rombel_aktif(pg_temp.sis(1)));
 SELECT pg_temp.cek('B7 nomor urut di rombel tujuan unik dan berurutan',
@@ -121,6 +126,10 @@ CREATE TEMP TABLE d AS
 SELECT p.id_siswa, p.id_rombel FROM penempatan_siswa p JOIN rombel r ON r.id = p.id_rombel JOIN semester s ON s.id = r.id_semester AND s.is_active
 WHERE p.status = 'AKTIF' AND p.id_rombel <> (SELECT r10 FROM f) ORDER BY p.id_siswa LIMIT 1;
 GRANT SELECT ON d TO siakad_app;
+-- Putaran 4: siakad_app tidak lagi boleh menulis status_rapor dan is_locked (95_grants.sql; hanya sp_ajukan/sp_setujui_rapor). Uji ini memeriksa
+-- bahwa fungsi kenaikan bisa berjalan dengan hak siakad_app, jadi hak itu dipinjamkan sementara di sini (GRANT ikut di-ROLLBACK). Jalur resmi
+-- (sp_setujui_rapor -> trigger KEP-21) diuji di database/tests/40_rapor_setujui.sql kasus D7.
+GRANT INSERT (status_rapor, is_locked) ON rapor_catatan TO siakad_app;
 SET LOCAL ROLE siakad_app;
 INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, status_rapor, sakit, izin, alpha, kondisi_kesehatan, is_locked)
 SELECT d.id_siswa, r.id_semester, d.id_rombel, 'DISETUJUI', 0, 0, 0, '{}', true FROM d JOIN rombel r ON r.id = d.id_rombel;

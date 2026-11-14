@@ -189,7 +189,11 @@ SELECT pg_temp.cek('I2 hitung rombel melewati rapor terkunci (terkunci = 1)',
 
 -- ─── J. Konfigurasi bobot ───────────────────────────────────────────────────────────────────────────────────────────
 RESET ROLE;
+-- Putaran 4: membuka kunci tidak ada jalurnya (trg_guard_locked, 30_lock_guard.sql). Fixture ini melepas penjaga sebentar sebagai pemilik tabel.
+SET CONSTRAINTS ALL IMMEDIATE;   -- ALTER TABLE menolak tabel yang masih punya event trigger tertunda (ctrg_rapor_subtipe)
+ALTER TABLE rapor_intrakurikuler DISABLE TRIGGER trg_guard_locked;
 UPDATE rapor_intrakurikuler r SET is_locked = false FROM f WHERE r.id_siswa = f.siswa AND r.id_mata_pelajaran = f.mapel;
+ALTER TABLE rapor_intrakurikuler ENABLE TRIGGER trg_guard_locked;
 UPDATE penilaian_sumatif s SET nilai = tp.nilai FROM f, tp WHERE s.id_pengampu = f.pm AND s.id_tujuan_pembelajaran = tp.id;
 UPDATE penilaian_sumatif s SET nilai = 95 FROM f WHERE s.id_pengampu = f.pm AND s.jenis_sumatif = 'SAS';
 INSERT INTO konfigurasi_bobot_nilai (id_mata_pelajaran, bobot_sumatif_lm, bobot_sumatif_akhir, metode_nilai_akhir)
