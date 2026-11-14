@@ -1,0 +1,261 @@
+import {
+  CAlert, CBadge, CButton, CFormCheck, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner,
+  CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
+} from '@coreui/react';
+import type { RaporCatatanSiswa } from '@siakad/shared-types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { host } from '../../../app/host';
+import { useDialog } from '../../../components/ui/Dialogs';
+import { PanelCard } from '../../../components/ui/PanelCard';
+import { ApiError } from '../../../lib/api-client';
+import { usePilihanRombel } from '../../absensi/pilihan-rombel';
+import { daftarSemester } from '../../kelas/api';
+import { bukaPdfRapor, catatanRapor, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
+import {
+  bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, ringkasStatus, tampilanPdf,
+  teksKelengkapan, WARNA_STATUS, type PesanAksi,
+} from '../rapor';
+
+const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
+
+/**
+ * ADM-22 Persetujuan Rapor (F5-06). Kepala sekolah memeriksa rapor yang diajukan wali kelas, lalu menyetujui (rapor terkunci permanen,
+ * tidak ada unlock; siswa pindah rombel otomatis, KEP-21) atau mengembalikan dengan catatan. PDF ber-QR dirender di belakang layar:
+ * status dimuat ulang tiap 10 detik selama masih ada yang diproses, paling lama 5 menit.
+ */
+export function PersetujuanRaporPage() {
+  const jenjang = host.jenjang ?? 'YAYASAN';
+  const dialog = useDialog();
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const pilihan = usePilihanRombel(['KEPALA_SEKOLAH']);
+  const idRombel = params.get('id_rombel') || pilihan.daftar[0]?.id || '';
+  const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
+  const [pesan, setPesan] = useState<PesanAksi | null>(null);
+  const [mulaiPolling, setMulaiPolling] = useState<number | null>(null);
+  const [konfirmasiSetuju, setKonfirmasiSetuju] = useState(false);
+  const [sudahPeriksa, setSudahPeriksa] = useState(false);
+  const [kembaliDialog, setKembaliDialog] = useState(false);
+  const [catatanKembali, setCatatanKembali] = useState('');
+  const [pratinjau, setPratinjau] = useState<RaporCatatanSiswa | null>(null);
+  const [sekarang, setSekarang] = useState(() => Date.now());
+
+  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
+  const semester = semQ.data?.data.find((s) => s.is_active);
+  const idSemester = semester?.id ?? '';
+
+  const q = useQuery({
+    queryKey: [jenjang, 'rapor', 'catatan', idRombel, idSemester],
+    queryFn: () => catatanRapor(idRombel, idSemester),
+    enabled: idRombel !== '' && idSemester !== '',
+    retry: false,
+    // Muat ulang tiap 10 detik selama ada PDF diproses dan belum lewat 5 menit (GAP-19).
+    refetchInterval: (query) => (perluMemuatUlang(query.state.data?.data ?? [], mulaiPolling, Date.now()) ? INTERVAL_POLLING_MS : false),
+  });
+  const baris = useMemo(() => q.data?.data ?? [], [q.data]);
+  const ringkas = ringkasStatus(baris);
+  const antrean = baris.filter(bisaDisetujui);
+  const namaSiswa = (id: string) => baris.find((b) => b.id_siswa === id)?.nama_lengkap;
+
+  // Masuk halaman saat PDF masih diproses (mis. dibuka ulang): tetap dipantau 5 menit.
+  useEffect(() => {
+    if (mulaiPolling === null && baris.some((b) => b.pdf === 'DIPROSES')) setMulaiPolling(Date.now());
+  }, [baris, mulaiPolling]);
+  useEffect(() => {
+    const t = setInterval(() => setSekarang(Date.now()), INTERVAL_POLLING_MS);
+    return () => clearInterval(t);
+  }, []);
+
+  const segarkan = () => qc.invalidateQueries({ queryKey: [jenjang, 'rapor'] });
+  const ids = () => antrean.filter((b) => terpilih.has(b.id_siswa)).map((b) => b.id_siswa);
+
+  const setujui = useMutation({
+    mutationFn: (daftar: string[]) => setujuiRapor({ id_siswa: daftar, id_semester: idSemester }),
+    onSuccess: async (r) => {
+      setKonfirmasiSetuju(false);
+      setSudahPeriksa(false);
+      setTerpilih(new Set());
+      setMulaiPolling(Date.now());
+      await segarkan();
+      setPesan(pesanHasilAksi(r.data, 'disetujui', namaSiswa));
+    },
+    onError: (e) => { setKonfirmasiSetuju(false); dialog.gagal(pesanGalat(e)); },
+  });
+
+  const kembalikan = useMutation({
+    mutationFn: (daftar: string[]) => kembalikanRapor({ id_siswa: daftar, id_semester: idSemester, catatan: catatanKembali.trim() }),
+    onSuccess: async (r) => {
+      setKembaliDialog(false);
+      setCatatanKembali('');
+      setTerpilih(new Set());
+      await segarkan();
+      setPesan(pesanHasilAksi(r.data, 'dikembalikan', namaSiswa));
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+
+  const isiQ = useQuery({
+    queryKey: [jenjang, 'rapor', 'isi', idRombel, idSemester],
+    queryFn: () => isiRaporRombel(idRombel, idSemester),
+    enabled: pratinjau !== null && idRombel !== '' && idSemester !== '',
+    retry: false,
+  });
+  const isiSiswa = (isiQ.data?.data ?? []).filter((r) => r.id_siswa === pratinjau?.id_siswa);
+
+  const pilihRombel = (id: string) => {
+    const p = new URLSearchParams(params);
+    p.set('id_rombel', id);
+    setParams(p, { replace: true });
+    setTerpilih(new Set());
+    setPesan(null);
+    setMulaiPolling(null);
+  };
+  const ubah = (id: string, centang: boolean) => setTerpilih((s) => {
+    const n = new Set(s);
+    if (centang) n.add(id); else n.delete(id);
+    return n;
+  });
+  const semuaTercentang = antrean.length > 0 && antrean.every((b) => terpilih.has(b.id_siswa));
+  const unduh = async (idSiswa: string) => {
+    try {
+      await bukaPdfRapor(idSiswa, idSemester);
+    } catch (e) {
+      dialog.gagal(pesanGalat(e));
+    }
+  };
+  const belumSiap = pdfBelumSiapSetelahBatas(baris, mulaiPolling, sekarang);
+
+  return (
+    <>
+      <h4 className="mb-3">Persetujuan Rapor</h4>
+      <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
+        <label className="d-flex align-items-center gap-2">
+          Rombel:
+          <CFormSelect size="sm" value={idRombel} onChange={(e) => pilihRombel(e.target.value)} style={{ width: 'auto' }}>
+            {pilihan.daftar.length === 0 && <option value="">Tidak ada rombel</option>}
+            {pilihan.daftar.map((r) => <option key={r.id} value={r.id}>{r.nama_rombel}</option>)}
+          </CFormSelect>
+        </label>
+        {semester && <span className="text-body-secondary">{semester.nama}</span>}
+      </div>
+      {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
+      {semQ.isSuccess && !semester && <CAlert color="warning">Belum ada semester aktif.</CAlert>}
+      {pesan && (
+        <CAlert color={pesan.warna} dismissible onClose={() => setPesan(null)}>
+          {pesan.teks}
+          {pesan.rincian.length > 0 && <ul className="mb-0 mt-1">{pesan.rincian.map((r) => <li key={r}>{r}</li>)}</ul>}
+        </CAlert>
+      )}
+      {belumSiap && <CAlert color="info">PDF belum siap, cek kembali nanti. Muat ulang halaman ini bila perlu.</CAlert>}
+
+      {idRombel && idSemester && (q.isLoading ? <CSpinner size="sm" /> : q.isError ? <CAlert color="danger">{pesanGalat(q.error)}</CAlert> : (
+        <PanelCard
+          judul={`Menunggu persetujuan ${ringkas.DIAJUKAN} · Disetujui ${ringkas.DISETUJUI} · Draft ${ringkas.DRAFT}`}
+          aksi={(
+            <>
+              <CButton size="sm" color="secondary" variant="outline" disabled={terpilih.size === 0 || kembalikan.isPending} onClick={() => setKembaliDialog(true)}>Kembalikan</CButton>
+              <CButton size="sm" color="success" disabled={terpilih.size === 0 || setujui.isPending} onClick={() => setKonfirmasiSetuju(true)}>
+                Setujui{terpilih.size > 0 ? ` (${terpilih.size})` : ''}
+              </CButton>
+            </>
+          )}
+        >
+          <CTable small hover responsive>
+            <CTableHead>
+              <CTableRow>
+                <CTableHeaderCell style={{ width: 36 }}>
+                  <CFormCheck aria-label="Pilih semua yang menunggu" checked={semuaTercentang} disabled={antrean.length === 0}
+                    onChange={(e) => setTerpilih(e.target.checked ? new Set(antrean.map((b) => b.id_siswa)) : new Set())} />
+                </CTableHeaderCell>
+                <CTableHeaderCell>Nama</CTableHeaderCell>
+                <CTableHeaderCell>Mapel lengkap</CTableHeaderCell>
+                <CTableHeaderCell>Keputusan</CTableHeaderCell>
+                <CTableHeaderCell>Status</CTableHeaderCell>
+                <CTableHeaderCell>PDF</CTableHeaderCell>
+                <CTableHeaderCell />
+              </CTableRow>
+            </CTableHead>
+            <CTableBody>
+              {baris.map((b) => {
+                const pdf = tampilanPdf(b);
+                return (
+                  <CTableRow key={b.id_siswa}>
+                    <CTableDataCell><CFormCheck aria-label={`Pilih ${b.nama_lengkap}`} checked={terpilih.has(b.id_siswa)} disabled={!bisaDisetujui(b)} onChange={(e) => ubah(b.id_siswa, e.target.checked)} /></CTableDataCell>
+                    <CTableDataCell>{b.nama_lengkap}</CTableDataCell>
+                    <CTableDataCell className={nilaiLengkap(b) ? '' : 'text-danger fw-semibold'}>{teksKelengkapan(b)}</CTableDataCell>
+                    <CTableDataCell>{b.keputusan ?? '-'}</CTableDataCell>
+                    <CTableDataCell>
+                      <CBadge color={WARNA_STATUS[b.status_rapor]}>{LABEL_STATUS[b.status_rapor]}</CBadge>
+                      {b.pdf === 'DIPROSES' && <span className="ms-2 small text-body-secondary">PDF sedang diproses</span>}
+                    </CTableDataCell>
+                    <CTableDataCell>
+                      {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">-</span>}
+                    </CTableDataCell>
+                    <CTableDataCell className="text-end">
+                      <CButton size="sm" color="secondary" variant="ghost" onClick={() => setPratinjau(b)}>Pratinjau</CButton>
+                    </CTableDataCell>
+                  </CTableRow>
+                );
+              })}
+              {baris.length === 0 && <CTableRow><CTableDataCell colSpan={7} className="text-center text-body-secondary">Belum ada siswa di rombel ini.</CTableDataCell></CTableRow>}
+            </CTableBody>
+          </CTable>
+        </PanelCard>
+      ))}
+
+      <CModal visible={konfirmasiSetuju} onClose={() => setKonfirmasiSetuju(false)} alignment="center">
+        <CModalHeader><CModalTitle>Setujui {terpilih.size} rapor?</CModalTitle></CModalHeader>
+        <CModalBody>
+          <p>Rapor akan <strong>dikunci permanen</strong> dan ditandatangani digital. <strong>Tidak ada cara membuka kunci setelah ini.</strong> Siswa yang rapornya disetujui dipindahkan otomatis ke rombel semester berikutnya.</p>
+          <CFormCheck id="sudah-periksa" label="Saya sudah memeriksa isi rapor." checked={sudahPeriksa} onChange={(e) => setSudahPeriksa(e.target.checked)} />
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" onClick={() => setKonfirmasiSetuju(false)}>Batal</CButton>
+          <CButton color="success" disabled={!sudahPeriksa || setujui.isPending} onClick={() => setujui.mutate(ids())}>Ya, Setujui</CButton>
+        </CModalFooter>
+      </CModal>
+
+      <CModal visible={kembaliDialog} onClose={() => setKembaliDialog(false)} alignment="center">
+        <CModalHeader><CModalTitle>Kembalikan {terpilih.size} rapor</CModalTitle></CModalHeader>
+        <CModalBody>
+          <label className="form-label" htmlFor="catatan-kembali">Catatan untuk wali kelas (wajib)</label>
+          <CFormTextarea id="catatan-kembali" rows={3} maxLength={500} value={catatanKembali} onChange={(e) => setCatatanKembali(e.target.value)} />
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" onClick={() => setKembaliDialog(false)}>Batal</CButton>
+          <CButton color="primary" disabled={catatanKembali.trim().length < 3 || kembalikan.isPending} onClick={() => kembalikan.mutate(ids())}>Kembalikan</CButton>
+        </CModalFooter>
+      </CModal>
+
+      <CModal visible={pratinjau !== null} onClose={() => setPratinjau(null)} size="lg" scrollable>
+        <CModalHeader><CModalTitle>Pratinjau · {pratinjau?.nama_lengkap}</CModalTitle></CModalHeader>
+        <CModalBody>
+          {isiQ.isLoading ? <CSpinner size="sm" /> : isiQ.isError ? <CAlert color="danger">{pesanGalat(isiQ.error)}</CAlert> : (
+            <CTable small bordered>
+              <CTableHead><CTableRow><CTableHeaderCell>Mata pelajaran</CTableHeaderCell><CTableHeaderCell>Nilai</CTableHeaderCell><CTableHeaderCell>Pred.</CTableHeaderCell><CTableHeaderCell>Capaian</CTableHeaderCell></CTableRow></CTableHead>
+              <CTableBody>
+                {isiSiswa.map((r) => (
+                  <CTableRow key={r.id}>
+                    <CTableDataCell>{r.nama_mapel_rapor}</CTableDataCell>
+                    <CTableDataCell>{r.nilai_akhir_angka === null ? <span className="text-danger">kosong</span> : r.nilai_akhir_angka.toFixed(2)}</CTableDataCell>
+                    <CTableDataCell>{r.predikat ?? '-'}</CTableDataCell>
+                    <CTableDataCell style={{ whiteSpace: 'pre-line' }}>{r.deskripsi_capaian ?? '-'}</CTableDataCell>
+                  </CTableRow>
+                ))}
+                {isiSiswa.length === 0 && <CTableRow><CTableDataCell colSpan={4} className="text-center text-body-secondary">Belum ada nilai.</CTableDataCell></CTableRow>}
+              </CTableBody>
+            </CTable>
+          )}
+          {pratinjau && (
+            <p className="small mb-0">
+              Catatan wali kelas: {pratinjau.catatan_wali_kelas?.trim() || '-'} · Sakit {pratinjau.sakit}, izin {pratinjau.izin}, tanpa keterangan {pratinjau.alpha} hari
+              {pratinjau.keputusan ? ` · Keputusan: ${pratinjau.keputusan}` : ''}
+            </p>
+          )}
+        </CModalBody>
+      </CModal>
+    </>
+  );
+}
