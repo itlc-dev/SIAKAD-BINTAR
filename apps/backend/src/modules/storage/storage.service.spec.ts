@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { Request } from 'express';
@@ -243,5 +243,64 @@ describe('StorageService.buka', () => {
   it('galat lain dari penyimpanan diteruskan apa adanya', async () => {
     const svc = buat([baris], async () => { throw new Error('disk rusak'); });
     await expect(svc.buka('11111111-1111-4111-8111-111111111111')).rejects.toThrow('disk rusak');
+  });
+});
+
+describe('StorageService.simpanPdfBertanda', () => {
+  const ID = '11111111-1111-4111-8111-111111111111';
+  const baris = { r2_object_key: 'smp/rapor/2026/abc', jenjang_unit: 'SMP', modul_asal: 'RAPOR', status_berkas: 'PENDING' };
+  const buat = (rows: unknown[], o: { simpanGagal?: Error } = {}) => {
+    const disimpan: { key: string; isi: Buffer; mime: string }[] = [];
+    const store: BerkasStore = {
+      bucket: 'b',
+      simpan: async (key, body, mime) => {
+        const bagian: Buffer[] = [];
+        for await (const c of body) bagian.push(c as Buffer);
+        if (o.simpanGagal) throw o.simpanGagal;
+        disimpan.push({ key, isi: Buffer.concat(bagian), mime });
+      },
+      hapus: async () => undefined,
+      baca: async () => Readable.from([]),
+    };
+    return { svc: new StorageService({ yayasan: { $queryRaw: async () => rows } } as never, store), disimpan };
+  };
+
+  it('menulis ke kunci yang ditetapkan database dan mengembalikan sha256 serta ukuran', async () => {
+    const { svc, disimpan } = buat([baris]);
+    const r = await svc.simpanPdfBertanda(ID, Readable.from([PDF.subarray(0, 20), PDF.subarray(20)]));
+    expect(disimpan).toHaveLength(1);
+    expect(disimpan[0]).toMatchObject({ key: 'smp/rapor/2026/abc', mime: 'application/pdf' });
+    expect(disimpan[0]!.isi.equals(PDF)).toBe(true);
+    expect(r).toEqual({ jenjang: 'SMP', modul: 'RAPOR', sha256: createHash('sha256').update(PDF).digest('hex'), ukuran: PDF.length });
+  });
+
+  it('objek tidak ada atau bukan PDF bertanda tangan: 404', async () => {
+    await expect(buat([]).svc.simpanPdfBertanda(ID, Readable.from([PDF]))).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('sudah ATTACHED: 409, tidak ada yang ditulis', async () => {
+    const { svc, disimpan } = buat([{ ...baris, status_berkas: 'ATTACHED' }]);
+    await expect(svc.simpanPdfBertanda(ID, Readable.from([PDF]))).rejects.toBeInstanceOf(ConflictException);
+    expect(disimpan).toHaveLength(0);
+  });
+
+  it('isi bukan PDF (PNG atau program): 400, tidak ada yang ditulis', async () => {
+    const { svc, disimpan } = buat([baris]);
+    await expect(svc.simpanPdfBertanda(ID, Readable.from([PNG]))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.simpanPdfBertanda(ID, Readable.from([Buffer.from('MZ program')]))).rejects.toBeInstanceOf(BadRequestException);
+    expect(disimpan).toHaveLength(0);
+  });
+
+  it('lebih dari 10 MB: 413', async () => {
+    const { svc } = buat([baris]);
+    const besar = Buffer.concat([Buffer.from('%PDF-1.4 '), Buffer.alloc(MAKS_BYTE)]);
+    await expect(svc.simpanPdfBertanda(ID, Readable.from([besar]))).rejects.toBeInstanceOf(PayloadTooLargeException);
+  });
+
+  it('penyimpanan gagal: galat asli diteruskan; tanpa penyimpanan: 503', async () => {
+    await expect(buat([baris], { simpanGagal: new Error('disk penuh') }).svc.simpanPdfBertanda(ID, Readable.from([PDF]))).rejects.toThrow('disk penuh');
+    const tanpa = new StorageService({ yayasan: { $queryRaw: async () => [baris] } } as never, null);
+    await expect(tanpa.simpanPdfBertanda(ID, Readable.from([PDF]))).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(() => tanpa.bucketAktif()).toThrow(ServiceUnavailableException);
   });
 });
