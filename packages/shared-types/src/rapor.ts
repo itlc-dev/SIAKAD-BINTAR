@@ -132,3 +132,25 @@ export interface RaporSayaItem {
   status_rapor: StatusRapor;
   pdf: StatusPdfRapor;
 }
+
+/**
+ * `POST /rapor/intrakurikuler/hitung-rombel` (WLK rombel itu, AJ): menghitung SEMUA mapel aktif satu rombel (ADM-20 "Hitung semua").
+ * Satu transaksi per mapel; mapel yang sedang dihitung sesi lain (409) atau ditolak database dicatat di `gagal`, mapel lain tetap jalan.
+ */
+export interface HitungRaporRombelRequest {
+  id_rombel: string;
+  id_semester: string;
+  /** Bawaan SAS. */
+  jenis_rapor?: JenisRapor;
+}
+
+export interface HitungRaporRombelHasil {
+  /** Mapel aktif rombel itu dan berapa yang berhasil diproses. */
+  mapel_total: number;
+  mapel_diproses: number;
+  /** Jumlah baris rapor (siswa x mapel) yang dihitung, belum lengkap, dan dilewati karena terkunci, dijumlah dari semua mapel. */
+  rapor_dihitung: number;
+  belum_lengkap: number;
+  terkunci: number;
+  gagal: { id_pengampu: string; pesan: string; status: number }[];
+}
