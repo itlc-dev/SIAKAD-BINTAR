@@ -1,0 +1,166 @@
+import { ConflictException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
+import type { Jenjang, Role } from '@siakad/shared-types';
+import { RaporService, statusPdf } from './rapor.service';
+
+const user = (role: Role, sub: string) => ({ sub, jenjang: ['SMP'] as Jenjang[], roles: [{ role, jenjang: 'SMP' as Jenjang }] });
+const aktor = { id: 'u', roles: ['WALI_KELAS'] };
+const S1 = '11111111-1111-4111-8111-111111111111';
+const S2 = '22222222-2222-4222-8222-222222222222';
+const S3 = '33333333-3333-4333-8333-333333333333';
+const SEM = '99999999-9999-4999-8999-999999999999';
+
+class PrismaClientKnownRequestError extends Error {
+  constructor(message: string, readonly code: string, readonly meta?: { code?: string; message?: string }) {
+    super(message);
+    this.name = 'PrismaClientKnownRequestError';
+  }
+}
+const galatBt = (kode: string, pesan: string) => new PrismaClientKnownRequestError('Raw query failed', 'P2010', { code: kode, message: pesan });
+
+interface Opsi {
+  rombel?: { id_wali_kelas: string | null; wali_kelas: { id_user: string } | null } | null;
+  catatan?: { status_rapor: string } | null;
+  baris?: unknown[][];
+  galat?: (idx: number, teks: string) => Error | null;
+}
+
+/** Tenant tiruan: transaksi dan db memakai objek yang sama; setiap $queryRaw dicatat dan dijawab dari antrean `baris`. */
+function buat(o: Opsi = {}) {
+  const sql: string[] = [];
+  const upserts: Record<string, unknown>[] = [];
+  const updates: Record<string, unknown>[] = [];
+  const antrean = [...(o.baris ?? [])];
+  const tx = {
+    $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => {
+      const teks = `${s.join('?').replace(/\s+/g, ' ').trim()}|${v.join(',')}`;
+      sql.push(teks);
+      const g = o.galat?.(sql.length - 1, teks);
+      if (g) throw g;
+      return antrean.shift() ?? [];
+    },
+    rombel: { findUnique: async () => (o.rombel === undefined ? { id_wali_kelas: 'g-1', wali_kelas: { id_user: 'u-wali' } } : o.rombel) },
+    raporCatatan: {
+      findUnique: async () => o.catatan ?? null,
+      upsert: async (a: Record<string, unknown>) => { upserts.push(a); return { id_siswa: S1, id_semester: SEM, status_rapor: 'DRAFT' }; },
+    },
+    raporIntrakurikuler: {
+      update: async (a: Record<string, unknown>) => { updates.push(a); return { id: 'r-1', deskripsi_capaian_custom: 'Custom', deskripsi_capaian_otomatis: 'Otomatis' }; },
+    },
+  };
+  const tenant = { jenjang: 'SMP' as Jenjang, db: tx, transaksi: async (_a: unknown, fn: (t: typeof tx) => Promise<unknown>) => fn(tx) };
+  return { svc: new RaporService(tenant as never), sql, upserts, updates };
+}
+
+describe('statusPdf', () => {
+  it('BELUM sebelum disetujui; DIPROSES bila disetujui tanpa PDF; SIAP bila PDF terlampir', () => {
+    expect(statusPdf('DRAFT', false)).toBe('BELUM');
+    expect(statusPdf('DIAJUKAN', true)).toBe('BELUM');
+    expect(statusPdf('DISETUJUI', false)).toBe('DIPROSES');
+    expect(statusPdf('DISETUJUI', true)).toBe('SIAP');
+  });
+});
+
+describe('RaporService.ajukan dan kembalikan', () => {
+  it('memanggil sp_ajukan_rapor per siswa; satu siswa gagal (BT422) tidak membatalkan yang lain', async () => {
+    const { svc, sql } = buat({ galat: (_i, t) => (t.includes(S2) ? galatBt('BT422', 'Nilai rapor belum lengkap (2 dari 14 mapel kosong)') : null) });
+    const r = await svc.ajukan({ id_siswa: [S1, S2, S3], id_semester: SEM }, aktor);
+    expect(sql).toHaveLength(3);
+    expect(sql[0]).toContain('sp_ajukan_rapor');
+    expect(r.data).toEqual({
+      berhasil: 2,
+      gagal: 1,
+      hasil: [
+        { id_siswa: S1, berhasil: true, pesan: null, status: null },
+        { id_siswa: S2, berhasil: false, pesan: 'Nilai rapor belum lengkap (2 dari 14 mapel kosong)', status: 422 },
+        { id_siswa: S3, berhasil: true, pesan: null, status: null },
+      ],
+    });
+  });
+
+  it('id ganda diproses sekali; BT403 dan BT409 dilaporkan per siswa', async () => {
+    const { svc, sql } = buat({ galat: () => galatBt('BT403', 'Anda bukan wali kelas rombel siswa ini') });
+    const r = await svc.ajukan({ id_siswa: [S1, S1], id_semester: SEM }, aktor);
+    expect(sql).toHaveLength(1);
+    expect(r.data).toMatchObject({ berhasil: 0, gagal: 1, hasil: [{ status: 403 }] });
+    const b = buat({ galat: () => galatBt('BT409', 'Rapor berstatus DIAJUKAN') });
+    expect((await b.svc.ajukan({ id_siswa: [S1], id_semester: SEM }, aktor)).data?.hasil[0]).toMatchObject({ status: 409 });
+  });
+
+  it('galat yang bukan kesalahan data siswa (koneksi putus) dilempar, bukan dicatat sebagai hasil', async () => {
+    const { svc } = buat({ galat: () => new Error('koneksi putus') });
+    await expect(svc.ajukan({ id_siswa: [S1], id_semester: SEM }, aktor)).rejects.toThrow('koneksi putus');
+  });
+
+  it('kembalikan mengirim catatan ke sp_kembalikan_rapor', async () => {
+    const { svc, sql } = buat();
+    const r = await svc.kembalikan({ id_siswa: [S1], id_semester: SEM, catatan: 'Perbaiki catatan' }, { id: 'kepsek', roles: ['KEPALA_SEKOLAH'] });
+    expect(sql[0]).toContain('sp_kembalikan_rapor');
+    expect(sql[0]).toContain('Perbaiki catatan');
+    expect(r.data?.berhasil).toBe(1);
+  });
+});
+
+describe('RaporService.simpanCatatan', () => {
+  const dto = { id_siswa: S1, id_semester: SEM, catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' as const };
+
+  it('wali kelas rombel itu: upsert membawa rombel dan wali, hanya kolom yang dikirim', async () => {
+    const { svc, upserts } = buat({ baris: [[{ id_rombel: 'ro-1' }]] });
+    await svc.simpanCatatan(dto, user('WALI_KELAS', 'u-wali'), aktor);
+    expect(upserts[0]).toMatchObject({
+      create: { id_siswa: S1, id_semester: SEM, id_rombel: 'ro-1', id_wali_kelas: 'g-1', catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' },
+      update: { catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' },
+    });
+    expect(Object.keys((upserts[0] as { update: object }).update)).not.toContain('izin');
+  });
+
+  it('bukan wali kelas rombel itu 403; kepala sekolah juga 403 (hanya menyetujui); admin boleh', async () => {
+    await expect(buat({ baris: [[{ id_rombel: 'ro-1' }]] }).svc.simpanCatatan(dto, user('WALI_KELAS', 'u-lain'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(buat({ baris: [[{ id_rombel: 'ro-1' }]] }).svc.simpanCatatan(dto, user('KEPALA_SEKOLAH', 'u-ks'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(buat({ baris: [[{ id_rombel: 'ro-1' }]] }).svc.simpanCatatan(dto, user('ADMIN_JENJANG', 'u-admin'), aktor)).resolves.toBeDefined();
+  });
+
+  it('siswa tanpa rombel di semester itu 404; rapor DIAJUKAN 409', async () => {
+    await expect(buat({ baris: [[{ id_rombel: null }]] }).svc.simpanCatatan(dto, user('WALI_KELAS', 'u-wali'), aktor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(buat({ baris: [[{ id_rombel: 'ro-1' }]], catatan: { status_rapor: 'DIAJUKAN' } }).svc.simpanCatatan(dto, user('WALI_KELAS', 'u-wali'), aktor)).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('RaporService.ubahDeskripsi', () => {
+  it('terkunci 423, tidak ada 404, bukan wali kelas 403', async () => {
+    const e1 = await buat({ baris: [[{ id_rombel: 'ro-1', is_locked: true }]] }).svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-wali'), aktor).catch((e) => e);
+    expect(e1).toBeInstanceOf(HttpException);
+    expect((e1 as HttpException).getStatus()).toBe(423);
+    await expect(buat({ baris: [[]] }).svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-wali'), aktor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(buat({ baris: [[{ id_rombel: 'ro-1', is_locked: false }]] }).svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-lain'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('wali kelas: mengembalikan deskripsi efektif (custom bila ada)', async () => {
+    const { svc, updates } = buat({ baris: [[{ id_rombel: 'ro-1', is_locked: false }]] });
+    const r = await svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'Custom' }, user('WALI_KELAS', 'u-wali'), aktor);
+    expect(updates[0]).toMatchObject({ where: { id: 'r-1' }, data: { deskripsi_capaian_custom: 'Custom' } });
+    expect(r.data).toEqual({ id: 'r-1', deskripsi_capaian: 'Custom' });
+  });
+});
+
+describe('RaporService.daftar dan catatan', () => {
+  const q = { id_rombel: 'ro-1', id_semester: SEM };
+
+  it('wali kelas rombel lain 403; kepala sekolah boleh membaca semua rombel', async () => {
+    await expect(buat().svc.daftar(q, user('WALI_KELAS', 'u-lain'))).rejects.toBeInstanceOf(ForbiddenException);
+    const r = await buat({ baris: [[{ id: 'r-1', nilai_akhir_angka: '91.23' }], [{ n: 1 }]] }).svc.daftar(q, user('KEPALA_SEKOLAH', 'u-ks'));
+    expect(r.data?.[0]?.nilai_akhir_angka).toBe(91.23); // Decimal dari database menjadi number
+    expect(r.meta).toMatchObject({ total: 1, page: 1 });
+  });
+
+  it('catatan: status PDF diturunkan dari status rapor dan kesiapan PDF', async () => {
+    const dasar = { nomor_urut: 1, nama_lengkap: 'A', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null, is_locked: false, mapel_total: 14, mapel_lengkap: 14 };
+    const baris = [
+      { ...dasar, id_siswa: S1, status_rapor: 'DISETUJUI', pdf_siap: true },
+      { ...dasar, id_siswa: S2, status_rapor: 'DISETUJUI', pdf_siap: false },
+      { ...dasar, id_siswa: S3, status_rapor: 'DRAFT', pdf_siap: false },
+    ];
+    const r = await buat({ baris: [baris] }).svc.catatan(q, user('ADMIN_JENJANG', 'u-admin'));
+    expect(r.data?.map((x) => x.pdf)).toEqual(['SIAP', 'DIPROSES', 'BELUM']);
+    expect(r.data?.[0]).not.toHaveProperty('pdf_siap');
+  });
+});
