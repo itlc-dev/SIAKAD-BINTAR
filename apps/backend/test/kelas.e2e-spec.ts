@@ -43,8 +43,17 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
     expect(res.body.message).toBe('Header X-Jenjang wajib dikirim');
   });
 
-  it.each(rute.slice(0, 3))('%s untuk GURU: 403 (hanya ADMIN_JENJANG)', async (url) => {
+  it.each(['/api/v1/tahun-ajaran', '/api/v1/kelas'])('%s untuk GURU: 403 (hanya ADMIN_JENJANG)', async (url) => {
     await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
+  });
+
+  // BUG-027: GET /semester adalah data referensi untuk pemilih semester di halaman guru, wali kelas, dan kepala sekolah;
+  // peran di luar staf jenjang (SISWA, ORANG_TUA) tetap ditolak, dan menulis tetap hanya ADMIN_JENJANG.
+  it('GET /semester untuk SISWA: 403; POST /semester untuk GURU: 403', async () => {
+    const siswa = token({ roles: [{ role: 'SISWA', jenjang: 'SD' }] });
+    await request(app.getHttpServer()).get('/api/v1/semester').set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(403);
+    await request(app.getHttpServer()).post('/api/v1/semester').set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD')
+      .send({}).expect(403);
   });
 
   it('PUT /rombel/:id/siswa untuk GURU: 403', async () => {

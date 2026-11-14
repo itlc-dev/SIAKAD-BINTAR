@@ -17,7 +17,7 @@ export class GuruController {
   constructor(private readonly guru: GuruService) {}
 
   @ApiOperation({ summary: 'GET /guru (list)', description: 'SQL: guru.' })
-  @Roles('ADMIN_JENJANG', 'STAF_TU') @Get()
+  @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH') @Get()
   list(@Query() q: ListPegawaiQueryDto) {
     return this.guru.list(q);
   }

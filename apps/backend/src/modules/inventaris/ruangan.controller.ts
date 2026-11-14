@@ -17,7 +17,7 @@ export class RuanganController {
   constructor(private readonly ruangan: RuanganService) {}
 
   @ApiOperation({ summary: 'GET /inventaris/ruangan (list)', description: 'SQL: ruangan.' })
-  @Roles('STAF_TU', 'ADMIN_JENJANG') @Get()
+  @Roles('STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH') @Get()
   list(@Query() q: ListRuanganQueryDto) {
     return this.ruangan.list(q);
   }
