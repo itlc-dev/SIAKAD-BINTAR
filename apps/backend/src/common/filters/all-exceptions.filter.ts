@@ -74,7 +74,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (db.alarm) this.log.error(exception);
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
-      const body = exception.getResponse() as { message?: string | ApiFieldError[]; kode?: string } | string;
+      const body = exception.getResponse() as { message?: string | ApiFieldError[]; kode?: string; errors?: ApiFieldError[] } | string;
       const detail = typeof body === 'string' ? body : body.message;
       // Kode mesin (Tahap 2): hanya nilai dari KODE_GALAT_LIST yang diteruskan ke klien.
       if (typeof body !== 'string' && KODE_GALAT_LIST.includes(body.kode as KodeGalat)) kode = body.kode as KodeGalat;
@@ -83,6 +83,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
         errors = detail;
       } else {
         message = detail ?? exception.message;
+        // Galat per sel dengan pesan sendiri, mis. 409 grid nilai: `new ConflictException({ message, errors })` (API §6.3).
+        if (typeof body !== 'string' && Array.isArray(body.errors)) errors = body.errors;
       }
     } else {
       this.log.error(exception); // Detail hanya di log, tidak dikirim ke klien

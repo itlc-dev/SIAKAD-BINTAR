@@ -28,6 +28,8 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-44': () => import('../features/jadwal/pages/JadwalSayaGuruPage').then((m) => ({ default: m.JadwalSayaGuruPage })),
   'ADM-25': () => import('../features/absensi/pages/AbsensiHarianPage').then((m) => ({ default: m.AbsensiHarianPage })),
   'ADM-26': () => import('../features/absensi/pages/RekapAbsensiPage').then((m) => ({ default: m.RekapAbsensiPage })),
+  'ADM-18': () => import('../features/penilaian/pages/NilaiFormatifPage').then((m) => ({ default: m.NilaiFormatifPage })),
+  'ADM-19': () => import('../features/penilaian/pages/NilaiSumatifPage').then((m) => ({ default: m.NilaiSumatifPage })),
   'SO-10': () => import('../features/jadwal/pages/JadwalSiswaPage').then((m) => ({ default: m.JadwalSiswaPage })),
 };
 

@@ -1,0 +1,199 @@
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, UnprocessableEntityException } from '@nestjs/common';
+import type { Jenjang, Role } from '@siakad/shared-types';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { SimpanSumatifDto } from './penilaian.dto';
+import { PenilaianService, kunciSumatif } from './penilaian.service';
+
+// Tabel palsu di test: bentuknya sengaja longgar.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Baris = Record<string, any>;
+const user = (role: Role, sub = 'u-guru') => ({ sub, jenjang: ['SMP'] as Jenjang[], roles: [{ role, jenjang: 'SMP' as Jenjang }] });
+const aktor = { id: 'u-guru', roles: ['GURU'] };
+
+const pengampu = (kurikulum = 'kur-merdeka') => ({
+  id: 'pm-1', id_semester: 'sem', id_rombel: 'r-1', id_mata_pelajaran: 'm-1',
+  guru: { id_user: 'u-guru' },
+  mata_pelajaran: { nama_mapel: 'Matematika', untuk_agama: null },
+  rombel: { nama_rombel: '7A', id_kurikulum: kurikulum, kelas: { tingkat: '7' }, wali_kelas: { id_user: 'u-wali' } },
+});
+const tp = [
+  { id: 'tp-2', kode_tp: 'TP2', deskripsi_tp: 'Dua', urutan: 2, id_lingkup_materi: 'lm-1', lingkup_materi: { nama_lingkup_materi: 'LM1', urutan: 1 } },
+  { id: 'tp-1', kode_tp: 'TP1', deskripsi_tp: 'Satu', urutan: 1, id_lingkup_materi: 'lm-1', lingkup_materi: { nama_lingkup_materi: 'LM1', urutan: 1 } },
+];
+const anggota = [
+  { id_siswa: 's-1', nomor_urut: 1, siswa: { nis: '001', nama_lengkap: 'Andi' } },
+  { id_siswa: 's-2', nomor_urut: 2, siswa: { nis: '002', nama_lengkap: 'Budi' } },
+];
+
+/** TenantPrisma palsu. `tersimpan` = hasil SELECT ... FOR UPDATE; `sql` mencatat kueri mentah yang dijalankan. */
+function tenant(opsi: { tabel?: Baris; tersimpan?: Baris[]; kurikulum?: string; masuk?: (isi: Baris[]) => Baris[] } = {}, sql: string[] = []) {
+  const tx: Baris = {
+    pengampuMapel: { findUnique: async () => pengampu() },
+    tujuanPembelajaran: { findMany: async () => tp },
+    penempatanSiswa: { findMany: async () => anggota },
+    penilaianSumatif: { findMany: async () => [] },
+    penilaianFormatif: { findMany: async () => [] },
+    raporIntrakurikuler: { findMany: async () => [] },
+    $executeRaw: async (s: string[]) => { sql.push(s.join('?')); return 1; },
+    $queryRaw: async (s: string[], ...v: unknown[]) => {
+      const q = s.join('?');
+      sql.push(q);
+      if (q.includes('FOR UPDATE')) return opsi.tersimpan ?? [];
+      const isi = JSON.parse(String(v.find((x) => typeof x === 'string' && x.startsWith('[')) ?? '[]')) as Baris[];
+      if (q.startsWith('\n          UPDATE')) return isi.map((x) => ({ id_siswa: 's-1', jenis_sumatif: 'SLM', id_tujuan_pembelajaran: 'tp-1', nilai: x.nilai, versi: 2 }));
+      if (q.includes('INSERT INTO')) return (opsi.masuk ?? ((r) => r))(isi).map((x) => ({ id_siswa: x.id_siswa, jenis_sumatif: x.jenis ?? 'SLM', id_tujuan_pembelajaran: x.id_tp ?? null, nilai: x.nilai, versi: 1 }));
+      return [];
+    },
+    ...opsi.tabel,
+  };
+  const jenis = opsi.kurikulum ?? 'MERDEKA';
+  return {
+    jenjang: 'SMP' as Jenjang, db: tx,
+    yayasan: { kurikulum: { findUnique: async () => ({ jenis_penilaian: jenis }) } },
+    transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx),
+  };
+}
+
+describe('kunciSumatif', () => {
+  it('SLM memakai TP, STS/SAS memakai jenisnya', () => {
+    expect(kunciSumatif('SLM', 'tp-1')).toBe('SLM:tp-1');
+    expect(kunciSumatif('SAS', null)).toBe('SAS');
+  });
+});
+
+describe('PenilaianService.gridSumatif', () => {
+  it('kolom SLM per TP urut LM lalu TP, lalu STS dan SAS; sel kosong bila belum diisi; baris terkunci ditandai', async () => {
+    const svc = new PenilaianService(tenant({
+      tabel: {
+        penilaianSumatif: { findMany: async () => [
+          { id_siswa: 's-1', jenis_sumatif: 'SLM', id_tujuan_pembelajaran: 'tp-1', nilai: 88.5, versi: 3 },
+          { id_siswa: 's-1', jenis_sumatif: 'SLM', id_tujuan_pembelajaran: 'tp-1', nilai: 10, versi: 1 },
+          { id_siswa: 's-2', jenis_sumatif: 'SAS', id_tujuan_pembelajaran: null, nilai: 90, versi: 1 },
+        ] },
+        raporIntrakurikuler: { findMany: async () => [{ id_siswa: 's-2' }] },
+      },
+    }) as never);
+    const g = await svc.gridSumatif({ id_pengampu: 'pm-1' }, user('GURU'));
+    expect(g.kolom.map((k) => k.kunci)).toEqual(['SLM:tp-1', 'SLM:tp-2', 'STS', 'SAS']);
+    expect(g.baris[0]!.sel['SLM:tp-1']).toEqual({ nilai: 88.5, versi: 3 }); // baris pertama (TES) menang
+    expect(g.baris[0]!.sel.SAS).toEqual({ nilai: null, versi: null });
+    expect(g.baris[1]!.sel.SAS).toEqual({ nilai: 90, versi: 1 });
+    expect(g.baris.map((b) => b.terkunci)).toEqual([false, true]);
+  });
+
+  it('rombel K13: kolom dan baris kosong, jenis_kurikulum K13', async () => {
+    const svc = new PenilaianService(tenant({ kurikulum: 'K13' }) as never);
+    const g = await svc.gridSumatif({ id_pengampu: 'pm-1' }, user('GURU'));
+    expect(g.pengampu.jenis_kurikulum).toBe('K13');
+    expect(g.kolom).toEqual([]);
+  });
+
+  it('guru lain = 403; wali kelas rombel dan kepala sekolah boleh membaca', async () => {
+    const svc = new PenilaianService(tenant() as never);
+    await expect(svc.gridSumatif({ id_pengampu: 'pm-1' }, user('GURU', 'u-lain'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.gridSumatif({ id_pengampu: 'pm-1' }, user('WALI_KELAS', 'u-wali'))).resolves.toBeDefined();
+    await expect(svc.gridSumatif({ id_pengampu: 'pm-1' }, user('KEPALA_SEKOLAH', 'u-ks'))).resolves.toBeDefined();
+  });
+});
+
+describe('PenilaianService.simpanSumatif', () => {
+  const item = (o: Baris = {}) => ({ id_siswa: 's-1', jenis_sumatif: 'SLM' as const, id_tujuan_pembelajaran: 'tp-1', nilai: 80, versi: null, ...o });
+
+  it('sel baru = INSERT, sel lama dengan versi cocok = UPDATE, nilai null = DELETE', async () => {
+    const sql: string[] = [];
+    const svc = new PenilaianService(tenant({
+      tersimpan: [
+        { id: 'n-1', id_siswa: 's-1', jenis_sumatif: 'SLM', id_tujuan_pembelajaran: 'tp-1', versi: 1 },
+        { id: 'n-2', id_siswa: 's-2', jenis_sumatif: 'SAS', id_tujuan_pembelajaran: null, versi: 4 },
+      ],
+    }, sql) as never);
+    const r = await svc.simpanSumatif({ id_pengampu: 'pm-1' }, {
+      items: [
+        item({ nilai: 85, versi: 1 }),
+        item({ id_siswa: 's-2', jenis_sumatif: 'SAS', id_tujuan_pembelajaran: null, nilai: null, versi: 4 }),
+        item({ id_siswa: 's-2', id_tujuan_pembelajaran: 'tp-2', nilai: 70 }),
+      ],
+    }, user('GURU'), aktor);
+    expect(r.data).toMatchObject({ disimpan: 2, dihapus: 1 });
+    expect(r.data.sel).toEqual(expect.arrayContaining([
+      { id_siswa: 's-2', kunci: 'SAS', nilai: null, versi: null },
+      { id_siswa: 's-2', kunci: 'SLM:tp-2', nilai: 70, versi: 1 },
+    ]));
+    expect(sql.some((q) => q.includes('UPDATE penilaian_sumatif'))).toBe(true);
+    expect(sql.some((q) => q.includes('DELETE FROM penilaian_sumatif'))).toBe(true);
+    expect(sql.some((q) => q.includes('INSERT INTO penilaian_sumatif'))).toBe(true);
+  });
+
+  it('versi usang = 409 dengan errors per sel, dan tidak ada yang ditulis', async () => {
+    const sql: string[] = [];
+    const svc = new PenilaianService(tenant({ tersimpan: [{ id: 'n-1', id_siswa: 's-1', jenis_sumatif: 'SLM', id_tujuan_pembelajaran: 'tp-1', versi: 3 }] }, sql) as never);
+    const p = svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item({ versi: 2 }), item({ id_siswa: 's-2', versi: 5 })] }, user('GURU'), aktor);
+    await expect(p).rejects.toBeInstanceOf(ConflictException);
+    const e = (await p.catch((x: ConflictException) => x.getResponse())) as Baris;
+    expect(e.errors).toEqual([
+      { field: 'nilai[s-1][SLM:tp-1]', message: 'Nilai sudah diubah pengguna lain' },
+      { field: 'nilai[s-2][SLM:tp-1]', message: 'Nilai sudah dihapus pengguna lain' },
+    ]);
+    expect(sql.some((q) => /UPDATE|INSERT|DELETE/.test(q) && !q.includes('FOR UPDATE'))).toBe(false);
+  });
+
+  it('sel baru yang keduluan sesi lain (INSERT tidak kembali) = 409', async () => {
+    const svc = new PenilaianService(tenant({ masuk: () => [] }) as never);
+    await expect(svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item()] }, user('GURU'), aktor)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('bukan pengampu = 403; admin jenjang boleh menulis', async () => {
+    const svc = new PenilaianService(tenant() as never);
+    await expect(svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item()] }, user('WALI_KELAS', 'u-wali'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item()] }, user('ADMIN_JENJANG', 'u-admin'), aktor)).resolves.toBeDefined();
+  });
+
+  it('SLM tanpa TP, SAS dengan TP, dan sel ganda = 400', async () => {
+    const svc = new PenilaianService(tenant() as never);
+    await expect(svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item({ id_tujuan_pembelajaran: null })] }, user('GURU'), aktor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item({ jenis_sumatif: 'SAS' })] }, user('GURU'), aktor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item(), item()] }, user('GURU'), aktor)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('TP asing, siswa bukan anggota, dan rombel K13 = 422; rapor terkunci = 423', async () => {
+    await expect(new PenilaianService(tenant() as never).simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item({ id_tujuan_pembelajaran: 'tp-x' })] }, user('GURU'), aktor))
+      .rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(new PenilaianService(tenant() as never).simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item({ id_siswa: 's-9' })] }, user('GURU'), aktor))
+      .rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(new PenilaianService(tenant({ kurikulum: 'K13' }) as never).simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item()] }, user('GURU'), aktor))
+      .rejects.toBeInstanceOf(UnprocessableEntityException);
+    const terkunci = new PenilaianService(tenant({ tabel: { raporIntrakurikuler: { findMany: async () => [{ id_siswa: 's-1' }] } } }) as never);
+    const e = await terkunci.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item()] }, user('GURU'), aktor).catch((x: HttpException) => x);
+    expect((e as HttpException).getStatus()).toBe(423);
+  });
+});
+
+describe('PenilaianService.simpanFormatif', () => {
+  it('id_tp wajib', async () => {
+    const svc = new PenilaianService(tenant() as never);
+    await expect(svc.simpanFormatif({ id_pengampu: 'pm-1' }, { items: [{ id_siswa: 's-1', nilai: 80, versi: null }] }, user('GURU'), aktor))
+      .rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('sel baru disimpan dengan kunci = id_tp', async () => {
+    const svc = new PenilaianService(tenant() as never);
+    const r = await svc.simpanFormatif({ id_pengampu: 'pm-1', id_tp: 'tp-1' }, { items: [{ id_siswa: 's-1', nilai: 77.5, versi: null, teknik_penilaian: 'KUIS' }] }, user('GURU'), aktor);
+    expect(r.data.sel).toEqual([{ id_siswa: 's-1', kunci: 'tp-1', nilai: 77.5, versi: 1 }]);
+  });
+});
+
+describe('SimpanSumatifDto', () => {
+  const cek = async (nilai: unknown) => validate(plainToInstance(SimpanSumatifDto, {
+    items: [{ id_siswa: '6f1c5b0e-1b1a-4a8e-9a43-0c5f3b2e7d11', jenis_sumatif: 'SAS', id_tujuan_pembelajaran: null, nilai, versi: null }],
+  }));
+
+  it('menolak nilai di luar 0-100, lebih dari dua desimal, dan bukan angka; menerima null (hapus)', async () => {
+    expect(await cek(101)).not.toHaveLength(0);
+    expect(await cek(-1)).not.toHaveLength(0);
+    expect(await cek(80.555)).not.toHaveLength(0);
+    expect(await cek('abc')).not.toHaveLength(0);
+    expect(await cek(87.5)).toHaveLength(0);
+    expect(await cek(null)).toHaveLength(0);
+  });
+});

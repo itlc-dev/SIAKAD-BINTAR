@@ -9,6 +9,8 @@ export * from './inventaris';
 export * from './jadwal';
 export * from './kelas';
 export * from './kurikulum';
+export * from './penilaian';
 export * from './ppdb';
+export * from './rapor';
 export * from './siswa';
 export * from './tenant';

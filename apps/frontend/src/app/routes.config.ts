@@ -1,7 +1,7 @@
 import {
   cilBook, cilBuilding, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
-  cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilLockLocked, cilMoney, cilNotes, cilPeople, cilSchool,
-  cilSpeedometer, cilStar, cilTask, cilUser, cilUserPlus,
+  cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
+  cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilUser, cilUserPlus,
 } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { matchPath } from 'react-router-dom';
@@ -194,6 +194,22 @@ export const ROUTES: RouteDef[] = [
     portal: 'siswa-ortu',
     roles: ['SISWA'],
     menu: { grup: 'Akademik', label: 'Jadwal', ikon: cilCalendar },
+  },
+
+  // ── Putaran 3 (F5-02 nilai). Tulis: guru pengampu sendiri (dan AJ); baca juga wali kelas, KS, WK. Hitung rapor: GM, WLK, AJ. ──
+  {
+    kode: 'ADM-19',
+    path: '/admin/penilaian/sumatif',
+    portal: 'admin',
+    roles: ['GURU', 'WALI_KELAS', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'],
+    menu: { grup: 'Penilaian', label: 'Nilai Sumatif & Rapor', ikon: cilSpreadsheet },
+  },
+  {
+    kode: 'ADM-18',
+    path: '/admin/penilaian/formatif',
+    portal: 'admin',
+    roles: ['GURU', 'WALI_KELAS', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'],
+    menu: { grup: 'Penilaian', label: 'Nilai Formatif', ikon: cilPencil },
   },
 
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──

@@ -1,0 +1,124 @@
+import type { SelNilai } from '@siakad/shared-types';
+import { describe, expect, it } from 'vitest';
+import {
+  adaGalat, bacaNilai, buangDraf, keItem, kelengkapan, kelompokLm, kelompokTp, kunciSel, pecahKunci, ringkasHitung, selBerubah, selKonflik,
+  tampilNilai, tempelKolom, ubahSel, type PetaDraf,
+} from './nilai';
+
+const SERVER = new Map<string, SelNilai>([
+  [kunciSel('s1', 'SLM:tp-1'), { nilai: 80, versi: 3 }],
+  [kunciSel('s2', 'SLM:tp-1'), { nilai: null, versi: null }],
+]);
+const server = (k: string) => SERVER.get(k);
+
+describe('bacaNilai', () => {
+  it('menerima koma dan titik desimal, maksimal dua desimal, 0-100; kosong = hapus', () => {
+    expect(bacaNilai('87,5')).toEqual({ nilai: 87.5, galat: null });
+    expect(bacaNilai(' 87.25 ')).toEqual({ nilai: 87.25, galat: null });
+    expect(bacaNilai('100')).toEqual({ nilai: 100, galat: null });
+    expect(bacaNilai('0')).toEqual({ nilai: 0, galat: null });
+    expect(bacaNilai('')).toEqual({ nilai: null, galat: null });
+  });
+
+  it('menolak 101, angka negatif, tiga desimal, dan teks', () => {
+    expect(bacaNilai('101').galat).toMatch(/0-100/);
+    expect(bacaNilai('-1').galat).not.toBeNull();
+    expect(bacaNilai('80,555').galat).not.toBeNull();
+    expect(bacaNilai('abc').galat).not.toBeNull();
+  });
+
+  it('tampilNilai memakai koma', () => {
+    expect(tampilNilai(87.5)).toBe('87,5');
+    expect(tampilNilai(null)).toBe('');
+  });
+});
+
+describe('draf dan item simpan', () => {
+  it('versi dasar diambil dari server saat sel pertama kali diubah dan tidak bergeser', () => {
+    let d: PetaDraf = {};
+    d = ubahSel(d, kunciSel('s1', 'SLM:tp-1'), '9', server('s1|SLM:tp-1'));
+    d = ubahSel(d, kunciSel('s1', 'SLM:tp-1'), '90', { nilai: 85, versi: 7 });
+    expect(d['s1|SLM:tp-1']).toEqual({ teks: '90', versi: 3 });
+  });
+
+  it('hanya sel yang benar-benar berbeda dari server yang dikirim; kosong = hapus (nilai null)', () => {
+    const d: PetaDraf = {
+      's1|SLM:tp-1': { teks: '80', versi: 3 }, // sama dengan server: tidak dikirim
+      's2|SLM:tp-1': { teks: '70', versi: null },
+      's3|SAS': { teks: '', versi: 1 },
+    };
+    const getter = (k: string) => (k === 's3|SAS' ? { nilai: 90, versi: 1 } : server(k));
+    const berubah = selBerubah(d, getter);
+    expect(berubah.sort()).toEqual(['s2|SLM:tp-1', 's3|SAS']);
+    expect(keItem(d, berubah)).toEqual([
+      { id_siswa: 's2', kolom: 'SLM:tp-1', nilai: 70, versi: null },
+      { id_siswa: 's3', kolom: 'SAS', nilai: null, versi: 1 },
+    ]);
+  });
+
+  it('sel tidak sah ikut terhitung berubah dan menonaktifkan simpan', () => {
+    const d: PetaDraf = { 's1|SLM:tp-1': { teks: '101', versi: 3 } };
+    expect(selBerubah(d, server)).toEqual(['s1|SLM:tp-1']);
+    expect(adaGalat(d)).toBe(true);
+    expect(keItem(d, ['s1|SLM:tp-1'])).toEqual([]);
+  });
+
+  it('pecahKunci memisahkan pada | pertama (kunci kolom boleh memuat titik dua)', () => {
+    expect(pecahKunci('s1|SLM:tp-1')).toEqual({ id_siswa: 's1', kolom: 'SLM:tp-1' });
+  });
+});
+
+describe('tempelKolom', () => {
+  it('mengisi ke bawah mulai sel aktif, melewati baris terkunci, membuang sisa', () => {
+    const urutan = ['s1', 's2', 's3', 's4'];
+    const d = tempelKolom({}, '90\r\n85,5\n70\n60\n50\n', urutan, 1, 'SAS', () => undefined, (id) => id === 's3');
+    expect(d).toEqual({
+      's2|SAS': { teks: '90', versi: null },
+      's4|SAS': { teks: '85,5', versi: null },
+    });
+  });
+
+  it('hanya kolom pertama dari tempelan bertab yang dipakai', () => {
+    expect(tempelKolom({}, '90\tx\n80\ty', ['s1', 's2'], 0, 'SAS', () => undefined, () => false)['s2|SAS']?.teks).toBe('80');
+  });
+});
+
+describe('konflik 409', () => {
+  it('errors[].field server dipetakan ke kunci sel; draf sel konflik dibuang, lainnya tetap', () => {
+    const sel = selKonflik([
+      { field: 'nilai[s1][SLM:tp-1]', message: 'Nilai sudah diubah pengguna lain' },
+      { field: 'items', message: 'lain' },
+    ]);
+    expect([...sel]).toEqual(['s1|SLM:tp-1']);
+    const d: PetaDraf = { 's1|SLM:tp-1': { teks: '1', versi: 3 }, 's2|SAS': { teks: '2', versi: null } };
+    expect(buangDraf(d, sel)).toEqual({ 's2|SAS': { teks: '2', versi: null } });
+  });
+});
+
+describe('ringkasan', () => {
+  it('kelengkapan: lengkap bila minimal satu SLM dan SAS terisi', () => {
+    expect(kelengkapan({ 'SLM:a': { nilai: 80, versi: 1 }, 'SLM:b': { nilai: null, versi: null }, STS: { nilai: null, versi: null }, SAS: { nilai: 90, versi: 1 } }))
+      .toEqual({ slm: 1, totalSlm: 2, sas: true, sts: false, lengkap: true });
+    expect(kelengkapan({ 'SLM:a': { nilai: 80, versi: 1 }, SAS: { nilai: null, versi: null } }).lengkap).toBe(false);
+  });
+
+  it('kepala kolom dikelompokkan per LM, STS/SAS menjadi "Ujian"', () => {
+    expect(kelompokLm([
+      { kunci: 'SLM:1', jenis_sumatif: 'SLM', nama_lingkup_materi: 'LM1' },
+      { kunci: 'SLM:2', jenis_sumatif: 'SLM', nama_lingkup_materi: 'LM1' },
+      { kunci: 'SLM:3', jenis_sumatif: 'SLM', nama_lingkup_materi: 'LM2' },
+      { kunci: 'STS', jenis_sumatif: 'STS', nama_lingkup_materi: null },
+      { kunci: 'SAS', jenis_sumatif: 'SAS', nama_lingkup_materi: null },
+    ])).toEqual([{ nama: 'LM1', jumlah: 2 }, { nama: 'LM2', jumlah: 1 }, { nama: 'Ujian', jumlah: 2 }]);
+  });
+
+  it('TP dikelompokkan per LM untuk optgroup', () => {
+    expect(kelompokTp([{ id: 'a', nama_lingkup_materi: 'LM1' }, { id: 'b', nama_lingkup_materi: 'LM1' }, { id: 'c', nama_lingkup_materi: null }]).map((g) => [g.lm, g.tp.length]))
+      .toEqual([['LM1', 2], ['Tanpa lingkup materi', 1]]);
+  });
+
+  it('hasil hitung rapor ditampilkan apa adanya', () => {
+    expect(ringkasHitung({ dihitung: 28, belum_lengkap: 3, terkunci: 1, dilewati_agama: 0 })).toBe('28 siswa dihitung · 3 belum lengkap · 1 sudah terkunci');
+    expect(ringkasHitung({ dihitung: 5, belum_lengkap: 0, terkunci: 0, dilewati_agama: 2 })).toContain('2 dilewati (mapel agama)');
+  });
+});

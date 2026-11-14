@@ -13,13 +13,29 @@ DO $$ BEGIN
   CREATE DOMAIN skor_capaian AS smallint CHECK (VALUE BETWEEN 1 AND 4);
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
--- ALTER ke tipe yang sama tidak menulis ulang tabel (binary compatible), jadi aman diulang.
-ALTER TABLE penilaian_formatif    ALTER COLUMN nilai              TYPE nilai_angka;
-ALTER TABLE penilaian_sumatif     ALTER COLUMN nilai              TYPE nilai_angka;
-ALTER TABLE penilaian_k13         ALTER COLUMN nilai              TYPE nilai_angka;
-ALTER TABLE rapor_intrakurikuler  ALTER COLUMN nilai_akhir_angka  TYPE nilai_angka;
--- D12: kolom nilai subtype K13 juga bertipe nilai_angka.
-ALTER TABLE rapor_detail_k13      ALTER COLUMN kkm                TYPE nilai_angka;
-ALTER TABLE rapor_detail_k13      ALTER COLUMN nilai_pengetahuan  TYPE nilai_angka;
-ALTER TABLE rapor_detail_k13      ALTER COLUMN nilai_keterampilan TYPE nilai_angka;
-ALTER TABLE penilaian_kokurikuler ALTER COLUMN skor               TYPE skor_capaian;
+-- Hanya kolom yang belum memakai domain yang di-ALTER. ALTER tanpa syarat gagal begitu ada view di atas kolomnya
+-- (v_rapor_intrakurikuler, 20_rapor.sql): "cannot alter type of a column used by a view or rule". Jika migrasi Prisma mengubah
+-- kolom ini, migrasi itu harus DROP VIEW lebih dulu; 20_rapor.sql membuatnya lagi saat db:deploy.
+DO $$
+DECLARE k record;
+BEGIN
+  FOR k IN
+    SELECT * FROM (VALUES
+      ('penilaian_formatif',    'nilai',              'nilai_angka'),
+      ('penilaian_sumatif',     'nilai',              'nilai_angka'),
+      ('penilaian_k13',         'nilai',              'nilai_angka'),
+      ('rapor_intrakurikuler',  'nilai_akhir_angka',  'nilai_angka'),
+      -- D12: kolom nilai subtype K13 juga bertipe nilai_angka.
+      ('rapor_detail_k13',      'kkm',                'nilai_angka'),
+      ('rapor_detail_k13',      'nilai_pengetahuan',  'nilai_angka'),
+      ('rapor_detail_k13',      'nilai_keterampilan', 'nilai_angka'),
+      ('penilaian_kokurikuler', 'skor',               'skor_capaian')
+    ) AS v(tabel, kolom, domain)
+  LOOP
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns c
+                   WHERE c.table_schema = current_schema() AND c.table_name = k.tabel AND c.column_name = k.kolom
+                     AND c.domain_name = k.domain) THEN
+      EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE %I', k.tabel, k.kolom, k.domain);
+    END IF;
+  END LOOP;
+END $$;
