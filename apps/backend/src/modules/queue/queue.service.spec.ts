@@ -1,6 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { Queue, QueueOptions } from 'bullmq';
-import { jest } from '@jest/globals';
 import { ANTREAN_PDF_RENDER, opsiRedis, QueueService } from './queue.service';
 
 describe('opsiRedis', () => {
@@ -17,14 +16,18 @@ describe('opsiRedis', () => {
   });
 });
 
-/** QueueService dengan antrean tiruan: tidak membuka koneksi Redis. */
+/** QueueService dengan antrean tiruan: tidak membuka koneksi Redis. Jest di repo ini berjalan ESM, jadi perekam ditulis manual. */
 class QueueServiceUji extends QueueService {
   readonly dibuat: { nama: string; opsi: QueueOptions }[] = [];
-  readonly tambah = jest.fn(async (..._a: unknown[]) => undefined);
-  readonly tutup = jest.fn(async () => undefined);
+  readonly ditambah: unknown[][] = [];
+  ditutup = 0;
   protected override buatAntrean(nama: string, opsi: QueueOptions): Queue {
     this.dibuat.push({ nama, opsi });
-    return { add: this.tambah, close: this.tutup, on: jest.fn() } as unknown as Queue;
+    return {
+      add: async (...a: unknown[]) => { this.ditambah.push(a); },
+      close: async () => { this.ditutup += 1; },
+      on: () => undefined,
+    } as unknown as Queue;
   }
 }
 
@@ -42,11 +45,11 @@ describe('QueueService', () => {
     expect(svc.dibuat).toHaveLength(1);
     expect(svc.dibuat[0]!.nama).toBe(ANTREAN_PDF_RENDER);
     expect(svc.dibuat[0]!.opsi.defaultJobOptions).toMatchObject({ attempts: 3, removeOnComplete: true, removeOnFail: { age: 604800 } });
-    expect(svc.tambah).toHaveBeenCalledWith('render', { html: '<p>x</p>' }, { jobId: 'id-sto' });
+    expect(svc.ditambah[0]).toEqual(['render', { html: '<p>x</p>' }, { jobId: 'id-sto' }]);
     await svc.enqueuePdfRender('id-lain', {});
     expect(svc.dibuat).toHaveLength(1); // antrean dipakai ulang
     await svc.onModuleDestroy();
-    expect(svc.tutup).toHaveBeenCalledTimes(1);
+    expect(svc.ditutup).toBe(1);
   });
 
   it('menjawab 503 bila REDIS_URL kosong, tanpa membuat antrean', async () => {
