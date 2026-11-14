@@ -22,6 +22,7 @@ interface Opsi {
   catatan?: { status_rapor: string } | null;
   baris?: unknown[][];
   galat?: (idx: number, teks: string) => Error | null;
+  pengampu?: { id: string }[];
 }
 
 /** Tenant tiruan: transaksi dan db memakai objek yang sama; setiap $queryRaw dicatat dan dijawab dari antrean `baris`. */
@@ -39,6 +40,7 @@ function buat(o: Opsi = {}) {
       if (g) throw g;
       return antrean.shift() ?? [];
     },
+    pengampuMapel: { findMany: async () => o.pengampu ?? [] },
     rombel: { findUnique: async () => (o.rombel === undefined ? { id_wali_kelas: 'g-1', wali_kelas: { id_user: 'u-wali' } } : o.rombel) },
     raporCatatan: {
       findUnique: async () => o.catatan ?? null,
@@ -166,5 +168,35 @@ describe('RaporService.daftar dan catatan', () => {
     const r = await buat({ baris: [baris] }).svc.catatan(q, user('ADMIN_JENJANG', 'u-admin'));
     expect(r.data?.map((x) => x.pdf)).toEqual(['SIAP', 'DIPROSES', 'BELUM']);
     expect(r.data?.[0]).not.toHaveProperty('pdf_siap');
+  });
+});
+
+describe('RaporService.hitungRombel', () => {
+  const dto = { id_rombel: 'ro-1', id_semester: SEM };
+  const hasilMapel = { dihitung: 30, belum_lengkap: 2, terkunci: 1, dilewati_agama: 0 };
+
+  it('menghitung semua mapel aktif rombel (satu transaksi per mapel) dan menjumlahkan hasilnya', async () => {
+    const { svc, sql } = buat({ pengampu: [{ id: 'pm-1' }, { id: 'pm-2' }, { id: 'pm-3' }], baris: [[{ hasil: hasilMapel }], [{ hasil: hasilMapel }], [{ hasil: hasilMapel }]] });
+    const r = await svc.hitungRombel(dto, user('WALI_KELAS', 'u-wali'), aktor);
+    expect(sql.filter((t) => t.includes('sp_hitung_rapor_rombel'))).toHaveLength(3);
+    expect(sql[0]).toContain('pm-1,SAS');
+    expect(r.data).toEqual({ mapel_total: 3, mapel_diproses: 3, rapor_dihitung: 90, belum_lengkap: 6, terkunci: 3, gagal: [] });
+  });
+
+  it('mapel yang sedang dihitung sesi lain (409) dicatat di gagal[]; mapel lain tetap dihitung', async () => {
+    const { svc } = buat({
+      pengampu: [{ id: 'pm-1' }, { id: 'pm-2' }],
+      baris: [[{ hasil: hasilMapel }]],
+      galat: (_i, t) => (t.includes('pm-2') ? galatBt('BT409', 'Rapor mapel ini sedang dihitung pengguna lain') : null),
+    });
+    const r = await svc.hitungRombel(dto, user('ADMIN_JENJANG', 'u-admin'), aktor);
+    expect(r.data).toMatchObject({ mapel_total: 2, mapel_diproses: 1, rapor_dihitung: 30 });
+    expect(r.data?.gagal).toEqual([{ id_pengampu: 'pm-2', pesan: 'Rapor mapel ini sedang dihitung pengguna lain', status: 409 }]);
+  });
+
+  it('bukan wali kelas rombel itu 403; tanpa pengampu hasilnya nol', async () => {
+    await expect(buat({ pengampu: [{ id: 'pm-1' }] }).svc.hitungRombel(dto, user('WALI_KELAS', 'u-lain'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+    const r = await buat({ pengampu: [] }).svc.hitungRombel(dto, user('WALI_KELAS', 'u-wali'), aktor);
+    expect(r.data).toMatchObject({ mapel_total: 0, mapel_diproses: 0 });
   });
 });

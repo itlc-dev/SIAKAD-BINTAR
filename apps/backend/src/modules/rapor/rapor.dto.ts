@@ -7,6 +7,13 @@ export class HitungRaporDto {
   @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
 }
 
+/** `POST /rapor/intrakurikuler/hitung-rombel`. */
+export class HitungRombelDto {
+  @IsUUID() id_rombel!: string;
+  @IsUUID() id_semester!: string;
+  @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
+}
+
 /** `GET /rapor/intrakurikuler`: siswa x mapel satu rombel (±500 baris), jadi `limit` boleh sampai 1000. */
 export class DaftarRaporQueryDto {
   @IsUUID() id_rombel!: string;

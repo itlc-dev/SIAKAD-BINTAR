@@ -1,14 +1,14 @@
 import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
-  HitungRaporHasil, KeputusanRapor, RaporBarisIntrakurikuler, RaporCatatanSiswa, StatusPdfRapor, StatusRapor,
+  HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, RaporBarisIntrakurikuler, RaporCatatanSiswa, StatusPdfRapor, StatusRapor,
 } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import { jalankanPerSiswa } from './galat-db';
+import { jalankanPerSiswa, petakanGalatDb } from './galat-db';
 import type {
-  AksiRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, KembalikanRaporDto, SimpanCatatanDto, UbahDeskripsiDto,
+  AksiRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, SimpanCatatanDto, UbahDeskripsiDto,
 } from './rapor.dto';
 
 type Db = Prisma.TransactionClient;
@@ -60,6 +60,38 @@ export class RaporService {
       return r!.hasil;
     });
     return ok(hasil, `Rapor ${jenis}: ${hasil.dihitung} siswa dihitung, ${hasil.belum_lengkap} belum lengkap, ${hasil.terkunci} terkunci`);
+  }
+
+  /**
+   * Menghitung semua mapel aktif satu rombel (ADM-20 "Hitung semua"). Wali kelas tidak bisa mendaftar pengampu rombelnya lewat
+   * `GET /pengampu` (hanya miliknya), jadi penghitungan massal dilakukan di sini setelah memeriksa kewaliannya. Satu transaksi per mapel.
+   */
+  async hitungRombel(dto: HitungRombelDto, user: AuthUser, aktor: Aktor) {
+    const jenis = dto.jenis_rapor ?? 'SAS';
+    await this.bolehKelolaRombel(this.tenant.db, dto.id_rombel, user);
+    const pengampu = await this.tenant.db.pengampuMapel.findMany({
+      where: { id_rombel: dto.id_rombel, id_semester: dto.id_semester, is_active: true },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    const hasil: HitungRaporRombelHasil = { mapel_total: pengampu.length, mapel_diproses: 0, rapor_dihitung: 0, belum_lengkap: 0, terkunci: 0, gagal: [] };
+    for (const p of pengampu) {
+      try {
+        const r = await this.tenant.transaksi(aktor, async (tx) => {
+          const [x] = await tx.$queryRaw<{ hasil: HitungRaporHasil }[]>`SELECT sp_hitung_rapor_rombel(${p.id}::uuid, ${jenis}::varchar) AS hasil`;
+          return x!.hasil;
+        });
+        hasil.mapel_diproses += 1;
+        hasil.rapor_dihitung += r.dihitung;
+        hasil.belum_lengkap += r.belum_lengkap;
+        hasil.terkunci += r.terkunci;
+      } catch (e) {
+        const g = petakanGalatDb(e);
+        if (!g) throw e;
+        hasil.gagal.push({ id_pengampu: p.id, pesan: g.pesan, status: g.status });
+      }
+    }
+    return ok(hasil, `${hasil.mapel_diproses} dari ${hasil.mapel_total} mapel dihitung, ${hasil.belum_lengkap} rapor belum lengkap`);
   }
 
   // ─── Daftar dan deskripsi ────────────────────────────────────────

@@ -5,7 +5,7 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AksiRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, KembalikanRaporDto, RaporPdfQueryDto, RaporSayaQueryDto, SimpanCatatanDto, UbahDeskripsiDto,
+  AksiRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, RaporPdfQueryDto, RaporSayaQueryDto, SimpanCatatanDto, UbahDeskripsiDto,
 } from './rapor.dto';
 import { RaporPdfService } from './rapor-pdf.service';
 import { RaporService } from './rapor.service';
@@ -29,6 +29,15 @@ export class RaporController {
   @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Post('intrakurikuler/hitung') @HttpCode(200)
   hitung(@Body() dto: HitungRaporDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.hitung(dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /rapor/intrakurikuler/hitung-rombel',
+    description: 'Hitung semua mapel aktif satu rombel (ADM-20 "Hitung semua"): wali kelas rombel itu atau admin. Satu transaksi per mapel; yang gagal dicatat di gagal[].',
+  })
+  @Roles('WALI_KELAS', 'ADMIN_JENJANG') @Post('intrakurikuler/hitung-rombel') @HttpCode(200)
+  hitungRombel(@Body() dto: HitungRombelDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.hitungRombel(dto, user, aktor);
   }
 
   @ApiOperation({ summary: 'GET /rapor/intrakurikuler', description: 'Siswa x mapel satu rombel dari v_rapor_intrakurikuler (SAS bawaan). Wali kelas hanya rombelnya; KS dan AJ semua.' })
