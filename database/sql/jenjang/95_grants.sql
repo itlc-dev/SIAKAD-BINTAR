@@ -38,6 +38,12 @@ BEGIN
   EXECUTE format('GRANT INSERT (id_siswa, id_semester, id_rombel, id_wali_kelas, catatan_wali_kelas, sakit, izin, alpha, tinggi_badan, berat_badan, kondisi_kesehatan, keputusan) ON %I.rapor_catatan TO siakad_app', s);
   EXECUTE format('GRANT UPDATE (catatan_wali_kelas, sakit, izin, alpha, tinggi_badan, berat_badan, kondisi_kesehatan, keputusan, updated_at) ON %I.rapor_catatan TO siakad_app', s);
 
+  -- Putaran 5 (USL-023 opsi A): kunci Idempotency-Key hanya disisipkan dan dibaca dalam transaksi pembayaran, lalu dihapus
+  -- setelah TTL 24 jam. Tidak pernah diubah, jadi UPDATE/TRUNCATE dicabut dari hak tahap 1.
+  IF to_regclass(format('%I.idempotency_key', s)) IS NOT NULL THEN
+    EXECUTE format('REVOKE UPDATE, TRUNCATE ON %I.idempotency_key FROM siakad_app', s);
+  END IF;
+
   -- F3-05: finalisasi PPDB (users + siswa + orang tua dalam satu transaksi). Pembatasan aktor ada di dalam fungsi (BT403).
   -- Fungsi lain ditambahkan oleh loop SECURITY DEFINER tahap 2 (F4-01); satu baris ini berdiri sendiri sampai saat itu.
   EXECUTE format('REVOKE ALL ON FUNCTION %I.sp_finalisasi_ppdb(uuid, text, text) FROM PUBLIC', s);
@@ -66,7 +72,14 @@ BEGIN
     -- (tidak di-GRANT). Pembatasan aktor (BT403) ada di dalam fungsi.
     'fn_kelengkapan_rapor(uuid, uuid)', 'sp_ajukan_rapor(uuid, uuid)', 'sp_kembalikan_rapor(uuid, uuid, text)',
     'sp_setujui_rapor(uuid, uuid, uuid, uuid, character varying, character varying)',
-    'sp_lampirkan_pdf_ttd(uuid, character varying, bigint)'
+    'sp_lampirkan_pdf_ttd(uuid, character varying, bigint)',
+    -- Putaran 5: 10_kasir_kartu.sql (F4-01). Penulis uang SECURITY DEFINER di berkasnya; aktor diperiksa di dalam fungsi (BT403).
+    -- fn_petugas_milik_aktor dan trg_tagihan_evaluasi_kartu hanya dipanggil fungsi/trigger lain (tidak di-GRANT).
+    'fn_tunggakan_spp(uuid, uuid)', 'fn_evaluasi_kartu(uuid, uuid)',
+    'sp_bayar_tagihan(uuid, uuid, uuid, numeric, character varying, character varying, text, uuid)',
+    'sp_override_kartu(uuid, uuid, uuid, uuid, text, timestamp with time zone)', 'fn_expire_kartu_override()',
+    'sp_generate_hak_akses(uuid)', 'sp_generate_tagihan(uuid, uuid, character varying, date, uuid)',
+    'sp_ubah_diskon(uuid, numeric, text)'
   ] LOOP
     IF to_regprocedure(format('%I.%s', s, f)) IS NOT NULL THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%s TO siakad_app', s, f);
