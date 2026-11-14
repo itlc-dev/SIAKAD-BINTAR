@@ -31,6 +31,12 @@ BEGIN
   -- Rapor: nilai, predikat, dan lock hanya lewat sp_hitung_* dan sp_setujui_rapor. Aplikasi hanya boleh mengubah deskripsi custom.
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.rapor_intrakurikuler, %I.rapor_detail_merdeka, %I.rapor_detail_k13 FROM siakad_app', s, s, s);
   EXECUTE format('GRANT UPDATE (deskripsi_capaian_custom, updated_at) ON %I.rapor_intrakurikuler TO siakad_app', s);
+  -- Putaran 4: catatan rapor. Wali kelas hanya mengisi kolom isian; status_rapor dan is_locked berubah lewat sp_ajukan_rapor,
+  -- sp_kembalikan_rapor, sp_setujui_rapor (40_ttd_pdf.sql). Tanpa ini aplikasi bisa menulis status_rapor = 'DISETUJUI' langsung
+  -- dan memicu kenaikan otomatis (KEP-21) tanpa pemeriksaan kelengkapan nilai atau penguncian.
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.rapor_catatan FROM siakad_app', s);
+  EXECUTE format('GRANT INSERT (id_siswa, id_semester, id_rombel, id_wali_kelas, catatan_wali_kelas, sakit, izin, alpha, tinggi_badan, berat_badan, kondisi_kesehatan, keputusan) ON %I.rapor_catatan TO siakad_app', s);
+  EXECUTE format('GRANT UPDATE (catatan_wali_kelas, sakit, izin, alpha, tinggi_badan, berat_badan, kondisi_kesehatan, keputusan, updated_at) ON %I.rapor_catatan TO siakad_app', s);
 
   -- F3-05: finalisasi PPDB (users + siswa + orang tua dalam satu transaksi). Pembatasan aktor ada di dalam fungsi (BT403).
   -- Fungsi lain ditambahkan oleh loop SECURITY DEFINER tahap 2 (F4-01); satu baris ini berdiri sendiri sampai saat itu.
@@ -53,14 +59,30 @@ BEGIN
     'sp_hitung_rekap_absensi(uuid, integer, integer, uuid[])',
     -- Putaran 3: 20_rapor.sql (F4-09). fn_hitung_rapor_*, sp_hitung_rapor_* SECURITY DEFINER di berkasnya (menulis tabel rapor).
     'sp_hitung_rapor_rombel(uuid, character varying)', 'sp_hitung_rapor_mapel(uuid, uuid, character varying)',
-    'fn_hitung_rapor_merdeka(pengampu_mapel, kelas, siswa, character varying)',
-    'fn_hitung_rapor_k13(pengampu_mapel, kelas, siswa, character varying)',
     'fn_konfigurasi_bobot(pengampu_mapel, kelas)', 'fn_predikat(numeric, uuid, character varying, uuid)',
     'fn_kalimat(text, text, text)', 'fn_sapaan(template_deskripsi, siswa)', 'fn_template_deskripsi(character varying, uuid)',
-    'fn_rata_per_tp(uuid, uuid, uuid, character varying)'
+    'fn_rata_per_tp(uuid, uuid, uuid, character varying)',
+    -- Putaran 4: 40_ttd_pdf.sql (F5-01, F5-06). Semua SECURITY DEFINER di berkasnya; fn_siapkan_pdf_ttd hanya dipanggil fungsi lain
+    -- (tidak di-GRANT). Pembatasan aktor (BT403) ada di dalam fungsi.
+    'fn_kelengkapan_rapor(uuid, uuid)', 'sp_ajukan_rapor(uuid, uuid)', 'sp_kembalikan_rapor(uuid, uuid, text)',
+    'sp_setujui_rapor(uuid, uuid, uuid, uuid, character varying, character varying)',
+    'sp_lampirkan_pdf_ttd(uuid, character varying, bigint)'
   ] LOOP
     IF to_regprocedure(format('%I.%s', s, f)) IS NOT NULL THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%s TO siakad_app', s, f);
+    END IF;
+  END LOOP;
+
+  -- Putaran 4 (temuan tinjauan): fn_hitung_rapor_merdeka dan fn_hitung_rapor_k13 SECURITY DEFINER menerima baris pengampu, kelas, dan
+  -- siswa sebagai argumen. Bila siakad_app boleh memanggilnya langsung, argumen bisa dirakit bebas dan melewati pemeriksaan agama,
+  -- kurikulum, dan rombel di sp_hitung_rapor_mapel. Fungsi ini internal: hanya dipanggil sp_hitung_rapor_mapel (berjalan sebagai
+  -- pemilik, tanpa GRANT). REVOKE eksplisit menarik hak dari database yang sudah ter-deploy dengan GRANT Putaran 3.
+  FOREACH f IN ARRAY ARRAY[
+    'fn_hitung_rapor_merdeka(pengampu_mapel, kelas, siswa, character varying)',
+    'fn_hitung_rapor_k13(pengampu_mapel, kelas, siswa, character varying)'
+  ] LOOP
+    IF to_regprocedure(format('%I.%s', s, f)) IS NOT NULL THEN
+      EXECUTE format('REVOKE EXECUTE ON FUNCTION %I.%s FROM siakad_app', s, f);
     END IF;
   END LOOP;
 END
