@@ -29,6 +29,9 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-25': () => import('../features/absensi/pages/AbsensiHarianPage').then((m) => ({ default: m.AbsensiHarianPage })),
   'ADM-26': () => import('../features/absensi/pages/RekapAbsensiPage').then((m) => ({ default: m.RekapAbsensiPage })),
   'ADM-18': () => import('../features/penilaian/pages/NilaiFormatifPage').then((m) => ({ default: m.NilaiFormatifPage })),
+  'ADM-20': () => import('../features/rapor/pages/RaporKelasPage').then((m) => ({ default: m.RaporKelasPage })),
+  'ADM-22': () => import('../features/rapor/pages/PersetujuanRaporPage').then((m) => ({ default: m.PersetujuanRaporPage })),
+  'SO-02': () => import('../features/rapor/pages/RaporSiswaPage').then((m) => ({ default: m.RaporSiswaPage })),
   'ADM-19': () => import('../features/penilaian/pages/NilaiSumatifPage').then((m) => ({ default: m.NilaiSumatifPage })),
   'SO-10': () => import('../features/jadwal/pages/JadwalSiswaPage').then((m) => ({ default: m.JadwalSiswaPage })),
 };

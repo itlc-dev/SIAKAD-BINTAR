@@ -212,6 +212,29 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Penilaian', label: 'Nilai Formatif', ikon: cilPencil },
   },
 
+  // ── Putaran 4 (F5-05, F5-06 rapor). ADM-20: wali kelas mengelola, AJ/KS/WK melihat. ADM-22: hanya kepala sekolah. SO-02: orang tua menyusul (GAP-22). ──
+  {
+    kode: 'ADM-20',
+    path: '/admin/rapor',
+    portal: 'admin',
+    roles: ['WALI_KELAS', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'],
+    menu: { grup: 'Rapor', label: 'Rapor Kelas', ikon: cilNotes },
+  },
+  {
+    kode: 'ADM-22',
+    path: '/admin/rapor/persetujuan',
+    portal: 'admin',
+    roles: ['KEPALA_SEKOLAH'],
+    menu: { grup: 'Rapor', label: 'Persetujuan Rapor', ikon: cilTask },
+  },
+  {
+    kode: 'SO-02',
+    path: '/rapor',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Akademik', label: 'Rapor', ikon: cilNotes },
+  },
+
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──
   { kode: 'ADM-28', path: '/admin/surat', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Layanan', label: 'Surat Digital', ikon: cilEnvelopeClosed }, dikunci: { keterangan: 'Template surat, draf, dan tanda tangan kepala sekolah.' } },

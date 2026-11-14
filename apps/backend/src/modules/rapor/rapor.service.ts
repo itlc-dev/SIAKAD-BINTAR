@@ -1,18 +1,48 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { HitungRaporHasil } from '@siakad/shared-types';
-import { ok } from '../../common/api-result';
+import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import type {
+  HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, RaporBarisIntrakurikuler, RaporCatatanSiswa, StatusPdfRapor, StatusRapor,
+} from '@siakad/shared-types';
+import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import type { HitungRaporDto } from './rapor.dto';
+import { jalankanPerSiswa, petakanGalatDb } from './galat-db';
+import type {
+  AksiRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, SimpanCatatanDto, UbahDeskripsiDto,
+} from './rapor.dto';
+
+type Db = Prisma.TransactionClient;
+
+const ROLE_ADMIN = ['SUPER_ADMIN', 'ADMIN_JENJANG'] as const;
+const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+interface BarisCatatanSql {
+  id_siswa: string;
+  nomor_urut: number | null;
+  nama_lengkap: string;
+  catatan_wali_kelas: string | null;
+  sakit: number;
+  izin: number;
+  alpha: number;
+  keputusan: KeputusanRapor | null;
+  status_rapor: StatusRapor;
+  is_locked: boolean;
+  mapel_total: number;
+  mapel_lengkap: number;
+  pdf_siap: boolean;
+}
 
 /**
- * Modul `rapor` (sprint Putaran 3: hitung nilai rapor intrakurikuler; Putaran 4 melanjutkan).
- * Rumus ada di `sp_hitung_rapor_rombel` (20_rapor.sql, SECURITY DEFINER karena siakad_app tidak boleh menulis tabel rapor).
- * Fungsi itu tidak memeriksa kepemilikan, jadi service memeriksanya lebih dulu di transaksi yang sama.
+ * Modul `rapor` (F5-05 MVP, sprint Putaran 3-4): hitung nilai, daftar rapor, catatan wali kelas, ajukan dan kembalikan.
+ * Persetujuan dan PDF ada di `RaporPdfService`. Semua perubahan status dan kunci lewat fungsi SQL SECURITY DEFINER (40_ttd_pdf.sql):
+ * `siakad_app` tidak boleh menulis `status_rapor` dan `is_locked` (95_grants.sql). Fungsi SQL juga memeriksa peran dan kepemilikan wali
+ * kelas (BT403); pemeriksaan di service memberi pesan lebih awal dan menjaga jalur baca.
  */
 @Injectable()
 export class RaporService {
   constructor(private readonly tenant: TenantPrisma) {}
+
+  // ─── Hitung (Putaran 3) ──────────────────────────────────────────
 
   async hitung(dto: HitungRaporDto, user: AuthUser, aktor: Aktor) {
     const jenis = dto.jenis_rapor ?? 'SAS';
@@ -22,7 +52,7 @@ export class RaporService {
         select: { guru: { select: { id_user: true } }, rombel: { select: { wali_kelas: { select: { id_user: true } } } } },
       });
       if (!pm) throw new NotFoundException('Pengampu tidak ditemukan');
-      const boleh = hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG'], this.tenant.jenjang)
+      const boleh = hasRole(user, [...ROLE_ADMIN], this.tenant.jenjang)
         || pm.guru.id_user === user.sub || pm.rombel.wali_kelas?.id_user === user.sub;
       if (!boleh) throw new ForbiddenException('Anda bukan pengampu mapel ini atau wali kelas rombelnya');
       const [r] = await tx.$queryRaw<{ hasil: HitungRaporHasil }[]>`
@@ -31,4 +61,214 @@ export class RaporService {
     });
     return ok(hasil, `Rapor ${jenis}: ${hasil.dihitung} siswa dihitung, ${hasil.belum_lengkap} belum lengkap, ${hasil.terkunci} terkunci`);
   }
+
+  /**
+   * Menghitung semua mapel aktif satu rombel (ADM-20 "Hitung semua"). Wali kelas tidak bisa mendaftar pengampu rombelnya lewat
+   * `GET /pengampu` (hanya miliknya), jadi penghitungan massal dilakukan di sini setelah memeriksa kewaliannya. Satu transaksi per mapel.
+   */
+  async hitungRombel(dto: HitungRombelDto, user: AuthUser, aktor: Aktor) {
+    const jenis = dto.jenis_rapor ?? 'SAS';
+    await this.bolehKelolaRombel(this.tenant.db, dto.id_rombel, user);
+    const pengampu = await this.tenant.db.pengampuMapel.findMany({
+      where: { id_rombel: dto.id_rombel, id_semester: dto.id_semester, is_active: true },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    const hasil: HitungRaporRombelHasil = { mapel_total: pengampu.length, mapel_diproses: 0, rapor_dihitung: 0, belum_lengkap: 0, terkunci: 0, gagal: [] };
+    for (const p of pengampu) {
+      try {
+        const r = await this.tenant.transaksi(aktor, async (tx) => {
+          const [x] = await tx.$queryRaw<{ hasil: HitungRaporHasil }[]>`SELECT sp_hitung_rapor_rombel(${p.id}::uuid, ${jenis}::varchar) AS hasil`;
+          return x!.hasil;
+        });
+        hasil.mapel_diproses += 1;
+        hasil.rapor_dihitung += r.dihitung;
+        hasil.belum_lengkap += r.belum_lengkap;
+        hasil.terkunci += r.terkunci;
+      } catch (e) {
+        const g = petakanGalatDb(e);
+        if (!g) throw e;
+        hasil.gagal.push({ id_pengampu: p.id, pesan: g.pesan, status: g.status });
+      }
+    }
+    return ok(hasil, `${hasil.mapel_diproses} dari ${hasil.mapel_total} mapel dihitung, ${hasil.belum_lengkap} rapor belum lengkap`);
+  }
+
+  // ─── Daftar dan deskripsi ────────────────────────────────────────
+
+  /** Rapor satu rombel dari `v_rapor_intrakurikuler` (KEP-12). KS dan AJ membaca semua rombel; WLK hanya rombelnya. */
+  async daftar(q: DaftarRaporQueryDto, user: AuthUser) {
+    const db = this.tenant.db;
+    await this.bolehLihatRombel(db, q.id_rombel, user);
+    const jenis = q.jenis_rapor ?? 'SAS';
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 500;
+    const [baris, total] = await Promise.all([
+      db.$queryRaw<(Omit<RaporBarisIntrakurikuler, 'nilai_akhir_angka'> & { nilai_akhir_angka: unknown })[]>`
+        SELECT v.id, v.id_siswa, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor, v.jenis_rapor, v.jenis_kurikulum,
+               v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.is_locked
+        FROM v_rapor_intrakurikuler v JOIN siswa s ON s.id = v.id_siswa
+        WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar
+        ORDER BY s.nama_lengkap, s.id, v.urutan_rapor NULLS LAST, v.nama_mapel_rapor
+        LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
+      db.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM v_rapor_intrakurikuler v
+        WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar`,
+    ]);
+    const rows: RaporBarisIntrakurikuler[] = baris.map((b) => ({ ...b, nilai_akhir_angka: num(b.nilai_akhir_angka) }));
+    return paged(rows, page, limit, total[0]?.n ?? 0);
+  }
+
+  /** Mengubah deskripsi custom. Rapor terkunci = 423 (trigger `trg_guard_locked` menjamin walau service dilewati). */
+  async ubahDeskripsi(id: string, dto: UbahDeskripsiDto, user: AuthUser, aktor: Aktor) {
+    const diubah = await this.tenant.transaksi(aktor, async (tx) => {
+      // FOR UPDATE mencegah balapan dengan persetujuan kepala sekolah yang mengunci rapor.
+      const [row] = await tx.$queryRaw<{ id_rombel: string; is_locked: boolean }[]>`
+        SELECT id_rombel, is_locked FROM rapor_intrakurikuler WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!row) throw new NotFoundException('Rapor tidak ditemukan');
+      if (row.is_locked) throw new HttpException('Rapor sudah terkunci dan tidak dapat diubah', 423);
+      await this.bolehKelolaRombel(tx, row.id_rombel, user);
+      return tx.raporIntrakurikuler.update({
+        where: { id },
+        data: { deskripsi_capaian_custom: dto.deskripsi_capaian_custom },
+        select: { id: true, deskripsi_capaian_custom: true, deskripsi_capaian_otomatis: true },
+      });
+    });
+    return ok(
+      { id: diubah.id, deskripsi_capaian: diubah.deskripsi_capaian_custom?.trim() ? diubah.deskripsi_capaian_custom : diubah.deskripsi_capaian_otomatis },
+      'Deskripsi rapor diperbarui',
+    );
+  }
+
+  // ─── Catatan wali kelas ──────────────────────────────────────────
+
+  /**
+   * Satu baris per siswa rombel (ADM-20, ADM-22): catatan, kehadiran, keputusan, status, kelengkapan nilai SAS, dan status PDF.
+   * Siswa yang catatannya belum dibuat tampil DRAFT dengan kehadiran dijumlah dari `rekap_absensi_bulanan`. Siswa yang sudah pindah
+   * rombel karena kenaikan otomatis (KEP-21) tetap tampil di rombel asal selama penempatan lamanya ada.
+   */
+  async catatan(q: CatatanQueryDto, user: AuthUser) {
+    const db = this.tenant.db;
+    await this.bolehLihatRombel(db, q.id_rombel, user);
+    const baris = await db.$queryRaw<BarisCatatanSql[]>`
+      SELECT ps.id_siswa, ps.nomor_urut, s.nama_lengkap, c.catatan_wali_kelas,
+             COALESCE(c.sakit, rk.sakit, 0)::int AS sakit, COALESCE(c.izin, rk.izin, 0)::int AS izin, COALESCE(c.alpha, rk.alpha, 0)::int AS alpha,
+             c.keputusan, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor, COALESCE(c.is_locked, false) AS is_locked,
+             k.total AS mapel_total, k.lengkap AS mapel_lengkap,
+             EXISTS (SELECT 1 FROM rapor_intrakurikuler r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid
+                     AND r.id_storage_object_pdf IS NOT NULL) AS pdf_siap
+      FROM penempatan_siswa ps
+      JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+      LEFT JOIN rapor_catatan c ON c.id_siswa = ps.id_siswa AND c.id_semester = ${q.id_semester}::uuid
+      LEFT JOIN LATERAL (SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
+                         FROM rekap_absensi_bulanan r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid) rk ON true
+      CROSS JOIN LATERAL fn_kelengkapan_rapor(ps.id_siswa, ${q.id_semester}::uuid) k
+      WHERE ps.id_rombel = ${q.id_rombel}::uuid
+      ORDER BY ps.nomor_urut NULLS LAST, s.nama_lengkap`;
+    const hasil: RaporCatatanSiswa[] = baris.map((b) => ({
+      id_siswa: b.id_siswa,
+      nomor_urut: b.nomor_urut,
+      nama_lengkap: b.nama_lengkap,
+      catatan_wali_kelas: b.catatan_wali_kelas,
+      sakit: b.sakit,
+      izin: b.izin,
+      alpha: b.alpha,
+      keputusan: b.keputusan,
+      status_rapor: b.status_rapor,
+      is_locked: b.is_locked,
+      mapel_total: b.mapel_total,
+      mapel_lengkap: b.mapel_lengkap,
+      pdf: statusPdf(b.status_rapor, b.pdf_siap),
+    }));
+    return ok(hasil);
+  }
+
+  /** Upsert kolom isian `rapor_catatan`. Hanya saat DRAFT (diajukan = minta dikembalikan dulu); terkunci = 423 oleh trigger. */
+  async simpanCatatan(dto: SimpanCatatanDto, user: AuthUser, aktor: Aktor) {
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      const [k] = await tx.$queryRaw<{ id_rombel: string | null }[]>`
+        SELECT id_rombel FROM fn_kelengkapan_rapor(${dto.id_siswa}::uuid, ${dto.id_semester}::uuid)`;
+      if (!k?.id_rombel) throw new NotFoundException('Siswa tidak terdaftar di rombel pada semester ini');
+      const rombel = await this.bolehKelolaRombel(tx, k.id_rombel, user);
+      const ada = await tx.raporCatatan.findUnique({
+        where: { id_siswa_id_semester: { id_siswa: dto.id_siswa, id_semester: dto.id_semester } },
+        select: { status_rapor: true },
+      });
+      if (ada?.status_rapor === 'DIAJUKAN') throw new ConflictException('Rapor sedang diajukan. Minta kepala sekolah mengembalikannya sebelum mengubah catatan');
+      const isian = {
+        ...(dto.catatan_wali_kelas !== undefined ? { catatan_wali_kelas: dto.catatan_wali_kelas } : {}),
+        ...(dto.sakit !== undefined ? { sakit: dto.sakit } : {}),
+        ...(dto.izin !== undefined ? { izin: dto.izin } : {}),
+        ...(dto.alpha !== undefined ? { alpha: dto.alpha } : {}),
+        ...(dto.keputusan !== undefined ? { keputusan: dto.keputusan } : {}),
+      };
+      // INSERT mentah dengan kolom seminimal mungkin: Prisma `create`/`upsert` ikut mengirim status_rapor, is_locked, dan created_at,
+      // padahal siakad_app sengaja TIDAK boleh menulisnya (95_grants.sql; hanya sp_ajukan/setujui_rapor). Default database yang mengisinya.
+      await tx.$executeRaw`
+        INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)
+        VALUES (${dto.id_siswa}::uuid, ${dto.id_semester}::uuid, ${k.id_rombel}::uuid, ${rombel.id_wali_kelas}::uuid)
+        ON CONFLICT (id_siswa, id_semester) DO NOTHING`;
+      return tx.raporCatatan.update({
+        where: { id_siswa_id_semester: { id_siswa: dto.id_siswa, id_semester: dto.id_semester } },
+        data: isian,
+        select: { id_siswa: true, id_semester: true, catatan_wali_kelas: true, sakit: true, izin: true, alpha: true, keputusan: true, status_rapor: true },
+      });
+    });
+    return ok(hasil, 'Catatan rapor disimpan');
+  }
+
+  // ─── Ajukan dan kembalikan ───────────────────────────────────────
+
+  /** `DRAFT` -> `DIAJUKAN` per siswa. Satu siswa gagal (mis. nilai belum lengkap, 422) tidak membatalkan siswa lain. */
+  async ajukan(dto: AksiRaporDto, aktor: Aktor) {
+    return ok(
+      await jalankanPerSiswa(dto.id_siswa, async (idSiswa) => {
+        await this.tenant.transaksi(aktor, async (tx) => {
+          await tx.$queryRaw`SELECT sp_ajukan_rapor(${idSiswa}::uuid, ${dto.id_semester}::uuid)`;
+        });
+      }),
+      'Pengajuan rapor diproses',
+    );
+  }
+
+  /** `DIAJUKAN` -> `DRAFT` oleh kepala sekolah, catatan wajib (disimpan sebagai baris `audit_log` KEMBALIKAN_RAPOR). */
+  async kembalikan(dto: KembalikanRaporDto, aktor: Aktor) {
+    return ok(
+      await jalankanPerSiswa(dto.id_siswa, async (idSiswa) => {
+        await this.tenant.transaksi(aktor, async (tx) => {
+          await tx.$queryRaw`SELECT sp_kembalikan_rapor(${idSiswa}::uuid, ${dto.id_semester}::uuid, ${dto.catatan}::text)`;
+        });
+      }),
+      'Pengembalian rapor diproses',
+    );
+  }
+
+  // ─── Hak akses rombel ────────────────────────────────────────────
+
+  /** Membaca: admin, kepala sekolah, wakil, dan wali kelas rombel itu. */
+  private async bolehLihatRombel(db: Db, idRombel: string, user: AuthUser): Promise<void> {
+    if (hasRole(user, [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'], this.tenant.jenjang)) return;
+    await this.waliRombel(db, idRombel, user);
+  }
+
+  /** Mengubah: admin dan wali kelas rombel itu (kepala sekolah hanya menyetujui, bukan mengisi). Mengembalikan rombel. */
+  private async bolehKelolaRombel(db: Db, idRombel: string, user: AuthUser) {
+    const rombel = await db.rombel.findUnique({ where: { id: idRombel }, select: { id_wali_kelas: true, wali_kelas: { select: { id_user: true } } } });
+    if (!rombel) throw new NotFoundException('Rombel tidak ditemukan');
+    if (hasRole(user, [...ROLE_ADMIN], this.tenant.jenjang)) return rombel;
+    if (rombel.wali_kelas?.id_user !== user.sub) throw new ForbiddenException('Anda bukan wali kelas rombel ini');
+    return rombel;
+  }
+
+  private async waliRombel(db: Db, idRombel: string, user: AuthUser): Promise<void> {
+    const rombel = await db.rombel.findUnique({ where: { id: idRombel }, select: { wali_kelas: { select: { id_user: true } } } });
+    if (!rombel) throw new NotFoundException('Rombel tidak ditemukan');
+    if (rombel.wali_kelas?.id_user !== user.sub) throw new ForbiddenException('Anda bukan wali kelas rombel ini');
+  }
+}
+
+/** BELUM = belum disetujui; DIPROSES = disetujui tetapi PDF belum dilampirkan; SIAP = PDF ber-QR sudah ATTACHED. */
+export function statusPdf(status: StatusRapor, pdfSiap: boolean): StatusPdfRapor {
+  if (status !== 'DISETUJUI') return 'BELUM';
+  return pdfSiap ? 'SIAP' : 'DIPROSES';
 }

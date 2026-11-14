@@ -1,0 +1,105 @@
+import type { HasilAksiRapor, RaporCatatanSiswa } from '@siakad/shared-types';
+import { describe, expect, it } from 'vitest';
+import {
+  BATAS_POLLING_MS, bisaDiajukan, bisaDisetujui, kurangKeputusan, labelRaporSiswa, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang,
+  pesanHasilAksi, peringatanAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan,
+} from './rapor';
+
+const baris = (o: Partial<RaporCatatanSiswa> = {}): RaporCatatanSiswa => ({
+  id_siswa: 's1', nomor_urut: 1, nama_lengkap: 'Ani', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null,
+  status_rapor: 'DRAFT', is_locked: false, mapel_total: 14, mapel_lengkap: 14, pdf: 'BELUM', ...o,
+});
+
+describe('status dan kelengkapan', () => {
+  it('ringkasStatus menghitung per status', () => {
+    expect(ringkasStatus([baris(), baris({ status_rapor: 'DIAJUKAN' }), baris({ status_rapor: 'DISETUJUI' }), baris({ status_rapor: 'DISETUJUI' })])).toEqual({ DRAFT: 1, DIAJUKAN: 1, DISETUJUI: 2 });
+    expect(ringkasStatus([])).toEqual({ DRAFT: 0, DIAJUKAN: 0, DISETUJUI: 0 });
+  });
+
+  it('nilai lengkap hanya bila semua mapel wajib terisi dan ada mapel wajib', () => {
+    expect(nilaiLengkap(baris())).toBe(true);
+    expect(nilaiLengkap(baris({ mapel_lengkap: 12 }))).toBe(false);
+    expect(nilaiLengkap(baris({ mapel_total: 0, mapel_lengkap: 0 }))).toBe(false);
+    expect(teksKelengkapan(baris({ mapel_lengkap: 12 }))).toBe('12/14');
+  });
+
+  it('bisa diajukan hanya DRAFT tidak terkunci; bisa disetujui hanya DIAJUKAN', () => {
+    expect(bisaDiajukan(baris())).toBe(true);
+    expect(bisaDiajukan(baris({ status_rapor: 'DIAJUKAN' }))).toBe(false);
+    expect(bisaDiajukan(baris({ is_locked: true }))).toBe(false);
+    expect(bisaDisetujui(baris({ status_rapor: 'DIAJUKAN' }))).toBe(true);
+    expect(bisaDisetujui(baris())).toBe(false);
+  });
+});
+
+describe('keputusan semester genap dan peringatan ajukan', () => {
+  it('keputusan kosong hanya masalah di semester genap pada rapor yang masih bisa diajukan', () => {
+    expect(kurangKeputusan(baris(), true)).toBe(true);
+    expect(kurangKeputusan(baris(), false)).toBe(false);
+    expect(kurangKeputusan(baris({ keputusan: 'NAIK' }), true)).toBe(false);
+    expect(kurangKeputusan(baris({ status_rapor: 'DIAJUKAN' }), true)).toBe(false);
+  });
+
+  it('peringatan menyebut jumlah siswa bermasalah, null bila semua siap', () => {
+    expect(peringatanAjukan([baris(), baris()], false)).toBeNull();
+    expect(peringatanAjukan([baris({ mapel_lengkap: 11 }), baris(), baris({ mapel_lengkap: 0 })], false)).toBe('2 siswa punya nilai akhir kosong; keduanya akan ditolak saat diajukan.');
+    expect(peringatanAjukan([baris({ mapel_lengkap: 11 }), baris()], true)).toContain('1 siswa punya nilai akhir kosong dan 2 siswa belum punya keputusan');
+  });
+});
+
+describe('PDF dan muat ulang otomatis', () => {
+  it('tampilan PDF: kosong sebelum disetujui, diproses, atau tombol unduh', () => {
+    expect(tampilanPdf({ pdf: 'BELUM' })).toEqual({ teks: '', warna: 'secondary', bisaUnduh: false });
+    expect(tampilanPdf({ pdf: 'DIPROSES' })).toMatchObject({ teks: 'Sedang diproses', bisaUnduh: false });
+    expect(tampilanPdf({ pdf: 'SIAP' })).toMatchObject({ teks: 'Unduh', bisaUnduh: true });
+  });
+
+  it('muat ulang selama ada PDF diproses dan belum lewat 5 menit sejak persetujuan', () => {
+    const diproses = [{ pdf: 'DIPROSES' as const }];
+    expect(perluMemuatUlang(diproses, null, 1000)).toBe(false); // belum ada persetujuan di sesi ini
+    expect(perluMemuatUlang(diproses, 0, 60_000)).toBe(true);
+    expect(perluMemuatUlang(diproses, 0, BATAS_POLLING_MS + 1)).toBe(false);
+    expect(perluMemuatUlang([{ pdf: 'SIAP' as const }], 0, 1000)).toBe(false);
+  });
+
+  it('pesan "PDF belum siap" muncul hanya setelah batas dan masih ada yang diproses', () => {
+    const diproses = [{ pdf: 'DIPROSES' as const }];
+    expect(pdfBelumSiapSetelahBatas(diproses, 0, 1000)).toBe(false);
+    expect(pdfBelumSiapSetelahBatas(diproses, 0, BATAS_POLLING_MS + 1)).toBe(true);
+    expect(pdfBelumSiapSetelahBatas([{ pdf: 'SIAP' as const }], 0, BATAS_POLLING_MS + 1)).toBe(false);
+  });
+});
+
+describe('pesan hasil aksi massal', () => {
+  const nama = (id: string) => ({ s1: 'Ani', s2: 'Budi' } as Record<string, string>)[id];
+  const hasil = (h: HasilAksiRapor['hasil']): HasilAksiRapor => ({ berhasil: h.filter((x) => x.berhasil).length, gagal: h.filter((x) => !x.berhasil).length, hasil: h });
+
+  it('semua berhasil, sebagian, dan semua gagal', () => {
+    const ok1 = { id_siswa: 's1', berhasil: true, pesan: null, status: null };
+    const gagal2 = { id_siswa: 's2', berhasil: false, pesan: 'Nilai rapor belum lengkap (2 dari 14 mapel kosong)', status: 422 };
+    expect(pesanHasilAksi(hasil([ok1]), 'diajukan', nama)).toEqual({ warna: 'success', teks: '1 rapor diajukan.', rincian: [] });
+    expect(pesanHasilAksi(hasil([ok1, gagal2]), 'diajukan', nama)).toEqual({
+      warna: 'warning', teks: '1 rapor diajukan, 1 ditolak.', rincian: ['Budi: Nilai rapor belum lengkap (2 dari 14 mapel kosong)'],
+    });
+    expect(pesanHasilAksi(hasil([gagal2]), 'disetujui', nama).warna).toBe('danger');
+    expect(pesanHasilAksi(hasil([{ ...gagal2, id_siswa: 'tak-dikenal' }]), 'diajukan', nama).rincian[0]).toMatch(/^tak-dikenal:/);
+  });
+
+  it('ringkasan hitung semua menyebut kelengkapan, terkunci, dan alasan gagal tanpa duplikat', () => {
+    expect(ringkasHitungRombel({ mapel_total: 14, mapel_diproses: 14, rapor_dihitung: 400, belum_lengkap: 8, terkunci: 0, gagal: [] }))
+      .toBe('14 dari 14 mapel dihitung: 400 rapor lengkap, 8 belum lengkap.');
+    expect(ringkasHitungRombel({
+      mapel_total: 14, mapel_diproses: 12, rapor_dihitung: 300, belum_lengkap: 0, terkunci: 6,
+      gagal: [{ id_pengampu: 'a', pesan: 'sedang dihitung', status: 409 }, { id_pengampu: 'b', pesan: 'sedang dihitung', status: 409 }],
+    })).toBe('12 dari 14 mapel dihitung: 300 rapor lengkap, 0 belum lengkap, 6 dilewati karena terkunci. 2 mapel gagal: sedang dihitung.');
+  });
+});
+
+describe('label SO-02', () => {
+  it('belum disahkan, disiapkan, dan tersedia', () => {
+    expect(labelRaporSiswa('DRAFT', 'BELUM').teks).toBe('Rapor belum tersedia.');
+    expect(labelRaporSiswa('DIAJUKAN', 'BELUM').teks).toBe('Rapor belum tersedia.');
+    expect(labelRaporSiswa('DISETUJUI', 'DIPROSES').teks).toContain('sedang disiapkan');
+    expect(labelRaporSiswa('DISETUJUI', 'SIAP')).toEqual({ teks: 'Rapor tersedia', warna: 'success' });
+  });
+});

@@ -23,3 +23,134 @@ export interface HitungRaporHasil {
   /** Mapel agama yang bukan agama siswa. */
   dilewati_agama: number;
 }
+
+// ─── Putaran 4: daftar, catatan, ajukan, setujui, PDF ber-QR (F5-05, F5-06) ─────────────────────────────────────
+// Sumber: API_AND_DB_LOGIC.md §1.2 baris Penilaian/Rapor, §4.3; SQL 40_ttd_pdf.sql (sp_ajukan_rapor, sp_kembalikan_rapor, sp_setujui_rapor).
+
+/** `rapor_catatan.status_rapor`. DRAFT -> DIAJUKAN (wali kelas) -> DISETUJUI (kepala sekolah, terkunci, tidak ada unlock). */
+export const STATUS_RAPOR_LIST = ['DRAFT', 'DIAJUKAN', 'DISETUJUI'] as const;
+export type StatusRapor = (typeof STATUS_RAPOR_LIST)[number];
+
+/** `rapor_catatan.keputusan`. Wajib di semester genap sebelum diajukan; setelah disetujui tidak bisa diisi lagi (rapor terkunci). */
+export const KEPUTUSAN_RAPOR_LIST = ['NAIK', 'TINGGAL', 'LULUS'] as const;
+export type KeputusanRapor = (typeof KEPUTUSAN_RAPOR_LIST)[number];
+
+/**
+ * Status PDF rapor: BELUM = belum disetujui; DIPROSES = disetujui, PDF belum ATTACHED (pdf-worker bekerja);
+ * SIAP = PDF ber-QR bisa diunduh lewat `GET /rapor/:id_siswa/pdf`.
+ */
+export const STATUS_PDF_RAPOR_LIST = ['BELUM', 'DIPROSES', 'SIAP'] as const;
+export type StatusPdfRapor = (typeof STATUS_PDF_RAPOR_LIST)[number];
+
+/** Satu baris `GET /rapor/intrakurikuler?id_rombel=&id_semester=` (dari `v_rapor_intrakurikuler`, KEP-12). */
+export interface RaporBarisIntrakurikuler {
+  id: string;
+  id_siswa: string;
+  id_mata_pelajaran: string;
+  nama_mapel_rapor: string;
+  kelompok_mapel: string | null;
+  urutan_rapor: number | null;
+  jenis_rapor: JenisRapor;
+  jenis_kurikulum: 'MERDEKA' | 'K13';
+  nilai_akhir_angka: number | null;
+  predikat: string | null;
+  /** Deskripsi efektif: custom wali kelas bila ada, kalau tidak yang otomatis. */
+  deskripsi_capaian: string | null;
+  is_locked: boolean;
+}
+
+/** `PATCH /rapor/intrakurikuler/:id/deskripsi`. `null` = kembali memakai deskripsi otomatis. 423 bila rapor terkunci. */
+export interface UbahDeskripsiRaporRequest {
+  deskripsi_capaian_custom: string | null;
+}
+
+/**
+ * Satu siswa pada `GET /rapor/catatan?id_rombel=&id_semester=` (WLK rombel itu, AJ, KS): catatan wali kelas, kehadiran, keputusan,
+ * status, dan kelengkapan nilai SAS. Siswa yang catatannya belum dibuat tampil DRAFT dengan kehadiran dari `rekap_absensi_bulanan`.
+ */
+export interface RaporCatatanSiswa {
+  id_siswa: string;
+  nomor_urut: number | null;
+  nama_lengkap: string;
+  catatan_wali_kelas: string | null;
+  sakit: number;
+  izin: number;
+  alpha: number;
+  keputusan: KeputusanRapor | null;
+  status_rapor: StatusRapor;
+  is_locked: boolean;
+  /** Mapel wajib (pengampu aktif rombel, mapel agama lain dilewati) dan yang sudah punya nilai akhir SAS. */
+  mapel_total: number;
+  mapel_lengkap: number;
+  pdf: StatusPdfRapor;
+}
+
+/** `PUT /rapor/catatan` (WLK rombel itu, AJ). Hanya kolom isian; status dan kunci berubah lewat ajukan/setujui. 423 bila terkunci. */
+export interface SimpanCatatanRaporRequest {
+  id_siswa: string;
+  id_semester: string;
+  catatan_wali_kelas?: string | null;
+  sakit?: number;
+  izin?: number;
+  alpha?: number;
+  keputusan?: KeputusanRapor | null;
+}
+
+/** `POST /rapor/ajukan` (WLK, AJ) dan `POST /rapor/setujui` (KS). */
+export interface AjukanRaporRequest {
+  id_siswa: string[];
+  id_semester: string;
+}
+
+/** `POST /rapor/kembalikan` (KS). Catatan wajib; status kembali DRAFT. */
+export interface KembalikanRaporRequest extends AjukanRaporRequest {
+  catatan: string;
+}
+
+/** Hasil per siswa untuk aksi massal: satu siswa gagal tidak membatalkan yang lain (satu transaksi per siswa). */
+export interface HasilAksiRaporSiswa {
+  id_siswa: string;
+  berhasil: boolean;
+  /** Pesan galat dari database (mis. "Nilai rapor belum lengkap (2 dari 14 mapel kosong)") bila gagal. */
+  pesan: string | null;
+  /** HTTP-like: 403, 404, 409, 422, 423; null bila berhasil. */
+  status: number | null;
+}
+
+export interface HasilAksiRapor {
+  berhasil: number;
+  gagal: number;
+  hasil: HasilAksiRaporSiswa[];
+}
+
+/** `GET /rapor/saya` (SIS; ORT dengan `id_siswa` anak). Satu baris per semester yang punya rapor. */
+export interface RaporSayaItem {
+  id_siswa: string;
+  id_semester: string;
+  nama_semester: string;
+  nama_tahun_ajaran: string;
+  status_rapor: StatusRapor;
+  pdf: StatusPdfRapor;
+}
+
+/**
+ * `POST /rapor/intrakurikuler/hitung-rombel` (WLK rombel itu, AJ): menghitung SEMUA mapel aktif satu rombel (ADM-20 "Hitung semua").
+ * Satu transaksi per mapel; mapel yang sedang dihitung sesi lain (409) atau ditolak database dicatat di `gagal`, mapel lain tetap jalan.
+ */
+export interface HitungRaporRombelRequest {
+  id_rombel: string;
+  id_semester: string;
+  /** Bawaan SAS. */
+  jenis_rapor?: JenisRapor;
+}
+
+export interface HitungRaporRombelHasil {
+  /** Mapel aktif rombel itu dan berapa yang berhasil diproses. */
+  mapel_total: number;
+  mapel_diproses: number;
+  /** Jumlah baris rapor (siswa x mapel) yang dihitung, belum lengkap, dan dilewati karena terkunci, dijumlah dari semua mapel. */
+  rapor_dihitung: number;
+  belum_lengkap: number;
+  terkunci: number;
+  gagal: { id_pengampu: string; pesan: string; status: number }[];
+}

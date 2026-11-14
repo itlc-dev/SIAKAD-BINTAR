@@ -1,0 +1,203 @@
+-- database/sql/jenjang/40_ttd_pdf.sql (F5-01 bagian ajukan/setujui, F5-06; Vasha; sprint MVP Putaran 4). Rancangan: API_AND_DB_LOGIC.md §4.3
+-- (fn_siapkan_pdf_ttd, sp_setujui_rapor, sp_lampirkan_pdf_ttd) dan §1.2 (ajukan, kembalikan). Dijalankan `pnpm db:deploy` untuk tiap schema
+-- jenjang, setelah 20_rapor.sql dan 30_lock_guard.sql. IDEMPOTEN. Uji: database/tests/40_rapor_setujui.sql.
+--
+-- Alur (satu tulisan = satu fungsi, semuanya SECURITY DEFINER karena siakad_app tidak boleh menulis rapor_intrakurikuler, is_locked, dan
+-- status_rapor; 95_grants.sql tahap 1b dan Putaran 4):
+--   sp_ajukan_rapor   DRAFT -> DIAJUKAN          wali kelas rombel itu, atau ADMIN_JENJANG/SUPER_ADMIN
+--   sp_kembalikan_rapor DIAJUKAN -> DRAFT        KEPALA_SEKOLAH/SUPER_ADMIN, catatan wajib
+--   sp_setujui_rapor  DIAJUKAN -> DISETUJUI      KEPALA_SEKOLAH/SUPER_ADMIN: mengunci rapor + membuat storage_objects PENDING.
+--                     Trigger KEP-21 (trg_rapor_kenaikan_otomatis, 24_kenaikan.sql) memindahkan siswa; service TIDAK menulis kenaikan.
+--   sp_lampirkan_pdf_ttd  dipanggil backend setelah pdf-worker mengirim PDF: ATTACHED + sha256 + id PDF di rapor.
+-- Identitas aktor dibaca dari app.actor_* yang dipasang TenantPrisma.transaksi (schema_yayasan.fn_actor_id/fn_actor_punya_role).
+--
+-- Penyimpangan dari rancangan:
+--   1. Kelengkapan dihitung terhadap pengampu aktif rombel siswa (mapel agama lain dilewati), hanya baris jenis_rapor = 'SAS':
+--      "12 dari 14 mapel kosong" mencakup mapel yang belum pernah dihitung, bukan hanya nilai NULL. Baris STS tidak menghalangi.
+--   2. sp_ajukan_rapor membuat baris rapor_catatan bila belum ada (wali kelas belum mengisi catatan), dari penempatan siswa di semester itu.
+--   3. Semester genap (semester_ke = 2) wajib punya keputusan (NAIK/TINGGAL/LULUS) saat diajukan DAN saat disetujui: rapor_catatan terkunci
+--      setelah disetujui, sehingga keputusan tidak bisa diisi belakangan (KEP-21 butuh keputusan untuk memindahkan siswa).
+--   4. sp_setujui_rapor menolak p_id_user yang bukan aktor transaksi (BT403), supaya locked_by tidak bisa dipalsukan.
+--   5. Catatan pengembalian tidak punya kolom (ERD tidak berubah): dicatat sebagai baris audit_log aksi KEMBALIKAN_RAPOR.
+
+-- ─── 0. Kelengkapan nilai satu siswa satu semester (dipakai ajukan, setujui, dan layar ADM-20) ──────────────────────
+CREATE OR REPLACE FUNCTION fn_kelengkapan_rapor(p_id_siswa uuid, p_id_semester uuid)
+RETURNS TABLE (total integer, lengkap integer, id_rombel uuid)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH ro AS (
+    SELECT r.id FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel
+    WHERE ps.id_siswa = p_id_siswa AND r.id_semester = p_id_semester
+    ORDER BY (ps.status = 'AKTIF') DESC, ps.created_at DESC LIMIT 1
+  ), wajib AS (
+    SELECT pm.id_mata_pelajaran FROM pengampu_mapel pm
+    JOIN ro ON ro.id = pm.id_rombel
+    JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+    JOIN siswa s ON s.id = p_id_siswa
+    WHERE pm.id_semester = p_id_semester AND pm.is_active
+      AND (mp.untuk_agama IS NULL OR mp.untuk_agama IS NOT DISTINCT FROM s.agama)
+    GROUP BY pm.id_mata_pelajaran
+  )
+  SELECT (SELECT count(*)::integer FROM wajib),
+         (SELECT count(*)::integer FROM wajib w
+          WHERE EXISTS (SELECT 1 FROM rapor_intrakurikuler r
+                        WHERE r.id_siswa = p_id_siswa AND r.id_semester = p_id_semester AND r.jenis_rapor = 'SAS'
+                          AND r.id_mata_pelajaran = w.id_mata_pelajaran AND r.nilai_akhir_angka IS NOT NULL)),
+         (SELECT id FROM ro)
+$$;
+
+-- ─── 1. Penyiapan objek PDF bertanda tangan (PENDING + immutable) ──────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_siapkan_pdf_ttd(p_id_storage uuid, p_bucket varchar, p_key varchar,
+                                              p_filename varchar, p_modul varchar, p_id_record uuid) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+  INSERT INTO schema_yayasan.storage_objects (id, jenjang_unit, r2_bucket, r2_object_key, original_filename, mime_type,
+      status_berkas, is_immutable_signed_pdf, modul_asal, id_record_asal, updated_at)
+  VALUES (p_id_storage, upper(replace(current_schema(), 'schema_', '')), p_bucket, p_key, p_filename, 'application/pdf',
+      'PENDING', TRUE, p_modul, p_id_record, now())
+$$;
+
+-- ─── 2. Ajukan: DRAFT -> DIAJUKAN ──────────────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION sp_ajukan_rapor(p_id_siswa uuid, p_id_semester uuid) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_catatan rapor_catatan; v_k record; v_rombel rombel; v_genap boolean;
+BEGIN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG', 'WALI_KELAS') THEN
+    RAISE EXCEPTION 'Hanya wali kelas atau admin yang dapat mengajukan rapor' USING ERRCODE = 'BT403';
+  END IF;
+  SELECT * INTO v_k FROM fn_kelengkapan_rapor(p_id_siswa, p_id_semester);
+  IF v_k.id_rombel IS NULL THEN
+    RAISE EXCEPTION 'Siswa tidak terdaftar di rombel pada semester ini' USING ERRCODE = 'BT404';
+  END IF;
+  SELECT * INTO v_rombel FROM rombel WHERE id = v_k.id_rombel;
+  -- Wali kelas hanya untuk rombelnya sendiri; admin untuk semua. Fungsi ini menjaga sendiri karena service bisa keliru.
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG')
+     AND NOT EXISTS (SELECT 1 FROM guru g WHERE g.id = v_rombel.id_wali_kelas AND g.id_user = schema_yayasan.fn_actor_id()) THEN
+    RAISE EXCEPTION 'Anda bukan wali kelas rombel siswa ini' USING ERRCODE = 'BT403';
+  END IF;
+
+  INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)
+  VALUES (p_id_siswa, p_id_semester, v_rombel.id, v_rombel.id_wali_kelas)
+  ON CONFLICT (id_siswa, id_semester) DO NOTHING;
+  SELECT * INTO v_catatan FROM rapor_catatan WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester FOR UPDATE;
+  IF v_catatan.status_rapor <> 'DRAFT' THEN
+    RAISE EXCEPTION 'Rapor berstatus %, hanya DRAFT yang dapat diajukan', v_catatan.status_rapor USING ERRCODE = 'BT409';
+  END IF;
+
+  IF v_k.total = 0 OR v_k.lengkap < v_k.total THEN
+    RAISE EXCEPTION 'Nilai rapor belum lengkap (% dari % mapel kosong)', v_k.total - v_k.lengkap, v_k.total USING ERRCODE = 'BT422';
+  END IF;
+  SELECT s.semester_ke = 2 INTO v_genap FROM semester s WHERE s.id = p_id_semester;
+  IF v_genap AND v_catatan.keputusan IS NULL THEN
+    RAISE EXCEPTION 'Keputusan (NAIK, TINGGAL, atau LULUS) wajib diisi untuk rapor semester genap' USING ERRCODE = 'BT422';
+  END IF;
+
+  UPDATE rapor_catatan SET status_rapor = 'DIAJUKAN', updated_at = now() WHERE id = v_catatan.id;
+  RETURN v_k.total;
+END $$;
+
+-- ─── 3. Kembalikan: DIAJUKAN -> DRAFT ──────────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION sp_kembalikan_rapor(p_id_siswa uuid, p_id_semester uuid, p_catatan text) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE v_catatan rapor_catatan;
+BEGIN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'KEPALA_SEKOLAH') THEN
+    RAISE EXCEPTION 'Hanya kepala sekolah yang dapat mengembalikan rapor' USING ERRCODE = 'BT403';
+  END IF;
+  IF COALESCE(btrim(p_catatan), '') = '' THEN
+    RAISE EXCEPTION 'Catatan pengembalian wajib diisi' USING ERRCODE = 'BT422';
+  END IF;
+  SELECT * INTO v_catatan FROM rapor_catatan WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Catatan rapor belum dibuat' USING ERRCODE = 'BT404';
+  END IF;
+  IF v_catatan.status_rapor <> 'DIAJUKAN' THEN
+    RAISE EXCEPTION 'Rapor berstatus %, hanya DIAJUKAN yang dapat dikembalikan', v_catatan.status_rapor USING ERRCODE = 'BT409';
+  END IF;
+  UPDATE rapor_catatan SET status_rapor = 'DRAFT', updated_at = now() WHERE id = v_catatan.id;
+  INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sesudah, ip_address)
+  VALUES (schema_yayasan.fn_actor_id(), 'KEMBALIKAN_RAPOR', current_schema(), 'rapor_catatan', v_catatan.id,
+          jsonb_build_object('catatan', btrim(p_catatan), 'id_siswa', p_id_siswa, 'id_semester', p_id_semester),
+          NULLIF(current_setting('app.actor_ip', true), ''));
+  RETURN TRUE;
+END $$;
+
+-- ─── 4. Setujui: DIAJUKAN -> DISETUJUI, rapor terkunci, objek PDF PENDING ──────────────────────────────────────────
+CREATE OR REPLACE FUNCTION sp_setujui_rapor(p_id_siswa uuid, p_id_semester uuid, p_id_user uuid,
+                                            p_id_storage uuid, p_bucket varchar, p_key varchar) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_catatan rapor_catatan; v_k record; v_genap boolean;
+BEGIN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'KEPALA_SEKOLAH') THEN
+    RAISE EXCEPTION 'Hanya kepala sekolah yang dapat menyetujui rapor' USING ERRCODE = 'BT403';
+  END IF;
+  IF p_id_user IS DISTINCT FROM schema_yayasan.fn_actor_id() THEN
+    RAISE EXCEPTION 'Penyetuju harus sama dengan pengguna yang sedang masuk' USING ERRCODE = 'BT403';
+  END IF;
+
+  SELECT * INTO v_catatan FROM rapor_catatan
+  WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Catatan rapor belum dibuat' USING ERRCODE = 'BT404';
+  END IF;
+  IF v_catatan.status_rapor <> 'DIAJUKAN' THEN
+    RAISE EXCEPTION 'Rapor berstatus %, hanya DIAJUKAN yang dapat disetujui', v_catatan.status_rapor USING ERRCODE = 'BT409';
+  END IF;
+
+  PERFORM 1 FROM rapor_intrakurikuler WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester ORDER BY id FOR UPDATE;
+  SELECT * INTO v_k FROM fn_kelengkapan_rapor(p_id_siswa, p_id_semester);
+  IF v_k.total = 0 OR v_k.lengkap < v_k.total THEN
+    RAISE EXCEPTION 'Nilai rapor belum lengkap (% dari % mapel kosong)', v_k.total - v_k.lengkap, v_k.total USING ERRCODE = 'BT422';
+  END IF;
+  SELECT s.semester_ke = 2 INTO v_genap FROM semester s WHERE s.id = p_id_semester;
+  IF v_genap AND v_catatan.keputusan IS NULL THEN
+    RAISE EXCEPTION 'Keputusan (NAIK, TINGGAL, atau LULUS) wajib diisi untuk rapor semester genap' USING ERRCODE = 'BT422';
+  END IF;
+
+  PERFORM fn_siapkan_pdf_ttd(p_id_storage, p_bucket, p_key, format('rapor-%s.pdf', p_id_siswa), 'RAPOR', v_catatan.id);
+
+  UPDATE rapor_intrakurikuler SET is_locked = TRUE, locked_at = now(), locked_by = p_id_user, updated_at = now()
+  WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  UPDATE rapor_p5 SET is_locked = TRUE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  UPDATE rapor_kokurikuler SET is_locked = TRUE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  UPDATE rapor_sikap_k13 SET is_locked = TRUE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  -- UPDATE ini memicu trg_rapor_kenaikan_otomatis (KEP-21): siswa pindah rombel dalam transaksi yang sama.
+  UPDATE rapor_catatan SET status_rapor = 'DISETUJUI', is_locked = TRUE, updated_at = now() WHERE id = v_catatan.id;
+  RETURN v_k.total;
+END $$;
+
+-- ─── 5. Lampirkan PDF: dipanggil backend setelah pdf-worker mengirim PDF. Idempoten ────────────────────────────────
+CREATE OR REPLACE FUNCTION sp_lampirkan_pdf_ttd(p_id_storage uuid, p_sha256 varchar, p_size bigint) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_modul varchar; v_record uuid; v_status varchar;
+BEGIN
+  SELECT status_berkas, modul_asal, id_record_asal INTO v_status, v_modul, v_record
+  FROM schema_yayasan.storage_objects
+  WHERE id = p_id_storage AND is_immutable_signed_pdf FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Objek PDF tidak ditemukan' USING ERRCODE = 'BT404';
+  END IF;
+  IF v_status = 'ATTACHED' THEN
+    RETURN FALSE;
+  END IF;
+
+  IF v_modul = 'RAPOR' THEN
+    UPDATE rapor_intrakurikuler r SET id_storage_object_pdf = p_id_storage, updated_at = now()
+    FROM rapor_catatan c
+    WHERE c.id = v_record AND r.id_siswa = c.id_siswa AND r.id_semester = c.id_semester;
+  ELSE
+    RAISE EXCEPTION 'Modul % tidak didukung', v_modul USING ERRCODE = 'BT422';
+  END IF;
+
+  UPDATE schema_yayasan.storage_objects
+  SET sha256_hash = p_sha256, size_bytes = p_size, status_berkas = 'ATTACHED', updated_at = now()
+  WHERE id = p_id_storage;
+  RETURN TRUE;
+END $$;
+
+REVOKE ALL ON FUNCTION fn_siapkan_pdf_ttd(uuid, varchar, varchar, varchar, varchar, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION sp_ajukan_rapor(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION sp_kembalikan_rapor(uuid, uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION sp_setujui_rapor(uuid, uuid, uuid, uuid, varchar, varchar) FROM PUBLIC;
+REVOKE ALL ON FUNCTION sp_lampirkan_pdf_ttd(uuid, varchar, bigint) FROM PUBLIC;

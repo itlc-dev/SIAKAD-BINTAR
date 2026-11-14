@@ -1,7 +1,65 @@
-import { IsIn, IsOptional, IsUUID } from 'class-validator';
-import { JENIS_RAPOR_LIST, type JenisRapor } from '@siakad/shared-types';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { JENIS_RAPOR_LIST, KEPUTUSAN_RAPOR_LIST, type JenisRapor, type KeputusanRapor } from '@siakad/shared-types';
 
 export class HitungRaporDto {
   @IsUUID() id_pengampu!: string;
   @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
+}
+
+/** `POST /rapor/intrakurikuler/hitung-rombel`. */
+export class HitungRombelDto {
+  @IsUUID() id_rombel!: string;
+  @IsUUID() id_semester!: string;
+  @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
+}
+
+/** `GET /rapor/intrakurikuler`: siswa x mapel satu rombel (±500 baris), jadi `limit` boleh sampai 1000. */
+export class DaftarRaporQueryDto {
+  @IsUUID() id_rombel!: string;
+  @IsUUID() id_semester!: string;
+  @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) limit?: number;
+}
+
+/** `GET /rapor/catatan`: satu baris per siswa rombel itu. */
+export class CatatanQueryDto {
+  @IsUUID() id_rombel!: string;
+  @IsUUID() id_semester!: string;
+}
+
+export class UbahDeskripsiDto {
+  @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000)
+  deskripsi_capaian_custom!: string | null; // null = kembali ke deskripsi otomatis
+}
+
+export class SimpanCatatanDto {
+  @IsUUID() id_siswa!: string;
+  @IsUUID() id_semester!: string;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000) catatan_wali_kelas?: string | null;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(366) sakit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(366) izin?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(366) alpha?: number;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(KEPUTUSAN_RAPOR_LIST) keputusan?: KeputusanRapor | null;
+}
+
+/** `POST /rapor/ajukan` dan `POST /rapor/setujui`. Satu transaksi per siswa; maksimal 100 siswa per permintaan. */
+export class AksiRaporDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) id_siswa!: string[];
+  @IsUUID() id_semester!: string;
+}
+
+export class KembalikanRaporDto extends AksiRaporDto {
+  @IsString() @MinLength(3) @MaxLength(500) catatan!: string;
+}
+
+/** `GET /rapor/saya`. ORANG_TUA wajib mengirim `id_siswa` anak. */
+export class RaporSayaQueryDto {
+  @IsOptional() @IsUUID() id_siswa?: string;
+}
+
+/** `GET /rapor/:id_siswa/pdf`. */
+export class RaporPdfQueryDto {
+  @IsUUID() id_semester!: string;
 }

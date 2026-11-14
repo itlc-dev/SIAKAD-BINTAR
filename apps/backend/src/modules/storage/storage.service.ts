@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import busboy from 'busboy';
 import type { Request } from 'express';
@@ -175,6 +175,64 @@ export class StorageService {
       UPDATE storage_objects SET sha256_hash = ${hash.digest('hex')}, size_bytes = ${ukuran}, updated_at = now()
       WHERE id = ${id}::uuid`;
     return { id };
+  }
+
+  /** Bucket tempat objek baru ditulis. Dipakai sp_setujui_rapor lewat fn_siapkan_pdf_ttd (kolom r2_bucket). 503 bila belum ada penyimpanan. */
+  bucketAktif(): string {
+    return this.butuhStore().bucket;
+  }
+
+  /**
+   * Menerima PDF bertanda tangan dari pdf-worker (USL-018 dampak 2) ke objek `PENDING` yang disiapkan `fn_siapkan_pdf_ttd`: kunci objeknya
+   * sudah ditetapkan database, jadi pengirim tidak menentukan lokasi. Mengembalikan SHA-256 dan ukuran untuk `sp_lampirkan_pdf_ttd`
+   * (dipanggil pemanggil setelah objek tersimpan utuh). PDF yang sudah `ATTACHED` ditolak 409 supaya berkas resmi tidak tertimpa.
+   * Isi harus berawalan `%PDF-` (magic bytes) dan paling besar 10 MB.
+   */
+  async simpanPdfBertanda(id: string, body: Readable): Promise<{ jenjang: string | null; modul: string | null; sha256: string; ukuran: number }> {
+    const store = this.butuhStore();
+    const baris = await this.prisma.yayasan.$queryRaw<{ r2_object_key: string; jenjang_unit: string | null; modul_asal: string | null; status_berkas: string }[]>`
+      SELECT r2_object_key, jenjang_unit, modul_asal, status_berkas FROM storage_objects
+      WHERE id = ${id}::uuid AND is_immutable_signed_pdf`;
+    const b = baris[0];
+    if (!b) throw new NotFoundException('Objek PDF tidak ditemukan');
+    if (b.status_berkas !== 'PENDING') throw new ConflictException('PDF ini sudah dilampirkan');
+
+    const iter = body[Symbol.asyncIterator]();
+    let head: Buffer = Buffer.alloc(0);
+    while (head.length < 16) {
+      const r = await iter.next();
+      if (r.done) break;
+      head = Buffer.concat([head, r.value as Buffer]);
+    }
+    if (deteksiMime(head) !== 'application/pdf') {
+      body.resume();
+      throw new BadRequestException('Isi bukan PDF');
+    }
+
+    const hash = createHash('sha256');
+    let ukuran = 0;
+    const lewat = (c: Buffer) => {
+      ukuran += c.length;
+      hash.update(c);
+      if (ukuran > MAKS_BYTE) throw new PayloadTooLargeException('Ukuran PDF melebihi 10 MB');
+    };
+    async function* isi(): AsyncGenerator<Buffer> {
+      lewat(head);
+      yield head;
+      for (;;) {
+        const r = await iter.next();
+        if (r.done) break;
+        lewat(r.value as Buffer);
+        yield r.value as Buffer;
+      }
+    }
+    try {
+      await store.simpan(b.r2_object_key, Readable.from(isi()), 'application/pdf');
+    } catch (err) {
+      body.resume();
+      throw err;
+    }
+    return { jenjang: b.jenjang_unit, modul: b.modul_asal, sha256: hash.digest('hex'), ukuran };
   }
 
   /**

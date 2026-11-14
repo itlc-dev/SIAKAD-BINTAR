@@ -2,5 +2,20 @@
   "name": "@siakad/pdf-worker",
   "version": "3.0.0",
   "private": true,
-  "description": "Consumer BullMQ + Puppeteer untuk PDF (VPS 1). Tanpa akses DB"
+  "description": "Consumer BullMQ + Puppeteer untuk PDF (VPS 1). Tanpa akses DB",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsc -w -p tsconfig.json --preserveWatchOutput",
+    "start": "node --env-file=../../.env dist/main.js",
+    "test": "tsc -p tsconfig.json && node --test dist/worker.test.js"
+  },
+  "dependencies": {
+    "bullmq": "^5.81.5",
+    "puppeteer": "^25.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "~5.9.3"
+  }
 }
