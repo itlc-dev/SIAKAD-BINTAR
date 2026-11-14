@@ -28,6 +28,7 @@ interface Opsi {
 function buat(o: Opsi = {}) {
   const sql: string[] = [];
   const upserts: Record<string, unknown>[] = [];
+  const sisipan: string[] = [];
   const updates: Record<string, unknown>[] = [];
   const antrean = [...(o.baris ?? [])];
   const tx = {
@@ -41,14 +42,15 @@ function buat(o: Opsi = {}) {
     rombel: { findUnique: async () => (o.rombel === undefined ? { id_wali_kelas: 'g-1', wali_kelas: { id_user: 'u-wali' } } : o.rombel) },
     raporCatatan: {
       findUnique: async () => o.catatan ?? null,
-      upsert: async (a: Record<string, unknown>) => { upserts.push(a); return { id_siswa: S1, id_semester: SEM, status_rapor: 'DRAFT' }; },
+      update: async (a: Record<string, unknown>) => { upserts.push(a); return { id_siswa: S1, id_semester: SEM, status_rapor: 'DRAFT' }; },
     },
+    $executeRaw: async (q: TemplateStringsArray, ...v: unknown[]) => { sisipan.push(`${q.join('?').replace(/\s+/g, ' ').trim()}|${v.join(',')}`); return 1; },
     raporIntrakurikuler: {
       update: async (a: Record<string, unknown>) => { updates.push(a); return { id: 'r-1', deskripsi_capaian_custom: 'Custom', deskripsi_capaian_otomatis: 'Otomatis' }; },
     },
   };
   const tenant = { jenjang: 'SMP' as Jenjang, db: tx, transaksi: async (_a: unknown, fn: (t: typeof tx) => Promise<unknown>) => fn(tx) };
-  return { svc: new RaporService(tenant as never), sql, upserts, updates };
+  return { svc: new RaporService(tenant as never), sql, upserts, updates, sisipan };
 }
 
 describe('statusPdf', () => {
@@ -103,14 +105,16 @@ describe('RaporService.ajukan dan kembalikan', () => {
 describe('RaporService.simpanCatatan', () => {
   const dto = { id_siswa: S1, id_semester: SEM, catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' as const };
 
-  it('wali kelas rombel itu: upsert membawa rombel dan wali, hanya kolom yang dikirim', async () => {
-    const { svc, upserts } = buat({ baris: [[{ id_rombel: 'ro-1' }]] });
+  it('wali kelas rombel itu: INSERT mentah berkolom minimal, lalu update hanya kolom yang dikirim', async () => {
+    const { svc, upserts, sisipan } = buat({ baris: [[{ id_rombel: 'ro-1' }]] });
     await svc.simpanCatatan(dto, user('WALI_KELAS', 'u-wali'), aktor);
-    expect(upserts[0]).toMatchObject({
-      create: { id_siswa: S1, id_semester: SEM, id_rombel: 'ro-1', id_wali_kelas: 'g-1', catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' },
-      update: { catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' },
-    });
-    expect(Object.keys((upserts[0] as { update: object }).update)).not.toContain('izin');
+    expect(sisipan).toHaveLength(1);
+    expect(sisipan[0]).toContain('INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)');
+    expect(sisipan[0]).toContain('ON CONFLICT (id_siswa, id_semester) DO NOTHING');
+    expect(sisipan[0]).not.toMatch(/status_rapor|is_locked/); // kolom terlarang bagi siakad_app tidak pernah disebut
+    expect(sisipan[0]).toContain(`${S1},${SEM},ro-1,g-1`);
+    expect(upserts[0]).toMatchObject({ where: { id_siswa_id_semester: { id_siswa: S1, id_semester: SEM } }, data: { catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' } });
+    expect(Object.keys((upserts[0] as { data: object }).data)).not.toContain('izin');
   });
 
   it('bukan wali kelas rombel itu 403; kepala sekolah juga 403 (hanya menyetujui); admin boleh', async () => {

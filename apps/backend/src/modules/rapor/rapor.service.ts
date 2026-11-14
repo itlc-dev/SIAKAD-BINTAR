@@ -170,10 +170,15 @@ export class RaporService {
         ...(dto.alpha !== undefined ? { alpha: dto.alpha } : {}),
         ...(dto.keputusan !== undefined ? { keputusan: dto.keputusan } : {}),
       };
-      return tx.raporCatatan.upsert({
+      // INSERT mentah dengan kolom seminimal mungkin: Prisma `create`/`upsert` ikut mengirim status_rapor, is_locked, dan created_at,
+      // padahal siakad_app sengaja TIDAK boleh menulisnya (95_grants.sql; hanya sp_ajukan/setujui_rapor). Default database yang mengisinya.
+      await tx.$executeRaw`
+        INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)
+        VALUES (${dto.id_siswa}::uuid, ${dto.id_semester}::uuid, ${k.id_rombel}::uuid, ${rombel.id_wali_kelas}::uuid)
+        ON CONFLICT (id_siswa, id_semester) DO NOTHING`;
+      return tx.raporCatatan.update({
         where: { id_siswa_id_semester: { id_siswa: dto.id_siswa, id_semester: dto.id_semester } },
-        create: { id_siswa: dto.id_siswa, id_semester: dto.id_semester, id_rombel: k.id_rombel, id_wali_kelas: rombel.id_wali_kelas, ...isian },
-        update: isian,
+        data: isian,
         select: { id_siswa: true, id_semester: true, catatan_wali_kelas: true, sakit: true, izin: true, alpha: true, keputusan: true, status_rapor: true },
       });
     });
