@@ -48,8 +48,8 @@ export class TahunAjaranController {
 export class SemesterController {
   constructor(private readonly svc: TahunAjaranService) {}
 
-  @ApiOperation({ summary: 'GET /semester (list)', description: 'SQL: semester.' })
-  @Roles('ADMIN_JENJANG') @Get()
+  @ApiOperation({ summary: 'GET /semester (list)', description: 'SQL: semester. Data referensi: semua staf jenjang boleh membaca (pemilih semester di halaman guru, wali kelas, kepala sekolah; BUG-027).' })
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK', 'STAF_TU', 'KASIR', 'BENDAHARA') @Get()
   list(@Query() q: ListSemesterQueryDto) {
     return this.svc.listSemester(q);
   }
@@ -108,9 +108,9 @@ export class KelasController {
 export class RombelController {
   constructor(private readonly svc: RombelService) {}
 
-  /** GURU dan WALI_KELAS hanya melihat rombel yang mereka walikan atau ajar (disaring di service). */
-  @ApiOperation({ summary: 'GET /rombel (list)', description: 'SQL: rombel, kelas, guru, pengampuMapel (saringan GURU/WALI_KELAS).' })
-  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get()
+  /** GURU dan WALI_KELAS hanya melihat rombel yang mereka walikan atau ajar (disaring di service); KS, WK, BK membaca semua (BUG-027). */
+  @ApiOperation({ summary: 'GET /rombel (list)', description: 'SQL: rombel, kelas, guru, pengampuMapel (saringan GURU/WALI_KELAS; KS, WK, BK baca semua).' })
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'GURU', 'WALI_KELAS') @Get()
   list(@Query() q: ListRombelQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.list(q, user);
   }

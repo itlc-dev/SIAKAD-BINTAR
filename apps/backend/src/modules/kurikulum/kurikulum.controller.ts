@@ -17,7 +17,7 @@ export class MapelController {
   constructor(private readonly svc: KurikulumService) {}
 
   @ApiOperation({ summary: 'GET /mapel (list)', description: 'SQL: mata_pelajaran. Cari kode atau nama (ILIKE), urut urutan_rapor lalu kode.' })
-  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU') @Get()
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS') @Get()
   list(@Query() q: ListMapelQueryDto) {
     return this.svc.listMapel(q);
   }
@@ -45,9 +45,9 @@ export class PengampuController {
 
   @ApiOperation({
     summary: 'GET /pengampu (list)',
-    description: 'SQL: pengampu_mapel, guru, mata_pelajaran, rombel. GURU hanya melihat pengampu miliknya sendiri (guru.id_user).',
+    description: 'SQL: pengampu_mapel, guru, mata_pelajaran, rombel. GURU hanya melihat pengampu miliknya sendiri (guru.id_user); KS membaca semua (BUG-027).',
   })
-  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS') @Get()
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS') @Get()
   list(@Query() q: ListPengampuQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.listPengampu(q, user);
   }

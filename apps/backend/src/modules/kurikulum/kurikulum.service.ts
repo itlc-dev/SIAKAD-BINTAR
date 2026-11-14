@@ -81,11 +81,11 @@ export class KurikulumService {
 
   // ─── Pengampu ─────────────────────────────────────────────────────────────────────────────────
 
-  /** Selain admin/wakasek, user (GURU) hanya melihat pengampu miliknya sendiri. */
+  /** Selain admin/wakasek/kepala sekolah (baca saja, BUG-027), user (GURU) hanya melihat pengampu miliknya sendiri. */
   async listPengampu(q: ListPengampuQueryDto, user: AuthUser) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 50;
-    const admin = hasRole(user, ['SUPER_ADMIN', ...ROLE_KURIKULUM], this.tenant.jenjang);
+    const admin = hasRole(user, ['SUPER_ADMIN', ...ROLE_KURIKULUM, 'KEPALA_SEKOLAH'], this.tenant.jenjang);
     const where: Prisma.PengampuMapelWhereInput = {
       ...(q.id_semester ? { id_semester: q.id_semester } : {}),
       ...(q.id_rombel ? { id_rombel: q.id_rombel } : {}),

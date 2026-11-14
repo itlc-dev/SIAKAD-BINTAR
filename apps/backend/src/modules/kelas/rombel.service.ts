@@ -31,11 +31,11 @@ export class RombelService {
   constructor(private readonly tenant: TenantPrisma) {}
 
   /**
-   * AJ dan SUPER_ADMIN melihat semua rombel. GURU dan WALI_KELAS hanya rombel yang mereka walikan atau ajar
-   * (`API_AND_DB_LOGIC.md` §1: "GM, WLK (GET)"). Pencocokan lewat `guru.id_user`.
+   * AJ, SUPER_ADMIN, dan peran pengawas (KS, WK, BK; baca saja, BUG-027) melihat semua rombel. GURU dan WALI_KELAS hanya rombel
+   * yang mereka walikan atau ajar (`API_AND_DB_LOGIC.md` §1: "GM, WLK (GET)"). Pencocokan lewat `guru.id_user`.
    */
   private saringanAkses(user: AuthUser): Prisma.RombelWhereInput {
-    if (hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG'], this.tenant.jenjang)) return {};
+    if (hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK'], this.tenant.jenjang)) return {};
     return { OR: [{ wali_kelas: { id_user: user.sub } }, { pengampu_mapel: { some: { guru: { id_user: user.sub } } } }] };
   }
 
