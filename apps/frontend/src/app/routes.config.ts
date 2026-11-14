@@ -1,7 +1,7 @@
 import {
   cilBook, cilBuilding, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
   cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
-  cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilUser, cilUserPlus,
+  cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilUser, cilUserPlus, cilWallet,
 } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { matchPath } from 'react-router-dom';
@@ -233,6 +233,57 @@ export const ROUTES: RouteDef[] = [
     portal: 'siswa-ortu',
     roles: ['SISWA'],
     menu: { grup: 'Akademik', label: 'Rapor', ikon: cilNotes },
+  },
+
+  // ── Putaran 5 (F4-05, F4-07, F4-10 bagian MVP): kasir SPP, tagihan, kartu ujian. SO-03/SO-04: orang tua menyusul (GAP-22). ──
+  {
+    kode: 'KSR-01',
+    path: '/kasir',
+    portal: 'kasir',
+    roles: ['KASIR'],
+    menu: { grup: 'Kasir', label: 'Dashboard & Shift', ikon: cilSpeedometer },
+  },
+  {
+    kode: 'KSR-02',
+    path: '/kasir/pembayaran',
+    portal: 'kasir',
+    roles: ['KASIR'],
+    menu: { grup: 'Kasir', label: 'Pembayaran', ikon: cilWallet },
+  },
+  {
+    kode: 'KSR-06',
+    path: '/kasir/tagihan',
+    portal: 'kasir',
+    roles: ['KASIR', 'BENDAHARA'],
+    menu: { grup: 'Kasir', label: 'Daftar Tagihan', ikon: cilMoney },
+  },
+  {
+    kode: 'KSR-06A',
+    path: '/admin/keuangan/tagihan',
+    portal: 'admin',
+    roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
+  },
+  {
+    kode: 'ADM-38',
+    path: '/admin/ujian/kartu',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG'],
+    menu: { grup: 'Ujian', label: 'Cetak Kartu Ujian', ikon: cilPrint },
+  },
+  {
+    kode: 'SO-03',
+    path: '/tagihan',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Keuangan', label: 'Tagihan', ikon: cilMoney },
+  },
+  {
+    kode: 'SO-04',
+    path: '/kartu-ujian',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Akademik', label: 'Kartu Ujian', ikon: cilPrint },
   },
 
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──

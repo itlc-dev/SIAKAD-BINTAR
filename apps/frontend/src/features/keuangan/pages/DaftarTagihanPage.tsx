@@ -1,0 +1,76 @@
+import { CAlert, CBadge, CButton, CCard, CCardBody, CFormSelect, CSpinner, CTable } from '@coreui/react';
+import { STATUS_TAGIHAN_LIST, type StatusTagihan } from '@siakad/shared-types';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { host } from '../../../app/host';
+import { tanggalIndonesia } from '../../../lib/format';
+import { ApiError } from '../../../lib/api-client';
+import { daftarTagihan } from '../api';
+import { labelStatusTagihan, namaBulan, rupiah } from '../keuangan';
+
+const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
+const BATAS = 20;
+
+/**
+ * KSR-06 Daftar tagihan (sprint Putaran 5, baca saja). Dipasang di portal kasir dan admin (`/kasir/tagihan`, `/admin/keuangan/tagihan`).
+ * Ubah diskon (`PATCH /keuangan/tagihan/:id`, `sp_ubah_diskon`) belum ada di MVP.
+ */
+export function DaftarTagihanPage() {
+  const [params] = useSearchParams();
+  const idSiswa = params.get('id_siswa') ?? undefined;
+  const [status, setStatus] = useState<StatusTagihan | ''>((params.get('status') as StatusTagihan | null) ?? '');
+  const [halaman, setHalaman] = useState(1);
+  const q = useQuery({
+    queryKey: [host.jenjang ?? 'YAYASAN', 'keuangan', 'tagihan', idSiswa, status, halaman],
+    queryFn: () => daftarTagihan({ id_siswa: idSiswa, status: status || undefined, page: halaman, limit: BATAS }),
+  });
+  const meta = q.data?.meta;
+
+  return (
+    <>
+      <h4 className="mb-3">Daftar Tagihan</h4>
+      <div className="d-flex gap-2 mb-3" style={{ maxWidth: 320 }}>
+        <CFormSelect aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value as StatusTagihan | ''); setHalaman(1); }}>
+          <option value="">Semua status</option>
+          {STATUS_TAGIHAN_LIST.map((s) => <option key={s} value={s}>{labelStatusTagihan(s).teks}</option>)}
+        </CFormSelect>
+      </div>
+      {q.isError && <CAlert color="danger">{pesanGalat(q.error)}</CAlert>}
+      <CCard>
+        <CCardBody>
+          {q.isLoading ? <CSpinner size="sm" /> : (
+            <CTable small responsive hover className="mb-2">
+              <thead><tr><th>Siswa</th><th>Jenis</th><th>Bulan</th><th>Jatuh tempo</th><th className="text-end">Total</th><th className="text-end">Sisa</th><th>Status</th></tr></thead>
+              <tbody>
+                {(q.data?.data ?? []).map((t) => {
+                  const l = labelStatusTagihan(t.status_tagihan);
+                  return (
+                    <tr key={t.id}>
+                      <td>{t.nama_siswa}<div className="small text-body-secondary">{t.nis ?? '-'}</div></td>
+                      <td>{t.jenis_tagihan}</td>
+                      <td>{namaBulan(t.bulan)}</td>
+                      <td>{tanggalIndonesia(t.tgl_jatuh_tempo)} {t.terlambat && <CBadge color="danger">Lewat</CBadge>}</td>
+                      <td className="text-end">{rupiah(t.total_tagihan)}{t.nominal_diskon > 0 && <div className="small text-body-secondary">diskon {rupiah(t.nominal_diskon)}</div>}</td>
+                      <td className="text-end">{rupiah(t.sisa_tagihan)}</td>
+                      <td><CBadge color={l.warna}>{l.teks}</CBadge></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </CTable>
+          )}
+          {meta && meta.total_pages > 1 && (
+            <div className="d-flex justify-content-between align-items-center">
+              <span className="small text-body-secondary">Halaman {meta.page} dari {meta.total_pages} ({meta.total} tagihan)</span>
+              <div className="d-flex gap-2">
+                <CButton size="sm" color="secondary" variant="outline" disabled={halaman <= 1} onClick={() => setHalaman((h) => h - 1)}>Sebelumnya</CButton>
+                <CButton size="sm" color="secondary" variant="outline" disabled={halaman >= meta.total_pages} onClick={() => setHalaman((h) => h + 1)}>Berikutnya</CButton>
+              </div>
+            </div>
+          )}
+        </CCardBody>
+      </CCard>
+    </>
+  );
+}
