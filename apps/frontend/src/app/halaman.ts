@@ -32,6 +32,14 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-20': () => import('../features/rapor/pages/RaporKelasPage').then((m) => ({ default: m.RaporKelasPage })),
   'ADM-22': () => import('../features/rapor/pages/PersetujuanRaporPage').then((m) => ({ default: m.PersetujuanRaporPage })),
   'SO-02': () => import('../features/rapor/pages/RaporSiswaPage').then((m) => ({ default: m.RaporSiswaPage })),
+  // Putaran 5: kasir SPP, tagihan, kartu ujian.
+  'KSR-01': () => import('../features/keuangan/pages/DashboardShiftPage').then((m) => ({ default: m.DashboardShiftPage })),
+  'KSR-02': () => import('../features/keuangan/pages/PembayaranPage').then((m) => ({ default: m.PembayaranPage })),
+  'KSR-06': () => import('../features/keuangan/pages/DaftarTagihanPage').then((m) => ({ default: m.DaftarTagihanPage })),
+  'KSR-06A': () => import('../features/keuangan/pages/DaftarTagihanPage').then((m) => ({ default: m.DaftarTagihanPage })),
+  'SO-03': () => import('../features/keuangan/pages/TagihanSayaPage').then((m) => ({ default: m.TagihanSayaPage })),
+  'SO-04': () => import('../features/ujian/pages/KartuUjianSayaPage').then((m) => ({ default: m.KartuUjianSayaPage })),
+  'ADM-38': () => import('../features/ujian/pages/CetakKartuPage').then((m) => ({ default: m.CetakKartuPage })),
   'ADM-19': () => import('../features/penilaian/pages/NilaiSumatifPage').then((m) => ({ default: m.NilaiSumatifPage })),
   'SO-10': () => import('../features/jadwal/pages/JadwalSiswaPage').then((m) => ({ default: m.JadwalSiswaPage })),
 };

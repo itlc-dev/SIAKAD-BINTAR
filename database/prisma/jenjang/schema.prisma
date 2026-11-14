@@ -1794,3 +1794,20 @@ model OutboxEvent {
 
   @@map("outbox_event")
 }
+
+// USL-023 / KEP-10 opsi A (Putaran 5, F4-05): kunci Idempotency-Key POST /kasir/pembayaran. Disisipkan dalam transaksi yang sama
+// dengan pembayaran. id_petugas = users.id aktor (lintas schema, tanpa FK). TTL 24 jam: baris lebih tua dihapus service/job.
+// siakad_app hanya SELECT, INSERT, DELETE (95_grants.sql).
+model IdempotencyKey {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_petugas  String   @db.Uuid
+  kunci       String   @db.VarChar(64)
+  hash_body   String   @db.VarChar(64) // SHA-256 heksadesimal badan permintaan
+  status_http Int      @db.SmallInt
+  respons     Json     @db.JsonB
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([id_petugas, kunci])
+  @@index([created_at])
+  @@map("idempotency_key")
+}
