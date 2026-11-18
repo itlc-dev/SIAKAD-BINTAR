@@ -47,7 +47,7 @@ Semua berkas idempoten (aman diulang). Jalankan setelah `pnpm db:deploy` di data
 |---|--------|--------|
 | 1 | `referensi/yayasan/10_kurikulum`, `20_dimensi_profil`, `30_wilayah` | `schema_yayasan` |
 | 2 | `sintetis/05_superadmin` | `schema_yayasan` |
-| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smk`), berurutan: `referensi/jenjang/10_template_deskripsi`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `70_keuangan`, `75_ujian` | tiap jenjang |
+| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smk`), berurutan: `referensi/jenjang/10_template_deskripsi`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `66_absensi_dua_buku`, `70_keuangan`, `75_ujian` | tiap jenjang |
 
 `referensi/jenjang/20_interval_predikat` butuh semester, jadi dijalankan setelah `sintetis/10_akademik`. Di produksi, jalankan ulang setiap semester baru dibuat.
 Berkas `referensi/` memakai nama tabel tanpa prefiks schema: arahkan koneksi ke schema yang dituju (`search_path` atau `?schema=`, sama seperti `deploy.mjs`). Berkas `sintetis/` menulis ke `schema_yayasan.*` dengan nama lengkap.
@@ -108,6 +108,7 @@ Kata sandi semua akun: **`Siakad#Dev2026`** (bcrypt cost 10, nilai tetap). `<j>`
 | `<j>.admin`, `<j>.kepsek`, `<j>.wakasek`, `<j>.bk` | ADMIN_JENJANG, KEPALA_SEKOLAH, WAKIL_KEPALA_SEKOLAH, GURU_BK |
 | `<j>.tu1`, `<j>.tu2`, `<j>.kasir1`, `<j>.kasir2`, `<j>.bendahara` | STAF_TU, KASIR, BENDAHARA (punya baris `staf`) |
 | `<j>.guru001` … | GURU; guru ke-n juga WALI_KELAS rombel ke-n |
+| `<j>.sekretaris1` | SEKRETARIS_KELAS (KEP-25), ditautkan ke rombel pertama semester aktif; mengisi absensi harian rombel itu saja |
 | `<j>.s0001` … | SISWA |
 | `<j>.ortu001` … `<j>.ortu005` | ORANG_TUA (ibu siswa 1-5) |
 
@@ -122,6 +123,7 @@ Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_ap
 - **Satu tahun ajaran** `2026/2027`, 2 semester. Siswa hanya ditempatkan di rombel semester berjalan (ganjil); rombel genap disiapkan kosong dan terisi lewat kenaikan otomatis (KEP-21). Nilai dan absensi mengikuti penempatan, jadi hanya ada untuk semester ganjil (BUG-023). Absensi mengisi 100 hari sekolah pertama (13-07 s.d. 27-11-2026).
 - Tingkat ditulis angka (`'1'` … `'12'`), fase `A`-`F`. SMK punya program `TR` dan `BM`; mapel kejuruan hanya diajar di program yang sama.
 - **Jadwal pelajaran** (`sintetis/65_jadwal.sql`, sprint Putaran 2): `slot_jam` Senin-Jumat (Senin-Kamis jam ke-1..4 dan 6..9 pelajaran 40 menit 07.00-12.40, jam ke-5 istirahat 09.40-10.00; Jumat sampai jam ke-7, 11.20; 38 slot pelajaran per minggu) dan `jadwal_pelajaran` semester aktif untuk semua rombel, disusun lewat `sp_simpan_jadwal` (aturan bentrok ikut teruji). Skala 1: 336 jadwal per jenjang (SMK 360), tiap pengampu 2 jam di 2 hari berbeda, beban guru maks 24 jam, 0 pengampu tanpa slot. Idempoten per semester: semester aktif yang sudah punya jadwal dilewati. Id jadwal dibuat `sp_simpan_jadwal` (acak), id slot deterministik.
+- **Absensi dua buku** (`sintetis/66_absensi_dua_buku.sql`, KEP-25): akun `<j>.sekretaris1` (role `SEKRETARIS_KELAS`) ditautkan ke rombel pertama (urut nama) semester aktif yang belum punya sekretaris, dan contoh presensi mapel pada hari sekolah terakhir sampai hari ini (jam pelajaran pertama rombel itu, 6 siswa yang absensi hariannya `HADIR`): 1 `IZIN` ("Dipanggil guru BK") dan 1 `ALPHA` ("Tidak ada kabar") sengaja bertentangan dengan buku harian, jadi panel "Perlu Ditinjau" ADM-25 wali kelas punya 2 contoh konflik; 4 lainnya `HADIR`. Idempoten (diuji dua kali berturut-turut); langkah dilewati bila rombel, jadwal, atau absensi harian yang cocok tidak ada.
 - **Ujian dan kartu** (`sintetis/75_ujian.sql`, sprint Putaran 5): satu `periode_ujian` PTS aktif 9-20 November 2026 di semester aktif (`SEMENTARA`: tanggal dipilih agar tunggakan dihitung dari tagihan Juli-Oktober, sehingga sebagian siswa terblokir), 2 sesi (07.30-09.30, 10.00-12.00), ruang ujian = semua `ruangan` berkapasitas, jadwal ujian per tingkat/program keahlian, lalu `sp_generate_penempatan` (CAMPUR) + `sp_umumkan_penempatan` dan `sp_generate_hak_akses` (status kartu dari `fn_evaluasi_kartu`). Skala 1: 280 kartu per jenjang, penempatan `DIUMUMKAN`; contoh SD: `sd.s0004` kartu terbuka, `sd.s0007` terblokir. Idempoten: periode yang sudah ada dilewati.
 - **Tidak dibuat:** rapor (`sp_hitung_rapor_rombel`), periode input nilai, surat, perpustakaan, inventaris aset, PKL/UKK. Riwayat pembayaran di `70_keuangan.sql` ditulis langsung ke tabel sebagai data historis (dijalankan sebagai pemilik schema); sejak Putaran 5 pembayaran baru lewat `sp_bayar_tagihan` (`10_kasir_kartu.sql`). Seed bukan contoh cara menulis uang di kode.
 
