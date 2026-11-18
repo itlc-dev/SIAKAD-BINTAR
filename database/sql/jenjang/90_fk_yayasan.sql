@@ -25,6 +25,10 @@ BEGIN
     ['surat_digital',          'id_storage_object_pdf',   'storage_objects',   'id'],
     ['pembayaran',             'id_storage_object_bukti', 'storage_objects',   'id'],
     ['absensi_harian',         'id_storage_object_bukti', 'storage_objects',   'id'],
+    -- KEP-25: absensi dua buku (akun sekretaris kelas, pencatat absensi harian dan mapel)
+    ['rombel',                 'id_user_sekretaris',      'users',             'id'],
+    ['absensi_harian',         'id_user_pencatat',        'users',             'id'],
+    ['absensi_mapel',          'id_user_pencatat',        'users',             'id'],
     ['arsip_dokumen',          'id_storage_object',       'storage_objects',   'id'],
     ['inventaris_aset',        'id_storage_object_foto',  'storage_objects',   'id'],
     -- D10: kurikulum per angkatan
