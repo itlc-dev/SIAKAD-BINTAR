@@ -143,6 +143,9 @@ export class RombelService {
         if (lama.id_wali_kelas && lama.id_wali_kelas !== dto.id_wali_kelas) {
           await this.cabutRoleWaliBilaTakMewalikan(tx, lama.id_wali_kelas, jenjang);
         }
+      } else if (dto.id_wali_kelas === null && lama.id_wali_kelas) {
+        // Wali dikosongkan (`null`): sebelumnya role WALI_KELAS wali lama tertinggal karena pencabutan hanya terjadi saat ada wali baru.
+        await this.cabutRoleWaliBilaTakMewalikan(tx, lama.id_wali_kelas, jenjang);
       }
       return baru;
     });

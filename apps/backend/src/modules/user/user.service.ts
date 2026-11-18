@@ -114,7 +114,8 @@ export class UserService {
   async update(id: string, dto: UpdateUserDto, actor: AuthUser) {
     const db = this.tenant.yayasan;
     await this.muatDanPeriksa(id, actor);
-    const email = dto.email?.trim().toLowerCase();
+    // `null` mengosongkan email (BUG-036); username tetap ada, jadi login tidak terdampak.
+    const email = dto.email === null ? null : dto.email?.trim().toLowerCase();
     if (email && await db.user.findFirst({ where: { email, deleted_at: null, id: { not: id } }, select: { id: true } })) {
       throw new ConflictException('Email sudah dipakai');
     }

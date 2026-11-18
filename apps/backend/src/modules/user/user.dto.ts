@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
-import { JENJANG_LIST, ROLE_LIST, type Jenjang, type Role } from '@siakad/shared-types';
+import { JENJANG_LIST, PESAN_NO_HP, POLA_NO_HP, ROLE_LIST, type Jenjang, type Role } from '@siakad/shared-types';
 import { POLA_USERNAME } from './username';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
@@ -20,14 +20,14 @@ export class CreateUserDto {
   username!: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(150) nama_lengkap!: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() @MaxLength(255) email?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) no_hp?: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
   @ApiProperty({ minLength: 8, maxLength: 72, format: 'password' }) @IsString() @MinLength(8) @MaxLength(72) password!: string;
 }
 
 export class UpdateUserDto {
   @ApiPropertyOptional() @WajibBilaAda() @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() @MaxLength(255) email?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) no_hp?: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
   @ApiPropertyOptional() @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
