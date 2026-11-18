@@ -33,6 +33,10 @@ SELECT ARRAY['Adit','Bima','Citra','Dewi','Eka','Fajar','Gita','Hana','Irfan','J
              'Putri','Raka','Sari','Tono','Wulan','Ahmad','Budi','Dian','Edo','Farah','Galih','Hendra','Indah','Jihan','Kevin'] AS depan,
        ARRAY['Pratama','Saputra','Lubis','Nasution','Siregar','Harahap','Sitompul','Ginting','Tarigan','Hasibuan','Wijaya',
              'Rahman','Simanjuntak','Pane','Daulay','Batubara'] AS belakang,
+       ARRAY['Adit','Bima','Fajar','Irfan','Joko','Oki','Raka','Tono','Ahmad','Budi','Edo','Galih','Hendra','Kevin'] AS depan_l,
+       ARRAY['Citra','Dewi','Gita','Hana','Lestari','Mira','Putri','Sari','Wulan','Farah','Indah','Jihan','Rina','Dina'] AS depan_p,
+       ARRAY['Pratama','Saputra','Lubis','Nasution','Siregar','Harahap','Sitompul','Ginting','Tarigan','Hasibuan','Wijaya'] AS belakang_siswa,
+       ARRAY['Rahman','Simanjuntak','Pane','Daulay','Batubara'] AS belakang_guru,
        ARRAY['Jl. Merdeka','Jl. Sudirman','Jl. Gatot Subroto','Jl. Pancing','Jl. Williem Iskandar','Jl. Brigjen Katamso',
              'Jl. Setia Budi','Jl. Sei Batang Hari','Jl. Karya','Jl. Mawar'] AS jalan,
        ARRAY(SELECT kode FROM schema_yayasan.wilayah WHERE kode LIKE '12.71.%' AND tingkat = 4 ORDER BY kode) AS desa;
@@ -58,6 +62,12 @@ FROM _p p
 CROSS JOIN generate_series(1, p.n_siswa) AS g
 CROSS JOIN _nama n
 JOIN _rb rb ON rb.ord = ((g - 1) % (SELECT count(*) FROM _rb)) + 1;
+
+-- BUG-042: nama depan mengikuti jenis kelamin dan nama belakang diambil dari kumpulan yang tidak dipakai guru.
+UPDATE _s SET nd = CASE WHEN _s.laki THEN n.depan_l[1 + floor(random() * cardinality(n.depan_l))::int]
+                        ELSE n.depan_p[1 + floor(random() * cardinality(n.depan_p))::int] END,
+              nb = n.belakang_siswa[1 + floor(random() * cardinality(n.belakang_siswa))::int]
+FROM _nama n;
 
 -- ─── Akun siswa ──────────────────────────────────────────────────────────────────────────────────────────────
 INSERT INTO schema_yayasan.users (id, username, nama_lengkap, password_hash, auth_provider, is_active)
@@ -150,8 +160,8 @@ SELECT pg_temp.sid('ortu', s.no * 10 + h.k),
        (ARRAY[1500000, 2500000, 3500000, 5000000, 8000000])[1 + floor(random() * 5)::int]
 FROM _s s
 CROSS JOIN _nama n
-CROSS JOIN LATERAL (VALUES (1, 'AYAH', n.depan[1 + floor(random() * 15)::int]),
-                           (2, 'IBU',  n.depan[16 + floor(random() * 15)::int])) AS h(k, hubungan, depan)
+CROSS JOIN LATERAL (VALUES (1, 'AYAH', n.depan_l[1 + floor(random() * cardinality(n.depan_l))::int]),
+                           (2, 'IBU',  n.depan_p[1 + floor(random() * cardinality(n.depan_p))::int])) AS h(k, hubungan, depan)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO siswa_ortu (id, id_siswa, id_orang_tua, hubungan, is_wali_utama)
