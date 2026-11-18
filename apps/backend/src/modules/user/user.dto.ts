@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { JENJANG_LIST, ROLE_LIST, type Jenjang, type Role } from '@siakad/shared-types';
 import { POLA_USERNAME } from './username';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 export class ListUsersQueryDto {
   @ApiPropertyOptional({ enum: JENJANG_LIST }) @IsOptional() @IsIn(JENJANG_LIST) jenjang?: Jenjang;
@@ -24,10 +25,10 @@ export class CreateUserDto {
 }
 
 export class UpdateUserDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
+  @ApiPropertyOptional() @WajibBilaAda() @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() @MaxLength(255) email?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) no_hp?: string;
-  @ApiPropertyOptional() @IsOptional() @IsBoolean() is_active?: boolean;
+  @ApiPropertyOptional() @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
 export class UserRoleInputDto {

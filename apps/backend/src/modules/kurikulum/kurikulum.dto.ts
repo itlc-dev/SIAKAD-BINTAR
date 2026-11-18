@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { FASE_LIST, KELOMPOK_MAPEL_LIST, PROGRAM_KEAHLIAN_LIST, type Fase, type KelompokMapel, type ProgramKeahlian } from '@siakad/shared-types';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const keBoolean = ({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value);
@@ -20,16 +21,16 @@ export class ListMapelQueryDto extends PaginasiQueryDto {
 }
 
 export class UpdateMapelDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_mapel?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_mapel?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(150) nama_rapor?: string;
-  @IsOptional() @IsIn(KELOMPOK_MAPEL_LIST) kelompok_mapel?: KelompokMapel;
+  @WajibBilaAda() @IsIn(KELOMPOK_MAPEL_LIST) kelompok_mapel?: KelompokMapel;
   @IsOptional() @IsString() @MaxLength(10) tingkat?: string;
   @IsOptional() @IsIn(FASE_LIST) fase?: Fase;
   @IsOptional() @IsInt() @Min(0) @Max(40) jam_per_minggu?: number;
   @IsOptional() @IsIn(PROGRAM_KEAHLIAN_LIST) program_keahlian?: ProgramKeahlian;
-  @IsOptional() @IsInt() @Min(0) @Max(999) urutan_rapor?: number;
-  @IsOptional() @IsBoolean() is_muatan_lokal?: boolean;
-  @IsOptional() @IsBoolean() is_active?: boolean;
+  @WajibBilaAda() @IsInt() @Min(0) @Max(999) urutan_rapor?: number;
+  @WajibBilaAda() @IsBoolean() is_muatan_lokal?: boolean;
+  @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
 export class CreateMapelDto extends UpdateMapelDto {
