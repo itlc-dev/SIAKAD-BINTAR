@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
 import { HARI_LIST, JENIS_SLOT_LIST, POLA_JAM, type Hari, type JenisSlot } from '@siakad/shared-types';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const PESAN_JAM = { message: 'format jam harus HH:mm (24 jam)' };
 
@@ -11,10 +12,10 @@ export class ListSlotJamQueryDto {
 }
 
 export class UpdateSlotJamDto {
-  @IsOptional() @IsInt() @Min(1) @Max(20) jam_ke?: number;
-  @IsOptional() @Matches(POLA_JAM, PESAN_JAM) jam_mulai?: string;
-  @IsOptional() @Matches(POLA_JAM, PESAN_JAM) jam_selesai?: string;
-  @IsOptional() @IsIn(JENIS_SLOT_LIST) jenis?: JenisSlot;
+  @WajibBilaAda() @IsInt() @Min(1) @Max(20) jam_ke?: number;
+  @WajibBilaAda() @Matches(POLA_JAM, PESAN_JAM) jam_mulai?: string;
+  @WajibBilaAda() @Matches(POLA_JAM, PESAN_JAM) jam_selesai?: string;
+  @WajibBilaAda() @IsIn(JENIS_SLOT_LIST) jenis?: JenisSlot;
 }
 
 export class CreateSlotJamDto {

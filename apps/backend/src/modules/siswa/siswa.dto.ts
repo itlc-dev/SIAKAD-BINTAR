@@ -1,19 +1,14 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
-  MinLength, ValidateBy, ValidateIf, ValidateNested, buildMessage,
+  MinLength, ValidateBy, ValidateNested, buildMessage,
 } from 'class-validator';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 import { HUBUNGAN_ORTU_LIST, JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, STATUS_SISWA_LIST } from '@siakad/shared-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const PESAN_TANGGAL = 'Format tanggal YYYY-MM-DD';
-
-/**
- * Untuk kolom WAJIB pada PATCH: boleh tidak dikirim (`undefined`, tidak berubah), tetapi `null` ditolak 400 per field.
- * `@IsOptional()` melewatkan `null` juga, jadi kolom wajib bisa dikosongkan lewat API (BUG-037).
- */
-const WajibBilaAda = () => ValidateIf((_obj: unknown, v: unknown) => v !== undefined);
 
 /** Tahun masuk 4 digit dan wajar: 1990 s.d. tahun ini, tidak boleh melebihi tahun sekarang (BUG-030). Tanpa batas, `2099` lolos. */
 function TahunMasukWajar() {

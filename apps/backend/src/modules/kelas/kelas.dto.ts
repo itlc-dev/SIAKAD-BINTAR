@@ -3,6 +3,7 @@ import {
   ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested,
 } from 'class-validator';
 import { FASE_LIST, PROGRAM_KEAHLIAN_LIST, STATUS_PENEMPATAN_SISWA_LIST, type StatusPenempatanSiswa } from '@siakad/shared-types';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** Tanggal kalender `YYYY-MM-DD`. Kebenaran tanggalnya (mis. 31 Februari) diperiksa di `tanggal.ts`. */
@@ -58,11 +59,11 @@ export class CreateKelasDto {
 
 /** `tingkat` dan `program_keahlian` tidak bisa diubah: rombel dan kurikulum berlaku bergantung padanya. */
 export class UpdateKelasDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_kelas?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_kelas?: string;
   @IsOptional() @IsIn(FASE_LIST) fase?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) kapasitas?: number;
   @IsOptional() @IsUUID() id_ruangan?: string;
-  @IsOptional() @IsBoolean() is_active?: boolean;
+  @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
 // ─── Rombel ─────────────────────────────────────────────────────────────────────────────────────
@@ -82,10 +83,10 @@ export class CreateRombelDto {
 }
 
 export class UpdateRombelDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_rombel?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_rombel?: string;
   @IsOptional() @IsUUID() id_wali_kelas?: string;
   @IsOptional() @IsUUID() id_ruangan?: string;
-  @IsOptional() @IsBoolean() is_active?: boolean;
+  @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
 /** `GET /rombel/:id/siswa` (USL-025). Tanpa `status` = hanya `AKTIF`. */

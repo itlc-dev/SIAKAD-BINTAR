@@ -48,7 +48,7 @@ export function MapelPage() {
       { nama: 'kode_mapel', label: 'Kode Mapel', wajib: true, maxLength: 30, dikunci: mode === 'ubah' },
       { nama: 'nama_mapel', label: 'Nama Mata Pelajaran', wajib: true, maxLength: 150 },
       { nama: 'nama_rapor', label: 'Nama di Rapor (bila berbeda)', maxLength: 150 },
-      { nama: 'kelompok_mapel', label: 'Kelompok', tipe: 'select', pilihan: KELOMPOK_MAPEL_LIST.map((k) => ({ nilai: k, label: k })) },
+      { nama: 'kelompok_mapel', label: 'Kelompok', tipe: 'select', wajib: true, pilihan: KELOMPOK_MAPEL_LIST.map((k) => ({ nilai: k, label: k })) },
       { nama: 'tingkat', label: 'Tingkat', tipe: 'select', pilihan: tingkatSah.map((t) => ({ nilai: t, label: t })) },
       { nama: 'fase', label: 'Fase', tipe: 'select', pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
       { nama: 'jam_per_minggu', label: 'Jam per Minggu', tipe: 'number', min: 0, max: 40 },

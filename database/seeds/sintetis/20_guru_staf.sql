@@ -34,7 +34,12 @@ CREATE TEMP TABLE _nama AS
 SELECT ARRAY['Adit','Bima','Citra','Dewi','Eka','Fajar','Gita','Hana','Irfan','Joko','Kiki','Lestari','Mira','Nanda','Oki',
              'Putri','Raka','Sari','Tono','Wulan','Ahmad','Budi','Dian','Edo','Farah','Galih','Hendra','Indah','Jihan','Kevin'] AS depan,
        ARRAY['Pratama','Saputra','Lubis','Nasution','Siregar','Harahap','Sitompul','Ginting','Tarigan','Hasibuan','Wijaya',
-             'Rahman','Simanjuntak','Pane','Daulay','Batubara'] AS belakang;
+             'Rahman','Simanjuntak','Pane','Daulay','Batubara'] AS belakang,
+       -- BUG-042: nama depan menurut jenis kelamin; nama belakang guru TIDAK dipakai siswa, supaya tidak ada guru dan siswa kembar nama.
+       ARRAY['Adit','Bima','Fajar','Irfan','Joko','Oki','Raka','Tono','Ahmad','Budi','Edo','Galih','Hendra','Kevin'] AS depan_l,
+       ARRAY['Citra','Dewi','Gita','Hana','Lestari','Mira','Putri','Sari','Wulan','Farah','Indah','Jihan','Rina','Dina'] AS depan_p,
+       ARRAY['Pratama','Saputra','Lubis','Nasution','Siregar','Harahap','Sitompul','Ginting','Tarigan','Hasibuan','Wijaya'] AS belakang_siswa,
+       ARRAY['Rahman','Simanjuntak','Pane','Daulay','Batubara'] AS belakang_guru;
 
 -- ─── Akun jabatan (satu set per jenjang) ─────────────────────────────────────────────────────────────────────
 CREATE TEMP TABLE _jabatan (no int, akun text, nama text, role text, tabel_staf boolean, bagian text);
@@ -64,7 +69,9 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO schema_yayasan.users (id, username, nama_lengkap, password_hash, auth_provider, is_active)
 SELECT pg_temp.sid('user_guru', g.no), g.username,
-       n.depan[1 + floor(random() * cardinality(n.depan))::int] || ' ' || n.belakang[1 + floor(random() * cardinality(n.belakang))::int],
+       -- Jenis kelamin mengikuti nomor (genap L, ganjil P) dan nama tersusun deterministik: unik sampai 140 guru per jenjang.
+       CASE WHEN g.no % 2 = 0 THEN n.depan_l[1 + ((g.no / 2) % cardinality(n.depan_l))] ELSE n.depan_p[1 + ((g.no / 2) % cardinality(n.depan_p))] END
+         || ' ' || n.belakang_guru[1 + ((g.no / 28) % cardinality(n.belakang_guru))],
        '$2b$10$u/0uNRdFJyCngqd15bUFu.PQUxMSx29T2tb5G9p3TD2EddTw0tp8S', 'LOCAL', true
 FROM _guru g, _nama n
 ON CONFLICT (id) DO NOTHING;
@@ -103,7 +110,7 @@ SELECT pg_temp.sid('guru', g.no), pg_temp.sid('user_guru', g.no),
        '9999' || lpad((g.no)::text, 12, '0'),
        u.nama_lengkap, (ARRAY['MEDAN','BINJAI','DELI SERDANG','LANGKAT','BELAWAN'])[1 + floor(random() * 5)::int],
        DATE '1972-01-01' + floor(random() * 8000)::int,
-       CASE WHEN random() < 0.5 THEN 'L' ELSE 'P' END,
+       CASE WHEN g.no % 2 = 0 THEN 'L' ELSE 'P' END, -- sama dengan nama depan di atas (BUG-042)
        (ARRAY['ISLAM','ISLAM','ISLAM','ISLAM','KRISTEN','KATOLIK'])[1 + floor(random() * 6)::int],
        (ARRAY['S1','S1','S1','S2'])[1 + floor(random() * 4)::int], 'Guru Mata Pelajaran',
        (ARRAY['GTY','GTY','GTT'])[1 + floor(random() * 3)::int],
