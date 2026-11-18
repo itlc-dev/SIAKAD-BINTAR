@@ -390,3 +390,67 @@ describe('RombelService.ubah: mengosongkan wali kelas (bug ditemukan 2026-11-18)
     expect(cabut(raw)).toBe(0);
   });
 });
+
+describe('RombelService: akun sekretaris kelas (KEP-25)', () => {
+  const tglS = new Date('2026-07-01T00:00:00Z');
+  const palsu = (r: Baris = {}) => ({
+    id: 'r-1', id_kelas: 'k-1', id_semester: 's-1', id_wali_kelas: null, id_user_sekretaris: null, id_ruangan: null, id_kurikulum: 'kur-1',
+    nama_rombel: '1-A', jumlah_siswa: 0, is_active: true, created_at: tglS, updated_at: tglS, kelas: { nama_kelas: 'Kelas 1', tingkat: '1' }, ...r,
+  });
+  /** `akun` = hasil pemeriksaan akun di schema_yayasan; `lain` = rombel lain semester sama yang sudah memakai akun itu. */
+  const siapkan = (o: { akun?: Baris | null; lain?: Baris | null; lama?: Baris; dipakai?: number } = {}) => {
+    const sql: { q: string; p: unknown[] }[] = [];
+    let data: Baris = {};
+    const svc = new RombelService(tenant('SD', {
+      $executeRaw: async (s: TemplateStringsArray, ...p: unknown[]) => { sql.push({ q: s.join('?'), p }); return 1; },
+      $queryRaw: async () => (o.akun === null ? [] : [o.akun ?? { is_active: true, akses: true, role_lain: false }]),
+      kelas: { findUnique: async () => ({ is_active: true }) },
+      semester: { findUnique: async () => ({ id: 's-1' }) },
+      rombel: {
+        findFirst: async (a: Baris) => (a.where.id_user_sekretaris ? (o.lain ?? null) : null),
+        findUnique: async () => palsu(o.lama ?? {}),
+        create: async (a: Baris) => { data = a.data; return palsu(a.data); },
+        update: async (a: Baris) => { data = a.data; return palsu(a.data); },
+        count: async () => o.dipakai ?? 0,
+      },
+    }) as never);
+    return { svc, sql, data: () => data };
+  };
+  const beri = (s: { q: string }) => s.q.includes('INSERT INTO schema_yayasan.user_roles') && s.q.includes("'SEKRETARIS_KELAS'");
+  const cabut = (s: { q: string }) => s.q.includes('DELETE FROM schema_yayasan.user_roles') && s.q.includes("'SEKRETARIS_KELAS'");
+
+  it('buat rombel dengan akun sekretaris: kolom terisi dan role SEKRETARIS_KELAS jenjang aktif diberikan', async () => {
+    const { svc, sql, data } = siapkan();
+    const r = await svc.buat({ id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A', id_user_sekretaris: 'akun-sek' }, aktor);
+    expect(data()).toMatchObject({ id_user_sekretaris: 'akun-sek' });
+    expect(r.data).toMatchObject({ id_user_sekretaris: 'akun-sek' });
+    expect(sql.find(beri)?.p).toEqual(['akun-sek', 'SD']);
+  });
+
+  it('akun dengan peran lain, nonaktif, atau di luar jenjang ditolak; akun yang sudah dipakai rombel lain = 409', async () => {
+    const dto = { id_kelas: 'k-1', id_semester: 's-1', nama_rombel: '1-A', id_user_sekretaris: 'akun-sek' };
+    await expect(siapkan({ akun: { is_active: true, akses: true, role_lain: true } }).svc.buat(dto, aktor)).rejects.toThrow(/akun khusus/);
+    await expect(siapkan({ akun: { is_active: false, akses: true, role_lain: false } }).svc.buat(dto, aktor)).rejects.toBeInstanceOf(ConflictException);
+    await expect(siapkan({ akun: null }).svc.buat(dto, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(siapkan({ lain: { nama_rombel: '1-B' } }).svc.buat(dto, aktor)).rejects.toThrow(/sekretaris rombel 1-B/);
+  });
+
+  it('ganti akun: role diberikan ke akun baru dan dicabut dari akun lama yang tidak dipakai rombel lain', async () => {
+    const { svc, sql } = siapkan({ lama: { id_user_sekretaris: 'akun-lama' }, dipakai: 0 });
+    await svc.ubah('r-1', { id_user_sekretaris: 'akun-baru' }, aktor);
+    expect(sql.find(beri)?.p).toEqual(['akun-baru', 'SD']);
+    expect(sql.find(cabut)?.p).toEqual(['akun-lama', 'SD']);
+  });
+
+  it('null = lepas akun (role dicabut); tidak dikirim = tidak menyentuh akun dan role', async () => {
+    const lepas = siapkan({ lama: { id_user_sekretaris: 'akun-lama' }, dipakai: 0 });
+    await lepas.svc.ubah('r-1', { id_user_sekretaris: null }, aktor);
+    expect(lepas.data()).toMatchObject({ id_user_sekretaris: null });
+    expect(lepas.sql.filter(cabut)).toHaveLength(1);
+
+    const diam = siapkan({ lama: { id_user_sekretaris: 'akun-lama' } });
+    await diam.svc.ubah('r-1', { nama_rombel: '1-B' }, aktor);
+    expect(diam.data().id_user_sekretaris).toBeUndefined();
+    expect(diam.sql).toEqual([]);
+  });
+});

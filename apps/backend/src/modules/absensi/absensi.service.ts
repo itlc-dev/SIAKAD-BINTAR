@@ -1,37 +1,97 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, StreamableFile, UnprocessableEntityException } from '@nestjs/common';
-import type { AbsensiHarian, BuktiAbsensiHasil, HitungRekapHasil, Jenjang, RekapAbsensi, SimpanAbsensiHasil, StatusKehadiran } from '@siakad/shared-types';
+import type {
+  AbsensiHarian, AbsensiMapel, BuktiAbsensiHasil, HitungRekapHasil, Jenjang, KonflikAbsensi, RekapAbsensi, RombelAbsensiSaya, SesiAbsensiMapel,
+  SimpanAbsensiHasil, SimpanAbsensiMapelHasil, StatusKehadiran,
+} from '@siakad/shared-types';
 import type { Request } from 'express';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { StorageService } from '../storage/storage.service';
-import type { AbsensiHarianQueryDto, HitungRekapDto, RekapAbsensiQueryDto, SimpanAbsensiDto } from './absensi.dto';
+import type {
+  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, SesiAbsensiMapelQueryDto, SimpanAbsensiDto, SimpanAbsensiMapelDto,
+} from './absensi.dto';
 
 type Db = Prisma.TransactionClient;
 
 /** Tanggal `YYYY-MM-DD` menurut WIB (sekolah di Indonesia barat), bukan UTC server. */
 export const hariIniWib = (sekarang = new Date()): string => new Date(sekarang.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+/** Hari ISO tanggal `YYYY-MM-DD`: 1 = Senin ... 7 = Minggu (sama dengan `slot_jam.hari` untuk 1-6). */
+export const hariIso = (tanggal: string): number => {
+  const d = new Date(`${tanggal}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+};
 const keTanggal = (d: Date): string => d.toISOString().slice(0, 10);
 const dariTanggal = (t: string): Date => new Date(`${t}T00:00:00.000Z`);
 
 /** Role yang melihat absensi semua rombel. Selain ini, wali kelas hanya rombel perwaliannya. */
 const ROLE_LIHAT_SEMUA = ['SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'GURU_BK'] as const;
+/** Role yang menulis absensi rombel/jadwal mana pun. */
+const ROLE_TULIS_SEMUA = ['SUPER_ADMIN', 'ADMIN_JENJANG'] as const;
 
 /**
- * Modul `absensi` (F3-03 MVP).
- * SEMENTARA: KEP-07 belum diputuskan sekolah. Absensi = harian per rombel, ditulis wali kelas rombel itu atau ADMIN_JENJANG (GAP-13
- * opsi A). Rekap bulanan dihitung `sp_hitung_rekap_absensi` (26_rekap_absensi.sql) oleh tiga jalur dengan rumus yang sama: PUT
+ * Akses rombel untuk buku harian. `baca` membuka KS/BK. `sekretaris` membuka akun sekretaris kelas rombel itu (hanya buku harian:
+ * lihat dan simpan; tidak untuk bukti, rekap, atau konflik).
+ */
+interface OpsiAkses { baca: boolean; sekretaris: boolean }
+
+interface JadwalMuat {
+  id: string;
+  id_pengampu: string;
+  id_rombel: string;
+  id_slot_jam: string;
+  id_semester: string;
+  id_mata_pelajaran: string;
+  untuk_agama: string | null;
+  hari: number;
+  jam_ke: number;
+  jam_mulai: string;
+  jam_selesai: string;
+  kode_mapel: string;
+  nama_mapel: string;
+  nama_guru: string;
+  id_user_guru: string;
+  nama_rombel: string;
+  id_user_wali: string | null;
+}
+
+/**
+ * Modul `absensi` (F3-03; KEP-25 absensi dua buku, `docs/02_arsitektur/ABSENSI_DUA_BUKU.md`).
+ *
+ * Buku harian (`absensi_harian`): satu status per siswa per hari, ditulis wali kelas atau akun sekretaris kelas rombel itu, atau
+ * ADMIN_JENJANG. Rekap bulanan dihitung `sp_hitung_rekap_absensi` (26_rekap_absensi.sql) oleh tiga jalur dengan rumus yang sama: PUT
  * (siswa yang baru ditulis, transaksi yang sama), job malam `database/scripts/rekap-absensi.mjs` (semua siswa), dan
- * `POST /absensi/rekap/hitung` (koreksi manual AJ). Bukti sakit/izin disimpan lewat StorageService (disk VPS 2, USL-018).
+ * `POST /absensi/rekap/hitung` (koreksi manual AJ). Rapor membaca rekap ini. Bukti sakit/izin lewat StorageService (disk VPS 2, USL-018).
+ *
+ * Buku mapel (`absensi_mapel`): satu status per siswa per jam pelajaran, ditulis guru pengampu jadwal itu (atau AJ), dengan `alasan`.
+ * INDEPENDEN: tidak menyentuh buku harian, rekap, atau rapor. Status yang berbeda dari buku harian dibaca wali kelas lewat
+ * `GET /absensi/konflik` (view `v_konflik_absensi`, 27_absensi_mapel.sql).
  */
 @Injectable()
 export class AbsensiService {
   constructor(private readonly tenant: TenantPrisma, private readonly storage: StorageService) {}
 
+  // ─── Buku harian ─────────────────────────────────────────────────────────────────────────────
+
+  /** Rombel semester aktif yang buku hariannya boleh diisi user: diwalikan (guru) atau ditautkan sebagai akun sekretaris. */
+  async rombelSaya(user: AuthUser): Promise<RombelAbsensiSaya[]> {
+    const rows = await this.tenant.db.rombel.findMany({
+      where: {
+        semester: { is_active: true },
+        OR: [{ wali_kelas: { id_user: user.sub } }, { id_user_sekretaris: user.sub }],
+      },
+      select: { id: true, nama_rombel: true, id_user_sekretaris: true, wali_kelas: { select: { id_user: true } } },
+      orderBy: [{ nama_rombel: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map((r) => ({
+      id: r.id, nama_rombel: r.nama_rombel, peran: r.wali_kelas?.id_user === user.sub ? 'WALI_KELAS' : 'SEKRETARIS_KELAS',
+    }));
+  }
+
   async harian(q: AbsensiHarianQueryDto, user: AuthUser): Promise<AbsensiHarian> {
     const db = this.tenant.db;
-    const rombel = await this.rombelBoleh(db, q.id_rombel, user, true);
+    const rombel = await this.rombelBoleh(db, q.id_rombel, user, { baca: true, sekretaris: true });
     await this.periksaTanggal(db, rombel.id_semester, q.tanggal, false);
     const anggota = await this.anggotaAktif(db, q.id_rombel);
     const isian = await db.absensiHarian.findMany({
@@ -58,22 +118,23 @@ export class AbsensiService {
     const [tahun, bulan] = q.tanggal.split('-').map(Number) as [number, number];
 
     const disimpan = await this.tenant.transaksi(aktor, async (tx) => {
-      const rombel = await this.rombelBoleh(tx, q.id_rombel, user, false);
+      const rombel = await this.rombelBoleh(tx, q.id_rombel, user, { baca: false, sekretaris: true });
       await this.periksaTanggal(tx, rombel.id_semester, q.tanggal, true);
       const anggota = new Set((await this.anggotaAktif(tx, q.id_rombel)).map((a) => a.id_siswa));
       const asing = ids.filter((id) => !anggota.has(id)).length;
       if (asing) throw new UnprocessableEntityException(`${asing} siswa bukan anggota aktif ${rombel.nama_rombel}`);
       const guru = await tx.guru.findFirst({ where: { id_user: aktor.id, deleted_at: null }, select: { id: true } });
 
-      // Satu pernyataan untuk seluruh rombel: unik (id_siswa, tanggal) menjadikannya upsert.
+      // Satu pernyataan untuk seluruh rombel: unik (id_siswa, tanggal) menjadikannya upsert. id_user_pencatat = akun yang menyimpan
+      // terakhir (wali kelas, sekretaris, atau admin), karena wali dan sekretaris bisa mengisi hari yang sama.
       const isi = JSON.stringify(dto.items.map((i) => ({ id_siswa: i.id_siswa, status: i.status_kehadiran, ket: i.keterangan?.trim() || null })));
       const n = await tx.$executeRaw`
-        INSERT INTO absensi_harian (id_siswa, id_rombel, id_guru_pencatat, tanggal, status_kehadiran, keterangan)
-        SELECT x.id_siswa, ${q.id_rombel}::uuid, ${guru?.id ?? null}::uuid, ${q.tanggal}::date, x.status, x.ket
+        INSERT INTO absensi_harian (id_siswa, id_rombel, id_guru_pencatat, id_user_pencatat, tanggal, status_kehadiran, keterangan)
+        SELECT x.id_siswa, ${q.id_rombel}::uuid, ${guru?.id ?? null}::uuid, ${aktor.id}::uuid, ${q.tanggal}::date, x.status, x.ket
         FROM jsonb_to_recordset(${isi}::jsonb) AS x(id_siswa uuid, status varchar, ket text)
         ON CONFLICT (id_siswa, tanggal) DO UPDATE
           SET status_kehadiran = EXCLUDED.status_kehadiran, keterangan = EXCLUDED.keterangan, id_rombel = EXCLUDED.id_rombel,
-              id_guru_pencatat = EXCLUDED.id_guru_pencatat, updated_at = now()`;
+              id_guru_pencatat = EXCLUDED.id_guru_pencatat, id_user_pencatat = EXCLUDED.id_user_pencatat, updated_at = now()`;
 
       // Rekap bulan itu untuk siswa yang baru ditulis, di transaksi yang sama (rumus: 26_rekap_absensi.sql). Job malam memperbaiki
       // selisih untuk semua siswa.
@@ -102,7 +163,7 @@ export class AbsensiService {
       if (q.id_siswa) where.id_siswa = q.id_siswa;
     } else if (hasRole(user, ['WALI_KELAS', 'GURU'], jenjang)) {
       if (!q.id_rombel) throw new BadRequestException('Isi id_rombel');
-      await this.rombelBoleh(db, q.id_rombel, user, true);
+      await this.rombelBoleh(db, q.id_rombel, user, { baca: true, sekretaris: false });
       where.id_rombel = q.id_rombel;
       if (q.id_siswa) where.id_siswa = q.id_siswa;
     } else if (hasRole(user, ['SISWA'], jenjang)) {
@@ -176,7 +237,7 @@ export class AbsensiService {
     return ok(hasil, 'Bukti absensi diunggah');
   }
 
-  /** Unduh bukti. Staf: AJ, KS, BK, atau wali kelas rombel itu. Siswa: miliknya. Orang tua: anaknya. */
+  /** Unduh bukti. Staf: AJ, KS, BK, atau wali kelas rombel itu. Siswa: miliknya. Orang tua: anaknya. Sekretaris kelas tidak. */
   async bukaBukti(id: string, user: AuthUser) {
     const db = this.tenant.db;
     const jenjang = this.tenant.jenjang;
@@ -186,7 +247,7 @@ export class AbsensiService {
     if (hasRole(user, [...ROLE_LIHAT_SEMUA], jenjang)) {
       // boleh melihat semua rombel
     } else if (hasRole(user, ['WALI_KELAS', 'GURU'], jenjang)) {
-      await this.rombelBoleh(db, rec.id_rombel, user, true, jenjang);
+      await this.rombelBoleh(db, rec.id_rombel, user, { baca: true, sekretaris: false }, jenjang);
     } else if (hasRole(user, ['SISWA'], jenjang)) {
       const siswa = await db.siswa.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
       if (siswa?.id !== rec.id_siswa) throw new ForbiddenException('Bukan bukti absensi Anda');
@@ -205,11 +266,135 @@ export class AbsensiService {
     });
   }
 
+  // ─── Buku mapel (KEP-25) ─────────────────────────────────────────────────────────────────────
+
+  /**
+   * Jam pelajaran pada hari `tanggal` di semester aktif, beserta jumlah peserta dan yang sudah terisi. GM/WLK: jadwal mengajarnya.
+   * AJ: semua jadwal hari itu. Minggu (tanpa slot) = daftar kosong.
+   */
+  async sesiMapel(q: SesiAbsensiMapelQueryDto, user: AuthUser): Promise<SesiAbsensiMapel[]> {
+    const db = this.tenant.db;
+    const semua = hasRole(user, [...ROLE_TULIS_SEMUA], this.tenant.jenjang);
+    const hari = hariIso(q.tanggal);
+    if (hari === 7) return [];
+    const rows = await db.$queryRaw<(Omit<SesiAbsensiMapel, 'jumlah_peserta' | 'jumlah_terisi'> & { jumlah_peserta: number; jumlah_terisi: number })[]>`
+      SELECT j.id AS id_jadwal, j.id_pengampu, j.id_rombel, r.nama_rombel, j.id_slot_jam, sj.jam_ke::int AS jam_ke,
+             to_char(sj.jam_mulai, 'HH24:MI') AS jam_mulai, to_char(sj.jam_selesai, 'HH24:MI') AS jam_selesai,
+             mp.kode_mapel, mp.nama_mapel, g.nama_lengkap AS nama_guru,
+             (SELECT count(*) FROM penempatan_siswa ps JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+              WHERE ps.id_rombel = j.id_rombel AND ps.status = 'AKTIF'
+                AND (mp.untuk_agama IS NULL OR s.agama = mp.untuk_agama))::int AS jumlah_peserta,
+             (SELECT count(*) FROM absensi_mapel am
+              WHERE am.id_slot_jam = j.id_slot_jam AND am.id_pengampu = j.id_pengampu AND am.tanggal = ${q.tanggal}::date)::int AS jumlah_terisi
+      FROM jadwal_pelajaran j
+      JOIN semester sm       ON sm.id = j.id_semester AND sm.is_active
+      JOIN slot_jam sj       ON sj.id = j.id_slot_jam
+      JOIN pengampu_mapel pm ON pm.id = j.id_pengampu
+      JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+      JOIN guru g            ON g.id = j.id_guru
+      JOIN rombel r          ON r.id = j.id_rombel
+      WHERE sj.hari = ${hari}::int AND ${q.tanggal}::date BETWEEN sm.tgl_mulai AND sm.tgl_selesai
+        AND (${semua}::boolean OR g.id_user = ${user.sub}::uuid)
+      ORDER BY sj.jam_ke, r.nama_rombel`;
+    return rows.map((r) => ({ ...r, jam_ke: Number(r.jam_ke), jumlah_peserta: Number(r.jumlah_peserta), jumlah_terisi: Number(r.jumlah_terisi) }));
+  }
+
+  async mapel(q: AbsensiMapelQueryDto, user: AuthUser): Promise<AbsensiMapel> {
+    const db = this.tenant.db;
+    const j = await this.jadwalBoleh(db, q.id_jadwal, user, true);
+    await this.periksaTanggalMapel(db, j, q.tanggal, false);
+    const peserta = await this.pesertaMapel(db, j);
+    const isian = await db.absensiMapel.findMany({
+      where: { tanggal: dariTanggal(q.tanggal), id_slot_jam: j.id_slot_jam, id_siswa: { in: peserta.map((p) => p.id_siswa) } },
+      select: { id: true, id_siswa: true, status_kehadiran: true, alasan: true },
+    });
+    const per = new Map(isian.map((a) => [a.id_siswa, a]));
+    const terisi = peserta.filter((p) => per.has(p.id_siswa)).length;
+    return {
+      sesi: this.keSesi(j, peserta.length, terisi),
+      tanggal: q.tanggal,
+      baris: peserta.map((p) => {
+        const x = per.get(p.id_siswa);
+        return {
+          id_siswa: p.id_siswa, nomor_urut: p.nomor_urut, nis: p.siswa.nis, nama_lengkap: p.siswa.nama_lengkap,
+          id: x?.id ?? null, status_kehadiran: (x?.status_kehadiran as StatusKehadiran | undefined) ?? null, alasan: x?.alasan ?? null,
+        };
+      }),
+    };
+  }
+
+  async simpanMapel(q: AbsensiMapelQueryDto, dto: SimpanAbsensiMapelDto, user: AuthUser, aktor: Aktor) {
+    const ids = dto.items.map((i) => i.id_siswa);
+    if (new Set(ids).size !== ids.length) throw new UnprocessableEntityException('Satu siswa muncul lebih dari sekali');
+
+    const disimpan = await this.tenant.transaksi(aktor, async (tx) => {
+      const j = await this.jadwalBoleh(tx, q.id_jadwal, user, false);
+      await this.periksaTanggalMapel(tx, j, q.tanggal, true);
+      const peserta = new Set((await this.pesertaMapel(tx, j)).map((p) => p.id_siswa));
+      const asing = ids.filter((id) => !peserta.has(id)).length;
+      if (asing) throw new UnprocessableEntityException(`${asing} siswa bukan peserta ${j.nama_mapel} di ${j.nama_rombel}`);
+
+      // Unik (id_siswa, tanggal, id_slot_jam): satu siswa satu status per jam. Tidak menyentuh absensi_harian (buku independen).
+      const isi = JSON.stringify(dto.items.map((i) => ({ id_siswa: i.id_siswa, status: i.status_kehadiran, alasan: i.alasan?.trim() || null })));
+      return tx.$executeRaw`
+        INSERT INTO absensi_mapel (id_siswa, id_rombel, id_pengampu, id_slot_jam, tanggal, status_kehadiran, alasan, id_user_pencatat)
+        SELECT x.id_siswa, ${j.id_rombel}::uuid, ${j.id_pengampu}::uuid, ${j.id_slot_jam}::uuid, ${q.tanggal}::date, x.status, x.alasan, ${aktor.id}::uuid
+        FROM jsonb_to_recordset(${isi}::jsonb) AS x(id_siswa uuid, status varchar, alasan varchar)
+        ON CONFLICT (id_siswa, tanggal, id_slot_jam) DO UPDATE
+          SET status_kehadiran = EXCLUDED.status_kehadiran, alasan = EXCLUDED.alasan, id_rombel = EXCLUDED.id_rombel,
+              id_pengampu = EXCLUDED.id_pengampu, id_user_pencatat = EXCLUDED.id_user_pencatat, updated_at = now()`;
+    });
+    const hasil: SimpanAbsensiMapelHasil = { disimpan };
+    return ok(hasil, `Presensi mapel ${disimpan} siswa disimpan`);
+  }
+
+  // ─── Konflik dua buku (KEP-25) ───────────────────────────────────────────────────────────────
+
+  /**
+   * Siswa yang status buku mapelnya berbeda dari buku harian pada tanggal itu (view `v_konflik_absensi`). Untuk ditinjau wali kelas:
+   * tidak ada yang diubah otomatis. Wali kelas rombel itu dan AJ (route). Sekretaris kelas tidak.
+   */
+  async konflik(q: AbsensiHarianQueryDto, user: AuthUser): Promise<KonflikAbsensi[]> {
+    const db = this.tenant.db;
+    await this.rombelBoleh(db, q.id_rombel, user, { baca: true, sekretaris: false });
+    const rows = await db.$queryRaw<{
+      id_siswa: string; nama_lengkap: string; nis: string | null; nomor_urut: number | null; status_harian: string; keterangan_harian: string | null;
+      id_absensi_mapel: string; jam_ke: number; jam_mulai: string; jam_selesai: string; nama_mapel: string; nama_guru: string;
+      status_mapel: string; alasan: string | null;
+    }[]>`
+      SELECT k.id_siswa, s.nama_lengkap, s.nis, ps.nomor_urut, k.status_harian, k.keterangan_harian, k.id_absensi_mapel,
+             k.jam_ke::int AS jam_ke, to_char(k.jam_mulai, 'HH24:MI') AS jam_mulai, to_char(k.jam_selesai, 'HH24:MI') AS jam_selesai,
+             k.nama_mapel, k.nama_guru, k.status_mapel, k.alasan
+      FROM v_konflik_absensi k
+      JOIN siswa s ON s.id = k.id_siswa
+      LEFT JOIN penempatan_siswa ps ON ps.id_siswa = k.id_siswa AND ps.id_rombel = k.id_rombel AND ps.status = 'AKTIF'
+      WHERE k.id_rombel = ${q.id_rombel}::uuid AND k.tanggal = ${q.tanggal}::date
+      ORDER BY ps.nomor_urut NULLS LAST, s.nama_lengkap, k.jam_ke`;
+    const per = new Map<string, KonflikAbsensi>();
+    for (const r of rows) {
+      let k = per.get(r.id_siswa);
+      if (!k) {
+        k = {
+          id_siswa: r.id_siswa, nomor_urut: r.nomor_urut, nis: r.nis, nama_lengkap: r.nama_lengkap,
+          status_harian: r.status_harian as StatusKehadiran, keterangan_harian: r.keterangan_harian, mapel: [],
+        };
+        per.set(r.id_siswa, k);
+      }
+      k.mapel.push({
+        id_absensi_mapel: r.id_absensi_mapel, jam_ke: Number(r.jam_ke), jam_mulai: r.jam_mulai, jam_selesai: r.jam_selesai,
+        nama_mapel: r.nama_mapel, nama_guru: r.nama_guru, status_kehadiran: r.status_mapel as StatusKehadiran, alasan: r.alasan,
+      });
+    }
+    return [...per.values()];
+  }
+
+  // ─── Pemeriksaan ─────────────────────────────────────────────────────────────────────────────
+
   /** Bukti hanya untuk catatan SAKIT atau IZIN pada semester aktif, oleh wali kelas rombel itu atau AJ. */
   private async periksaBukti(db: Db, id: string, user: AuthUser, jenjang: Jenjang) {
     const rec = await db.absensiHarian.findUnique({ where: { id }, select: { id_rombel: true, status_kehadiran: true, tanggal: true } });
     if (!rec) throw new NotFoundException('Catatan absensi tidak ditemukan');
-    const rombel = await this.rombelBoleh(db, rec.id_rombel, user, false, jenjang);
+    const rombel = await this.rombelBoleh(db, rec.id_rombel, user, { baca: false, sekretaris: false }, jenjang);
     if (rec.status_kehadiran !== 'SAKIT' && rec.status_kehadiran !== 'IZIN') {
       throw new UnprocessableEntityException('Bukti hanya untuk catatan SAKIT atau IZIN');
     }
@@ -217,19 +402,49 @@ export class AbsensiService {
   }
 
   /**
-   * Rombel boleh diakses bila user AJ (atau KS/BK untuk baca) atau wali kelas rombel itu (`rombel.id_wali_kelas` = guru user).
-   * SEMENTARA: KEP-07. Guru mapel tidak menulis absensi harian (GAP-13 opsi A).
+   * Rombel boleh diakses bila user AJ (atau KS/BK untuk baca), wali kelas rombel itu (`rombel.id_wali_kelas` = guru user), atau,
+   * bila `sekretaris`, akun sekretaris yang ditautkan ke rombel itu (`rombel.id_user_sekretaris` = user).
    */
-  private async rombelBoleh(db: Db, idRombel: string, user: AuthUser, baca: boolean, jenjang: Jenjang = this.tenant.jenjang) {
+  private async rombelBoleh(db: Db, idRombel: string, user: AuthUser, opsi: OpsiAkses, jenjang: Jenjang = this.tenant.jenjang) {
     const rombel = await db.rombel.findUnique({
       where: { id: idRombel },
-      select: { id: true, nama_rombel: true, id_semester: true, wali_kelas: { select: { id_user: true } } },
+      select: { id: true, nama_rombel: true, id_semester: true, id_user_sekretaris: true, wali_kelas: { select: { id_user: true } } },
     });
     if (!rombel) throw new NotFoundException('Rombel tidak ditemukan');
-    const bebas = baca ? [...ROLE_LIHAT_SEMUA] : (['SUPER_ADMIN', 'ADMIN_JENJANG'] as const);
-    if (hasRole(user, [...bebas], jenjang)) return rombel;
-    if (rombel.wali_kelas?.id_user !== user.sub) throw new ForbiddenException(`Anda bukan wali kelas ${rombel.nama_rombel}`);
-    return rombel;
+    const bebas = opsi.baca ? [...ROLE_LIHAT_SEMUA] : [...ROLE_TULIS_SEMUA];
+    if (hasRole(user, bebas, jenjang)) return rombel;
+    if (rombel.wali_kelas?.id_user === user.sub) return rombel;
+    if (opsi.sekretaris && rombel.id_user_sekretaris === user.sub) return rombel;
+    throw new ForbiddenException(`Anda bukan wali kelas${opsi.sekretaris ? ' atau sekretaris' : ''} ${rombel.nama_rombel}`);
+  }
+
+  /**
+   * Jadwal boleh diakses: menulis = guru pengampu jadwal itu atau AJ. Membaca juga KS/BK dan wali kelas rombel itu.
+   * Hanya jadwal semester aktif yang dimuat lengkap; selain itu 422.
+   */
+  private async jadwalBoleh(db: Db, idJadwal: string, user: AuthUser, baca: boolean): Promise<JadwalMuat> {
+    const [j] = await db.$queryRaw<(JadwalMuat & { aktif: boolean })[]>`
+      SELECT j.id, j.id_pengampu, j.id_rombel, j.id_slot_jam, j.id_semester, pm.id_mata_pelajaran, mp.untuk_agama,
+             sj.hari::int AS hari, sj.jam_ke::int AS jam_ke, to_char(sj.jam_mulai, 'HH24:MI') AS jam_mulai, to_char(sj.jam_selesai, 'HH24:MI') AS jam_selesai,
+             mp.kode_mapel, mp.nama_mapel, g.nama_lengkap AS nama_guru, g.id_user AS id_user_guru, r.nama_rombel,
+             w.id_user AS id_user_wali, sm.is_active AS aktif
+      FROM jadwal_pelajaran j
+      JOIN slot_jam sj       ON sj.id = j.id_slot_jam
+      JOIN pengampu_mapel pm ON pm.id = j.id_pengampu
+      JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+      JOIN guru g            ON g.id = j.id_guru
+      JOIN rombel r          ON r.id = j.id_rombel
+      JOIN semester sm       ON sm.id = j.id_semester
+      LEFT JOIN guru w       ON w.id = r.id_wali_kelas
+      WHERE j.id = ${idJadwal}::uuid`;
+    if (!j) throw new NotFoundException('Jadwal tidak ditemukan');
+    const jenjang = this.tenant.jenjang;
+    const boleh = hasRole(user, baca ? [...ROLE_LIHAT_SEMUA] : [...ROLE_TULIS_SEMUA], jenjang)
+      || j.id_user_guru === user.sub
+      || (baca && j.id_user_wali === user.sub);
+    if (!boleh) throw new ForbiddenException(`Anda bukan pengampu ${j.nama_mapel} di ${j.nama_rombel}`);
+    if (!j.aktif) throw new UnprocessableEntityException('Presensi mapel hanya untuk jadwal semester aktif');
+    return { ...j, hari: Number(j.hari), jam_ke: Number(j.jam_ke) };
   }
 
   /** Tanggal wajib di dalam semester rombel, dan semester itu harus aktif. Menulis: tidak boleh di masa depan (WIB). */
@@ -242,11 +457,36 @@ export class AbsensiService {
     if (tulis && tanggal > hariIniWib()) throw new UnprocessableEntityException('Absensi tidak bisa diisi untuk tanggal yang akan datang');
   }
 
+  /** Aturan buku harian ditambah: tanggal harus jatuh pada hari jam pelajaran itu (roster). Trigger 27_absensi_mapel.sql menjaga hal yang sama. */
+  private async periksaTanggalMapel(db: Db, j: JadwalMuat, tanggal: string, tulis: boolean) {
+    await this.periksaTanggal(db, j.id_semester, tanggal, tulis);
+    if (hariIso(tanggal) !== j.hari) {
+      throw new UnprocessableEntityException(`Tanggal ${tanggal} bukan hari jam pelajaran ini (jam ke-${j.jam_ke} ${j.nama_mapel})`);
+    }
+  }
+
   private anggotaAktif(db: Db, idRombel: string) {
     return db.penempatanSiswa.findMany({
       where: { id_rombel: idRombel, status: 'AKTIF', siswa: { deleted_at: null } },
       select: { id_siswa: true, nomor_urut: true, siswa: { select: { nis: true, nama_lengkap: true } } },
       orderBy: [{ nomor_urut: 'asc' }, { siswa: { nama_lengkap: 'asc' } }],
     });
+  }
+
+  /** Peserta jam pelajaran: anggota AKTIF rombel; mapel agama hanya siswa yang agamanya sama (aturan rapor, 20_rapor.sql). */
+  private pesertaMapel(db: Db, j: JadwalMuat) {
+    return db.penempatanSiswa.findMany({
+      where: { id_rombel: j.id_rombel, status: 'AKTIF', siswa: { deleted_at: null, ...(j.untuk_agama ? { agama: j.untuk_agama } : {}) } },
+      select: { id_siswa: true, nomor_urut: true, siswa: { select: { nis: true, nama_lengkap: true } } },
+      orderBy: [{ nomor_urut: 'asc' }, { siswa: { nama_lengkap: 'asc' } }],
+    });
+  }
+
+  private keSesi(j: JadwalMuat, jumlahPeserta: number, jumlahTerisi: number): SesiAbsensiMapel {
+    return {
+      id_jadwal: j.id, id_pengampu: j.id_pengampu, id_rombel: j.id_rombel, nama_rombel: j.nama_rombel, id_slot_jam: j.id_slot_jam,
+      jam_ke: j.jam_ke, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai, kode_mapel: j.kode_mapel, nama_mapel: j.nama_mapel,
+      nama_guru: j.nama_guru, jumlah_peserta: jumlahPeserta, jumlah_terisi: jumlahTerisi,
+    };
   }
 }

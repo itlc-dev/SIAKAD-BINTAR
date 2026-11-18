@@ -27,6 +27,28 @@ export class HitungRekapDto {
   @IsOptional() @IsInt() @Min(2000) @Max(2100) tahun?: number;
 }
 
+// ─── Buku mapel dan konflik (KEP-25) ────────────────────────────────────────────────────────────
+
+export class SesiAbsensiMapelQueryDto {
+  @Matches(POLA_TANGGAL, { message: 'tanggal harus berformat YYYY-MM-DD' }) tanggal!: string;
+}
+
+export class AbsensiMapelQueryDto {
+  @IsUUID() id_jadwal!: string;
+  @Matches(POLA_TANGGAL, { message: 'tanggal harus berformat YYYY-MM-DD' }) tanggal!: string;
+}
+
+export class SimpanAbsensiMapelItemDto {
+  @IsUUID() id_siswa!: string;
+  @IsIn(STATUS_KEHADIRAN_LIST) status_kehadiran!: StatusKehadiran;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(255) alasan?: string | null;
+}
+
+export class SimpanAbsensiMapelDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SimpanAbsensiMapelItemDto)
+  items!: SimpanAbsensiMapelItemDto[];
+}
+
 export class RekapAbsensiQueryDto {
   @IsOptional() @IsUUID() id_rombel?: string;
   @IsOptional() @IsUUID() id_siswa?: string;
