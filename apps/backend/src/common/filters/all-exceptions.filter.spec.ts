@@ -26,6 +26,14 @@ describe('fromDatabase (BUG-020, CLAUDE.md §3.1)', () => {
     expect(fromDatabase(takDikenal('PostgresError { code: "23514", message: "violates check constraint \\"ck_x\\"" }'))?.status).toBe(422);
   });
 
+  it('23502 dan P2011 (NOT NULL, mis. PATCH dengan null): 422 dengan nama kolom, bukan 500 (BUG-029)', () => {
+    expect(fromDatabase(raw('23502', 'null value in column "nama_lengkap" of relation "siswa" violates not-null constraint'))).toEqual({
+      status: 422, message: 'Field nama_lengkap wajib diisi',
+    });
+    expect(fromDatabase({ name: 'PrismaClientKnownRequestError', code: 'P2011', message: 'Null constraint violation' }))
+      .toEqual({ status: 422, message: 'Ada field wajib yang kosong' });
+  });
+
   it('23P01 (EXCLUDE): 409', () => {
     expect(fromDatabase(raw('23P01'))).toEqual({ status: 409, message: 'Rentang bertabrakan dengan data yang sudah ada' });
   });

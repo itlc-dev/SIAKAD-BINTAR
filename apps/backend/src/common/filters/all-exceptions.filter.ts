@@ -42,6 +42,11 @@ export function fromDatabase(e: PrismaLikeError): GalatDatabase | null {
   if (sqlState === '23514') {
     return { status: 422, message: `Data tidak memenuhi aturan: ${detail.match(/constraint "([^"]+)"/)?.[1] ?? 'CHECK'}` };
   }
+  // Kolom wajib dikirim NULL (mis. PATCH dengan `null` pada kolom NOT NULL): klien yang salah, bukan server error (BUG-029).
+  if (sqlState === '23502' || e.code === 'P2011') {
+    const kolom = detail.match(/column "([^"]+)"/)?.[1];
+    return { status: 422, message: kolom ? `Field ${kolom} wajib diisi` : 'Ada field wajib yang kosong' };
+  }
   // Privilese kolom ditolak: tanda service lupa memeriksa kepemilikan, jadi dicatat level error.
   if (sqlState === '42501' || detail.includes('row-level security')) {
     return { status: 403, message: 'Anda tidak berhak mengubah data ini', alarm: true };
