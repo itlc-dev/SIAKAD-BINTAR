@@ -18,6 +18,8 @@ export interface FieldDef {
   /** Batas angka untuk tipe `number`. */
   min?: number;
   max?: number;
+  /** Hanya digit 0-9 (mis. rupiah): karakter lain disaring saat diketik atau ditempel, papan ketik seluler numerik (BUG-039). */
+  angkaBulat?: boolean;
   pilihan?: { nilai: string; label: string }[];
   /** Tidak bisa diubah (mis. `tingkat` kelas setelah dibuat). */
   dikunci?: boolean;
@@ -27,6 +29,9 @@ export type NilaiForm = Record<string, NilaiField>;
 
 /** Angka boleh memakai koma atau titik (`87,5` → 87.5, PLAN §7.2). NaN bila bukan angka. */
 export const keAngka = (teks: string): number => Number(teks.trim().replace(',', '.'));
+
+/** Hanya digit 0-9 (BUG-039): huruf, titik, koma, minus, dan spasi dibuang, termasuk dari teks yang ditempel. */
+export const saringDigit = (teks: string): string => teks.replace(/\D/g, '');
 
 /** Validasi klien yang meniru DTO untuk kenyamanan saja. Backend tetap penentu (PLAN §7.7). */
 export function validasi(fields: FieldDef[], nilai: NilaiForm): ApiFieldError[] {
@@ -104,11 +109,11 @@ export function FormBuilder({ fields, nilai, onUbah, errors, bacaSaja }: FormBui
                   {...umum}
                   // Tanggal memakai YYYY-MM-DD (PLAN §7.3). Angka memakai teks agar koma desimal diterima (§7.2).
                   type={f.tipe === 'number' ? 'text' : (f.tipe ?? 'text')}
-                  inputMode={f.tipe === 'number' ? 'decimal' : undefined}
+                  inputMode={f.tipe === 'number' ? (f.angkaBulat ? 'numeric' : 'decimal') : undefined}
                   maxLength={f.maxLength}
                   placeholder={f.placeholder}
                   value={teks}
-                  onChange={(e) => onUbah(f.nama, e.target.value)}
+                  onChange={(e) => onUbah(f.nama, f.angkaBulat ? saringDigit(e.target.value) : e.target.value)}
                 />
               )}
               {galat && <CFormFeedback invalid className="d-block">{galat}</CFormFeedback>}

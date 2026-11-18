@@ -17,3 +17,15 @@ export const aktif = (v: NilaiField | undefined): boolean => v === true;
 
 /** Nilai API (string, angka, atau null) → isian form. */
 export const keIsian = (v: string | number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
+
+/**
+ * Isian kosong → `null`, untuk PATCH: `null` mengosongkan kolom di database, sedangkan `undefined` (teksOpsional) membuang
+ * field dari body sehingga nilai lama kembali tanpa tanda apa pun (BUG-036). Hanya untuk kolom yang nullable di database.
+ */
+export function teksNullable(v: NilaiField | undefined): string | null {
+  return teksOpsional(v) ?? null;
+}
+
+export function angkaNullable(v: NilaiField | undefined): number | null {
+  return angkaOpsional(v) ?? null;
+}

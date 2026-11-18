@@ -21,6 +21,20 @@ describe('bodyOrangTua (BUG-008)', () => {
   });
 });
 
+describe('bodyOrangTua mode ubah (BUG-036)', () => {
+  it('kolom opsional yang dikosongkan dikirim null supaya terhapus, bukan dibuang', () => {
+    const b = bodyOrangTua({ ...FORM, hubungan: '', alamat: '', pekerjaan: ' ', penghasilan_bulanan: '' }, 'ubah');
+    expect(b).toMatchObject({ hubungan: null, alamat: null, pekerjaan: null, email: null, penghasilan_bulanan: null });
+    expect(b.nama_lengkap).toBe('Siti');
+    expect(b.no_hp).toBe('081234567890');
+  });
+
+  it('mode tambah tetap membuang kolom kosong', () => {
+    const b = bodyOrangTua({ ...FORM, alamat: '' }, 'tambah');
+    expect(b.alamat).toBeUndefined();
+  });
+});
+
 describe('dariOrangTua', () => {
   it('kolom null menjadi string kosong, bukan "null"', () => {
     const o: OrangTua = { id: 'a', id_user: null, nama_lengkap: 'Siti', hubungan: null, pekerjaan: null, pendidikan_terakhir: null, no_hp: null, email: null, alamat: null, penghasilan_bulanan: null, created_at: '', updated_at: '' };
@@ -36,6 +50,9 @@ describe('periksaOrangTua', () => {
   });
   it('menolak No HP berhuruf, email salah, dan penghasilan pecahan atau negatif', () => {
     expect(periksaOrangTua({ ...FORM, no_hp: 'abc12345' }).map((g) => g.field)).toEqual(['no_hp']);
+    // BUG-038: tanpa satu digit pun tidak sah.
+    expect(periksaOrangTua({ ...FORM, no_hp: '------' }).map((g) => g.field)).toEqual(['no_hp']);
+    expect(periksaOrangTua({ ...FORM, no_hp: '++++++' }).map((g) => g.field)).toEqual(['no_hp']);
     expect(periksaOrangTua({ ...FORM, email: 'x' }).map((g) => g.field)).toEqual(['email']);
     expect(periksaOrangTua({ ...FORM, penghasilan_bulanan: '1500,5' }).map((g) => g.field)).toEqual(['penghasilan_bulanan']);
     expect(periksaOrangTua({ ...FORM, penghasilan_bulanan: '-1' }).map((g) => g.field)).toEqual(['penghasilan_bulanan']);

@@ -83,3 +83,11 @@ export interface SiswaOrtuInput {
   hubungan?: HubunganOrtu;
   is_wali_utama?: boolean;
 }
+
+/**
+ * Pola nomor telepon siswa dan orang tua, dipakai backend (DTO) dan frontend (form) agar tidak menyimpang (BUG-038).
+ * Karakter: angka, `+`, `-`, spasi; 6-20 karakter; **minimal 6 digit** (tanpa itu `------` dan `++++++` lolos).
+ * Telepon rumah ikut sah, jadi bukan pola seluler.
+ */
+export const POLA_NO_HP = /^(?=(?:\D*\d){6})[0-9+\-\s]{6,20}$/;
+export const PESAN_NO_HP = 'No HP hanya boleh angka, +, -, dan spasi, minimal 6 digit';
