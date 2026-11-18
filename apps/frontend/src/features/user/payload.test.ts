@@ -67,3 +67,13 @@ describe('Kelola role (BUG-006)', () => {
     expect(adaGlobalBukanSuperAdmin([{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }], ROLE)).toBe(false);
   });
 });
+
+describe('ubah user: email dan No HP yang dikosongkan dikirim null (BUG-036), No HP minimal 6 digit (BUG-038)', () => {
+  it('bodyUbahUser', () => {
+    expect(bodyUbahUser({ ...FORM, email: '', no_hp: '' })).toEqual({ nama_lengkap: 'Budi', email: null, no_hp: null });
+  });
+  it('periksaUser menolak No HP tanpa digit di kedua mode', () => {
+    expect(periksaUser({ ...FORM, no_hp: '------' }, 'ubah').map((g) => g.field)).toEqual(['no_hp']);
+    expect(periksaUser({ ...FORM, no_hp: '------' }, 'tambah').map((g) => g.field)).toContain('no_hp');
+  });
+});

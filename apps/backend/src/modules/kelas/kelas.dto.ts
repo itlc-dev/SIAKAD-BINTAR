@@ -84,7 +84,7 @@ export class CreateRombelDto {
 
 export class UpdateRombelDto {
   @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_rombel?: string;
-  @IsOptional() @IsUUID() id_wali_kelas?: string;
+  @IsOptional() @IsUUID() id_wali_kelas?: string | null; // null = kosongkan wali (role WALI_KELAS wali lama dicabut)
   @IsOptional() @IsUUID() id_ruangan?: string;
   @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }

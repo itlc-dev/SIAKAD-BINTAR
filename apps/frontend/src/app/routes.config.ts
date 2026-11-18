@@ -65,6 +65,7 @@ export function jejakRoute(def: RouteDef, semua: RouteDef[] = ROUTES): string[] 
 
 export const ROUTES: RouteDef[] = [
   { kode: 'PUB-01', path: '/login', portal: 'publik' },
+  { kode: 'PUB-05', path: '/verifikasi/:token', portal: 'publik' }, // tanpa login (F5-07, BUG-041)
   {
     kode: 'ADM-05',
     path: '/admin/siswa',

@@ -1,6 +1,6 @@
-import type { ApiFieldError, CreateGuruRequest, CreateStafRequest, Guru, RoleStaf, Staf, UpdateGuruRequest, UpdateStafRequest } from '@siakad/shared-types';
+import { PESAN_NO_HP, POLA_NO_HP, type ApiFieldError, type CreateGuruRequest, type CreateStafRequest, type Guru, type RoleStaf, type Staf, type UpdateGuruRequest, type UpdateStafRequest } from '@siakad/shared-types';
 import type { NilaiForm } from '../../components/ui/FormBuilder';
-import { aktif, keIsian, teks, teksOpsional } from '../master/util';
+import { aktif, keIsian, teks, teksNullable, teksOpsional, type BolehKosong } from '../master/util';
 
 // Pembentuk payload form guru dan staf (ADM-08). Modul murni agar mudah diuji (BUG-005).
 // Backend memakai `forbidNonWhitelisted`: field di luar DTO ditolak 400. Tambah dan ubah punya DTO berbeda:
@@ -16,10 +16,16 @@ export const SANDI_MAX = 72;
 /** Sandi tidak di-trim: spasi di awal atau akhir sah dan ikut di-hash backend. */
 const sandi = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** Validasi akun baru yang meniru `CreateGuruDto`/`CreateStafDto` (hanya mode tambah). Server tetap penentu. */
+/** No HP pegawai: pola bersama siswa/orang tua (BUG-038), berlaku saat tambah dan ubah. */
+function periksaNoHp(n: NilaiForm): ApiFieldError[] {
+  const hp = teks(n.no_hp);
+  return hp && !POLA_NO_HP.test(hp) ? [{ field: 'no_hp', message: PESAN_NO_HP }] : [];
+}
+
+/** Validasi yang meniru `CreateGuruDto`/`CreateStafDto` (akun baru hanya mode tambah; No HP di kedua mode). Server tetap penentu. */
 export function periksaAkunBaru(n: NilaiForm, mode: Mode): ApiFieldError[] {
-  if (mode !== 'tambah') return [];
-  const galat: ApiFieldError[] = [];
+  if (mode !== 'tambah') return periksaNoHp(n);
+  const galat: ApiFieldError[] = periksaNoHp(n);
   const username = teks(n.username);
   const email = teks(n.email);
   const kata = sandi(n.password);
@@ -32,10 +38,25 @@ export function periksaAkunBaru(n: NilaiForm, mode: Mode): ApiFieldError[] {
   return galat;
 }
 
+/** Body PATCH guru: kolom opsional yang dikosongkan dikirim `null` supaya benar-benar terhapus (BUG-036). */
+export type UbahGuru = BolehKosong<UpdateGuruRequest, 'email' | 'nip' | 'nuptk' | 'jabatan' | 'status_kepegawaian' | 'no_hp'>;
+
 export function bodyGuru(n: NilaiForm, mode: 'tambah'): CreateGuruRequest;
-export function bodyGuru(n: NilaiForm, mode: 'ubah'): UpdateGuruRequest;
-export function bodyGuru(n: NilaiForm, mode: Mode): CreateGuruRequest | UpdateGuruRequest {
-  const profil = {
+export function bodyGuru(n: NilaiForm, mode: 'ubah'): UbahGuru;
+export function bodyGuru(n: NilaiForm, mode: Mode): CreateGuruRequest | UbahGuru {
+  if (mode === 'ubah') {
+    return {
+      nama_lengkap: teks(n.nama_lengkap),
+      email: teksNullable(n.email),
+      nip: teksNullable(n.nip),
+      nuptk: teksNullable(n.nuptk),
+      jabatan: teksNullable(n.jabatan),
+      status_kepegawaian: teksNullable(n.status_kepegawaian),
+      no_hp: teksNullable(n.no_hp),
+      is_active: aktif(n.is_active),
+    };
+  }
+  return {
     nama_lengkap: teks(n.nama_lengkap),
     email: teksOpsional(n.email),
     nip: teksOpsional(n.nip),
@@ -43,15 +64,32 @@ export function bodyGuru(n: NilaiForm, mode: Mode): CreateGuruRequest | UpdateGu
     jabatan: teksOpsional(n.jabatan),
     status_kepegawaian: teksOpsional(n.status_kepegawaian),
     no_hp: teksOpsional(n.no_hp),
+    username: teksOpsional(n.username),
+    password: sandi(n.password),
   };
-  return mode === 'tambah' ? { ...profil, username: teksOpsional(n.username), password: sandi(n.password) } : { ...profil, is_active: aktif(n.is_active) };
 }
 
+/** Body PATCH staf: kolom opsional yang dikosongkan dikirim `null` (BUG-036). `role` kosong = tidak berubah (role tidak dikosongkan). */
+export type UbahStaf = BolehKosong<UpdateStafRequest, 'email' | 'nip' | 'jabatan' | 'bagian' | 'status_kepegawaian' | 'no_hp'>;
+
 export function bodyStaf(n: NilaiForm, mode: 'tambah'): CreateStafRequest;
-export function bodyStaf(n: NilaiForm, mode: 'ubah'): UpdateStafRequest;
-export function bodyStaf(n: NilaiForm, mode: Mode): CreateStafRequest | UpdateStafRequest {
+export function bodyStaf(n: NilaiForm, mode: 'ubah'): UbahStaf;
+export function bodyStaf(n: NilaiForm, mode: Mode): CreateStafRequest | UbahStaf {
   const role = teksOpsional(n.role) as RoleStaf | undefined;
-  const profil = {
+  if (mode === 'ubah') {
+    return {
+      nama_lengkap: teks(n.nama_lengkap),
+      email: teksNullable(n.email),
+      role,
+      nip: teksNullable(n.nip),
+      jabatan: teksNullable(n.jabatan),
+      bagian: teksNullable(n.bagian),
+      status_kepegawaian: teksNullable(n.status_kepegawaian),
+      no_hp: teksNullable(n.no_hp),
+      is_active: aktif(n.is_active),
+    };
+  }
+  return {
     nama_lengkap: teks(n.nama_lengkap),
     email: teksOpsional(n.email),
     role,
@@ -60,8 +98,9 @@ export function bodyStaf(n: NilaiForm, mode: Mode): CreateStafRequest | UpdateSt
     bagian: teksOpsional(n.bagian),
     status_kepegawaian: teksOpsional(n.status_kepegawaian),
     no_hp: teksOpsional(n.no_hp),
+    username: teksOpsional(n.username),
+    password: sandi(n.password),
   };
-  return mode === 'tambah' ? { ...profil, username: teksOpsional(n.username), password: sandi(n.password) } : { ...profil, is_active: aktif(n.is_active) };
 }
 
 export const dariGuru = (g: Guru): NilaiForm => ({

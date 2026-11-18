@@ -79,14 +79,19 @@ export class AkunPegawaiService {
   }
 
   /** Menyalin profil ke akun. Hanya kolom yang diisi yang berubah. */
-  async ubahProfil(tx: Tx, idUser: string, p: { nama_lengkap?: string; email?: string; no_hp?: string }): Promise<void> {
+  /**
+   * Menyalin profil ke akun. `undefined` = tidak berubah, `null` = dikosongkan (email dan no HP; BUG-036: sebelumnya COALESCE membuat
+   * `null` sama dengan "tidak berubah", jadi mengosongkan email di form tampak berhasil tetapi nilai lama kembali). Nama tidak pernah
+   * dikosongkan: DTO menolak `null` untuk nama (BUG-037).
+   */
+  async ubahProfil(tx: Tx, idUser: string, p: { nama_lengkap?: string; email?: string | null; no_hp?: string | null }): Promise<void> {
     const email = p.email?.trim().toLowerCase();
     if (email) await this.pastikanEmailBebas(tx, email, idUser);
     await tx.$executeRaw`
       UPDATE schema_yayasan.users
       SET nama_lengkap = COALESCE(${p.nama_lengkap ?? null}, nama_lengkap),
-          email = COALESCE(${email ?? null}, email),
-          no_hp = COALESCE(${p.no_hp ?? null}, no_hp),
+          email = CASE WHEN ${p.email === null}::boolean THEN NULL ELSE COALESCE(${email ?? null}, email) END,
+          no_hp = CASE WHEN ${p.no_hp === null}::boolean THEN NULL ELSE COALESCE(${p.no_hp ?? null}, no_hp) END,
           updated_at = now()
       WHERE id = ${idUser}::uuid AND deleted_at IS NULL`;
   }

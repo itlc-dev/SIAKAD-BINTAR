@@ -7,7 +7,7 @@ import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
 import { ambil } from '../../../lib/api-client';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { Guru, Kelas, Rombel, Semester } from '../../master/tipe';
-import { keIsian, teks, teksOpsional } from '../../master/util';
+import { keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
 import { daftarSemester } from '../api';
 
 /**
@@ -80,7 +80,7 @@ export function RombelPage() {
       keBody: (n, mode) =>
         mode === 'tambah'
           ? { id_kelas: teks(n.id_kelas), id_semester: idSemester, id_wali_kelas: teksOpsional(n.id_wali_kelas), nama_rombel: teks(n.nama_rombel) }
-          : { nama_rombel: teks(n.nama_rombel), id_wali_kelas: teksOpsional(n.id_wali_kelas), is_active: n.is_active === true },
+          : { nama_rombel: teks(n.nama_rombel), id_wali_kelas: teksNullable(n.id_wali_kelas), is_active: n.is_active === true }, // null = lepas wali (BUG-036)
       dariBaris: (r) => ({ id_kelas: r.id_kelas, nama_rombel: r.nama_rombel, id_wali_kelas: keIsian(r.id_wali_kelas), is_active: r.is_active }),
       roleUbah: ['ADMIN_JENJANG'], // GM dan WLK melihat tanpa tombol tambah/ubah
     };

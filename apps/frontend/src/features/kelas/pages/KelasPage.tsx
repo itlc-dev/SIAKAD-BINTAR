@@ -7,7 +7,7 @@ import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
 import { ambil } from '../../../lib/api-client';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { Kelas, Ruangan } from '../../master/tipe';
-import { angkaOpsional, keIsian, teks, teksOpsional } from '../../master/util';
+import { angkaNullable, angkaOpsional, keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
 
 // SEMENTARA: salinan dari `shared-types/src/kelas.ts` (PR #123). Ganti dengan impor setelah PR itu masuk main.
 const TINGKAT_JENJANG: Record<Jenjang, readonly string[]> = {
@@ -87,10 +87,11 @@ export function KelasPage() {
               id_ruangan: teksOpsional(n.id_ruangan),
             }
           : {
+              // Mode ubah: kolom opsional yang dikosongkan dikirim null supaya benar-benar terhapus (BUG-036).
               nama_kelas: teks(n.nama_kelas),
-              fase: teksOpsional(n.fase),
-              kapasitas: angkaOpsional(n.kapasitas),
-              id_ruangan: teksOpsional(n.id_ruangan),
+              fase: teksNullable(n.fase),
+              kapasitas: angkaNullable(n.kapasitas),
+              id_ruangan: teksNullable(n.id_ruangan),
               is_active: n.is_active === true,
             },
       dariBaris: (k) => ({

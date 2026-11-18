@@ -348,3 +348,45 @@ describe('RombelService', () => {
     });
   });
 });
+
+describe('RombelService.ubah: mengosongkan wali kelas (bug ditemukan 2026-11-18)', () => {
+  const tgl2 = new Date('2026-11-18T00:00:00.000Z');
+  const siapkan = (jumlahRombelLain: number) => {
+    const raw: string[] = [];
+    const lama = { id: 'r-1', id_kelas: 'k-1', id_semester: 's-1', id_wali_kelas: 'g-lama', id_ruangan: null, nama_rombel: '1-A' };
+    const tabel = {
+      $executeRaw: async (q: TemplateStringsArray) => { raw.push(q.join('?')); return 1; },
+      rombel: {
+        findUnique: async () => lama,
+        findFirst: async () => null,
+        count: async () => jumlahRombelLain,
+        update: async (a: Baris) => ({
+          ...lama, ...a.data, id_kurikulum: 'kur-1', jumlah_siswa: 0, is_active: true, created_at: tgl2, updated_at: tgl2,
+          kelas: { nama_kelas: 'Kelas 1', tingkat: '1' },
+        }),
+      },
+      guru: { findUnique: async () => ({ id_user: 'u-lama' }) },
+    };
+    return { raw, svc: new RombelService(tenant('SD', tabel) as never) };
+  };
+  const cabut = (raw: string[]) => raw.filter((q) => q.includes('DELETE FROM schema_yayasan.user_roles')).length;
+
+  it('id_wali_kelas null: wali dilepas dan role WALI_KELAS wali lama dicabut', async () => {
+    const { raw, svc } = siapkan(0);
+    const r = await svc.ubah('r-1', { id_wali_kelas: null }, aktor);
+    expect(r.data).toMatchObject({ id_wali_kelas: null });
+    expect(cabut(raw)).toBe(1);
+  });
+
+  it('wali lama masih mewalikan rombel lain: role tidak dicabut', async () => {
+    const { raw, svc } = siapkan(1);
+    await svc.ubah('r-1', { id_wali_kelas: null }, aktor);
+    expect(cabut(raw)).toBe(0);
+  });
+
+  it('id_wali_kelas tidak dikirim: wali dan role tidak disentuh', async () => {
+    const { raw, svc } = siapkan(0);
+    await svc.ubah('r-1', { nama_rombel: '1-B' }, aktor);
+    expect(cabut(raw)).toBe(0);
+  });
+});

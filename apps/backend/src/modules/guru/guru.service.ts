@@ -10,7 +10,8 @@ type Baris = Prisma.GuruGetPayload<object>;
 
 const tanggal = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null);
 /** Kolom DATE dikirim sebagai tengah malam UTC supaya tanggalnya tidak bergeser oleh zona waktu server. */
-const keDate = (s: string | undefined): Date | undefined => (s ? new Date(`${s}T00:00:00.000Z`) : undefined);
+/** `null` = dikosongkan (BUG-036), `undefined` = tidak berubah. */
+const keDate = (s: string | null | undefined): Date | null | undefined => (s === null ? null : s ? new Date(`${s}T00:00:00.000Z`) : undefined);
 
 export const keGuru = (g: Baris, username: string | null): Guru => ({
   id: g.id,
@@ -127,7 +128,8 @@ export class GuruService {
             nip: dto.nip, nuptk: dto.nuptk, nama_lengkap: dto.nama_lengkap, tempat_lahir: dto.tempat_lahir,
             tanggal_lahir: keDate(dto.tanggal_lahir), jenis_kelamin: dto.jenis_kelamin, agama: dto.agama,
             pendidikan_terakhir: dto.pendidikan_terakhir, jabatan: dto.jabatan, status_kepegawaian: dto.status_kepegawaian,
-            no_hp: dto.no_hp, email: dto.email?.toLowerCase(), is_active: dto.is_active,
+            // `null` mengosongkan email guru (BUG-036); `?.toLowerCase()` saja mengubah null menjadi undefined (tidak berubah).
+            no_hp: dto.no_hp, email: dto.email === null ? null : dto.email?.toLowerCase(), is_active: dto.is_active,
           },
         });
         const [u] = await tx.$queryRaw<{ username: string }[]>`SELECT username FROM schema_yayasan.users WHERE id = ${lama.id_user}::uuid`;

@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { HalamanSistemPage } from '../features/sistem/pages/HalamanSistemPage';
+import { VerifikasiDokumenPage } from '../features/verifikasi/pages/VerifikasiDokumenPage';
 import { Beranda, WajibLogin, WajibRole } from './guards';
 import { HALAMAN } from './halaman';
 import { host } from './host';
@@ -36,6 +37,15 @@ const rute: RouteObject[] =
           element: (
             <PublicLayout polos>
               <LoginPage />
+            </PublicLayout>
+          ),
+        },
+        // PUB-05: publik tanpa login, untuk pemindai QR rapor (F5-07, BUG-041).
+        {
+          path: '/verifikasi/:token',
+          element: (
+            <PublicLayout polos>
+              <VerifikasiDokumenPage />
             </PublicLayout>
           ),
         },

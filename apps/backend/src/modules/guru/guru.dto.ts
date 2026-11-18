@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { JENIS_KELAMIN_LIST, type JenisKelamin } from '@siakad/shared-types';
+import { JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, type JenisKelamin } from '@siakad/shared-types';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 import { POLA_USERNAME } from '../user/username';
 
 export const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -19,7 +20,8 @@ export class ProfilPegawaiDto {
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nip?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) jabatan?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) status_kepegawaian?: string;
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) no_hp?: string;
+  // Pola bersama siswa/orang tua (BUG-038): sebelumnya teks apa pun 1-20 karakter lolos, termasuk `abc` dan `------`.
+  @IsOptional() @Transform(trim) @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
 }
 
 export class CreateGuruDto extends ProfilPegawaiDto {
@@ -38,7 +40,7 @@ export class CreateGuruDto extends ProfilPegawaiDto {
 }
 
 export class UpdateGuruDto extends ProfilPegawaiDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nuptk?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) tempat_lahir?: string;
@@ -47,5 +49,5 @@ export class UpdateGuruDto extends ProfilPegawaiDto {
   @IsOptional() @IsIn(JENIS_KELAMIN_LIST) jenis_kelamin?: JenisKelamin;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) agama?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) pendidikan_terakhir?: string;
-  @IsOptional() @IsBoolean() is_active?: boolean;
+  @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
