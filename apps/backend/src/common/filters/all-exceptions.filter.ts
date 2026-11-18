@@ -43,6 +43,10 @@ export function fromDatabase(e: PrismaLikeError): GalatDatabase | null {
     return { status: 422, message: `Data tidak memenuhi aturan: ${detail.match(/constraint "([^"]+)"/)?.[1] ?? 'CHECK'}` };
   }
   // Kolom wajib dikirim NULL (mis. PATCH dengan `null` pada kolom NOT NULL): klien yang salah, bukan server error (BUG-029).
+  // Prisma biasanya menolaknya lebih dulu di sisi klien (`PrismaClientValidationError: Argument `x` must not be null`),
+  // sebelum database sempat menjawab 23502; keduanya dipetakan sama.
+  const argNull = e.name === 'PrismaClientValidationError' ? detail.match(/Argument `([^`]+)` must not be null/)?.[1] : undefined;
+  if (argNull) return { status: 422, message: `Field ${argNull} wajib diisi` };
   if (sqlState === '23502' || e.code === 'P2011') {
     const kolom = detail.match(/column "([^"]+)"/)?.[1];
     return { status: 422, message: kolom ? `Field ${kolom} wajib diisi` : 'Ada field wajib yang kosong' };

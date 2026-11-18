@@ -34,6 +34,13 @@ describe('fromDatabase (BUG-020, CLAUDE.md §3.1)', () => {
       .toEqual({ status: 422, message: 'Ada field wajib yang kosong' });
   });
 
+  it('PrismaClientValidationError "must not be null" (ditolak klien Prisma sebelum ke database): 422 dengan nama field (BUG-029)', () => {
+    const galat = { name: 'PrismaClientValidationError', message: 'Invalid `tx.siswa.update()` invocation:\n  data: {\n    nama_lengkap: null\n  }\n\nArgument `nama_lengkap` must not be null.' };
+    expect(fromDatabase(galat)).toEqual({ status: 422, message: 'Field nama_lengkap wajib diisi' });
+    // Galat validasi Prisma lain tetap bukan urusan filter ini (jatuh ke 500).
+    expect(fromDatabase({ name: 'PrismaClientValidationError', message: 'Unknown argument `foo`' })).toBeNull();
+  });
+
   it('23P01 (EXCLUDE): 409', () => {
     expect(fromDatabase(raw('23P01'))).toEqual({ status: 409, message: 'Rentang bertabrakan dengan data yang sudah ada' });
   });
