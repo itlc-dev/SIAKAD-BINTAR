@@ -30,8 +30,8 @@ describe.each(WAJIB)('%s: kolom wajib null ditolak (BUG-037)', (_nama, kelas, ko
 });
 
 describe('kolom opsional boleh null untuk mengosongkan', () => {
-  it('kelas: fase, kapasitas, id_ruangan', async () => {
-    expect(await galat(UpdateKelasDto, { fase: null, kapasitas: null, id_ruangan: null })).toEqual([]);
+  it('kelas: kapasitas, id_ruangan', async () => {
+    expect(await galat(UpdateKelasDto, { kapasitas: null, id_ruangan: null })).toEqual([]);
   });
   it('rombel: id_wali_kelas, id_ruangan', async () => {
     expect(await galat(UpdateRombelDto, { id_wali_kelas: null, id_ruangan: null })).toEqual([]);

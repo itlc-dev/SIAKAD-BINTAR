@@ -41,6 +41,22 @@ describe('KelasService.buat', () => {
     expect(r.message).toBe('Kelas dibuat');
   });
 
+  it('fase selalu dari tingkat, walau klien mengirim fase lain', async () => {
+    const svc = new KelasService(tenant('SMP', { kelas: kelasKosong }) as never);
+    const r = await svc.buat({ nama_kelas: 'Kelas 7', tingkat: '7', fase: 'A' } as never, aktor);
+    expect(r.data).toMatchObject({ fase: 'D' });
+  });
+
+  it('ubah memperbaiki fase lama yang tidak cocok dengan tingkat', async () => {
+    let data: Baris = {};
+    const kelas = {
+      findUnique: async () => ({ id: 'k-1', tingkat: '7', nama_kelas: 'Kelas 7', program_keahlian: null }),
+      update: async (a: Baris) => { data = a.data; return { id: 'k-1', created_at: tgl, updated_at: tgl, tingkat: '7', ...a.data }; },
+    };
+    await new KelasService(tenant('SMP', { kelas }) as never).ubah('k-1', { kapasitas: 30 }, aktor);
+    expect(data.fase).toBe('D');
+  });
+
   it('nama, tingkat, dan program yang sama = 409', async () => {
     const svc = new KelasService(tenant('SD', { kelas: { ...kelasKosong, findFirst: async () => ({ id: 'k-0' }) } }) as never);
     await expect(svc.buat({ nama_kelas: 'Kelas 1', tingkat: '1' }, aktor)).rejects.toBeInstanceOf(ConflictException);

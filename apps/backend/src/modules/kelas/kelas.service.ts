@@ -62,7 +62,7 @@ export class KelasService {
         data: {
           nama_kelas: dto.nama_kelas,
           tingkat: dto.tingkat,
-          fase: dto.fase ?? faseUntukTingkat(dto.tingkat),
+          fase: faseUntukTingkat(dto.tingkat),
           program_keahlian: program,
           kapasitas: dto.kapasitas ?? null,
           id_ruangan: dto.id_ruangan ?? null,
@@ -86,7 +86,8 @@ export class KelasService {
       }
       return tx.kelas.update({
         where: { id },
-        data: { nama_kelas: dto.nama_kelas, fase: dto.fase, kapasitas: dto.kapasitas, id_ruangan: dto.id_ruangan, is_active: dto.is_active },
+        // Fase selalu mengikuti tingkat (yang tidak bisa diubah), sehingga menyimpan ulang juga memperbaiki data lama yang tidak cocok.
+        data: { nama_kelas: dto.nama_kelas, fase: faseUntukTingkat(lama.tingkat), kapasitas: dto.kapasitas, id_ruangan: dto.id_ruangan, is_active: dto.is_active },
       });
     });
     return ok(keKelas(row), 'Kelas diperbarui');

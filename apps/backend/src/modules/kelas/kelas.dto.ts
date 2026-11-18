@@ -2,7 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested,
 } from 'class-validator';
-import { FASE_LIST, PROGRAM_KEAHLIAN_LIST, STATUS_PENEMPATAN_SISWA_LIST, type StatusPenempatanSiswa } from '@siakad/shared-types';
+import { PROGRAM_KEAHLIAN_LIST, STATUS_PENEMPATAN_SISWA_LIST, type StatusPenempatanSiswa } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -47,10 +47,10 @@ export class ListKelasQueryDto extends PaginasiQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(50) q?: string;
 }
 
+/** `fase` tidak diterima dari klien: selalu diturunkan dari `tingkat` oleh service (`faseUntukTingkat`). */
 export class CreateKelasDto {
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_kelas!: string;
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(10) tingkat!: string;
-  @IsOptional() @IsIn(FASE_LIST) fase?: string;
   /** Wajib di SMK, harus kosong di jenjang lain. Aturannya diperiksa di service (bergantung jenjang aktif). */
   @IsOptional() @IsIn(PROGRAM_KEAHLIAN_LIST) program_keahlian?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) kapasitas?: number;
@@ -60,7 +60,6 @@ export class CreateKelasDto {
 /** `tingkat` dan `program_keahlian` tidak bisa diubah: rombel dan kurikulum berlaku bergantung padanya. */
 export class UpdateKelasDto {
   @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_kelas?: string;
-  @IsOptional() @IsIn(FASE_LIST) fase?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) kapasitas?: number;
   @IsOptional() @IsUUID() id_ruangan?: string;
   @WajibBilaAda() @IsBoolean() is_active?: boolean;
