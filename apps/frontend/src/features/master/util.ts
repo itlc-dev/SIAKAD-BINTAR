@@ -29,3 +29,6 @@ export function teksNullable(v: NilaiField | undefined): string | null {
 export function angkaNullable(v: NilaiField | undefined): number | null {
   return angkaOpsional(v) ?? null;
 }
+
+/** Body PATCH: kolom `K` boleh `null` (dikosongkan, BUG-036). Tipe kontrak di `shared-types` hanya mengenal `undefined`. */
+export type BolehKosong<T, K extends keyof T> = Omit<T, K> & { [P in K]?: Exclude<T[P], undefined> | null };

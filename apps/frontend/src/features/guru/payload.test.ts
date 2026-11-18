@@ -87,3 +87,25 @@ describe('dariGuru', () => {
     expect(dariGuru(g).status_kepegawaian).toBe('');
   });
 });
+
+describe('mode ubah mengirim null untuk kolom yang dikosongkan (BUG-036)', () => {
+  const KOSONG = { ...FORM, email: '', nip: '', nuptk: '', jabatan: ' ', status_kepegawaian: '', no_hp: '', bagian: '' };
+  it('guru', () => {
+    expect(bodyGuru(KOSONG, 'ubah')).toMatchObject({ email: null, nip: null, nuptk: null, jabatan: null, status_kepegawaian: null, no_hp: null });
+  });
+  it('staf (role kosong tetap tidak dikirim)', () => {
+    const b = bodyStaf({ ...KOSONG, role: '' }, 'ubah');
+    expect(b).toMatchObject({ email: null, nip: null, jabatan: null, bagian: null, status_kepegawaian: null, no_hp: null });
+    expect(b.role).toBeUndefined();
+  });
+  it('mode tambah tetap membuang kolom kosong', () => {
+    expect(bodyGuru(KOSONG, 'tambah').nip).toBeUndefined();
+  });
+});
+
+describe('No HP pegawai minimal 6 digit (BUG-038)', () => {
+  it.each(['------', 'abc123', '12345'])('%s ditolak di mode tambah dan ubah', (hp) => {
+    expect(periksaAkunBaru({ ...FORM, no_hp: hp }, 'ubah').map((g) => g.field)).toEqual(['no_hp']);
+    expect(periksaAkunBaru({ ...FORM, no_hp: hp }, 'tambah').map((g) => g.field)).toContain('no_hp');
+  });
+});

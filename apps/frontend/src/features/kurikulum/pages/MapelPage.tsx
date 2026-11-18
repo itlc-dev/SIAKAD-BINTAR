@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { host } from '../../../app/host';
 import type { FieldDef } from '../../../components/ui/FormBuilder';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
-import { angkaOpsional, keIsian, teks, teksOpsional } from '../../master/util';
+import { angkaNullable, angkaOpsional, keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
 
 const TINGKAT_JENJANG: Record<Jenjang, readonly string[]> = {
   SD: ['1', '2', '3', '4', '5', '6'],
@@ -64,18 +64,23 @@ export function MapelPage() {
       kode_mapel: '', nama_mapel: '', nama_rapor: '', kelompok_mapel: 'UMUM', tingkat: '', fase: '', jam_per_minggu: '',
       program_keahlian: '', urutan_rapor: '', is_muatan_lokal: false, is_active: true,
     },
-    keBody: (n, mode) => ({
+    keBody: (n, mode) => {
+      // Mode ubah: kolom opsional yang dikosongkan dikirim null supaya benar-benar terhapus (BUG-036). Mode tambah: dibuang.
+      const t = mode === 'ubah' ? teksNullable : teksOpsional;
+      const a = mode === 'ubah' ? angkaNullable : angkaOpsional;
+      return {
       ...(mode === 'tambah' ? { kode_mapel: teks(n.kode_mapel) } : { is_active: n.is_active === true }),
       nama_mapel: teks(n.nama_mapel),
-      nama_rapor: teksOpsional(n.nama_rapor),
-      kelompok_mapel: teksOpsional(n.kelompok_mapel),
-      tingkat: teksOpsional(n.tingkat),
-      fase: teksOpsional(n.fase),
-      jam_per_minggu: angkaOpsional(n.jam_per_minggu),
-      program_keahlian: adaProgram ? teksOpsional(n.program_keahlian) : undefined,
-      urutan_rapor: angkaOpsional(n.urutan_rapor),
+      nama_rapor: t(n.nama_rapor),
+      kelompok_mapel: teksOpsional(n.kelompok_mapel), // NOT NULL dan wajib di form
+      tingkat: t(n.tingkat),
+      fase: t(n.fase),
+      jam_per_minggu: a(n.jam_per_minggu),
+      program_keahlian: adaProgram ? t(n.program_keahlian) : undefined,
+      urutan_rapor: angkaOpsional(n.urutan_rapor), // NOT NULL: kosong = tidak berubah
       is_muatan_lokal: n.is_muatan_lokal === true,
-    }),
+      };
+    },
     dariBaris: (m) => ({
       kode_mapel: m.kode_mapel, nama_mapel: m.nama_mapel, nama_rapor: keIsian(m.nama_rapor), kelompok_mapel: m.kelompok_mapel,
       tingkat: keIsian(m.tingkat), fase: keIsian(m.fase), jam_per_minggu: keIsian(m.jam_per_minggu),

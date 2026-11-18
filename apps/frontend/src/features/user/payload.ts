@@ -1,6 +1,6 @@
-import type { ApiFieldError, CreateUserRequest, RoleAssignment, RoleRef, UnitJenjangRingkas, UserRoleInput } from '@siakad/shared-types';
+import { PESAN_NO_HP, POLA_NO_HP, type ApiFieldError, type CreateUserRequest, type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UpdateUserRequest, type UserRoleInput } from '@siakad/shared-types';
 import type { NilaiForm } from '../../components/ui/FormBuilder';
-import { teks, teksOpsional } from '../master/util';
+import { teks, teksNullable, teksOpsional, type BolehKosong } from '../master/util';
 
 // Pembentuk payload halaman user (ADM-04). Modul murni agar mudah diuji (BUG-006).
 // `CreateUserDto` mewajibkan `username` dan `password`; `PUT /users/:id/roles` memakai `{ id_role, id_unit_jenjang }` (UUID dari
@@ -20,11 +20,11 @@ export const bodyBuatUser = (n: NilaiForm): CreateUserRequest => ({
   password: typeof n.password === 'string' ? n.password : '',
 });
 
-/** Body `PATCH /users/:id` (`UpdateUserDto`): tanpa `username` dan `password`. */
-export const bodyUbahUser = (n: NilaiForm) => ({
+/** Body `PATCH /users/:id` (`UpdateUserDto`): tanpa `username` dan `password`. Email dan No HP yang dikosongkan dikirim `null` (BUG-036). */
+export const bodyUbahUser = (n: NilaiForm): BolehKosong<UpdateUserRequest, 'email' | 'no_hp'> => ({
   nama_lengkap: teks(n.nama_lengkap),
-  email: teksOpsional(n.email),
-  no_hp: teksOpsional(n.no_hp),
+  email: teksNullable(n.email),
+  no_hp: teksNullable(n.no_hp),
 });
 
 /** Validasi klien yang meniru `CreateUserDto` (hanya saat tambah). Server tetap penentu. */
@@ -32,6 +32,8 @@ export function periksaUser(n: NilaiForm, mode: 'tambah' | 'ubah'): ApiFieldErro
   const galat: ApiFieldError[] = [];
   const email = teks(n.email);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) galat.push({ field: 'email', message: 'Format email tidak valid' });
+  const hp = teks(n.no_hp);
+  if (hp && !POLA_NO_HP.test(hp)) galat.push({ field: 'no_hp', message: PESAN_NO_HP }); // BUG-038
   if (mode === 'ubah') return galat;
   if (!POLA_USERNAME.test(teks(n.username))) galat.push({ field: 'username', message: 'Username 3-50 karakter: huruf kecil, angka, titik, garis bawah, atau strip' });
   const sandi = typeof n.password === 'string' ? n.password : '';
