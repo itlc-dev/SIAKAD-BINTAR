@@ -13,7 +13,9 @@ seeds/
 ├── sintetis/             data dummy bervolume, HANYA dev dan uji
 │   ├── 05_superadmin     pada schema_yayasan
 │   └── 10 … 70           pada tiap schema jenjang
-└── tools/buat-wilayah-sql.mjs   membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
+├── tools/buat-wilayah-sql.mjs        membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
+├── tools/bersihkan-semester-belum-berjalan.sql   membersihkan seed lama (BUG-023)
+└── tools/samakan-nama-seed.sql       memperbaiki NAMA data sintetis yang sudah ada tanpa menghapus data (BUG-042)
 ```
 
 ## Menjalankan (runner)
