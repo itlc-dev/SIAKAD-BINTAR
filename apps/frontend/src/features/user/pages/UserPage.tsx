@@ -1,18 +1,18 @@
-import { CAlert, CBadge, CButton, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner } from '@coreui/react';
-import { JENJANG_LIST, ROLE_LIST, type RoleAssignment, type RoleRef, type UnitJenjangRingkas } from '@siakad/shared-types';
+import { CAlert, CBadge, CButton, CFormLabel, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable } from '@coreui/react';
+import { ALASAN_RESET_SANDI_LIST, JENJANG_LIST, ROLE_LIST, type AlasanResetSandi, type RiwayatResetSandi, type RoleAssignment, type RoleRef, type UnitJenjangRingkas } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { hasRole } from '../../../lib/access';
-import { ambil, ApiError, taruh, ubah } from '../../../lib/api-client';
+import { ambil, ApiError, kirim, taruh, ubah } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
 import { NAMA_ROLE, NAMA_UNIT } from '../../../lib/enums';
 import { useSesi } from '../../auth/sesi';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { UserBaris } from '../../master/tipe';
 import { keIsian } from '../../master/util';
-import { adaGlobalBukanSuperAdmin, barisAwal, bodyBuatUser, bodyRoles, bodyUbahUser, periksaUser, type BarisRole } from '../payload';
+import { adaGlobalBukanSuperAdmin, barisAwal, bodyBuatUser, bodyReset, bodyRoles, bodyUbahUser, LABEL_ALASAN_RESET, periksaReset, periksaUser, type BarisRole } from '../payload';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 const labelRole = (r: RoleAssignment) =>
@@ -27,6 +27,7 @@ const labelRole = (r: RoleAssignment) =>
 export function UserPage() {
   const me = useSesi((s) => s.me);
   const [roleUser, setRoleUser] = useState<UserBaris | null>(null);
+  const [resetUser, setResetUser] = useState<UserBaris | null>(null);
   const bolehRole = me !== null && hasRole(me, ['SUPER_ADMIN'], null);
 
   const konfig: MasterConfig<UserBaris> = {
@@ -74,6 +75,7 @@ export function UserPage() {
     aksiBaris: (u) => (
       <>
         <TombolAktif user={u} />
+        {u.id !== me?.id && <CButton size="sm" color="danger" variant="outline" onClick={() => setResetUser(u)}>Reset sandi</CButton>}
         {bolehRole && <CButton size="sm" color="secondary" variant="outline" onClick={() => setRoleUser(u)}>Kelola role</CButton>}
       </>
     ),
@@ -84,6 +86,7 @@ export function UserPage() {
       <h4 className="mb-3">Manajemen User & Role</h4>
       <MasterCrud config={konfig} />
       {roleUser && <KelolaRoleModal user={roleUser} onTutup={() => setRoleUser(null)} />}
+      {resetUser && <ResetSandiModal user={resetUser} onTutup={() => setResetUser(null)} />}
     </>
   );
 }
@@ -113,6 +116,71 @@ function TombolAktif({ user }: { user: UserBaris }) {
     <CButton size="sm" color={user.is_active ? 'warning' : 'success'} variant="outline" disabled={ganti.isPending} onClick={() => void klik()}>
       {user.is_active ? 'Nonaktifkan' : 'Aktifkan'}
     </CButton>
+  );
+}
+
+/**
+ * Reset sandi oleh admin (T2-05, T2-09, BUG-035: "lupa sandi" diselesaikan admin). Sandi kembali ke tanggal lahir `ddmmyyyy`, akun wajib
+ * ganti sandi saat login, semua sesi dicabut. Riwayat reset (tanpa sandi) tampil di bawah.
+ */
+function ResetSandiModal({ user, onTutup }: { user: UserBaris; onTutup: () => void }) {
+  const [alasan, setAlasan] = useState<AlasanResetSandi | ''>('');
+  const [catatan, setCatatan] = useState('');
+  const [salah, setSalah] = useState<string | null>(null);
+  const dialog = useDialog();
+  const qc = useQueryClient();
+  const riwayat = useQuery({ queryKey: ['YAYASAN', 'users', user.id, 'riwayat-reset'], queryFn: () => ambil<RiwayatResetSandi[]>(`/users/${user.id}/riwayat-reset`) });
+  const reset = useMutation({
+    mutationFn: (a: AlasanResetSandi) => kirim<null>(`/users/${user.id}/reset-sandi`, bodyReset(a, catatan)),
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: ['YAYASAN', 'users', user.id, 'riwayat-reset'] });
+      onTutup();
+      dialog.sukses(r.message);
+    },
+    onError: (e) => setSalah(pesanGalat(e)),
+  });
+
+  function kirimReset() {
+    const g = periksaReset(alasan, catatan);
+    setSalah(g);
+    if (!g && alasan) reset.mutate(alasan);
+  }
+
+  return (
+    <CModal visible backdrop="static" onClose={onTutup}>
+      <CModalHeader><CModalTitle>Reset Sandi · {user.nama_lengkap}</CModalTitle></CModalHeader>
+      <CModalBody>
+        <CAlert color="warning" className="small">
+          Sandi akan kembali ke <b>tanggal lahir (ddmmyyyy)</b> pemilik akun, mis. lahir 5 November 2007 menjadi 05112007. Pemilik akun wajib
+          mengganti sandi saat login berikutnya, dan semua sesi yang sedang aktif akan keluar.
+        </CAlert>
+        <CFormLabel htmlFor="alasan-reset">Alasan</CFormLabel>
+        <CFormSelect id="alasan-reset" value={alasan} onChange={(e) => setAlasan(e.target.value as AlasanResetSandi | '')}>
+          <option value="">Pilih alasan…</option>
+          {ALASAN_RESET_SANDI_LIST.map((a) => <option key={a} value={a}>{LABEL_ALASAN_RESET[a]}</option>)}
+        </CFormSelect>
+        <CFormLabel htmlFor="catatan-reset" className="mt-2">Catatan {alasan === 'LAINNYA' && <span className="text-danger">*</span>}</CFormLabel>
+        <CFormTextarea id="catatan-reset" rows={2} maxLength={500} value={catatan} onChange={(e) => setCatatan(e.target.value)} />
+        {salah && <CAlert color="danger" className="mt-2 mb-0 py-2">{salah}</CAlert>}
+        <div className="fw-semibold mt-3 mb-1">Riwayat reset</div>
+        {riwayat.isLoading ? <CSpinner size="sm" /> : riwayat.isError ? (
+          <div className="small text-danger">{pesanGalat(riwayat.error)}</div>
+        ) : riwayat.data?.data.length ? (
+          <CTable small bordered className="mb-0">
+            <thead><tr><th>Tanggal</th><th>Alasan</th><th>Oleh</th></tr></thead>
+            <tbody>
+              {riwayat.data.data.map((r) => (
+                <tr key={r.id}><td>{tanggalIndonesia(r.created_at)}</td><td>{LABEL_ALASAN_RESET[r.alasan]}{r.catatan ? ` · ${r.catatan}` : ''}</td><td>{r.nama_admin}</td></tr>
+              ))}
+            </tbody>
+          </CTable>
+        ) : <div className="small text-body-secondary">Belum pernah direset.</div>}
+      </CModalBody>
+      <CModalFooter>
+        <CButton color="secondary" variant="outline" onClick={onTutup} disabled={reset.isPending}>Batal</CButton>
+        <CButton color="danger" onClick={kirimReset} disabled={reset.isPending}>{reset.isPending ? <CSpinner size="sm" /> : 'Reset Sandi'}</CButton>
+      </CModalFooter>
+    </CModal>
   );
 }
 

@@ -31,6 +31,14 @@ export function tautanVerifikasi(baseUrl: string, idStorage: string, hmac: strin
   return `${baseUrl.replace(/\/+$/, '')}/api/v1/verifikasi/${idStorage}.${hmac}`;
 }
 
+/**
+ * Isi QR bila halaman publik tersedia (GAP-21, BUG-041): `{PUBLIC_WEB_URL}/verifikasi/{token}` (PUB-05), sehingga pemindai melihat halaman,
+ * bukan JSON. `token` boleh berupa `{id_storage}.{hmac}` utuh dari route lama.
+ */
+export function tautanHalamanVerifikasi(webUrl: string, token: string): string {
+  return `${webUrl.replace(/\/+$/, '')}/verifikasi/${encodeURIComponent(token)}`;
+}
+
 /** Memecah `{id_storage}.{hmac}` dari parameter route. Null bila bentuknya tidak sah. */
 export function uraiToken(token: string): { idStorage: string; hmac: string } | null {
   const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([0-9a-f]{64})$/i.exec(token);

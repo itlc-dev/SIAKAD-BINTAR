@@ -49,3 +49,37 @@ describe('JwtAuthGuard', () => {
     expect(new JwtAuthGuard(reflector(undefined, true), tokens).canActivate(buatCtx(`Bearer ${token}`).ctx)).toBe(true);
   });
 });
+
+describe('JwtAuthGuard: status akun (BUG-043)', () => {
+  const rahasia = process.env.JWT_ACCESS_SECRET;
+  const buat = async (s: { aktif: boolean; belumAktif: boolean }, klaim: { must_change_password?: boolean; roles?: { role: string; jenjang: string | null }[] } = {}) => {
+    const { TokenService } = await import('./token.service');
+    const tokens = new TokenService();
+    const { token } = tokens.signAccess({ sub: 'u-1', jenjang: ['SMP'], roles: (klaim.roles ?? [{ role: 'GURU', jenjang: 'SMP' }]) as never, must_change_password: klaim.must_change_password });
+    const req: Record<string, unknown> = { headers: { authorization: `Bearer ${token}` } };
+    const ctx = { getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => req }) } as never;
+    const reflector = { getAllAndOverride: (k: string) => (k === 'boleh_sandi_belum_diganti' ? true : undefined) } as never;
+    const status = { status: async () => s } as never;
+    return new JwtAuthGuard(reflector, tokens, status).canActivate(ctx);
+  };
+  const saklar = process.env.STATUS_AKUN_CEK;
+  beforeAll(() => { process.env.JWT_ACCESS_SECRET ??= 'rahasia-uji-akses-0123456789'; process.env.STATUS_AKUN_CEK = 'on'; });
+  afterAll(() => {
+    if (rahasia === undefined) delete process.env.JWT_ACCESS_SECRET;
+    if (saklar === undefined) delete process.env.STATUS_AKUN_CEK; else process.env.STATUS_AKUN_CEK = saklar;
+  });
+
+  it('akun aktif: lolos', async () => {
+    await expect(buat({ aktif: true, belumAktif: false })).resolves.toBe(true);
+  });
+  it('akun dinonaktifkan atau dihapus: token lama ditolak 401', async () => {
+    await expect(buat({ aktif: false, belumAktif: false })).rejects.toThrow(/tidak aktif/);
+  });
+  it('sandi baru direset (belum aktif) dengan token penuh lama: 401; token terbatas sesudah login ulang: lolos', async () => {
+    await expect(buat({ aktif: true, belumAktif: true })).rejects.toThrow(/baru direset/);
+    await expect(buat({ aktif: true, belumAktif: true }, { must_change_password: true })).resolves.toBe(true);
+  });
+  it('akun orang tua tidak memakai aktivasi: tidak ditolak', async () => {
+    await expect(buat({ aktif: true, belumAktif: true }, { roles: [{ role: 'ORANG_TUA', jenjang: 'SMP' }] })).resolves.toBe(true);
+  });
+});

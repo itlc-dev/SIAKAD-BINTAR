@@ -140,17 +140,18 @@ describe('SiswaService.ubah dan hapus', () => {
 describe('OrangTuaService.setUntukSiswa', () => {
   const a = '11111111-1111-4111-8111-111111111111';
   const b = '22222222-2222-4222-8222-222222222222';
-  const buat = (o: { ada?: number; siswa?: Baris[]; lama?: Baris[] } = {}) => {
-    const catatan: Baris = { dilepas: [], dibuat: [], diubah: [], reset: false };
+  const ORTU = [{ id: a, nama_lengkap: 'Budi', hubungan: 'AYAH' }, { id: b, nama_lengkap: 'Siti', hubungan: 'IBU' }];
+  const buat = (o: { ada?: number; siswa?: Baris[]; lama?: Baris[]; ortu?: Baris[] } = {}) => {
+    const catatan: Baris = { dilepas: [], dibuat: [], diubah: [], reset: false, hubunganDibuat: [] };
     const svc = new OrangTuaService(tenant({
       $queryRaw: async () => o.siswa ?? [{ id: 's-1' }],
-      orangTua: { count: async () => o.ada ?? 2 },
+      orangTua: { findMany: async (x: Baris) => (o.ortu ?? ORTU).filter((r) => x.where.id.in.includes(r.id)).slice(0, o.ada ?? 99) },
       siswaOrtu: {
         findMany: async () => o.lama ?? [],
         deleteMany: async (x: Baris) => { catatan.dilepas.push(...x.where.id.in); },
         updateMany: async () => { catatan.reset = true; },
         update: async (x: Baris) => { catatan.diubah.push(x.where.id); },
-        create: async (x: Baris) => { catatan.dibuat.push(x.data.id_orang_tua); },
+        create: async (x: Baris) => { catatan.dibuat.push(x.data.id_orang_tua); catatan.hubunganDibuat.push(x.data.hubungan); },
       },
     }) as never);
     return { svc, catatan };
@@ -176,6 +177,26 @@ describe('OrangTuaService.setUntukSiswa', () => {
     expect(catatan.diubah).toEqual(['so-a']);
     expect(catatan.reset).toBe(true);
     expect(r.data).toEqual({ id_siswa: 's-1', jumlah: 2, dilepas: 1 });
+  });
+
+  it('BUG-034: hubungan disalin dari data orang tua, bukan dari detail siswa', async () => {
+    const { svc, catatan } = buat();
+    await svc.setUntukSiswa('s-1', { orang_tua: [{ id_orang_tua: a, is_wali_utama: true }, { id_orang_tua: b }] }, aktor);
+    expect(catatan.hubunganDibuat).toEqual(['AYAH', 'IBU']);
+  });
+
+  it('BUG-034: hubungan yang dikirim berbeda dari data orang tua ditolak 422', async () => {
+    await expect(buat().svc.setUntukSiswa('s-1', { orang_tua: [{ id_orang_tua: a, is_wali_utama: true, hubungan: 'WALI' }] }, aktor))
+      .rejects.toThrow(/halaman Orang Tua\/Wali/);
+  });
+
+  it('BUG-034: dua AYAH atau dua IBU untuk satu siswa ditolak 422', async () => {
+    const duaAyah = [{ id: a, nama_lengkap: 'Budi', hubungan: 'AYAH' }, { id: b, nama_lengkap: 'Joko', hubungan: 'AYAH' }];
+    await expect(buat({ ortu: duaAyah }).svc.setUntukSiswa('s-1', { orang_tua: [{ id_orang_tua: a, is_wali_utama: true }, { id_orang_tua: b }] }, aktor))
+      .rejects.toThrow(/hanya boleh punya satu AYAH/);
+    const duaWali = [{ id: a, nama_lengkap: 'Budi', hubungan: 'WALI' }, { id: b, nama_lengkap: 'Joko', hubungan: 'WALI' }];
+    await expect(buat({ ortu: duaWali }).svc.setUntukSiswa('s-1', { orang_tua: [{ id_orang_tua: a, is_wali_utama: true }, { id_orang_tua: b }] }, aktor))
+      .resolves.toBeDefined();
   });
 
   it('daftar kosong melepas semua orang tua', async () => {
@@ -213,5 +234,31 @@ describe('OrangTuaService.ubah (PATCH /orang-tua/:id, USL-025)', () => {
     const svc = new OrangTuaService(tenant({ orangTua: { findUnique: async () => null, update: async () => { diubah = true; } } }) as never);
     await expect(svc.ubah('o-x', { nama_lengkap: 'X' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
     expect(diubah).toBe(false);
+  });
+});
+
+describe('OrangTuaService.ubah: hubungan (BUG-034)', () => {
+  const ortu = { id: 'o-1', id_user: null, nama_lengkap: 'Joko', hubungan: 'WALI', pekerjaan: null, pendidikan_terakhir: null, no_hp: null, email: null, alamat: null, penghasilan_bulanan: null, created_at: tgl, updated_at: tgl };
+  const siapkan = (bentrok: Baris[]) => {
+    const catat: Baris = { sinkron: null, diubah: false };
+    const svc = new OrangTuaService(tenant({
+      orangTua: { findUnique: async () => ortu, update: async (x: Baris) => { catat.diubah = true; return { ...ortu, ...x.data }; } },
+      siswaOrtu: { findMany: async () => bentrok, updateMany: async (x: Baris) => { catat.sinkron = x; } },
+    }) as never);
+    return { svc, catat };
+  };
+
+  it('anak yang sudah punya AYAH lain: 409 menyebut siswanya, tidak ada yang diubah', async () => {
+    const { svc, catat } = siapkan([{ siswa: { nama_lengkap: 'Ani' } }]);
+    await expect(svc.ubah('o-1', { hubungan: 'AYAH' }, aktor)).rejects.toThrow(/Ani sudah punya AYAH lain/);
+    expect(catat.diubah).toBe(false);
+    expect(catat.sinkron).toBeNull();
+  });
+
+  it('tanpa bentrok: hubungan diubah dan salinan di siswa_ortu disinkronkan', async () => {
+    const { svc, catat } = siapkan([]);
+    await svc.ubah('o-1', { hubungan: 'AYAH' }, aktor);
+    expect(catat.sinkron).toEqual({ where: { id_orang_tua: 'o-1' }, data: { hubungan: 'AYAH' } });
+    expect(catat.diubah).toBe(true);
   });
 });

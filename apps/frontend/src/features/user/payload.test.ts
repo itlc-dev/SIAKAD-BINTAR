@@ -77,3 +77,17 @@ describe('ubah user: email dan No HP yang dikosongkan dikirim null (BUG-036), No
     expect(periksaUser({ ...FORM, no_hp: '------' }, 'tambah').map((g) => g.field)).toContain('no_hp');
   });
 });
+
+describe('reset sandi (T2-09, BUG-035)', () => {
+  it('periksaReset: alasan wajib; LAINNYA wajib catatan', async () => {
+    const { periksaReset } = await import('./payload');
+    expect(periksaReset('', '')).toMatch(/alasan/);
+    expect(periksaReset('LAINNYA', '  ')).toMatch(/Catatan wajib/);
+    expect(periksaReset('LUPA_SANDI', '')).toBeNull();
+  });
+  it('bodyReset: catatan kosong tidak dikirim', async () => {
+    const { bodyReset } = await import('./payload');
+    expect(bodyReset('LUPA_SANDI', ' ')).toEqual({ alasan: 'LUPA_SANDI' });
+    expect(bodyReset('LAINNYA', ' pindah HP ')).toEqual({ alasan: 'LAINNYA', catatan: 'pindah HP' });
+  });
+});

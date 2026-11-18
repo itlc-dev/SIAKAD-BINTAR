@@ -10,7 +10,7 @@ import { bentrokUnik, keTanggal, parseTanggal } from './tanggal';
 import { emailUbah } from './ubah-nilai';
 
 type Baris = Prisma.SiswaGetPayload<object>;
-type BarisDetail = Prisma.SiswaGetPayload<{ include: { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true } } } } } }>;
+type BarisDetail = Prisma.SiswaGetPayload<{ include: { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true, hubungan: true } } } } } }>;
 
 /** Peran yang melihat semua siswa di jenjangnya. GURU dan WALI_KELAS hanya siswa di rombel yang mereka walikan atau ajar. */
 const PERAN_SEMUA = ['SUPER_ADMIN', 'ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK'] as const;
@@ -43,12 +43,13 @@ const keDetail = (s: BarisDetail): SiswaDetail => ({
   orang_tua: s.siswa_ortu.map((o) => ({
     id_orang_tua: o.id_orang_tua,
     nama_lengkap: o.orang_tua.nama_lengkap,
-    hubungan: o.hubungan,
+    // Sumber kebenaran hubungan = orang_tua.hubungan (BUG-034); siswa_ortu.hubungan hanya salinan yang disinkronkan.
+    hubungan: o.orang_tua.hubungan,
     is_wali_utama: o.is_wali_utama,
   })),
 });
 
-const sertakanOrtu = { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true } } }, orderBy: [{ is_wali_utama: 'desc' as const }, { created_at: 'asc' as const }] } };
+const sertakanOrtu = { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true, hubungan: true } } }, orderBy: [{ is_wali_utama: 'desc' as const }, { created_at: 'asc' as const }] } };
 
 function tanggalLahir(s: string): Date {
   const d = parseTanggal(s);

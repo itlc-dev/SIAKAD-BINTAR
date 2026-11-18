@@ -3,7 +3,7 @@ import { HUBUNGAN_ORTU, opsi, type OrangTua } from '../../master/tipe';
 import { bodyOrangTua, dariOrangTua, periksaOrangTua } from '../payload';
 
 // Penghasilan hanya di form, tidak ada di kolom daftar (ADM-09 "Aturan"). NIK tidak ada di form: `CreateOrangTuaDto` menolaknya
-// sampai F3-10 (BUG-008). Kolom "Anak Terhubung" tidak ada: backend tidak mengirim `jumlah_anak`.
+// sampai F3-10 (BUG-008). Kolom "Anak" dari `anak` di `GET /orang-tua` (BUG-040).
 const KONFIG: MasterConfig<OrangTua> = {
   judul: 'Data Orang Tua/Wali',
   item: 'Orang Tua/Wali',
@@ -12,6 +12,7 @@ const KONFIG: MasterConfig<OrangTua> = {
   kolom: [
     { judul: 'Nama', sel: (o) => o.nama_lengkap },
     { judul: 'Hubungan', sel: (o) => o.hubungan ?? '-' },
+    { judul: 'Anak', sel: (o) => (o.anak?.length ? o.anak.map((a) => `${a.nama_lengkap} (${a.nis})`).join(', ') : '-') },
     { judul: 'No HP', sel: (o) => o.no_hp ?? '-' },
     { judul: 'Email', sel: (o) => o.email ?? '-' },
     { judul: 'Pekerjaan', sel: (o) => o.pekerjaan ?? '-' },

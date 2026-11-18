@@ -72,8 +72,18 @@ function buat(o: Opsi = {}) {
   const queue = {
     enqueuePdfRender: async (id: string, payload: Record<string, unknown>) => { if (o.queueGagal) throw new Error('redis mati'); jobs.push({ id, payload }); },
   };
+  // rakitJob kini memakai client per jenjang dari PrismaManager (BUG-032: juga dipanggil tanpa konteks request).
   const manager = {
-    jenjang: (j: string) => ({ $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => { lampir.push(`${j}|${s.join('?').replace(/\s+/g, ' ')}|${v.join(',')}`); return [{ dilampirkan: true }]; } }),
+    jenjang: (j: string) => ({
+      ...db,
+      $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => {
+        const teks = s.join('?').replace(/\s+/g, ' ');
+        if (teks.includes('FROM v_rapor_intrakurikuler')) return db.$queryRaw(s, ...v);
+        lampir.push(`${j}|${teks}|${v.join(',')}`);
+        return [{ dilampirkan: true }];
+      },
+    }),
+    yayasan: tenant.yayasan,
   };
   return { svc: new RaporPdfService(tenant as never, manager as never, storage as never, queue as never), sql, jobs, lampir };
 }
@@ -205,5 +215,60 @@ describe('RaporPdfService.terimaPdf dan endpoint internal', () => {
     } finally {
       if (lama === undefined) delete process.env.PDF_WORKER_TOKEN; else process.env.PDF_WORKER_TOKEN = lama;
     }
+  });
+});
+
+describe('RaporPdfService.kirimUlangPending (BUG-032)', () => {
+  const lamaH = process.env.HMAC_SIGNATURE_SECRET;
+  beforeEach(() => { process.env.HMAC_SIGNATURE_SECRET = 'rahasia-uji'; });
+  afterEach(() => { if (lamaH === undefined) delete process.env.HMAC_SIGNATURE_SECRET; else process.env.HMAC_SIGNATURE_SECRET = lamaH; });
+  const ID_REC = '33333333-3333-4333-8333-333333333333';
+  const siapkan = (o: { status?: string; jenjang?: string; hasilAntre?: 'dikirim' | 'masih-antre'; audit?: unknown[] } = {}) => {
+    const kueri: string[] = [];
+    const dikirim: { id: string; payload: Record<string, unknown> }[] = [];
+    const yayasan = {
+      $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => {
+        const t = s.join('?').replace(/\s+/g, ' ');
+        kueri.push(`${t}|${v.join(',')}`);
+        if (t.includes('FROM storage_objects')) return [{ id: 'st-1', jenjang_unit: o.jenjang ?? 'SMP', id_record_asal: ID_REC }];
+        if (t.includes('FROM audit_log')) return o.audit ?? [{ id_user: 'u-ks', created_at: new Date('2026-11-17T13:24:38Z') }];
+        return [];
+      },
+      unitJenjang: { findUnique: async () => ({ nama_jenjang: 'SMP Contoh' }) },
+      user: { findUnique: async (x: { where: { id: string } }) => ({ nama_lengkap: x.where.id === 'u-ks' ? 'Bu Kepsek' : '?' }) },
+    };
+    const db = {
+      raporCatatan: {
+        findUnique: async (x: { where: { id?: string } }) => (x.where.id
+          ? { id_siswa: 's-1', id_semester: 'sem-1', status_rapor: o.status ?? 'DISETUJUI' }
+          : {
+            id: ID_REC, catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null,
+            siswa: { nama_lengkap: 'Ani', nisn: '1', nis: '2026001' },
+            semester: { nama: 'Ganjil', tahun_ajaran: { nama: '2026/2027' } },
+            rombel: { nama_rombel: '7-A', wali_kelas: null },
+          }),
+      },
+      $queryRaw: async () => [],
+    };
+    const manager = { yayasan, jenjang: () => db };
+    const queue = { kirimUlangPdfRender: async (id: string, payload: Record<string, unknown>) => { dikirim.push({ id, payload }); return o.hasilAntre ?? 'dikirim'; } };
+    return { svc: new RaporPdfService({} as never, manager as never, {} as never, queue as never), kueri, dikirim };
+  };
+
+  it('objek PENDING lama dirakit ulang dan dikirim; penyetuju dan tanggal dari audit persetujuan', async () => {
+    const { svc, kueri, dikirim } = siapkan();
+    const r = await svc.kirimUlangPending(10);
+    expect(r).toEqual({ dikirim: 1, masih_antre: 0, dilewati: 0, gagal: 0 });
+    expect(kueri[0]).toContain("status_berkas = 'PENDING'");
+    expect(kueri[0]).toMatch(/make_interval\(mins => \?::int\).*\|10$/);
+    expect(dikirim[0]!.id).toBe('st-1');
+    expect(String(dikirim[0]!.payload.html)).toContain('Bu Kepsek');
+    expect(String(dikirim[0]!.payload.html)).toContain('17 November 2026');
+  });
+
+  it('job masih antre tidak dihitung terkirim; rapor belum DISETUJUI dan jenjang tak dikenal dilewati', async () => {
+    expect(await siapkan({ hasilAntre: 'masih-antre' }).svc.kirimUlangPending()).toMatchObject({ dikirim: 0, masih_antre: 1 });
+    expect(await siapkan({ status: 'DIAJUKAN' }).svc.kirimUlangPending()).toMatchObject({ dikirim: 0, dilewati: 1 });
+    expect(await siapkan({ jenjang: 'XYZ' }).svc.kirimUlangPending()).toMatchObject({ dikirim: 0, dilewati: 1 });
   });
 });

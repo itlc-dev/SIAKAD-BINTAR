@@ -104,6 +104,19 @@ describe('orang tua siswa (BUG-001)', () => {
 
   it('bodySimpanOrtu hanya mengirim field SiswaOrtuItemDto', () => {
     const b = bodySimpanOrtu([{ id_orang_tua: 'o1', nama_lengkap: 'Siti', hubungan: 'IBU', is_wali_utama: true }]);
-    expect(b).toEqual([{ id_orang_tua: 'o1', hubungan: 'IBU', is_wali_utama: true }]);
+    expect(b).toEqual([{ id_orang_tua: 'o1', is_wali_utama: true }]); // tanpa hubungan sejak BUG-034
+  });
+});
+
+describe('orang tua di detail siswa (BUG-034)', () => {
+  it('bodySimpanOrtu tidak mengirim hubungan', async () => {
+    const { bodySimpanOrtu } = await import('./payload');
+    expect(bodySimpanOrtu([{ id_orang_tua: 'a', nama_lengkap: 'X', hubungan: 'AYAH', is_wali_utama: true }])).toEqual([{ id_orang_tua: 'a', is_wali_utama: true }]);
+  });
+  it('hubunganGanda mendeteksi dua AYAH atau dua IBU; WALI boleh lebih dari satu', async () => {
+    const { hubunganGanda } = await import('./payload');
+    expect(hubunganGanda([{ hubungan: 'AYAH' }, { hubungan: 'AYAH' }])).toBe('AYAH');
+    expect(hubunganGanda([{ hubungan: 'IBU' }, { hubungan: 'AYAH' }, { hubungan: 'IBU' }])).toBe('IBU');
+    expect(hubunganGanda([{ hubungan: 'WALI' }, { hubungan: 'WALI' }, { hubungan: null }])).toBeNull();
   });
 });

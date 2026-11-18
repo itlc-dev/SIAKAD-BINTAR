@@ -1,4 +1,4 @@
-import { PESAN_NO_HP, POLA_NO_HP, type ApiFieldError, type CreateUserRequest, type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UpdateUserRequest, type UserRoleInput } from '@siakad/shared-types';
+import { PESAN_NO_HP, POLA_NO_HP, type AlasanResetSandi, type ApiFieldError, type CreateUserRequest, type RoleAssignment, type ResetSandiRequest, type RoleRef, type UnitJenjangRingkas, type UpdateUserRequest, type UserRoleInput } from '@siakad/shared-types';
 import type { NilaiForm } from '../../components/ui/FormBuilder';
 import { teks, teksNullable, teksOpsional, type BolehKosong } from '../master/util';
 
@@ -69,3 +69,25 @@ export const bodyRoles = (baris: BarisRole[]): { roles: UserRoleInput[] } => ({
 export function adaGlobalBukanSuperAdmin(baris: BarisRole[], daftarRole: RoleRef[]): boolean {
   return baris.some((b) => b.id_unit_jenjang === '' && b.id_role !== '' && daftarRole.find((r) => r.id === b.id_role)?.nama_role !== 'SUPER_ADMIN');
 }
+
+/** Label alasan reset sandi (ADM-04, T2-09). */
+export const LABEL_ALASAN_RESET: Record<AlasanResetSandi, string> = {
+  LUPA_SANDI: 'Lupa sandi',
+  AKUN_TERKUNCI: 'Akun terkunci',
+  DIDUGA_BOCOR: 'Sandi diduga bocor',
+  LAINNYA: 'Lainnya',
+};
+
+/** Body `POST /users/:id/reset-sandi`. `LAINNYA` wajib catatan (server menolak 422 bila kosong). */
+export function bodyReset(alasan: AlasanResetSandi, catatan: string): ResetSandiRequest {
+  const c = catatan.trim();
+  return c ? { alasan, catatan: c } : { alasan };
+}
+
+export function periksaReset(alasan: AlasanResetSandi | '', catatan: string): string | null {
+  if (!alasan) return 'Pilih alasan reset';
+  if (alasan === 'LAINNYA' && !catatan.trim()) return 'Catatan wajib diisi untuk alasan Lainnya';
+  if (catatan.trim().length > 500) return 'Catatan maksimal 500 karakter';
+  return null;
+}
+

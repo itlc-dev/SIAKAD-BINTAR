@@ -59,3 +59,53 @@ describe('QueueService', () => {
     expect(svc.dibuat).toHaveLength(0);
   });
 });
+
+describe('QueueService.kirimUlangPdfRender (BUG-032)', () => {
+  const lama = process.env.REDIS_URL;
+  afterEach(() => {
+    if (lama === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = lama;
+  });
+
+  class Uji extends QueueService {
+    ditambah: unknown[][] = [];
+    dihapus = 0;
+    constructor(private readonly jobLama: { state: string } | null) { super(); }
+    protected override buatAntrean(): Queue {
+      return {
+        add: async (...a: unknown[]) => { this.ditambah.push(a); },
+        getJob: async () => (this.jobLama ? { getState: async () => this.jobLama!.state, remove: async () => { this.dihapus += 1; } } : undefined),
+        close: async () => undefined,
+        on: () => undefined,
+      } as unknown as Queue;
+    }
+  }
+
+  it('job tidak ada: dikirim dengan jobId = id_storage', async () => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    const q = new Uji(null);
+    expect(await q.kirimUlangPdfRender('s-1', { html: 'x' })).toBe('dikirim');
+    expect(q.ditambah[0]).toEqual(['render', { html: 'x' }, { jobId: 's-1' }]);
+  });
+
+  it('job lama gagal permanen: dihapus dulu supaya jobId bisa dipakai lagi, lalu dikirim', async () => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    const q = new Uji({ state: 'failed' });
+    expect(await q.kirimUlangPdfRender('s-1', {})).toBe('dikirim');
+    expect(q.dihapus).toBe(1);
+    expect(q.ditambah).toHaveLength(1);
+  });
+
+  it.each(['waiting', 'active', 'delayed'])('job masih %s: tidak dikirim ganda', async (state) => {
+    process.env.REDIS_URL = 'redis://localhost:6379';
+    const q = new Uji({ state });
+    expect(await q.kirimUlangPdfRender('s-1', {})).toBe('masih-antre');
+    expect(q.ditambah).toHaveLength(0);
+    expect(q.dihapus).toBe(0);
+  });
+
+  it('jadwalkan tanpa REDIS_URL: dilewati, tidak melempar', async () => {
+    delete process.env.REDIS_URL;
+    await expect(new Uji(null).jadwalkan('x', 60_000, async () => undefined)).resolves.toBeUndefined();
+  });
+});

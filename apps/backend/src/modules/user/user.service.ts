@@ -1,12 +1,14 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { JENJANG_LIST, type Jenjang, type Role, type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UserRingkas } from '@siakad/shared-types';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
+import { JENJANG_LIST, type AlasanResetSandi, type Jenjang, type RiwayatResetSandi, type Role, type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UserRingkas } from '@siakad/shared-types';
 import { paged, ok } from '../../common/api-result';
 import { SYSTEM_USER_ID } from '../../common/decorators/aktor.decorator';
 import type { AuthUser } from '../../common/guards/access';
 import type { Prisma } from '../../generated/yayasan';
+import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { PasswordService } from '../auth/password.service';
-import type { CreateUserDto, ListUsersQueryDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
+import { StatusAkunService } from '../auth/status-akun.service';
+import type { CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
 
 /** Kondisi pencarian GET /users: nama lengkap, username, atau email. `contains` Prisma meloloskan karakter khusus LIKE (% dan _). */
 export const kondisiCariUser = (q?: string): Prisma.UserWhereInput | null => {
@@ -59,9 +61,23 @@ const keRingkas = (u: UserLengkap): UserRingkas => ({
 
 const bentrok = (e: unknown) => (e as { code?: string })?.code === 'P2002';
 
+/** Sandi awal USL-012 butir 2: tanggal lahir `ddMMyyyy` (lahir 5 November 2007 menjadi `05112007`). Kolom DATE dibaca sebagai UTC. */
+export function sandiAwal(lahir: Date): string {
+  const d = String(lahir.getUTCDate()).padStart(2, '0');
+  const m = String(lahir.getUTCMonth() + 1).padStart(2, '0');
+  return `${d}${m}${lahir.getUTCFullYear()}`;
+}
+
+const ROLE_ADMIN: Role[] = ['SUPER_ADMIN', 'ADMIN_JENJANG'];
+
 @Injectable()
 export class UserService {
-  constructor(private readonly tenant: TenantPrisma, private readonly password: PasswordService) {}
+  constructor(
+    private readonly tenant: TenantPrisma,
+    private readonly password: PasswordService,
+    private readonly manager: PrismaManager,
+    @Optional() private readonly statusAkun?: StatusAkunService,
+  ) {}
 
   async list(q: ListUsersQueryDto, actor: AuthUser) {
     const page = q.page ?? 1;
@@ -142,6 +158,7 @@ export class UserService {
       db.user.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } }),
       db.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } }),
     ]);
+    this.statusAkun?.lupakan(id); // BUG-043
     return ok(null, 'User dihapus');
   }
 
@@ -184,7 +201,88 @@ export class UserService {
       .map((u): UnitJenjangRingkas => ({ id: u.id, kode_jenjang: u.kode_jenjang as Jenjang, nama_jenjang: u.nama_jenjang, is_active: u.is_active })));
   }
 
+  /**
+   * POST /users/:id/reset-sandi (T2-05, BUG-035: "lupa sandi" diselesaikan admin, tanpa email). Sandi kembali ke sandi awal (tanggal lahir
+   * `ddMMyyyy` dari data siswa atau guru), akun kembali belum aktif sehingga wajib ganti sandi saat login, semua sesi dicabut, satu baris
+   * `riwayat_reset_sandi`. SA semua akun; AJ hanya akun yang seluruh aksesnya di jenjang AJ dan bukan akun admin; diri sendiri 403.
+   * Akun orang tua (sandi bersama, butir 10) dan akun tanpa tanggal lahir (staf) ditolak 422: belum ada sandi awal untuk mereka.
+   */
+  async resetSandi(id: string, dto: ResetSandiDto, actor: AuthUser) {
+    if (id === actor.sub) throw new ForbiddenException('Tidak boleh mereset sandi akun sendiri');
+    if (dto.alasan === 'LAINNYA' && !dto.catatan?.trim()) {
+      throw new UnprocessableEntityException([{ field: 'catatan', message: 'Catatan wajib diisi untuk alasan LAINNYA' }]);
+    }
+    const u = await this.periksaHakReset(id, actor);
+    if (u.user_roles.some((r) => r.role.nama_role === 'ORANG_TUA')) {
+      throw new UnprocessableEntityException('Akun orang tua memakai sandi bersama yang diatur Super Admin (bulk-generate Tahap 2), belum tersedia');
+    }
+    const lahir = await this.tanggalLahir(u);
+    if (!lahir) {
+      throw new UnprocessableEntityException('Tanggal lahir pemilik akun belum tercatat di data siswa atau guru. Lengkapi tanggal lahirnya dulu, lalu reset');
+    }
+    const password_hash = await this.password.hash(sandiAwal(lahir));
+    const db = this.tenant.yayasan;
+    await db.$transaction([
+      db.user.update({ where: { id }, data: { password_hash, activated_at: null } }),
+      db.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } }),
+      db.riwayatResetSandi.create({ data: { id_user_target: id, id_admin: actor.sub, alasan: dto.alasan as AlasanResetSandi, catatan: dto.catatan?.trim() || null } }),
+    ]);
+    this.statusAkun?.lupakan(id); // BUG-043: token lama (akses penuh) langsung ditolak di proses ini
+    return ok(null, 'Sandi direset ke sandi awal (tanggal lahir ddmmyyyy). Pemilik akun wajib mengganti sandi saat login berikutnya');
+  }
+
+  /** GET /users/:id/riwayat-reset: hak sama dengan reset. Sandi tidak pernah disimpan atau dicatat. */
+  async riwayatReset(id: string, actor: AuthUser) {
+    await this.periksaHakReset(id, actor);
+    const rows = await this.tenant.yayasan.riwayatResetSandi.findMany({
+      where: { id_user_target: id },
+      orderBy: { created_at: 'desc' },
+      include: { admin: { select: { nama_lengkap: true } } },
+      take: 50,
+    });
+    return ok(rows.map((r): RiwayatResetSandi => ({
+      id: r.id, id_user_target: r.id_user_target, id_admin: r.id_admin, nama_admin: r.admin.nama_lengkap,
+      alasan: r.alasan as AlasanResetSandi, catatan: r.catatan, id_permohonan: r.id_permohonan, created_at: r.created_at.toISOString(),
+    })));
+  }
+
+  /** Aturan hak reset (`API_AND_DB_LOGIC.md` §1.2): di atas `muatDanPeriksa`, AJ tidak boleh menyentuh akun lintas jenjang atau akun admin. */
+  private async periksaHakReset(id: string, actor: AuthUser): Promise<UserLengkap> {
+    const u = await this.muatDanPeriksa(id, actor);
+    const scope = jenjangKelola(actor);
+    if (scope) {
+      const jenjangUser = [
+        ...u.user_jenjang_access.map((a) => a.unit_jenjang.kode_jenjang),
+        ...u.user_roles.flatMap((r) => (r.unit_jenjang ? [r.unit_jenjang.kode_jenjang] : [])),
+      ];
+      if (jenjangUser.some((j) => !scope.includes(j as Jenjang))) {
+        throw new ForbiddenException('Akun ini juga punya akses di jenjang lain: reset sandi dilakukan Super Admin');
+      }
+      if (u.user_roles.some((r) => ROLE_ADMIN.includes(r.role.nama_role as Role))) {
+        throw new ForbiddenException('Akun admin hanya bisa direset Super Admin');
+      }
+    }
+    return u;
+  }
+
+  /** Tanggal lahir pemilik akun dari data siswa atau guru di jenjang yang bisa diaksesnya (urut SD, SMP, MTS, SMA, SMK). */
+  private async tanggalLahir(u: UserLengkap): Promise<Date | null> {
+    const kode = new Set<string>([
+      ...u.user_jenjang_access.map((a) => a.unit_jenjang.kode_jenjang),
+      ...u.user_roles.flatMap((r) => (r.unit_jenjang ? [r.unit_jenjang.kode_jenjang] : [])),
+    ]);
+    for (const j of JENJANG_LIST.filter((x) => kode.has(x))) {
+      const db = this.manager.jenjang(j);
+      const s = await db.siswa.findFirst({ where: { id_user: u.id, deleted_at: null }, select: { tanggal_lahir: true } });
+      if (s?.tanggal_lahir) return s.tanggal_lahir;
+      const g = await db.guru.findFirst({ where: { id_user: u.id, deleted_at: null }, select: { tanggal_lahir: true } });
+      if (g?.tanggal_lahir) return g.tanggal_lahir;
+    }
+    return null;
+  }
+
   private cabutSesi(id: string) {
+    this.statusAkun?.lupakan(id); // BUG-043: proses ini langsung menolak token lama akun ini
     return this.tenant.yayasan.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } });
   }
 
