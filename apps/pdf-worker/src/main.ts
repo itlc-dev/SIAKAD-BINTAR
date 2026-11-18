@@ -2,6 +2,7 @@ import { Worker } from 'bullmq';
 import puppeteer, { type Browser } from 'puppeteer';
 import { ANTREAN_PDF_RENDER, jobSah, opsiRedis } from './koneksi';
 import { kirimPdf } from './kirim';
+import { cariPeramban } from './peramban';
 import { renderPdf } from './render';
 
 /**
@@ -35,7 +36,7 @@ function ambilBrowser(): Promise<Browser> {
     browser = puppeteer
       .launch({
         headless: true,
-        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH?.trim() || undefined,
+        executablePath: cariPeramban(process.env.PUPPETEER_EXECUTABLE_PATH),
         // --no-sandbox hanya bila dijalankan sebagai root di kontainer; di host biasa sandbox Chromium tetap aktif.
         args: process.getuid?.() === 0 ? ['--no-sandbox', '--disable-setuid-sandbox'] : [],
       })

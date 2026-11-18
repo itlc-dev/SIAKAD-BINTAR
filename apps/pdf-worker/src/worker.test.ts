@@ -52,3 +52,21 @@ describe('kirimPdf', () => {
     await assert.rejects(kirimPdf('http://a', 't', ID, PDF, buat(503).fetcher), GalatKirim);
   });
 });
+
+describe('cariPeramban (BUG: pdf-worker gagal bila PUPPETEER_EXECUTABLE_PATH kosong)', () => {
+  it('nilai env yang diisi menang', async () => {
+    const { cariPeramban } = await import('./peramban');
+    assert.equal(cariPeramban('  D:/chrome.exe ', () => true), 'D:/chrome.exe');
+  });
+
+  it('env kosong: memilih kandidat pertama yang ada, urut prioritas Edge lalu Chrome', async () => {
+    const { cariPeramban, KANDIDAT_PERAMBAN } = await import('./peramban');
+    assert.equal(cariPeramban('', () => true), KANDIDAT_PERAMBAN[0]);
+    assert.equal(cariPeramban(undefined, (p) => p.includes('Google/Chrome/Application')), 'C:/Program Files/Google/Chrome/Application/chrome.exe');
+  });
+
+  it('tidak ada yang ditemukan: undefined (Puppeteer memakai unduhannya sendiri)', async () => {
+    const { cariPeramban } = await import('./peramban');
+    assert.equal(cariPeramban('', () => false), undefined);
+  });
+});
