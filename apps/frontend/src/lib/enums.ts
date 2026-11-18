@@ -14,6 +14,7 @@ export const NAMA_ROLE: Record<Role, string> = {
   BENDAHARA: 'Bendahara',
   SISWA: 'Siswa',
   ORANG_TUA: 'Orang Tua/Wali',
+  SEKRETARIS_KELAS: 'Sekretaris Kelas',
 };
 
 /** Nama unit untuk judul dan sidebar. `YAYASAN` dipakai pada host admin. */

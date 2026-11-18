@@ -1,4 +1,5 @@
 import { CBadge, CFormSelect, CProgress } from '@coreui/react';
+import type { KandidatSekretaris } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -14,6 +15,8 @@ import { daftarSemester } from '../api';
  * ADM-12. `SemesterPicker` di atas (default semester aktif). Kontrak tidak punya hapus rombel, jadi tidak ada tombol Hapus.
  * `jumlah_siswa` dari server, tidak dihitung di frontend. Nama wali dan kapasitas diambil dari `/guru` dan `/kelas` (GAP-06);
  * bila role tidak boleh membacanya, kolomnya menampilkan "-" dan halaman tetap jalan.
+ * Akun sekretaris (KEP-25): AJ memilih akun khusus dari `GET /rombel/kandidat-sekretaris` (akun dibuat dulu di halaman User).
+ * Role SEKRETARIS_KELAS diberikan dan dicabut server. Bagi GM/WLK endpoint itu 403, jadi kolomnya "-".
  */
 export function RombelPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -26,11 +29,18 @@ export function RombelPage() {
 
   const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambil<Guru[]>('/guru', { params: { limit: 100 } }), retry: false });
   const kelas = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambil<Kelas[]>('/kelas', { params: { limit: 100 } }), retry: false });
+  const sekretaris = useQuery({
+    queryKey: [jenjang, 'rombel', 'kandidat-sekretaris'],
+    queryFn: () => ambil<KandidatSekretaris[]>('/rombel/kandidat-sekretaris'),
+    retry: false,
+  });
   const daftarGuru = guru.data?.data;
   const daftarKelas = kelas.data?.data;
+  const daftarSekretaris = sekretaris.data?.data;
 
   const konfig = useMemo<MasterConfig<Rombel>>(() => {
     const namaGuru = new Map((daftarGuru ?? []).map((g) => [g.id, g.nama_lengkap]));
+    const namaSekretaris = new Map((daftarSekretaris ?? []).map((a) => [a.id, a.nama_lengkap]));
     const kapasitas = new Map((daftarKelas ?? []).map((k) => [k.id, k.kapasitas]));
     const namaKelas = new Map((daftarKelas ?? []).map((k) => [k.id, k.nama_kelas]));
     const fields = (mode: 'tambah' | 'ubah'): FieldDef[] => [
@@ -40,6 +50,8 @@ export function RombelPage() {
         : []),
       { nama: 'nama_rombel', label: 'Nama Rombel', wajib: true, maxLength: 50 },
       { nama: 'id_wali_kelas', label: 'Wali Kelas', tipe: 'select', pilihan: (daftarGuru ?? []).filter((g) => g.is_active).map((g) => ({ nilai: g.id, label: g.nama_lengkap })) },
+      { nama: 'id_user_sekretaris', label: 'Akun Sekretaris', tipe: 'select',
+        pilihan: (daftarSekretaris ?? []).map((a) => ({ nilai: a.id, label: `${a.nama_lengkap} (${a.username})` })) },
       ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
     ];
     return {
@@ -57,6 +69,7 @@ export function RombelPage() {
           sel: (r) =>
             r.id_wali_kelas ? (namaGuru.get(r.id_wali_kelas) ?? '-') : <span className="text-danger">Belum ada wali kelas</span>,
         },
+        { judul: 'Sekretaris', sel: (r) => (r.id_user_sekretaris ? (namaSekretaris.get(r.id_user_sekretaris) ?? '-') : '-') },
         {
           judul: 'Siswa / Kapasitas',
           lebar: '14rem',
@@ -74,17 +87,26 @@ export function RombelPage() {
       ],
       // `fields` bergantung mode, jadi dibungkus fungsi. id_semester tidak jadi field: terkunci ke semester terpilih.
       fields: (_nilai, mode) => fields(mode),
-      awal: { id_kelas: '', nama_rombel: '', id_wali_kelas: '', is_active: true },
+      awal: { id_kelas: '', nama_rombel: '', id_wali_kelas: '', id_user_sekretaris: '', is_active: true },
       // Nama rombel disalin dari nama kelas, masih bisa diubah.
       efek: (nama, nilai): NilaiForm => (nama === 'id_kelas' && typeof nilai === 'string' ? { nama_rombel: namaKelas.get(nilai) ?? '' } : {}),
       keBody: (n, mode) =>
         mode === 'tambah'
-          ? { id_kelas: teks(n.id_kelas), id_semester: idSemester, id_wali_kelas: teksOpsional(n.id_wali_kelas), nama_rombel: teks(n.nama_rombel) }
-          : { nama_rombel: teks(n.nama_rombel), id_wali_kelas: teksNullable(n.id_wali_kelas), is_active: n.is_active === true }, // null = lepas wali (BUG-036)
-      dariBaris: (r) => ({ id_kelas: r.id_kelas, nama_rombel: r.nama_rombel, id_wali_kelas: keIsian(r.id_wali_kelas), is_active: r.is_active }),
+          ? {
+              id_kelas: teks(n.id_kelas), id_semester: idSemester, id_wali_kelas: teksOpsional(n.id_wali_kelas),
+              id_user_sekretaris: teksOpsional(n.id_user_sekretaris), nama_rombel: teks(n.nama_rombel),
+            }
+          : {
+              nama_rombel: teks(n.nama_rombel), id_wali_kelas: teksNullable(n.id_wali_kelas), // null = lepas wali (BUG-036)
+              id_user_sekretaris: teksNullable(n.id_user_sekretaris), is_active: n.is_active === true, // null = lepas akun sekretaris
+            },
+      dariBaris: (r) => ({
+        id_kelas: r.id_kelas, nama_rombel: r.nama_rombel, id_wali_kelas: keIsian(r.id_wali_kelas), id_user_sekretaris: keIsian(r.id_user_sekretaris),
+        is_active: r.is_active,
+      }),
       roleUbah: ['ADMIN_JENJANG'], // GM dan WLK melihat tanpa tombol tambah/ubah
     };
-  }, [daftarGuru, daftarKelas, idSemester]);
+  }, [daftarGuru, daftarKelas, daftarSekretaris, idSemester]);
 
   return (
     <>

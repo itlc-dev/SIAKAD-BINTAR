@@ -1,4 +1,4 @@
-import type { Role } from '@siakad/shared-types';
+import type { PeranAbsensiHarian, Role } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { host } from '../../app/host';
 import { hasRole } from '../../lib/access';
@@ -6,12 +6,12 @@ import { ambil } from '../../lib/api-client';
 import { useSesi } from '../auth/sesi';
 import { daftarSemester } from '../kelas/api';
 import type { Rombel } from '../master/tipe';
-import { jadwalSaya } from '../jadwal/api';
+import { rombelAbsensiSaya } from './api';
 
 /**
  * Rombel yang boleh dipilih di ADM-25 dan ADM-26, semester aktif. User dengan salah satu `roleBebas` (sama dengan
- * pemeriksaan service absensi) memilih dari semua rombel. Selain itu: rombel perwalian user dari `GET /jadwal/saya`
- * (`rombel_wali`, GAP-05).
+ * pemeriksaan service absensi) memilih dari semua rombel. Selain itu: rombel yang diwalikan user atau yang ditautkan ke akun
+ * sekretaris kelas user (`GET /absensi/rombel-saya`, KEP-25), beserta `peran` user di rombel itu.
  */
 export function usePilihanRombel(roleBebas: Role[]) {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -24,10 +24,10 @@ export function usePilihanRombel(roleBebas: Role[]) {
     queryFn: () => ambil<Rombel[]>('/rombel', { params: { limit: 100, id_semester: idSemester } }),
     enabled: bebas && idSemester !== '',
   });
-  const waliQ = useQuery({ queryKey: [jenjang, 'jadwal', 'saya', ''], queryFn: () => jadwalSaya(), enabled: !bebas, retry: false });
-  const daftar = bebas
-    ? (rombelQ.data?.data ?? []).map((r) => ({ id: r.id, nama_rombel: r.nama_rombel }))
-    : waliQ.data?.data.rombel_wali ?? [];
+  const waliQ = useQuery({ queryKey: [jenjang, 'absensi', 'rombel-saya'], queryFn: rombelAbsensiSaya, enabled: !bebas, retry: false });
+  const daftar: { id: string; nama_rombel: string; peran: PeranAbsensiHarian | null }[] = bebas
+    ? (rombelQ.data?.data ?? []).map((r) => ({ id: r.id, nama_rombel: r.nama_rombel, peran: null }))
+    : waliQ.data?.data ?? [];
   return {
     bebas,
     daftar,

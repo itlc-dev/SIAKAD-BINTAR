@@ -1,4 +1,4 @@
-import type { AbsensiHarianBaris, RekapAbsensi, SimpanAbsensiItem, StatusKehadiran } from '@siakad/shared-types';
+import type { AbsensiHarianBaris, AbsensiMapelBaris, RekapAbsensi, SimpanAbsensiItem, SimpanAbsensiMapelItem, StatusKehadiran } from '@siakad/shared-types';
 
 /**
  * Logika murni ADM-25 dan ADM-26 (tanpa React, tanpa `window`). Isian lokal = peta id_siswa → status + keterangan.
@@ -76,4 +76,34 @@ export function periksaBerkasBukti(berkas: { type: string; size: number }): stri
   if (berkas.size === 0) return 'Berkas kosong';
   if (berkas.size > MAKS_BYTE_BUKTI) return 'Ukuran berkas melebihi 10 MB';
   return null;
+}
+
+// ─── Buku mapel (ADM-54, KEP-25) ────────────────────────────────────────────────────────────────
+// Isian sama dengan buku harian (status + teks); teksnya berisi `alasan`. Belum diisi tetap berbeda dari HADIR.
+
+export const dariServerMapel = (baris: AbsensiMapelBaris[]): PetaIsian =>
+  Object.fromEntries(baris.map((b) => [b.id_siswa, { status: b.status_kehadiran, keterangan: b.alasan ?? '' }]));
+
+/** Body PUT /absensi/mapel: hanya baris berstatus. Alasan kosong dikirim null. */
+export function keBodyMapel(isian: PetaIsian): SimpanAbsensiMapelItem[] {
+  return Object.entries(isian)
+    .filter(([, x]) => x.status !== null)
+    .map(([id_siswa, x]) => ({ id_siswa, status_kehadiran: x.status as StatusKehadiran, alasan: x.keterangan.trim() || null }));
+}
+
+export function jumlahBerubahMapel(isian: PetaIsian, server: AbsensiMapelBaris[]): number {
+  return server.filter((b) => {
+    const x = isian[b.id_siswa];
+    return x !== undefined && (x.status !== b.status_kehadiran || x.keterangan.trim() !== (b.alasan ?? ''));
+  }).length;
+}
+
+/** "Jam ke-3 (09:00-09:40)". */
+export const labelJam = (s: { jam_ke: number; jam_mulai: string; jam_selesai: string }): string =>
+  `Jam ke-${s.jam_ke} (${s.jam_mulai}-${s.jam_selesai})`;
+
+/** Warna lencana kemajuan pengisian satu jam pelajaran: belum sama sekali, sebagian, lengkap. */
+export function warnaTerisi(terisi: number, peserta: number): 'secondary' | 'warning' | 'success' {
+  if (terisi === 0) return 'secondary';
+  return terisi >= peserta ? 'success' : 'warning';
 }
