@@ -44,12 +44,18 @@ describe('bodyUbahSiswa (BUG-002)', () => {
 describe('field opsional dan No HP (BUG-017)', () => {
   const KOSONG = { ...FORM, tempat_lahir: '', agama: '', tahun_masuk: '' };
 
-  it('tempat lahir, agama, tahun masuk kosong dihilangkan dari body (bukan string kosong)', () => {
-    for (const b of [bodyBuatSiswa(KOSONG), bodyUbahSiswa(KOSONG)]) {
-      expect(b.tempat_lahir).toBeUndefined();
-      expect(b.agama).toBeUndefined();
-      expect(b.tahun_masuk).toBeUndefined();
-    }
+  it('tambah: tempat lahir, agama, tahun masuk kosong dihilangkan dari body (bukan string kosong)', () => {
+    const b = bodyBuatSiswa(KOSONG);
+    expect(b.tempat_lahir).toBeUndefined();
+    expect(b.agama).toBeUndefined();
+    expect(b.tahun_masuk).toBeUndefined();
+  });
+
+  it('ubah: kolom opsional yang dikosongkan dikirim null supaya terhapus, bukan dibuang (BUG-036)', () => {
+    const b = bodyUbahSiswa({ ...KOSONG, alamat: '  ', email: '', no_hp: '' });
+    expect(b).toMatchObject({ tempat_lahir: null, agama: null, tahun_masuk: null, alamat: null, email: null, no_hp: null });
+    expect(b.nama_lengkap).toBe('Budi Santoso');
+    expect(b.nis).toBe('2401');
   });
 
   it('siswa hasil impor tanpa field opsional lolos validasi klien', () => {
@@ -63,9 +69,16 @@ describe('field opsional dan No HP (BUG-017)', () => {
   });
 
   it('No HP dengan huruf atau di luar 6-20 karakter ditolak', () => {
-    for (const hp of ['08123abc', '12345', '0'.repeat(21)]) {
+    for (const hp of ['08123abc', '12345', '0'.repeat(21), '------', '++++++', '+ - + - + -']) {
       expect(periksaSiswa({ ...FORM, no_hp: hp }, '2026-11-13').map((g) => g.field)).toEqual(['no_hp']);
     }
+  });
+
+  it('tahun masuk tidak boleh melebihi tahun sekarang dan tidak di bawah 1990 (BUG-030)', () => {
+    expect(periksaSiswa({ ...FORM, tahun_masuk: '2026' }, '2026-11-13')).toEqual([]);
+    expect(periksaSiswa({ ...FORM, tahun_masuk: '2027' }, '2026-11-13').map((g) => g.field)).toEqual(['tahun_masuk']);
+    expect(periksaSiswa({ ...FORM, tahun_masuk: '2099' }, '2026-11-13').map((g) => g.field)).toEqual(['tahun_masuk']);
+    expect(periksaSiswa({ ...FORM, tahun_masuk: '1989' }, '2026-11-13').map((g) => g.field)).toEqual(['tahun_masuk']);
   });
 
   it('tanggal lahir masa depan dan tahun masuk bukan 4 digit ditolak', () => {

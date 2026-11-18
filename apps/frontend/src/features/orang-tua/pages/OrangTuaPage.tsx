@@ -24,11 +24,11 @@ const KONFIG: MasterConfig<OrangTua> = {
     { nama: 'no_hp', label: 'No HP', maxLength: 20 },
     { nama: 'email', label: 'Email', maxLength: 255 },
     { nama: 'alamat', label: 'Alamat', tipe: 'textarea', maxLength: 500 },
-    { nama: 'penghasilan_bulanan', label: 'Penghasilan Bulanan', tipe: 'number', min: 0, placeholder: 'Rupiah, tanpa titik' },
+    { nama: 'penghasilan_bulanan', label: 'Penghasilan Bulanan', tipe: 'number', angkaBulat: true, min: 0, max: 999_999_999_999, maxLength: 12, placeholder: 'Rupiah, hanya angka' },
   ],
   awal: { nama_lengkap: '', hubungan: '', pekerjaan: '', no_hp: '', email: '', alamat: '', penghasilan_bulanan: '' },
   periksa: periksaOrangTua,
-  keBody: (n) => ({ ...bodyOrangTua(n) }),
+  keBody: (n, mode) => ({ ...bodyOrangTua(n, mode) }),
   dariBaris: dariOrangTua,
   // Tanpa `hapus`: tidak ada `DELETE /orang-tua/:id` di backend (BUG-008). Hubungan ke siswa dilepas lewat tab Orang Tua di detail siswa.
   roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],

@@ -24,6 +24,20 @@ export interface BuatSiswaLengkap {
   tahun_masuk?: string; // 4 digit (CreateSiswaDto). status_siswa tidak dikirim: diubah lewat alurnya sendiri (BUG-002).
 }
 
+/** Body `PATCH /siswa/:id`: kolom nullable dikirim `null` untuk mengosongkan (BUG-036); kolom wajib selalu terisi. */
+export interface UbahSiswa {
+  nis: string;
+  nama_lengkap: string;
+  tanggal_lahir: string;
+  jenis_kelamin: 'L' | 'P';
+  tempat_lahir: string | null;
+  agama: string | null;
+  alamat: string | null;
+  no_hp: string | null;
+  email: string | null;
+  tahun_masuk: string | null;
+}
+
 export interface OrangTuaSiswa {
   id_orang_tua: string;
   nama_lengkap: string;
@@ -33,6 +47,6 @@ export interface OrangTuaSiswa {
 
 export const ambilSiswa = (id: string) => ambil<SiswaDetail>(`/siswa/${id}`);
 export const buatSiswaLengkap = (body: BuatSiswaLengkap) => kirim<SiswaDetail>('/siswa', body);
-export const ubahSiswa = (id: string, body: Partial<Omit<BuatSiswaLengkap, 'nisn'>>) => ubah<SiswaDetail>(`/siswa/${id}`, body);
+export const ubahSiswa = (id: string, body: UbahSiswa) => ubah<SiswaDetail>(`/siswa/${id}`, body);
 export const simpanOrangTuaSiswa = (id: string, daftar: Pick<OrangTuaSiswa, 'id_orang_tua' | 'hubungan' | 'is_wali_utama'>[]) =>
   taruh<null>(`/siswa/${id}/orang-tua`, { orang_tua: daftar });
