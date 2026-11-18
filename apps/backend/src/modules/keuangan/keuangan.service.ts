@@ -9,6 +9,7 @@ import type { CariSiswaKasirQueryDto, DaftarTagihanQueryDto, TagihanSayaQueryDto
 
 const num = (v: unknown): number => Number(v ?? 0);
 const tanggal = (d: Date): string => d.toISOString().slice(0, 10);
+const ZONA_WIB_MS = 7 * 60 * 60 * 1000;
 
 const PILIH_TAGIHAN = {
   id: true, id_siswa: true, id_semester: true, bulan: true, nominal_tagihan: true, nominal_diskon: true, total_tagihan: true,
@@ -21,6 +22,8 @@ type BarisTagihanDb = Prisma.TagihanSppGetPayload<{ select: typeof PILIH_TAGIHAN
 /** Tagihan dengan jatuh tempo lewat dan belum lunas dihitung "terlambat" terhadap hari ini (zona Asia/Jakarta di sisi klien tidak berpengaruh). */
 export function keBarisTagihan(t: BarisTagihanDb, hariIni = new Date()): TagihanBaris {
   const status = t.status_tagihan as StatusTagihan;
+  // "Hari ini" dihitung di WIB, bukan UTC: sebelum 07.00 WIB tanggal UTC masih hari sebelumnya (BUG-031).
+  const hariIniWib = tanggal(new Date(hariIni.getTime() + ZONA_WIB_MS));
   return {
     id: t.id,
     id_siswa: t.id_siswa,
@@ -37,7 +40,7 @@ export function keBarisTagihan(t: BarisTagihanDb, hariIni = new Date()): Tagihan
     sisa_tagihan: num(t.sisa_tagihan),
     tgl_jatuh_tempo: tanggal(t.tgl_jatuh_tempo),
     status_tagihan: status,
-    terlambat: (status === 'BELUM_BAYAR' || status === 'SEBAGIAN') && tanggal(t.tgl_jatuh_tempo) < tanggal(hariIni),
+    terlambat: (status === 'BELUM_BAYAR' || status === 'SEBAGIAN') && tanggal(t.tgl_jatuh_tempo) < hariIniWib,
   };
 }
 

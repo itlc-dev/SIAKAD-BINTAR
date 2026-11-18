@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
-  MinLength, ValidateNested,
+  MinLength, ValidateBy, ValidateNested, buildMessage,
 } from 'class-validator';
 import { HUBUNGAN_ORTU_LIST, JENIS_KELAMIN_LIST, STATUS_SISWA_LIST } from '@siakad/shared-types';
 
@@ -9,6 +9,18 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const PESAN_TANGGAL = 'Format tanggal YYYY-MM-DD';
 const POLA_HP = /^[0-9+\-\s]{6,20}$/;
+
+/** Tahun masuk 4 digit dan wajar: 1990 s.d. tahun ini, tidak boleh melebihi tahun sekarang (BUG-030). Tanpa batas, `2099` lolos. */
+function TahunMasukWajar() {
+  return ValidateBy({
+    name: 'tahunMasukWajar',
+    validator: {
+      validate: (v: unknown) =>
+        typeof v === 'string' && /^\d{4}$/.test(v) && Number(v) >= 1990 && Number(v) <= new Date().getFullYear(),
+      defaultMessage: buildMessage(() => 'tahun_masuk harus 4 digit, 1990 s.d. tahun ini'),
+    },
+  });
+}
 
 class PaginasiQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
@@ -36,7 +48,7 @@ export class CreateSiswaDto {
   @IsOptional() @Matches(/^\d{2}(\.\d{2}){2}\.\d{4}$/, { message: 'kode_wilayah desa/kelurahan, mis. 12.71.01.1001' }) kode_wilayah?: string;
   @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
-  @IsOptional() @Matches(/^\d{4}$/, { message: 'tahun_masuk 4 digit' }) tahun_masuk?: string;
+  @IsOptional() @TahunMasukWajar() tahun_masuk?: string;
   @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
 }
 
@@ -53,7 +65,7 @@ export class UpdateSiswaDto {
   @IsOptional() @Matches(/^\d{2}(\.\d{2}){2}\.\d{4}$/, { message: 'kode_wilayah desa/kelurahan, mis. 12.71.01.1001' }) kode_wilayah?: string;
   @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
-  @IsOptional() @Matches(/^\d{4}$/, { message: 'tahun_masuk 4 digit' }) tahun_masuk?: string;
+  @IsOptional() @TahunMasukWajar() tahun_masuk?: string;
   @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
 }
 
