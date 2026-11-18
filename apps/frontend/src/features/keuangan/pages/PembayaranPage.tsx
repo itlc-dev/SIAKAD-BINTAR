@@ -30,6 +30,8 @@ export function PembayaranPage() {
   const [metode, setMetode] = useState<MetodePembayaran>('TUNAI');
   const [noRef, setNoRef] = useState('');
   const [konfirmasi, setKonfirmasi] = useState(false);
+  // Salinan pilihan saat dialog dibuka (BUG-045): setPilih({}) di akhir pembayaran tidak mengosongkan isi dialog yang masih animasi tutup.
+  const [dialog, setDialog] = useState<PilihanBayar[]>([]);
   const [kirim, setKirim] = useState<'diam' | 'proses' | 'belum-pasti'>('diam');
   const [galat, setGalat] = useState<string | null>(null);
   const [hasil, setHasil] = useState<BayarHasil | null>(null);
@@ -184,7 +186,7 @@ export function PembayaranPage() {
                   <div className="small text-body-secondary">Total dibayar</div>
                   <div className="fs-5 fw-semibold">{rupiah(totalBayar(pilihan))}</div>
                 </div>
-                <CButton color="primary" disabled={!!salahKlien} onClick={() => setKonfirmasi(true)}>Bayar</CButton>
+                <CButton color="primary" disabled={!!salahKlien} onClick={() => { setDialog(pilihan); setKonfirmasi(true); }}>Bayar</CButton>
               </div>
             )}
             {pilihan.length > 0 && salahKlien && <div className="small text-danger mt-2">{salahKlien}</div>}
@@ -196,11 +198,11 @@ export function PembayaranPage() {
         <CModalHeader closeButton={kirim !== 'proses'}><CModalTitle>Konfirmasi Pembayaran</CModalTitle></CModalHeader>
         <CModalBody>
           <p className="mb-2">{siswa?.nama_lengkap} · {metode}</p>
-          <ul className="mb-2">{pilihan.map((p) => {
+          <ul className="mb-2">{dialog.map((p) => {
             const t = bisaDibayar.find((x) => x.id === p.id_tagihan);
             return <li key={p.id_tagihan}>{namaBulan(t?.bulan ?? null)}: {rupiah(p.nominal)}</li>;
           })}</ul>
-          <p className="fw-semibold">Total {rupiah(totalBayar(pilihan))}</p>
+          <p className="fw-semibold">Total {rupiah(totalBayar(dialog))}</p>
           <p className="small text-body-secondary mb-0">Pembayaran yang sudah diterima tidak bisa dibatalkan.</p>
           {kirim === 'belum-pasti' && <CAlert color="warning" className="mt-2 mb-0">Status pembayaran belum pasti (jaringan terputus). Tekan "Coba lagi": permintaan dikirim ulang dengan kunci yang sama sehingga tidak tercatat dua kali.</CAlert>}
         </CModalBody>
