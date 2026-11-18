@@ -10,14 +10,14 @@ const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const PESAN_TANGGAL = 'Format tanggal YYYY-MM-DD';
 const POLA_HP = /^[0-9+\-\s]{6,20}$/;
 
-/** Tahun masuk 4 digit dan wajar: 1990 s.d. tahun depan (BUG-030). Tanpa batas, `2099` lolos. */
+/** Tahun masuk 4 digit dan wajar: 1990 s.d. tahun ini, tidak boleh melebihi tahun sekarang (BUG-030). Tanpa batas, `2099` lolos. */
 function TahunMasukWajar() {
   return ValidateBy({
     name: 'tahunMasukWajar',
     validator: {
       validate: (v: unknown) =>
-        typeof v === 'string' && /^\d{4}$/.test(v) && Number(v) >= 1990 && Number(v) <= new Date().getFullYear() + 1,
-      defaultMessage: buildMessage(() => 'tahun_masuk harus 4 digit, 1990 s.d. tahun depan'),
+        typeof v === 'string' && /^\d{4}$/.test(v) && Number(v) >= 1990 && Number(v) <= new Date().getFullYear(),
+      defaultMessage: buildMessage(() => 'tahun_masuk harus 4 digit, 1990 s.d. tahun ini'),
     },
   });
 }

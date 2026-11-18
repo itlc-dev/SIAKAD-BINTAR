@@ -9,10 +9,10 @@ const galatTahun = async (tahun: unknown) => {
 };
 
 describe('tahun_masuk wajar (BUG-030)', () => {
-  it('menerima tahun sekarang dan tahun depan', async () => {
+  it('menerima tahun sekarang, menolak tahun depan', async () => {
     const y = new Date().getFullYear();
     expect(await galatTahun(String(y))).toBe(false);
-    expect(await galatTahun(String(y + 1))).toBe(false);
+    expect(await galatTahun(String(y + 1))).toBe(true);
   });
 
   it('menolak 2099, 1900, dan format bukan 4 digit', async () => {
