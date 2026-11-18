@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { OrangTua } from '@siakad/shared-types';
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type { OrangTua, OrangTuaAnak } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
@@ -7,6 +7,17 @@ import type { CreateOrangTuaDto, ListOrangTuaQueryDto, SetOrtuSiswaDto, UpdateOr
 import { emailUbah } from './ubah-nilai';
 
 type Baris = Prisma.OrangTuaGetPayload<object>;
+
+/** Hubungan yang hanya boleh satu per siswa (BUG-034). WALI boleh lebih dari satu. */
+const HUBUNGAN_TUNGGAL = ['AYAH', 'IBU'];
+
+const sertakanAnak = {
+  siswa_ortu: {
+    where: { siswa: { deleted_at: null } },
+    select: { siswa: { select: { id: true, nama_lengkap: true, nis: true } } },
+    orderBy: { created_at: 'asc' as const },
+  },
+} satisfies Prisma.OrangTuaInclude;
 
 /** NIK sengaja tidak dikembalikan: dienkripsi dan dikerjakan di F3-10 (`55_nik.sql`). */
 const keOrangTua = (o: Baris): OrangTua => ({
@@ -34,10 +45,13 @@ export class OrangTuaService {
     const where: Prisma.OrangTuaWhereInput = q.q ? { nama_lengkap: { contains: q.q, mode: 'insensitive' } } : {};
     const db = this.tenant.db;
     const [rows, total] = await Promise.all([
-      db.orangTua.findMany({ where, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      db.orangTua.findMany({ where, include: sertakanAnak, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
       db.orangTua.count({ where }),
     ]);
-    return paged(rows.map(keOrangTua), page, limit, total);
+    return paged(rows.map((o) => ({
+      ...keOrangTua(o),
+      anak: o.siswa_ortu.map((x): OrangTuaAnak => ({ id_siswa: x.siswa.id, nama_lengkap: x.siswa.nama_lengkap, nis: x.siswa.nis })),
+    })), page, limit, total);
   }
 
   /** Dibuat tanpa akun (`id_user` NULL). Akun orang tua dibuat lewat `bulk-generate` (USL-012, ditunda). */
@@ -64,7 +78,26 @@ export class OrangTuaService {
    */
   async ubah(id: string, dto: UpdateOrangTuaDto, aktor: Aktor) {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
-      if (!(await tx.orangTua.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Orang tua tidak ditemukan');
+      const lama = await tx.orangTua.findUnique({ where: { id }, select: { id: true, hubungan: true } });
+      if (!lama) throw new NotFoundException('Orang tua tidak ditemukan');
+      // Hubungan diubah di sini saja (sumber kebenaran, BUG-034). Anak yang sudah punya AYAH/IBU lain menolak perubahan (409).
+      if (dto.hubungan !== undefined && dto.hubungan !== lama.hubungan) {
+        if (dto.hubungan && HUBUNGAN_TUNGGAL.includes(dto.hubungan)) {
+          const bentrok = await tx.siswaOrtu.findMany({
+            where: {
+              id_orang_tua: { not: id },
+              orang_tua: { hubungan: dto.hubungan },
+              siswa: { deleted_at: null, siswa_ortu: { some: { id_orang_tua: id } } },
+            },
+            select: { siswa: { select: { nama_lengkap: true } } },
+            take: 3,
+          });
+          if (bentrok.length) {
+            throw new ConflictException(`${bentrok.map((b) => b.siswa.nama_lengkap).join(', ')} sudah punya ${dto.hubungan} lain. Satu siswa hanya boleh punya satu ${dto.hubungan}`);
+          }
+        }
+        await tx.siswaOrtu.updateMany({ where: { id_orang_tua: id }, data: { hubungan: dto.hubungan ?? null } });
+      }
       return tx.orangTua.update({
         where: { id },
         data: {
@@ -90,15 +123,25 @@ export class OrangTuaService {
     const daftar = dto.orang_tua;
     const ids = daftar.map((o) => o.id_orang_tua);
     if (new Set(ids).size !== ids.length) throw new UnprocessableEntityException('Ada orang tua yang muncul lebih dari sekali');
+    // Hubungan tidak diubah dari detail siswa (BUG-034): yang dikirim harus sama dengan data orang tua, atau tidak dikirim.
     if (daftar.length && daftar.filter((o) => o.is_wali_utama).length !== 1) {
       throw new UnprocessableEntityException('Harus ada tepat satu wali utama');
     }
     const hasil = await this.tenant.transaksi(aktor, async (tx) => {
       const [s] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM siswa WHERE id = ${idSiswa}::uuid AND deleted_at IS NULL FOR UPDATE`;
       if (!s) throw new NotFoundException('Siswa tidak ditemukan');
-      if (ids.length) {
-        const ada = await tx.orangTua.count({ where: { id: { in: ids } } });
-        if (ada !== ids.length) throw new UnprocessableEntityException(`${ids.length - ada} orang tua tidak ditemukan`);
+      const ortu = ids.length ? await tx.orangTua.findMany({ where: { id: { in: ids } }, select: { id: true, nama_lengkap: true, hubungan: true } }) : [];
+      if (ortu.length !== ids.length) throw new UnprocessableEntityException(`${ids.length - ortu.length} orang tua tidak ditemukan`);
+      const hubunganOrtu = new Map(ortu.map((o) => [o.id, o.hubungan]));
+      const beda = daftar.find((o) => o.hubungan !== undefined && o.hubungan !== null && o.hubungan !== hubunganOrtu.get(o.id_orang_tua));
+      if (beda) {
+        throw new UnprocessableEntityException('Hubungan orang tua diubah di halaman Orang Tua/Wali, bukan dari detail siswa');
+      }
+      for (const h of HUBUNGAN_TUNGGAL) {
+        const sama = ortu.filter((o) => o.hubungan === h);
+        if (sama.length > 1) {
+          throw new UnprocessableEntityException(`Satu siswa hanya boleh punya satu ${h} (${sama.map((o) => o.nama_lengkap).join(', ')})`);
+        }
       }
       const lama = await tx.siswaOrtu.findMany({ where: { id_siswa: idSiswa } });
       const dikenal = new Map(lama.map((o) => [o.id_orang_tua, o]));
@@ -109,9 +152,9 @@ export class OrangTuaService {
       for (const o of daftar) {
         const p = dikenal.get(o.id_orang_tua);
         if (p) {
-          await tx.siswaOrtu.update({ where: { id: p.id }, data: { hubungan: o.hubungan ?? p.hubungan, is_wali_utama: o.is_wali_utama ?? false } });
+          await tx.siswaOrtu.update({ where: { id: p.id }, data: { hubungan: hubunganOrtu.get(o.id_orang_tua) ?? null, is_wali_utama: o.is_wali_utama ?? false } });
         } else {
-          await tx.siswaOrtu.create({ data: { id_siswa: idSiswa, id_orang_tua: o.id_orang_tua, hubungan: o.hubungan ?? null, is_wali_utama: o.is_wali_utama ?? false } });
+          await tx.siswaOrtu.create({ data: { id_siswa: idSiswa, id_orang_tua: o.id_orang_tua, hubungan: hubunganOrtu.get(o.id_orang_tua) ?? null, is_wali_utama: o.is_wali_utama ?? false } });
         }
       }
       return { id_siswa: idSiswa, jumlah: daftar.length, dilepas: lepas.length };

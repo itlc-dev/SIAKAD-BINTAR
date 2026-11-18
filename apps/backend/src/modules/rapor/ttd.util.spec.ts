@@ -36,3 +36,10 @@ describe('ttd.util', () => {
     expect(uraiToken(`${STO}.${h}x`)).toBeNull();
   });
 });
+
+describe('tautanHalamanVerifikasi (GAP-21)', () => {
+  it('menunjuk ke halaman PUB-05, garis miring akhir dibuang', async () => {
+    const { tautanHalamanVerifikasi } = await import('./ttd.util');
+    expect(tautanHalamanVerifikasi('https://admin.contoh.sch.id/', 'abc.def')).toBe('https://admin.contoh.sch.id/verifikasi/abc.def');
+  });
+});

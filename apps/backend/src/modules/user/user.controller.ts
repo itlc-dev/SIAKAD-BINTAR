@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../../common/guards/access';
 import { ApiEnvelope, SKEMA_BEARER } from '../../common/swagger';
-import { CreateUserDto, ListUsersQueryDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
+import { CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
 import { UserService } from './user.service';
 import { RoleRefDoc, UnitJenjangRingkasDoc, UserRingkasDoc } from './user.swagger';
 
@@ -51,6 +51,25 @@ export class UserController {
   @Roles('ADMIN_JENJANG') @Delete(':id') @HttpCode(200)
   remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthUser) {
     return this.users.remove(id, actor);
+  }
+
+  @ApiOperation({
+    summary: 'Reset sandi ke sandi awal (lupa sandi)',
+    description: 'SQL: users (password_hash, activated_at), refresh_tokens, riwayat_reset_sandi. T2-05, USL-012. Sandi kembali ke tanggal lahir '
+      + 'ddMMyyyy, akun wajib ganti sandi, sesi dicabut. SA semua akun; AJ hanya akun jenjangnya yang bukan admin. Diri sendiri 403; '
+      + 'LAINNYA tanpa catatan 422; akun orang tua atau tanpa tanggal lahir 422.',
+  })
+  @ApiEnvelope({ description: 'Sandi direset' })
+  @Roles('ADMIN_JENJANG') @Post(':id/reset-sandi') @HttpCode(200)
+  resetSandi(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ResetSandiDto, @CurrentUser() actor: AuthUser) {
+    return this.users.resetSandi(id, dto, actor);
+  }
+
+  @ApiOperation({ summary: 'Riwayat reset sandi', description: 'SQL: riwayat_reset_sandi, users. Hak sama dengan reset. Sandi tidak pernah dicatat.' })
+  @ApiEnvelope({ description: 'Riwayat reset, terbaru dulu (maks 50)' })
+  @Roles('ADMIN_JENJANG') @Get(':id/riwayat-reset')
+  riwayatReset(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthUser) {
+    return this.users.riwayatReset(id, actor);
   }
 
   @ApiOperation({

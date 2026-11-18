@@ -47,6 +47,13 @@ export interface SiswaDetail extends Siswa {
 }
 
 /** Orang tua tanpa NIK. NIK dienkripsi dan dikerjakan di F3-10 (`55_nik.sql`). */
+/** Anak yang terhubung ke orang tua (`siswa_ortu`), untuk kolom "Anak" di ADM-09 (BUG-040). Hanya siswa yang belum dihapus. */
+export interface OrangTuaAnak {
+  id_siswa: string;
+  nama_lengkap: string;
+  nis: string;
+}
+
 export interface OrangTua {
   id: string;
   /** NULL = belum punya akun (akun orang tua dibuat lewat `bulk-generate`, USL-012). */
@@ -59,6 +66,8 @@ export interface OrangTua {
   email: string | null;
   alamat: string | null;
   penghasilan_bulanan: number | null;
+  /** Hanya di `GET /orang-tua` (BUG-040). Hubungan (AYAH/IBU/WALI) berlaku untuk semua anak: sumbernya `hubungan` di atas (BUG-034). */
+  anak?: OrangTuaAnak[];
   created_at: string;
   updated_at: string;
 }

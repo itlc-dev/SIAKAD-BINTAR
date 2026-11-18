@@ -1,5 +1,5 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, StreamableFile } from '@nestjs/common';
-import type { HasilAksiRapor, Jenjang, RaporSayaItem, StatusRapor } from '@siakad/shared-types';
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnModuleInit, ServiceUnavailableException, StreamableFile } from '@nestjs/common';
+import { JENJANG_LIST, type HasilAksiRapor, type Jenjang, type RaporSayaItem, type StatusRapor } from '@siakad/shared-types';
 import QRCode from 'qrcode';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
@@ -13,7 +13,7 @@ import { jalankanPerSiswa } from './galat-db';
 import type { AksiRaporDto, RaporPdfQueryDto, RaporSayaQueryDto } from './rapor.dto';
 import { bangunHtmlRapor, type DataRaporPdf } from './rapor-html';
 import { statusPdf } from './rapor.service';
-import { bacaRahasiaTtd, signTtd, tautanVerifikasi } from './ttd.util';
+import { bacaRahasiaTtd, signTtd, tautanHalamanVerifikasi, tautanVerifikasi } from './ttd.util';
 
 const ROLE_ADMIN = ['SUPER_ADMIN', 'ADMIN_JENJANG'] as const;
 const ROLE_LIHAT_SEMUA = [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'] as const;
@@ -27,11 +27,11 @@ const ROLE_LIHAT_SEMUA = [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH
  *   2. Setelah commit: HTML rapor + QR dirakit di sini (rahasia HMAC hanya di backend) dan dikirim ke antrean `pdf-render`.
  *   3. pdf-worker (tanpa akses DB) merender PDF lalu mengirimnya ke `PUT /internal/pdf/:id_storage`; `terimaPdf` menyimpan lewat
  *      `StorageService`, lalu memanggil `sp_lampirkan_pdf_ttd` (ATTACHED + SHA-256).
- * Bila Redis gagal setelah commit, data tetap terkunci dan status siswa `DIPROSES`; pengiriman ulang (jobId = id_storage mencegah
- * duplikasi) adalah pekerjaan scheduler PENDING > 10 menit (di luar MVP).
+ * Bila Redis gagal setelah commit, data tetap terkunci dan status siswa `DIPROSES`. Job berulang `kirim-ulang-pdf-rapor` (BUG-032)
+ * merakit ulang dan mengirim ulang objek yang masih PENDING lebih dari `PDF_KIRIM_ULANG_MENIT` menit (bawaan 10).
  */
 @Injectable()
-export class RaporPdfService {
+export class RaporPdfService implements OnModuleInit {
   private readonly log = new Logger(RaporPdfService.name);
 
   constructor(
@@ -40,6 +40,50 @@ export class RaporPdfService {
     private readonly storage: StorageService,
     private readonly queue: QueueService,
   ) {}
+
+  /** Menjadwalkan pengiriman ulang PDF yang macet (BUG-032). Tidak berjalan di Jest atau bila `PDF_KIRIM_ULANG=off`. */
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test' || process.env.PDF_KIRIM_ULANG === 'off') return;
+    const detik = Number(process.env.PDF_KIRIM_ULANG_SETIAP_DETIK ?? 120);
+    void this.queue
+      .jadwalkan('kirim-ulang-pdf-rapor', Math.max(10, detik) * 1000, () => this.kirimUlangPending())
+      .catch((e: Error) => this.log.error(`Jadwal kirim ulang PDF gagal dibuat: ${e.message}`));
+  }
+
+  /**
+   * Merakit ulang dan mengirim ulang PDF rapor yang masih PENDING lebih dari `menit` menit (BUG-032). Penyetuju dan tanggal tanda tangan
+   * diambil dari audit persetujuan (`audit_log`), bukan waktu pengiriman ulang. Rapor yang belum `DISETUJUI` dilewati.
+   */
+  async kirimUlangPending(menit = Number(process.env.PDF_KIRIM_ULANG_MENIT ?? 10)) {
+    const hasil = { dikirim: 0, masih_antre: 0, dilewati: 0, gagal: 0 };
+    const baris = await this.manager.yayasan.$queryRaw<{ id: string; jenjang_unit: string | null; id_record_asal: string | null }[]>`
+      SELECT id, jenjang_unit, id_record_asal FROM storage_objects
+      WHERE is_immutable_signed_pdf AND modul_asal = 'RAPOR' AND status_berkas = 'PENDING'
+        AND created_at < now() - make_interval(mins => ${Math.max(0, Math.floor(menit))}::int)
+      ORDER BY created_at LIMIT 200`;
+    for (const b of baris) {
+      const jenjang = JENJANG_LIST.find((j) => j === b.jenjang_unit);
+      if (!jenjang || !b.id_record_asal) { hasil.dilewati++; continue; }
+      try {
+        const db = this.manager.jenjang(jenjang);
+        const c = await db.raporCatatan.findUnique({ where: { id: b.id_record_asal }, select: { id_siswa: true, id_semester: true, status_rapor: true } });
+        if (!c || c.status_rapor !== 'DISETUJUI') { hasil.dilewati++; continue; }
+        const [audit] = await this.manager.yayasan.$queryRaw<{ id_user: string | null; created_at: Date }[]>`
+          SELECT id_user, created_at FROM audit_log
+          WHERE tabel_target = 'rapor_catatan' AND id_record_target::text = ${b.id_record_asal}
+            AND data_sesudah->>'status_rapor' = 'DISETUJUI'
+          ORDER BY created_at DESC LIMIT 1`;
+        const job = await this.rakitJob(c.id_siswa, c.id_semester, b.id, audit?.id_user ?? null, jenjang, audit?.created_at ?? new Date());
+        const r = await this.queue.kirimUlangPdfRender(b.id, { ...job });
+        if (r === 'dikirim') hasil.dikirim++; else hasil.masih_antre++;
+      } catch (e) {
+        hasil.gagal++;
+        this.log.error(`Kirim ulang PDF ${b.id} gagal: ${(e as Error).message}`);
+      }
+    }
+    if (hasil.dikirim || hasil.gagal) this.log.log(`Kirim ulang PDF rapor: ${JSON.stringify(hasil)}`);
+    return hasil;
+  }
 
   // ─── Setujui ─────────────────────────────────────────────────────
 
@@ -68,7 +112,7 @@ export class RaporPdfService {
     // Setelah commit. Kegagalan merakit atau mengirim job tidak membatalkan persetujuan (data sudah terkunci).
     for (const [idSiswa, idStorage] of idStorageSiswa) {
       try {
-        const job = await this.rakitJob(idSiswa, dto.id_semester, idStorage, user, jenjang);
+        const job = await this.rakitJob(idSiswa, dto.id_semester, idStorage, user.sub, jenjang);
         await this.queue.enqueuePdfRender(idStorage, { ...job });
       } catch (e) {
         this.log.error(`PDF rapor ${idSiswa} gagal diantrekan (id_storage ${idStorage}), kirim ulang oleh scheduler: ${(e as Error).message}`);
@@ -78,8 +122,9 @@ export class RaporPdfService {
   }
 
   /** Data rapor (setelah terkunci), QR, lalu HTML. QR = tautan verifikasi publik bertanda HMAC atas identitas rapor_catatan. */
-  private async rakitJob(idSiswa: string, idSemester: string, idStorage: string, user: AuthUser, jenjang: Jenjang): Promise<PdfRenderJob> {
-    const db = this.tenant.db;
+  // Tanpa konteks request: dipakai juga oleh pengiriman ulang terjadwal (BUG-032), jadi client diambil dari PrismaManager per jenjang.
+  private async rakitJob(idSiswa: string, idSemester: string, idStorage: string, idPenyetuju: string | null, jenjang: Jenjang, waktuTtd = new Date()): Promise<PdfRenderJob> {
+    const db = this.manager.jenjang(jenjang);
     const catatan = await db.raporCatatan.findUnique({
       where: { id_siswa_id_semester: { id_siswa: idSiswa, id_semester: idSemester } },
       include: {
@@ -95,12 +140,14 @@ export class RaporPdfService {
       WHERE v.id_siswa = ${idSiswa}::uuid AND v.id_semester = ${idSemester}::uuid AND v.jenis_rapor = 'SAS'
       ORDER BY v.urutan_rapor NULLS LAST, v.nama_mapel_rapor`;
     const [unit, penyetuju] = await Promise.all([
-      this.tenant.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { nama_jenjang: true } }),
-      this.tenant.yayasan.user.findUnique({ where: { id: user.sub }, select: { nama_lengkap: true } }),
+      this.manager.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { nama_jenjang: true } }),
+      idPenyetuju ? this.manager.yayasan.user.findUnique({ where: { id: idPenyetuju }, select: { nama_lengkap: true } }) : Promise.resolve(null),
     ]);
 
     const hmac = signTtd(jenjang, 'RAPOR', catatan.id, idStorage);
-    const tautan = tautanVerifikasi(process.env.PUBLIC_API_URL ?? 'http://localhost:3000', idStorage, hmac);
+    // GAP-21: QR menunjuk ke halaman PUB-05 bila PUBLIC_WEB_URL diisi; tanpa itu tetap ke API (yang mengalihkan peramban ke halaman).
+    const web = process.env.PUBLIC_WEB_URL?.trim();
+    const tautan = web ? tautanHalamanVerifikasi(web, `${idStorage}.${hmac}`) : tautanVerifikasi(process.env.PUBLIC_API_URL ?? 'http://localhost:3000', idStorage, hmac);
     const data: DataRaporPdf = {
       sekolah: unit?.nama_jenjang ?? `Yayasan ${jenjang}`,
       jenjang,
@@ -117,7 +164,7 @@ export class RaporPdfService {
       },
       ttd: {
         penyetuju: penyetuju?.nama_lengkap ?? null,
-        tanggal: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }),
+        tanggal: waktuTtd.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }),
         qr_data_url: await QRCode.toDataURL(tautan, { margin: 1, width: 240, errorCorrectionLevel: 'M' }),
         tautan,
       },
