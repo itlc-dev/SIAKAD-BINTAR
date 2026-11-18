@@ -48,5 +48,5 @@ export interface OrangTuaSiswa {
 export const ambilSiswa = (id: string) => ambil<SiswaDetail>(`/siswa/${id}`);
 export const buatSiswaLengkap = (body: BuatSiswaLengkap) => kirim<SiswaDetail>('/siswa', body);
 export const ubahSiswa = (id: string, body: UbahSiswa) => ubah<SiswaDetail>(`/siswa/${id}`, body);
-export const simpanOrangTuaSiswa = (id: string, daftar: Pick<OrangTuaSiswa, 'id_orang_tua' | 'hubungan' | 'is_wali_utama'>[]) =>
+export const simpanOrangTuaSiswa = (id: string, daftar: Pick<OrangTuaSiswa, 'id_orang_tua' | 'is_wali_utama'>[]) => // tanpa hubungan (BUG-034)
   taruh<null>(`/siswa/${id}/orang-tua`, { orang_tua: daftar });

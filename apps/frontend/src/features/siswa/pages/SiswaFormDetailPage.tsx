@@ -1,4 +1,4 @@
-import { CAlert, CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CNav, CNavItem, CNavLink, CSpinner, CTable } from '@coreui/react';
+import { CAlert, CBadge, CButton, CFormCheck, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CNav, CNavItem, CNavLink, CSpinner, CTable } from '@coreui/react';
 import type { ApiFieldError } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -11,9 +11,9 @@ import { hasRole } from '../../../lib/access';
 import { ambil, ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
 import { useSesi } from '../../auth/sesi';
-import { AGAMA, HUBUNGAN_ORTU, JENIS_KELAMIN, opsi, type OrangTua } from '../../master/tipe';
+import { AGAMA, JENIS_KELAMIN, opsi, type OrangTua } from '../../master/tipe';
 import { ambilSiswa, buatSiswaLengkap, simpanOrangTuaSiswa, ubahSiswa, type OrangTuaSiswa, type SiswaDetail } from '../api';
-import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, keHubungan, periksaSiswa } from '../payload';
+import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, hubunganGanda, keHubungan, periksaSiswa } from '../payload';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
@@ -159,7 +159,8 @@ type EntriOrtu = OrangTuaSiswa;
 
 /**
  * Daftar diambil dari `orang_tua` pada `GET /siswa/:id` (tidak ada `GET /siswa/:id/orang-tua`, BUG-001).
- * Ubah: pilih dari `GET /orang-tua`, set hubungan, tepat satu wali utama, simpan seluruh daftar. Penghasilan tidak ditampilkan di sini.
+ * Ubah: pilih dari `GET /orang-tua`, tepat satu wali utama, simpan seluruh daftar. Penghasilan tidak ditampilkan di sini.
+ * Hubungan (AYAH/IBU/WALI) hanya ditampilkan: diubah di halaman Orang Tua/Wali (BUG-034), dan satu siswa hanya boleh satu AYAH dan satu IBU.
  */
 function OrangTuaTab({ siswa, bolehUbah }: { siswa: SiswaDetail; bolehUbah: boolean }) {
   const idSiswa = siswa.id;
@@ -183,11 +184,12 @@ function OrangTuaTab({ siswa, bolehUbah }: { siswa: SiswaDetail; bolehUbah: bool
     if (!edit) return;
     // Tepat satu wali utama bila daftar tidak kosong. Server tetap menolak jika dilanggar.
     const jumlah = edit.filter((e) => e.is_wali_utama).length;
+    const ganda = hubunganGanda(edit);
     if (edit.length > 0 && jumlah !== 1) dialog.gagal(jumlah === 0 ? 'Pilih satu wali utama' : 'Hanya boleh satu wali utama');
+    else if (ganda) dialog.gagal(`Satu siswa hanya boleh punya satu ${ganda}. Lepas salah satu, atau perbaiki hubungannya di halaman Orang Tua/Wali.`);
     else simpan.mutate(edit);
   }
 
-  const ubahEntri = (id: string, p: Partial<EntriOrtu>) => setEdit((d) => d && d.map((e) => (e.id_orang_tua === id ? { ...e, ...p } : e)));
   const jadiUtama = (id: string) => setEdit((d) => d && d.map((e) => ({ ...e, is_wali_utama: e.id_orang_tua === id })));
   const mulaiUbah = () => setEdit(daftar.map((o) => ({ ...o })));
 
@@ -218,14 +220,7 @@ function OrangTuaTab({ siswa, bolehUbah }: { siswa: SiswaDetail; bolehUbah: bool
               (edit ?? daftar).map((o) => (
                 <tr key={o.id_orang_tua}>
                   <td>{o.nama_lengkap}</td>
-                  <td>
-                    {edit ? (
-                      <CFormSelect size="sm" aria-label={`Hubungan ${o.nama_lengkap}`} value={o.hubungan ?? ''} onChange={(e) => ubahEntri(o.id_orang_tua, { hubungan: keHubungan(e.target.value) })}>
-                        <option value="">-</option>
-                        {HUBUNGAN_ORTU.map((h) => <option key={h} value={h}>{h}</option>)}
-                      </CFormSelect>
-                    ) : (o.hubungan ?? '-')}
-                  </td>
+                  <td>{o.hubungan ?? '-'}</td>
                   <td className="text-center">
                     {edit ? (
                       <CFormCheck type="radio" name="wali-utama" aria-label={`Wali utama ${o.nama_lengkap}`} checked={o.is_wali_utama} onChange={() => jadiUtama(o.id_orang_tua)} />
@@ -241,6 +236,7 @@ function OrangTuaTab({ siswa, bolehUbah }: { siswa: SiswaDetail; bolehUbah: bool
             )}
           </tbody>
         </CTable>
+      {edit && <div className="small text-body-secondary mt-2">Hubungan (Ayah/Ibu/Wali) diubah di halaman Orang Tua/Wali.</div>}
       {picker && (
         <PilihOrangTuaModal
           sudah={new Set((edit ?? []).map((e) => e.id_orang_tua))}

@@ -134,8 +134,8 @@ export function LoginPage() {
           )}
 
           <div className="small text-center text-body-secondary">
-            {/* GAP-02: belum ada endpoint lupa password. */}
-            Lupa password? Hubungi admin jenjang.
+            {/* BUG-035 (GAP-02): reset dilakukan admin lewat Manajemen User (POST /users/:id/reset-sandi), tanpa email. */}
+            Lupa password? Hubungi admin jenjang atau tata usaha. Setelah direset, masuk dengan tanggal lahir (ddmmyyyy) lalu buat sandi baru.
             {host.mode === 'jenjang' && HALAMAN['PUB-02'] && (
               <div className="mt-2"><Link to="/ppdb">Informasi PPDB</Link></div>
             )}

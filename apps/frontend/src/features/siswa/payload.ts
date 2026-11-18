@@ -81,6 +81,14 @@ export const dariDetail = (s: SiswaDetail): NilaiForm => ({
 /** Hubungan di luar AYAH/IBU/WALI (mis. data master lama) menjadi null, karena `SiswaOrtuItemDto` hanya menerima ketiganya. */
 export const keHubungan = (v: string | null | undefined): HubunganOrtu | null => HUBUNGAN_ORTU_LIST.find((h) => h === v) ?? null;
 
-/** Body `PUT /siswa/:id/orang-tua` dari daftar yang sedang diubah. Hanya field `SiswaOrtuItemDto`. */
-export const bodySimpanOrtu = (d: SiswaOrtuRingkas[]) =>
-  d.map((e) => ({ id_orang_tua: e.id_orang_tua, hubungan: keHubungan(e.hubungan), is_wali_utama: e.is_wali_utama }));
+/**
+ * Body `PUT /siswa/:id/orang-tua` dari daftar yang sedang diubah. `hubungan` sengaja TIDAK dikirim (BUG-034): sumber kebenarannya data
+ * orang tua (halaman Orang Tua/Wali), dan server menyalinnya sendiri.
+ */
+export const bodySimpanOrtu = (d: SiswaOrtuRingkas[]) => d.map((e) => ({ id_orang_tua: e.id_orang_tua, is_wali_utama: e.is_wali_utama }));
+
+/** Hubungan yang muncul lebih dari sekali padahal hanya boleh satu per siswa (AYAH, IBU), atau null (BUG-034). Server tetap penentu. */
+export function hubunganGanda(d: Pick<SiswaOrtuRingkas, 'hubungan'>[]): 'AYAH' | 'IBU' | null {
+  for (const h of ['AYAH', 'IBU'] as const) if (d.filter((e) => e.hubungan === h).length > 1) return h;
+  return null;
+}
