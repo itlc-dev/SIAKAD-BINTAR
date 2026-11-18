@@ -1,14 +1,19 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
-  MinLength, ValidateBy, ValidateNested, buildMessage,
+  MinLength, ValidateBy, ValidateIf, ValidateNested, buildMessage,
 } from 'class-validator';
-import { HUBUNGAN_ORTU_LIST, JENIS_KELAMIN_LIST, STATUS_SISWA_LIST } from '@siakad/shared-types';
+import { HUBUNGAN_ORTU_LIST, JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, STATUS_SISWA_LIST } from '@siakad/shared-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const PESAN_TANGGAL = 'Format tanggal YYYY-MM-DD';
-const POLA_HP = /^[0-9+\-\s]{6,20}$/;
+
+/**
+ * Untuk kolom WAJIB pada PATCH: boleh tidak dikirim (`undefined`, tidak berubah), tetapi `null` ditolak 400 per field.
+ * `@IsOptional()` melewatkan `null` juga, jadi kolom wajib bisa dikosongkan lewat API (BUG-037).
+ */
+const WajibBilaAda = () => ValidateIf((_obj: unknown, v: unknown) => v !== undefined);
 
 /** Tahun masuk 4 digit dan wajar: 1990 s.d. tahun ini, tidak boleh melebihi tahun sekarang (BUG-030). Tanpa batas, `2099` lolos. */
 function TahunMasukWajar() {
@@ -46,7 +51,7 @@ export class CreateSiswaDto {
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) agama?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
   @IsOptional() @Matches(/^\d{2}(\.\d{2}){2}\.\d{4}$/, { message: 'kode_wilayah desa/kelurahan, mis. 12.71.01.1001' }) kode_wilayah?: string;
-  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
   @IsOptional() @TahunMasukWajar() tahun_masuk?: string;
   @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
@@ -54,16 +59,16 @@ export class CreateSiswaDto {
 
 /** `nisn` tidak bisa diubah (username akun). `status_siswa` tidak bisa diubah di sini: lulus, pindah, dan keluar lewat alurnya sendiri. */
 export class UpdateSiswaDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) nis?: string;
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) nis?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nama_panggilan?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) tempat_lahir?: string;
-  @IsOptional() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tanggal_lahir?: string;
-  @IsOptional() @IsIn(JENIS_KELAMIN_LIST) jenis_kelamin?: string;
+  @WajibBilaAda() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tanggal_lahir?: string;
+  @WajibBilaAda() @IsIn(JENIS_KELAMIN_LIST) jenis_kelamin?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) agama?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
   @IsOptional() @Matches(/^\d{2}(\.\d{2}){2}\.\d{4}$/, { message: 'kode_wilayah desa/kelurahan, mis. 12.71.01.1001' }) kode_wilayah?: string;
-  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
   @IsOptional() @TahunMasukWajar() tahun_masuk?: string;
   @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
@@ -80,7 +85,7 @@ export class CreateOrangTuaDto {
   @IsOptional() @IsIn(HUBUNGAN_ORTU_LIST) hubungan?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) pekerjaan?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) pendidikan_terakhir?: string;
-  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999_999_999_999) penghasilan_bulanan?: number;
@@ -91,11 +96,11 @@ export class CreateOrangTuaDto {
  * `forbidNonWhitelisted` menolaknya 400 (NIK di F3-10, akun orang tua dari `bulk-generate` Tahap 2).
  */
 export class UpdateOrangTuaDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
   @IsOptional() @IsIn(HUBUNGAN_ORTU_LIST) hubungan?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) pekerjaan?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) pendidikan_terakhir?: string;
-  @IsOptional() @Matches(POLA_HP, { message: 'no_hp tidak valid' }) no_hp?: string;
+  @IsOptional() @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(500) alamat?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999_999_999_999) penghasilan_bulanan?: number;

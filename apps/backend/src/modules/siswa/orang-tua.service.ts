@@ -4,6 +4,7 @@ import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type { CreateOrangTuaDto, ListOrangTuaQueryDto, SetOrtuSiswaDto, UpdateOrangTuaDto } from './siswa.dto';
+import { emailUbah } from './ubah-nilai';
 
 type Baris = Prisma.OrangTuaGetPayload<object>;
 
@@ -72,7 +73,7 @@ export class OrangTuaService {
           pekerjaan: dto.pekerjaan,
           pendidikan_terakhir: dto.pendidikan_terakhir,
           no_hp: dto.no_hp,
-          email: dto.email?.toLowerCase(),
+          email: emailUbah(dto.email),
           alamat: dto.alamat,
           penghasilan_bulanan: dto.penghasilan_bulanan,
         },

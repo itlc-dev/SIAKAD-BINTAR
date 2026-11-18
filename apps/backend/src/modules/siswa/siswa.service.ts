@@ -7,6 +7,7 @@ import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AkunSiswaService } from './akun-siswa.service';
 import type { CreateSiswaDto, ListSiswaQueryDto, UpdateSiswaDto } from './siswa.dto';
 import { bentrokUnik, keTanggal, parseTanggal } from './tanggal';
+import { emailUbah } from './ubah-nilai';
 
 type Baris = Prisma.SiswaGetPayload<object>;
 type BarisDetail = Prisma.SiswaGetPayload<{ include: { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true } } } } } }>;
@@ -169,7 +170,7 @@ export class SiswaService {
           data: {
             nis: dto.nis, nama_lengkap: dto.nama_lengkap, nama_panggilan: dto.nama_panggilan, tempat_lahir: dto.tempat_lahir,
             tanggal_lahir: lahir, jenis_kelamin: dto.jenis_kelamin, agama: dto.agama, alamat: dto.alamat, kode_wilayah: dto.kode_wilayah,
-            no_hp: dto.no_hp, email: dto.email?.toLowerCase(), tahun_masuk: dto.tahun_masuk,
+            no_hp: dto.no_hp, email: emailUbah(dto.email), tahun_masuk: dto.tahun_masuk,
             atribut_spesifik: dto.atribut_spesifik as Prisma.InputJsonValue | undefined,
           },
         });
