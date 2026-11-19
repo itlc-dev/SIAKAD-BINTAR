@@ -1,5 +1,6 @@
 import type {
-  BayarHasil, BayarRequest, BukaShiftRequest, ShiftAktif, ShiftKasir, SiswaKasir, StatusTagihan, TagihanBaris, TagihanSaya, TutupShiftRequest,
+  BayarHasil, BayarRequest, BukaShiftRequest, GenerateTagihanHasil, GenerateTagihanRequest, JenisTagihan, PratinjauGenerateTagihan, Rombel, Semester,
+  ShiftAktif, ShiftKasir, SiswaKasir, StatusTagihan, TagihanBaris, TagihanSaya, TutupShiftRequest,
 } from '@siakad/shared-types';
 import { ambil, kirim } from '../../lib/api-client';
 import { opsiIdempotency } from '../../lib/idempotency';
@@ -16,3 +17,12 @@ export const tagihanSaya = (id_semester?: string) => ambil<TagihanSaya>('/keuang
 
 /** `key` dibuat sekali per percobaan bayar (`buatPenyimpanKey`): kirim ulang setelah timeout memakai key yang sama. */
 export const bayarTagihan = (body: BayarRequest, key: string) => kirim<BayarHasil>('/kasir/pembayaran', body, opsiIdempotency(key));
+
+// ── Jenis tagihan dan generate tagihan massal (F4-02, KSR-04, KSR-05) ──
+export const daftarJenisAktif = () => ambil<JenisTagihan[]>('/keuangan/jenis-tagihan', { params: { aktif: true, limit: 100 } });
+export const pratinjauGenerate = (p: GenerateTagihanRequest) => ambil<PratinjauGenerateTagihan>('/keuangan/tagihan/generate/pratinjau', { params: p });
+export const generateTagihan = (body: GenerateTagihanRequest) => kirim<GenerateTagihanHasil>('/keuangan/tagihan/generate', body);
+/** Pemilih di KSR-05. Bendahara boleh membaca keduanya (GET /semester semua staf; GET /rombel GAP-04). */
+export const daftarSemesterKeuangan = () => ambil<Semester[]>('/semester', { params: { limit: 100 } });
+export const daftarRombelSemester = (idSemester: string) => ambil<Rombel[]>('/rombel', { params: { id_semester: idSemester, limit: 100 } });
+
