@@ -70,6 +70,11 @@ export interface Rombel {
   id_kelas: string;
   id_semester: string;
   id_wali_kelas: string | null;
+  /**
+   * Akun sekretaris kelas (KEP-25): mengisi absensi harian rombel ini. POST/PATCH `/rombel` menerima kolom ini (AJ); null pada PATCH =
+   * lepas. Role SEKRETARIS_KELAS diberikan otomatis saat ditautkan dan dicabut bila akun tidak lagi menyekretarisi rombel mana pun.
+   */
+  id_user_sekretaris: string | null;
   id_ruangan: string | null;
   /** Diisi trigger dari `kurikulum_berlaku` saat rombel dibuat (D10). */
   id_kurikulum: string | null;
@@ -80,6 +85,16 @@ export interface Rombel {
   tingkat: string;
   created_at: string;
   updated_at: string;
+}
+
+// GET /rombel/kandidat-sekretaris (AJ). Akun aktif ber-akses jenjang ini yang boleh ditautkan sebagai sekretaris kelas: akun khusus
+// tanpa role lain selain SEKRETARIS_KELAS (akun guru, staf, siswa, atau orang tua tidak muncul). Urut nama.
+export interface KandidatSekretaris {
+  id: string;
+  username: string;
+  nama_lengkap: string;
+  /** id rombel semester aktif yang sudah memakai akun ini; null = belum dipakai. */
+  id_rombel_aktif: string | null;
 }
 
 export interface PenempatanInput {

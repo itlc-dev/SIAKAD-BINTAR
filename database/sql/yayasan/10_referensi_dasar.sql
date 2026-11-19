@@ -1,5 +1,7 @@
 -- database/sql/yayasan/10_referensi_dasar.sql (F1-05, Yosua). IDEMPOTEN: INSERT ... ON CONFLICT DO NOTHING.
--- Data referensi yang WAJIB ada di setiap lingkungan (dev, uji, produksi): 12 role, 5 unit jenjang, dan aktor SYSTEM.
+-- Data referensi yang WAJIB ada di setiap lingkungan (dev, uji, produksi): 13 role, 5 unit jenjang, dan aktor SYSTEM.
+-- SEKRETARIS_KELAS (KEP-25, 2026-11-19): akun khusus yang mengisi absensi harian satu rombel. Diberikan dan dicabut otomatis saat
+-- akun ditautkan/dilepas dari rombel.id_user_sekretaris (modul kelas), seperti WALI_KELAS.
 -- Bukan data dummy. Data sintetis dan akun demo ada di database/seeds/ (F1-08, Bayu).
 -- Nilai role mengikuti ROLE_LIST di packages/shared-types/src/tenant.ts. Jangan ubah nama tanpa mengubah ROLE_LIST.
 
@@ -14,6 +16,7 @@ INSERT INTO roles (nama_role, deskripsi, level_hierarki) VALUES
   ('GURU_BK',              'Guru bimbingan konseling',                      40),
   ('WALI_KELAS',           'Wali kelas',                                    40),
   ('GURU',                 'Guru mata pelajaran',                           30),
+  ('SEKRETARIS_KELAS',     'Sekretaris kelas: mengisi absensi harian rombelnya', 20),
   ('SISWA',                'Siswa',                                         10),
   ('ORANG_TUA',            'Orang tua atau wali siswa',                     10)
 ON CONFLICT (nama_role) DO NOTHING;

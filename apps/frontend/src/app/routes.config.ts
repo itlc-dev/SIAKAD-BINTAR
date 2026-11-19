@@ -1,6 +1,6 @@
 import {
   cilBook, cilBuilding, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
-  cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
+  cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilList, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
   cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilUser, cilUserPlus, cilWallet,
 } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
@@ -173,13 +173,21 @@ export const ROUTES: RouteDef[] = [
     roles: ['GURU', 'WALI_KELAS'],
     menu: { grup: 'Akademik', label: 'Jadwal Saya', ikon: cilCalendarCheck },
   },
-  // SEMENTARA: KEP-07. Tulis hanya wali kelas rombel itu (GAP-13 opsi A); AJ melihat dan boleh mengoreksi.
+  // KEP-25 absensi dua buku. Buku harian kelas: wali kelas atau akun sekretaris kelas rombel itu; AJ melihat dan boleh mengoreksi.
   {
     kode: 'ADM-25',
     path: '/admin/absensi',
     portal: 'admin',
-    roles: ['ADMIN_JENJANG', 'WALI_KELAS'],
+    roles: ['ADMIN_JENJANG', 'WALI_KELAS', 'SEKRETARIS_KELAS'],
     menu: { grup: 'Akademik', label: 'Absensi Harian', ikon: cilNotes },
+  },
+  // Buku mapel: guru pengampu mengisi presensi per jam pelajaran sesuai jadwal; independen dari absensi harian.
+  {
+    kode: 'ADM-54',
+    path: '/admin/absensi/mapel',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'],
+    menu: { grup: 'Akademik', label: 'Presensi Mapel', ikon: cilList },
   },
   {
     kode: 'ADM-26',

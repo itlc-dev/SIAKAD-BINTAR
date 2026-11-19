@@ -10,17 +10,19 @@ import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { sekarangWib } from '../../jadwal/grid';
-import { bolehBukti, dariServer, jumlahBerubah, keBody, LABEL_STATUS, periksaBerkasBukti, ringkasan, selisihHari, tandaiSemuaHadir, type PetaIsian } from '../absensi';
-import { absensiHarian, lihatBukti, simpanAbsensi, unggahBukti } from '../api';
+import { bolehBukti, dariServer, jumlahBerubah, keBody, LABEL_STATUS, labelJam, periksaBerkasBukti, ringkasan, selisihHari, tandaiSemuaHadir, type PetaIsian } from '../absensi';
+import { absensiHarian, konflikAbsensi, lihatBukti, simpanAbsensi, unggahBukti } from '../api';
 import { usePilihanRombel } from '../pilihan-rombel';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
 /**
- * ADM-25 Input Absensi Harian. Tulis: wali kelas rombel itu (dan AJ). SEMENTARA: KEP-07, GAP-13 opsi A (guru mapel tidak
- * menulis). Tanggal default hari ini, tidak boleh masa depan. Baris yang belum disentuh tidak dikirim (belum diisi ≠ hadir).
- * Bukti surat sakit/izin (`POST` dan `GET /absensi/:id/bukti`): hanya untuk catatan SAKIT/IZIN yang sudah tersimpan; unggahan baru
- * menggantikan yang lama. Berkas disimpan di disk VPS 2 (USL-018).
+ * ADM-25 Input Absensi Harian (buku harian kelas, KEP-25). Tulis: wali kelas atau akun sekretaris kelas rombel itu (dan AJ).
+ * Tanggal default hari ini, tidak boleh masa depan. Baris yang belum disentuh tidak dikirim (belum diisi ≠ hadir).
+ * Bukti surat sakit/izin (`POST` dan `GET /absensi/:id/bukti`): hanya wali kelas dan AJ, untuk catatan SAKIT/IZIN yang sudah
+ * tersimpan; unggahan baru menggantikan yang lama. Berkas disimpan di disk VPS 2 (USL-018). Sekretaris tidak melihat kolom Bukti.
+ * Panel "Perlu Ditinjau" (wali kelas dan AJ): siswa yang presensi mapelnya (ADM-54) berbeda dengan absensi harian tanggal itu.
+ * Tidak ada yang diubah otomatis: wali kelas yang memutuskan apakah absensi harian perlu diubah.
  */
 export function AbsensiHarianPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -34,11 +36,19 @@ export function AbsensiHarianPage() {
   const [isian, setIsian] = useState<PetaIsian>({});
   const pilihBerkas = useRef<HTMLInputElement>(null);
   const [targetBukti, setTargetBukti] = useState<string | null>(null);
+  // Akun sekretaris hanya mengisi status dan keterangan: tanpa bukti (data pribadi siswa lain) dan tanpa panel konflik.
+  const sekretaris = pilihan.daftar.find((x) => x.id === idRombel)?.peran === 'SEKRETARIS_KELAS';
 
   const q = useQuery({
     queryKey: [jenjang, 'absensi', 'harian', idRombel, tanggal],
     queryFn: () => absensiHarian(idRombel, tanggal),
     enabled: idRombel !== '',
+    retry: false,
+  });
+  const konflik = useQuery({
+    queryKey: [jenjang, 'absensi', 'konflik', idRombel, tanggal],
+    queryFn: () => konflikAbsensi(idRombel, tanggal),
+    enabled: idRombel !== '' && !sekretaris && !pilihan.memuat,
     retry: false,
   });
   const server = useMemo(() => q.data?.data.baris ?? [], [q.data]);
@@ -88,7 +98,7 @@ export function AbsensiHarianPage() {
         <label className="d-flex align-items-center gap-2">
           Rombel:
           <CFormSelect size="sm" value={idRombel} onChange={(e) => atur('id_rombel', e.target.value)} style={{ width: 'auto' }}>
-            {pilihan.daftar.length === 0 && <option value="">Tidak ada rombel perwalian</option>}
+            {pilihan.daftar.length === 0 && <option value="">Tidak ada rombel</option>}
             {pilihan.daftar.map((x) => <option key={x.id} value={x.id}>{x.nama_rombel}</option>)}
           </CFormSelect>
         </label>
@@ -99,7 +109,7 @@ export function AbsensiHarianPage() {
       </div>
       {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
       {!pilihan.memuat && pilihan.daftar.length === 0 && !pilihan.galat && (
-        <CAlert color="info">Anda bukan wali kelas rombel mana pun pada semester aktif. Absensi harian diisi oleh wali kelas.</CAlert>
+        <CAlert color="info">Anda bukan wali kelas atau sekretaris rombel mana pun pada semester aktif. Absensi harian diisi oleh wali kelas atau sekretaris kelas.</CAlert>
       )}
       {lampau < -7 && <CAlert color="warning">Anda mengubah absensi {-lampau} hari yang lalu.</CAlert>}
 
@@ -117,7 +127,7 @@ export function AbsensiHarianPage() {
                     <CTableHeaderCell>Nama</CTableHeaderCell>
                     <CTableHeaderCell>Status</CTableHeaderCell>
                     <CTableHeaderCell>Keterangan</CTableHeaderCell>
-                    <CTableHeaderCell style={{ width: 150 }}>Bukti</CTableHeaderCell>
+                    {!sekretaris && <CTableHeaderCell style={{ width: 150 }}>Bukti</CTableHeaderCell>}
                   </CTableRow>
                 </CTableHead>
                 <CTableBody>
@@ -141,7 +151,7 @@ export function AbsensiHarianPage() {
                           <CFormInput size="sm" maxLength={255} value={x.keterangan} placeholder={x.status === 'SAKIT' || x.status === 'IZIN' ? 'Disarankan diisi' : ''}
                             onChange={(e) => setIsian({ ...isian, [b.id_siswa]: { ...x, keterangan: e.target.value } })} />
                         </CTableDataCell>
-                        <CTableDataCell>
+                        {!sekretaris && <CTableDataCell>
                           {bolehBukti(b, isian) && b.id ? (
                             <div className="d-flex gap-1">
                               <CButton size="sm" color="secondary" variant="outline" disabled={unggah.isPending}
@@ -151,7 +161,7 @@ export function AbsensiHarianPage() {
                               {b.ada_bukti && <CButton size="sm" color="info" variant="outline" disabled={lihat.isPending} onClick={() => lihat.mutate(b.id as string)}>Lihat</CButton>}
                             </div>
                           ) : b.ada_bukti ? <CBadge color="info">Ada bukti</CBadge> : null}
-                        </CTableDataCell>
+                        </CTableDataCell>}
                       </CTableRow>
                     );
                   })}
@@ -169,6 +179,48 @@ export function AbsensiHarianPage() {
               </div>
             </>
           )}
+        </PanelCard>
+      )}
+
+      {idRombel && !sekretaris && (
+        <PanelCard judul="Perlu Ditinjau">
+          <p className="text-body-secondary small">
+            Siswa yang presensi mapelnya berbeda dengan absensi harian pada tanggal ini. Ubah absensi harian di atas bila perlu.
+          </p>
+          {konflik.isLoading ? <CSpinner size="sm" /> : konflik.isError ? <p className="text-danger mb-0">{pesanGalat(konflik.error)}</p>
+            : (konflik.data?.data.length ?? 0) === 0 ? <p className="text-body-secondary mb-0">Tidak ada data yang ditampilkan</p> : (
+              <CTable hover responsive small className="align-middle mb-0">
+                <CTableHead>
+                  <CTableRow>
+                    <CTableHeaderCell style={{ width: 50 }}>No</CTableHeaderCell>
+                    <CTableHeaderCell>Nama</CTableHeaderCell>
+                    <CTableHeaderCell>Absensi Harian</CTableHeaderCell>
+                    <CTableHeaderCell>Presensi Mapel</CTableHeaderCell>
+                  </CTableRow>
+                </CTableHead>
+                <CTableBody>
+                  {(konflik.data?.data ?? []).map((k, i) => (
+                    <CTableRow key={k.id_siswa}>
+                      <CTableDataCell>{k.nomor_urut ?? i + 1}</CTableDataCell>
+                      <CTableDataCell>{k.nama_lengkap}</CTableDataCell>
+                      <CTableDataCell>
+                        <CBadge color={LABEL_STATUS[k.status_harian].warna}>{k.status_harian}</CBadge>
+                        {k.keterangan_harian && <div className="small text-body-secondary">{k.keterangan_harian}</div>}
+                      </CTableDataCell>
+                      <CTableDataCell>
+                        {k.mapel.map((m) => (
+                          <div key={m.id_absensi_mapel} className="small">
+                            <CBadge color={LABEL_STATUS[m.status_kehadiran].warna} className="me-1">{m.status_kehadiran}</CBadge>
+                            {labelJam(m)} {m.nama_mapel} · {m.nama_guru}
+                            {m.alasan && <span className="text-body-secondary">: {m.alasan}</span>}
+                          </div>
+                        ))}
+                      </CTableDataCell>
+                    </CTableRow>
+                  ))}
+                </CTableBody>
+              </CTable>
+            )}
         </PanelCard>
       )}
     </>

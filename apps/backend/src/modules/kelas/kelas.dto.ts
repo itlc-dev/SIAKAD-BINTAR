@@ -77,6 +77,7 @@ export class CreateRombelDto {
   @IsUUID() id_kelas!: string;
   @IsUUID() id_semester!: string;
   @IsOptional() @IsUUID() id_wali_kelas?: string;
+  @IsOptional() @IsUUID() id_user_sekretaris?: string; // KEP-25: akun sekretaris kelas (role SEKRETARIS_KELAS diberikan otomatis)
   @IsOptional() @IsUUID() id_ruangan?: string;
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_rombel!: string;
 }
@@ -84,6 +85,7 @@ export class CreateRombelDto {
 export class UpdateRombelDto {
   @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_rombel?: string;
   @IsOptional() @IsUUID() id_wali_kelas?: string | null; // null = kosongkan wali (role WALI_KELAS wali lama dicabut)
+  @IsOptional() @IsUUID() id_user_sekretaris?: string | null; // null = lepas akun sekretaris (role dicabut bila tak dipakai rombel lain)
   @IsOptional() @IsUUID() id_ruangan?: string;
   @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }

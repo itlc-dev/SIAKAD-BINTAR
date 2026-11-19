@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, InternalServerErrorException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { AnggotaRombel, HasilPenempatan, JenisKelamin, Jenjang, Rombel, StatusPenempatanSiswa } from '@siakad/shared-types';
+import type { AnggotaRombel, HasilPenempatan, JenisKelamin, Jenjang, KandidatSekretaris, Rombel, StatusPenempatanSiswa } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
@@ -15,6 +15,7 @@ const keRombel = (r: Baris): Rombel => ({
   id_kelas: r.id_kelas,
   id_semester: r.id_semester,
   id_wali_kelas: r.id_wali_kelas,
+  id_user_sekretaris: r.id_user_sekretaris ?? null,
   id_ruangan: r.id_ruangan,
   id_kurikulum: r.id_kurikulum,
   nama_rombel: r.nama_rombel,
@@ -98,6 +99,7 @@ export class RombelService {
         throw new UnprocessableEntityException('Semester tidak ditemukan');
       }
       const wali = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
+      if (dto.id_user_sekretaris) await this.pastikanAkunSekretaris(tx, dto.id_user_sekretaris, dto.id_semester, jenjang, null);
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
       if (await tx.rombel.findFirst({ where: { id_kelas: dto.id_kelas, id_semester: dto.id_semester, nama_rombel: dto.nama_rombel }, select: { id: true } })) {
         throw new ConflictException('Rombel dengan nama itu sudah ada pada kelas dan semester ini');
@@ -107,12 +109,14 @@ export class RombelService {
           id_kelas: dto.id_kelas,
           id_semester: dto.id_semester,
           id_wali_kelas: dto.id_wali_kelas ?? null,
+          id_user_sekretaris: dto.id_user_sekretaris ?? null,
           id_ruangan: dto.id_ruangan ?? null,
           nama_rombel: dto.nama_rombel,
         },
         include: sertakanKelas,
       });
       if (wali) await this.beriRoleWali(tx, wali.id_user, jenjang);
+      if (dto.id_user_sekretaris) await this.beriRoleSekretaris(tx, dto.id_user_sekretaris, jenjang);
       return baru;
     });
     return ok(keRombel(row), 'Rombel dibuat');
@@ -124,6 +128,8 @@ export class RombelService {
       const lama = await tx.rombel.findUnique({ where: { id } });
       if (!lama) throw new NotFoundException('Rombel tidak ditemukan');
       const waliBaru = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
+      const sekBaru = dto.id_user_sekretaris; // undefined = tidak disentuh, null = lepas, uuid = tautkan
+      if (sekBaru) await this.pastikanAkunSekretaris(tx, sekBaru, lama.id_semester, jenjang, id);
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
       if (dto.nama_rombel && dto.nama_rombel !== lama.nama_rombel
         && (await tx.rombel.findFirst({
@@ -134,9 +140,19 @@ export class RombelService {
       }
       const baru = await tx.rombel.update({
         where: { id },
-        data: { nama_rombel: dto.nama_rombel, id_wali_kelas: dto.id_wali_kelas, id_ruangan: dto.id_ruangan, is_active: dto.is_active },
+        data: {
+          nama_rombel: dto.nama_rombel, id_wali_kelas: dto.id_wali_kelas, id_user_sekretaris: sekBaru, id_ruangan: dto.id_ruangan,
+          is_active: dto.is_active,
+        },
         include: sertakanKelas,
       });
+      const sekLama = lama.id_user_sekretaris ?? null;
+      if (sekBaru) {
+        await this.beriRoleSekretaris(tx, sekBaru, jenjang);
+        if (sekLama && sekLama !== sekBaru) await this.cabutRoleSekretarisBilaTakDipakai(tx, sekLama, jenjang);
+      } else if (sekBaru === null && sekLama) {
+        await this.cabutRoleSekretarisBilaTakDipakai(tx, sekLama, jenjang);
+      }
       if (waliBaru) {
         // Idempoten: mengirim ulang wali yang sama memulihkan role yang belum ada (rombel yang dibuat sebelum BUG-012 diperbaiki).
         await this.beriRoleWali(tx, waliBaru.id_user, jenjang);
@@ -275,6 +291,88 @@ export class RombelService {
       DELETE FROM schema_yayasan.user_roles ur
       USING schema_yayasan.roles r, schema_yayasan.unit_jenjang un
       WHERE ur.id_user = ${g.id_user}::uuid AND r.id = ur.id_role AND r.nama_role = 'WALI_KELAS'
+        AND un.id = ur.id_unit_jenjang AND un.kode_jenjang = ${jenjang}`;
+  }
+
+  // ─── Akun sekretaris kelas (KEP-25) ────────────────────────────────────────────────────────────
+
+  /**
+   * `GET /rombel/kandidat-sekretaris`: akun aktif ber-akses jenjang ini yang boleh ditautkan sebagai sekretaris, yaitu akun khusus
+   * tanpa role selain SEKRETARIS_KELAS. Admin jenjang membuatnya dulu di halaman User (`POST /users` memberi akses jenjang), lalu
+   * memilihnya di form rombel. Akun guru, staf, siswa, dan orang tua tidak pernah muncul.
+   */
+  async kandidatSekretaris() {
+    const jenjang = this.tenant.jenjang;
+    const db = this.tenant.db;
+    const akun = await db.$queryRaw<{ id: string; username: string; nama_lengkap: string }[]>`
+      SELECT u.id, u.username, u.nama_lengkap
+      FROM schema_yayasan.users u
+      WHERE u.deleted_at IS NULL AND u.is_active
+        AND (EXISTS (SELECT 1 FROM schema_yayasan.user_jenjang_access a JOIN schema_yayasan.unit_jenjang un ON un.id = a.id_unit_jenjang
+                     WHERE a.id_user = u.id AND un.kode_jenjang = ${jenjang})
+          OR EXISTS (SELECT 1 FROM schema_yayasan.user_roles ur JOIN schema_yayasan.unit_jenjang un ON un.id = ur.id_unit_jenjang
+                     WHERE ur.id_user = u.id AND un.kode_jenjang = ${jenjang}))
+        AND NOT EXISTS (SELECT 1 FROM schema_yayasan.user_roles ur JOIN schema_yayasan.roles r ON r.id = ur.id_role
+                        WHERE ur.id_user = u.id AND r.nama_role <> 'SEKRETARIS_KELAS')
+      ORDER BY u.nama_lengkap, u.username`;
+    const ids = akun.map((a) => a.id);
+    const dipakai = ids.length
+      ? await db.rombel.findMany({ where: { id_user_sekretaris: { in: ids }, semester: { is_active: true } }, select: { id: true, id_user_sekretaris: true } })
+      : [];
+    const rombelPer = new Map(dipakai.map((r) => [r.id_user_sekretaris, r.id]));
+    return ok(akun.map((a): KandidatSekretaris => ({ ...a, id_rombel_aktif: rombelPer.get(a.id) ?? null })));
+  }
+
+  /**
+   * Akun sekretaris harus akun khusus di jenjang ini: aktif, tidak dihapus, ber-akses jenjang, tanpa role lain selain SEKRETARIS_KELAS,
+   * dan belum menyekretarisi rombel lain pada semester yang sama (juga dijaga indeks unik `ux_rombel_sekretaris`).
+   */
+  private async pastikanAkunSekretaris(tx: Tx, idUser: string, idSemester: string, jenjang: Jenjang, idRombel: string | null) {
+    const [u] = await tx.$queryRaw<{ is_active: boolean; akses: boolean; role_lain: boolean }[]>`
+      SELECT u.is_active,
+             (EXISTS (SELECT 1 FROM schema_yayasan.user_jenjang_access a JOIN schema_yayasan.unit_jenjang un ON un.id = a.id_unit_jenjang
+                      WHERE a.id_user = u.id AND un.kode_jenjang = ${jenjang})
+              OR EXISTS (SELECT 1 FROM schema_yayasan.user_roles ur JOIN schema_yayasan.unit_jenjang un ON un.id = ur.id_unit_jenjang
+                         WHERE ur.id_user = u.id AND un.kode_jenjang = ${jenjang})) AS akses,
+             EXISTS (SELECT 1 FROM schema_yayasan.user_roles ur JOIN schema_yayasan.roles r ON r.id = ur.id_role
+                     WHERE ur.id_user = u.id AND r.nama_role <> 'SEKRETARIS_KELAS') AS role_lain
+      FROM schema_yayasan.users u WHERE u.id = ${idUser}::uuid AND u.deleted_at IS NULL`;
+    if (!u?.akses) throw new UnprocessableEntityException('Akun sekretaris tidak ditemukan di jenjang ini');
+    if (!u.is_active) throw new ConflictException('Akun sekretaris sudah nonaktif');
+    if (u.role_lain) {
+      throw new UnprocessableEntityException('Akun sekretaris harus akun khusus: akun ini sudah punya peran lain (guru, staf, siswa, atau orang tua)');
+    }
+    const lain = await tx.rombel.findFirst({
+      where: { id_semester: idSemester, id_user_sekretaris: idUser, ...(idRombel ? { id: { not: idRombel } } : {}) },
+      select: { nama_rombel: true },
+    });
+    if (lain) throw new ConflictException(`Akun ini sudah menjadi sekretaris rombel ${lain.nama_rombel} pada semester yang sama`);
+  }
+
+  /** Sama dengan `beriRoleWali`, untuk SEKRETARIS_KELAS (role datang dari penautan rombel, bukan dari `PUT /users/:id/roles`). */
+  private async beriRoleSekretaris(tx: Tx, idUser: string, jenjang: Jenjang): Promise<void> {
+    const n = await tx.$executeRaw`
+      INSERT INTO schema_yayasan.user_roles (id_user, id_role, id_unit_jenjang)
+      SELECT ${idUser}::uuid, r.id, un.id
+      FROM schema_yayasan.roles r JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = ${jenjang}
+      WHERE r.nama_role = 'SEKRETARIS_KELAS'
+      ON CONFLICT (id_user, id_role, id_unit_jenjang) DO NOTHING`;
+    if (n > 0) return;
+    const [ada] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM schema_yayasan.user_roles ur
+      JOIN schema_yayasan.roles r ON r.id = ur.id_role
+      JOIN schema_yayasan.unit_jenjang un ON un.id = ur.id_unit_jenjang
+      WHERE ur.id_user = ${idUser}::uuid AND r.nama_role = 'SEKRETARIS_KELAS' AND un.kode_jenjang = ${jenjang}`;
+    if (!ada || ada.n === 0) throw new InternalServerErrorException(`Role SEKRETARIS_KELAS atau unit ${jenjang} belum ada di schema_yayasan`);
+  }
+
+  /** Dicabut hanya bila akun tidak lagi tertaut ke rombel mana pun di jenjang ini (sama dengan aturan wali kelas). */
+  private async cabutRoleSekretarisBilaTakDipakai(tx: Tx, idUser: string, jenjang: Jenjang): Promise<void> {
+    if (await tx.rombel.count({ where: { id_user_sekretaris: idUser } })) return;
+    await tx.$executeRaw`
+      DELETE FROM schema_yayasan.user_roles ur
+      USING schema_yayasan.roles r, schema_yayasan.unit_jenjang un
+      WHERE ur.id_user = ${idUser}::uuid AND r.id = ur.id_role AND r.nama_role = 'SEKRETARIS_KELAS'
         AND un.id = ur.id_unit_jenjang AND un.kode_jenjang = ${jenjang}`;
   }
 

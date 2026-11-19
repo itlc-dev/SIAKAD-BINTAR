@@ -62,6 +62,7 @@ model Siswa {
   tagihan_spp           TagihanSpp[]
   hak_akses_kartu_ujian HakAksesKartuUjian[]
   absensi_harian        AbsensiHarian[]
+  absensi_mapel         AbsensiMapel[]
   rekap_absensi_bulanan RekapAbsensiBulanan[]
   surat_digital         SuratDigital[]
   peminjaman            Peminjaman[]
@@ -309,17 +310,20 @@ model Kelas {
 // tidak mengirim. Kolom ditulis opsional di Prisma supaya INSERT tanpa nilai lolos ke trigger; NOT NULL dipasang
 // 06_kurikulum.sql setelah trigger ada.
 model Rombel {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  id_kelas      String   @db.Uuid
-  id_semester   String   @db.Uuid
-  id_wali_kelas String?  @db.Uuid
-  id_ruangan    String?  @db.Uuid
-  id_kurikulum  String?  @db.Uuid // Lintas schema: schema_yayasan.kurikulum (90_fk_yayasan.sql). NOT NULL di 06_kurikulum.sql
-  nama_rombel   String   @db.VarChar(50)
-  jumlah_siswa  Int      @default(0)
-  is_active     Boolean  @default(true)
-  created_at    DateTime @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_kelas           String   @db.Uuid
+  id_semester        String   @db.Uuid
+  id_wali_kelas      String?  @db.Uuid
+  id_ruangan         String?  @db.Uuid
+  id_kurikulum       String?  @db.Uuid // Lintas schema: schema_yayasan.kurikulum (90_fk_yayasan.sql). NOT NULL di 06_kurikulum.sql
+  // Akun sekretaris kelas (absensi dua buku, KEP-25): akun khusus ber-role SEKRETARIS_KELAS yang mengisi absensi harian rombel ini.
+  // Lintas schema: schema_yayasan.users (90_fk_yayasan.sql). Satu akun paling banyak satu rombel per semester.
+  id_user_sekretaris String?  @db.Uuid
+  nama_rombel        String   @db.VarChar(50)
+  jumlah_siswa       Int      @default(0)
+  is_active          Boolean  @default(true)
+  created_at         DateTime @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   kelas      Kelas    @relation(fields: [id_kelas], references: [id], onDelete: Restrict)
   semester   Semester @relation(fields: [id_semester], references: [id], onDelete: Restrict)
@@ -333,12 +337,14 @@ model Rombel {
   rapor_p5              RaporP5[]
   rapor_catatan         RaporCatatan[]
   absensi_harian        AbsensiHarian[]
+  absensi_mapel         AbsensiMapel[]
   rekap_absensi_bulanan RekapAbsensiBulanan[]
   jadwal_pelajaran      JadwalPelajaran[]
   periode_input_nilai   PeriodeInputNilai[]
   kegiatan_kokurikuler  KegiatanKokurikuler[]
   rapor_kokurikuler     RaporKokurikuler[]
 
+  @@unique([id_semester, id_user_sekretaris], map: "ux_rombel_sekretaris")
   @@index([id_kelas])
   @@index([id_semester])
   @@index([id_wali_kelas], map: "ix_rombel_wali") // Helper RLS (SK6)
@@ -423,6 +429,7 @@ model PengampuMapel {
   penilaian_k13        PenilaianK13[]
   rapor_intrakurikuler RaporIntrakurikuler[]
   jadwal_pelajaran     JadwalPelajaran[]
+  absensi_mapel        AbsensiMapel[]
 
   @@unique([id_guru, id_mata_pelajaran, id_rombel, id_semester])
   @@index([id_guru], map: "ix_pengampu_guru") // Helper RLS (SK6)
@@ -1194,6 +1201,9 @@ model AbsensiHarian {
   jam_pulang              String?  @db.VarChar(5)
   keterangan              String?
   id_storage_object_bukti String?  @db.Uuid // Lintas schema: storage_objects
+  // Akun yang terakhir menyimpan baris ini (wali kelas, sekretaris kelas, atau admin). Lintas schema: schema_yayasan.users
+  // (90_fk_yayasan.sql). id_guru_pencatat tetap diisi bila pencatatnya guru.
+  id_user_pencatat        String?  @db.Uuid
   created_at              DateTime @default(now()) @db.Timestamptz(6)
   updated_at              DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
@@ -1206,6 +1216,35 @@ model AbsensiHarian {
   @@index([tanggal, status_kehadiran], map: "ix_absensi_tanggal")
   @@index([id_guru_pencatat])
   @@map("absensi_harian")
+}
+
+/// Buku presensi mapel (absensi dua buku, KEP-25): satu baris per siswa per jam pelajaran (slot jam) per tanggal, diisi guru
+/// pengampu jadwal itu. INDEPENDEN dari absensi_harian: rekap bulanan dan rapor tetap membaca absensi_harian. Selisih status
+/// kedua buku ditampilkan ke wali kelas lewat v_konflik_absensi (27_absensi_mapel.sql), tidak saling menimpa.
+/// CHECK status dan trigger keabsahan (rombel pengampu, hari slot = hari tanggal): 27_absensi_mapel.sql.
+model AbsensiMapel {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_siswa         String   @db.Uuid
+  id_rombel        String   @db.Uuid
+  id_pengampu      String   @db.Uuid
+  id_slot_jam      String   @db.Uuid
+  tanggal          DateTime @db.Date
+  status_kehadiran String   @db.VarChar(10) // CHECK HADIR | SAKIT | IZIN | ALPHA
+  alasan           String?  @db.VarChar(255)
+  id_user_pencatat String?  @db.Uuid // Lintas schema: schema_yayasan.users (90_fk_yayasan.sql)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  siswa    Siswa         @relation(fields: [id_siswa], references: [id], onDelete: Restrict)
+  rombel   Rombel        @relation(fields: [id_rombel], references: [id], onDelete: Restrict)
+  pengampu PengampuMapel @relation(fields: [id_pengampu], references: [id], onDelete: Restrict)
+  slot_jam SlotJam       @relation(fields: [id_slot_jam], references: [id], onDelete: Restrict)
+
+  @@unique([id_siswa, tanggal, id_slot_jam])
+  @@index([id_rombel, tanggal])
+  @@index([id_pengampu, tanggal])
+  @@index([id_slot_jam])
+  @@map("absensi_mapel")
 }
 
 model RekapAbsensiBulanan {
@@ -1616,6 +1655,7 @@ model SlotJam {
   updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   jadwal_pelajaran JadwalPelajaran[]
+  absensi_mapel    AbsensiMapel[]
 
   @@unique([hari, jam_ke])
   @@map("slot_jam")
