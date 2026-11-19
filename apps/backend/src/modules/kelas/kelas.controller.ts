@@ -110,7 +110,8 @@ export class RombelController {
 
   /** GURU dan WALI_KELAS hanya melihat rombel yang mereka walikan atau ajar (disaring di service); KS, WK, BK membaca semua (BUG-027). */
   @ApiOperation({ summary: 'GET /rombel (list)', description: 'SQL: rombel, kelas, guru, pengampuMapel (saringan GURU/WALI_KELAS; KS, WK, BK baca semua).' })
-  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'GURU', 'WALI_KELAS') @Get()
+  // BENDAHARA (GAP-04): pemilih rombel di Generate Tagihan (KSR-05), baca saja.
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'GURU', 'WALI_KELAS', 'BENDAHARA') @Get()
   list(@Query() q: ListRombelQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.list(q, user);
   }

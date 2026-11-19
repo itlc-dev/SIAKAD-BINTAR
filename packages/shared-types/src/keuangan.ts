@@ -131,3 +131,100 @@ export interface BayarHasil {
   total: number;
   pembayaran: PembayaranRingkas[];
 }
+
+// ── Jenis tagihan dan generate tagihan massal (F4-02, KSR-04, KSR-05) ──────────────────────────────────────────────
+
+/**
+ * Kategori jenis tagihan. SEMENTARA (GAP-07): daftar kategori resmi belum ditetapkan sekolah. Hanya `SPP` yang menentukan
+ * status kartu ujian (`API_AND_DB_LOGIC.md` §3.1, `fn_tunggakan_spp`).
+ */
+export const KATEGORI_TAGIHAN_LIST = ['SPP', 'KEGIATAN', 'LAINNYA'] as const;
+export type KategoriTagihan = (typeof KATEGORI_TAGIHAN_LIST)[number];
+
+/** Frekuensi jenis tagihan berulang. SEMENTARA (GAP-07). Tagihan `BULANAN` wajib diberi `bulan` saat generate. */
+export const FREKUENSI_TAGIHAN_LIST = ['BULANAN', 'SEMESTERAN', 'TAHUNAN'] as const;
+export type FrekuensiTagihan = (typeof FREKUENSI_TAGIHAN_LIST)[number];
+
+/** Bentuk `bulan` tagihan bulanan: `YYYY-MM` (sama dengan data yang sudah ada; GAP-07). */
+export const POLA_BULAN_TAGIHAN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Baris `GET /keuangan/jenis-tagihan` (KSR-04). */
+export interface JenisTagihan {
+  id: string;
+  kode: string;
+  nama: string;
+  kategori: string;
+  nominal_default: number;
+  is_recurring: boolean;
+  /** Hanya untuk jenis berulang; NULL untuk tagihan sekali bayar. */
+  frekuensi: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+// GET /keuangan/jenis-tagihan (BND, AJ, KSR, KS). Paginated; `aktif=true` hanya jenis aktif; `q` mencari kode atau nama.
+export interface DaftarJenisTagihanQuery {
+  q?: string;
+  aktif?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+/**
+ * POST /keuangan/jenis-tagihan (BND, AJ). `kode` unik, disimpan huruf besar. `nominal_default` > 0. `frekuensi` wajib bila
+ * `is_recurring`, dan diabaikan (NULL) bila tidak berulang. Tidak ada hapus: nonaktifkan lewat `is_active`.
+ * Mengubah `nominal_default` tidak mengubah tagihan yang sudah dibuat.
+ */
+export interface CreateJenisTagihanRequest {
+  kode: string;
+  nama: string;
+  kategori: KategoriTagihan;
+  nominal_default: number;
+  is_recurring: boolean;
+  frekuensi?: FrekuensiTagihan | null;
+  is_active?: boolean;
+}
+
+// PATCH /keuangan/jenis-tagihan/:id (BND, AJ). Hanya field yang dikirim yang berubah.
+export type UpdateJenisTagihanRequest = Partial<CreateJenisTagihanRequest>;
+
+/**
+ * POST /keuangan/tagihan/generate dan GET /keuangan/tagihan/generate/pratinjau (BND, AJ). Sasaran: siswa AKTIF dengan penempatan
+ * AKTIF di rombel semester itu (atau satu rombel). Idempoten per siswa + jenis + semester + bulan (`ux_tagihan_periode`): generate
+ * ulang tidak menambah tagihan. `bulan` (`YYYY-MM`) wajib untuk jenis berfrekuensi `BULANAN`, tidak boleh untuk jenis lain, dan
+ * harus berada di dalam rentang tanggal semester. Nominal dari `nominal_default` jenis tagihan, diskon 0.
+ */
+export interface GenerateTagihanRequest {
+  id_jenis_tagihan: string;
+  id_semester: string;
+  bulan?: string | null;
+  /** YYYY-MM-DD */
+  tgl_jatuh_tempo: string;
+  id_rombel?: string;
+}
+
+/** Periode ujian aktif semester itu yang mulai pada atau setelah jatuh tempo: tagihan SPP yang belum lunas akan memblokir kartunya. */
+export interface PeriodeUjianTerdampak {
+  jenis_ujian: string;
+  tgl_mulai: string;
+  tgl_selesai: string;
+}
+
+export interface PratinjauGenerateTagihan {
+  jenis_tagihan: string;
+  kategori: string;
+  nominal: number;
+  /** Siswa aktif sasaran. */
+  sasaran: number;
+  /** Sasaran yang sudah punya tagihan yang sama (akan dilewati). */
+  sudah_ada: number;
+  akan_dibuat: number;
+  periode_ujian_terdampak: PeriodeUjianTerdampak | null;
+}
+
+export interface GenerateTagihanHasil {
+  dibuat: number;
+  dilewati: number;
+  periode_ujian_terdampak: PeriodeUjianTerdampak | null;
+}
