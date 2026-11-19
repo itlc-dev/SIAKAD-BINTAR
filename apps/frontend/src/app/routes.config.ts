@@ -273,6 +273,35 @@ export const ROUTES: RouteDef[] = [
     roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
   },
+  // ── F4-02: jenis tagihan (KSR-04) dan generate tagihan massal (KSR-05), di portal kasir (bendahara) dan admin. ──
+  {
+    kode: 'KSR-04',
+    path: '/kasir/jenis-tagihan',
+    portal: 'kasir',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Kasir', label: 'Jenis Tagihan', ikon: cilList },
+  },
+  {
+    kode: 'KSR-04A',
+    path: '/admin/keuangan/jenis-tagihan',
+    portal: 'admin',
+    roles: ['BENDAHARA', 'ADMIN_JENJANG'],
+    menu: { grup: 'Keuangan', label: 'Jenis Tagihan', ikon: cilList },
+  },
+  {
+    kode: 'KSR-05',
+    path: '/kasir/generate-tagihan',
+    portal: 'kasir',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Kasir', label: 'Generate Tagihan', ikon: cilSpreadsheet },
+  },
+  {
+    kode: 'KSR-05A',
+    path: '/admin/keuangan/generate-tagihan',
+    portal: 'admin',
+    roles: ['BENDAHARA', 'ADMIN_JENJANG'],
+    menu: { grup: 'Keuangan', label: 'Generate Tagihan', ikon: cilSpreadsheet },
+  },
   {
     kode: 'ADM-38',
     path: '/admin/ujian/kartu',
