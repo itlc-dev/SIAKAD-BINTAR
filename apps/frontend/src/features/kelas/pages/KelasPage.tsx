@@ -64,7 +64,8 @@ export function KelasPage() {
       fields: (_nilai, mode): FieldDef[] => [
         { nama: 'nama_kelas', label: 'Nama Kelas', wajib: true, maxLength: 50 },
         { nama: 'tingkat', label: 'Tingkat', tipe: 'select', wajib: true, dikunci: mode === 'ubah', pilihan: tingkatSah.map((t) => ({ nilai: t, label: t })) },
-        { nama: 'fase', label: 'Fase', tipe: 'select', wajib: true, pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
+        // Fase otomatis dari tingkat (terkunci): server yang menentukan, klien tidak mengirimnya.
+        { nama: 'fase', label: 'Fase (otomatis)', tipe: 'select', dikunci: true, pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
         ...(adaProgram
           ? [{ nama: 'program_keahlian', label: 'Program Keahlian', tipe: 'select' as const, wajib: true, dikunci: mode === 'ubah',
               pilihan: [{ nilai: 'TR', label: 'TR (Teknik/Rekayasa)' }, { nilai: 'BM', label: 'BM (Bisnis/Manajemen)' }] }]
@@ -74,14 +75,13 @@ export function KelasPage() {
         ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
       ],
       awal: { nama_kelas: '', tingkat: '', fase: '', program_keahlian: '', id_ruangan: '', kapasitas: '', is_active: true },
-      // Fase terisi otomatis dari tingkat, masih bisa diubah (ADM-11).
+      // Fase terisi otomatis dari tingkat dan tidak bisa diubah (ADM-11).
       efek: (nama, nilai): NilaiForm => (nama === 'tingkat' && typeof nilai === 'string' ? { fase: faseUntukTingkat(nilai) } : {}),
       keBody: (n, mode) =>
         mode === 'tambah'
           ? {
               nama_kelas: teks(n.nama_kelas),
               tingkat: teks(n.tingkat),
-              fase: teksOpsional(n.fase),
               program_keahlian: adaProgram ? teks(n.program_keahlian) : undefined, // jenjang lain: tidak dikirim, server menyimpan NULL
               kapasitas: angkaOpsional(n.kapasitas),
               id_ruangan: teksOpsional(n.id_ruangan),
@@ -89,7 +89,6 @@ export function KelasPage() {
           : {
               // Mode ubah: kolom opsional yang dikosongkan dikirim null supaya benar-benar terhapus (BUG-036).
               nama_kelas: teks(n.nama_kelas),
-              fase: teksNullable(n.fase),
               kapasitas: angkaNullable(n.kapasitas),
               id_ruangan: teksNullable(n.id_ruangan),
               is_active: n.is_active === true,

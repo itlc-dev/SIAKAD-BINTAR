@@ -1,4 +1,4 @@
-import type { ApiResponse, Guru, OrangTua, Staf } from '@siakad/shared-types';
+import { faseUntukTingkat, type ApiResponse, type Guru, type OrangTua, type Staf } from '@siakad/shared-types';
 import { http, HttpResponse } from 'msw';
 import type { Kategori, Kelas, Ruangan } from '../features/master/tipe';
 import { galat, ok, penggunaDari } from './auth';
@@ -308,14 +308,14 @@ export const masterHandlers = [
     buat: (b, semua) => {
       if (semua.some((k) => k.nama_kelas.toLowerCase() === String(b.nama_kelas ?? '').toLowerCase())) return galat(409, 'Data sudah ada');
       return {
-        id: crypto.randomUUID(), id_ruangan: str(b.id_ruangan), nama_kelas: String(b.nama_kelas), tingkat: String(b.tingkat), fase: str(b.fase),
+        id: crypto.randomUUID(), id_ruangan: str(b.id_ruangan), nama_kelas: String(b.nama_kelas), tingkat: String(b.tingkat), fase: faseUntukTingkat(String(b.tingkat)),
         program_keahlian: str(b.program_keahlian), kapasitas: typeof b.kapasitas === 'number' ? b.kapasitas : null, is_active: true,
       };
     },
     ubah: (lama, b) => ({
       ...lama,
       nama_kelas: typeof b.nama_kelas === 'string' ? b.nama_kelas : lama.nama_kelas,
-      fase: typeof b.fase === 'string' ? b.fase : lama.fase,
+      fase: faseUntukTingkat(lama.tingkat),
       kapasitas: typeof b.kapasitas === 'number' ? b.kapasitas : lama.kapasitas,
       id_ruangan: typeof b.id_ruangan === 'string' ? b.id_ruangan : lama.id_ruangan,
       is_active: typeof b.is_active === 'boolean' ? b.is_active : lama.is_active,
