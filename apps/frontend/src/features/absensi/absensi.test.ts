@@ -1,8 +1,9 @@
 import type { AbsensiHarianBaris, AbsensiMapelBaris, RekapAbsensi } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  bolehBukti, dariServer, dariServerMapel, jumlahBerubah, jumlahBerubahMapel, keBody, keBodyMapel, labelJam, MAKS_BYTE_BUKTI, perluPerhatian,
-  periksaBerkasBukti, ringkasan, selisihHari, tandaiSemuaHadir, urutRekap, warnaTerisi,
+  barisKosongMapel, bedaDariHarian, bodySemuaHadir, bolehBukti, dariServer, dariServerMapel, harianBelumDiisi, jumlahBedaHarian,
+  jumlahBerubah, jumlahBerubahMapel, jumlahBisaDisalin, keBody, keBodyMapel, labelJam, MAKS_BYTE_BUKTI, perluPerhatian,
+  periksaBerkasBukti, ringkasan, salinDariHarian, selisihHari, tandaiSemuaHadir, urutRekap, warnaTerisi,
 } from './absensi';
 
 const baris = (id: string, status: AbsensiHarianBaris['status_kehadiran'] = null, keterangan: string | null = null): AbsensiHarianBaris => ({
@@ -81,8 +82,10 @@ describe('bukti sakit/izin', () => {
 });
 
 describe('buku mapel (ADM-54, KEP-25)', () => {
-  const mapel = (id: string, status: AbsensiMapelBaris['status_kehadiran'] = null, alasan: string | null = null): AbsensiMapelBaris => ({
-    id_siswa: id, nomor_urut: null, nis: null, nama_lengkap: id, id: status ? `m-${id}` : null, status_kehadiran: status, alasan,
+  const mapel = (
+    id: string, status: AbsensiMapelBaris['status_kehadiran'] = null, alasan: string | null = null, harian: AbsensiMapelBaris['status_harian'] = null,
+  ): AbsensiMapelBaris => ({
+    id_siswa: id, nomor_urut: null, nis: null, nama_lengkap: id, id: status ? `m-${id}` : null, status_kehadiran: status, alasan, status_harian: harian,
   });
   const SERVER_MAPEL = [mapel('s1', 'IZIN', 'Lomba'), mapel('s2'), mapel('s3')];
 
@@ -111,5 +114,69 @@ describe('buku mapel (ADM-54, KEP-25)', () => {
     expect(warnaTerisi(0, 30)).toBe('secondary');
     expect(warnaTerisi(12, 30)).toBe('warning');
     expect(warnaTerisi(30, 30)).toBe('success');
+  });
+});
+
+describe('salin dari absensi harian (ADM-54, KEP-25)', () => {
+  const m = (id: string, status: AbsensiMapelBaris['status_kehadiran'], harian: AbsensiMapelBaris['status_harian']): AbsensiMapelBaris => ({
+    id_siswa: id, nomor_urut: null, nis: null, nama_lengkap: id, id: status ? `m-${id}` : null, status_kehadiran: status, alasan: null, status_harian: harian,
+  });
+  // s1: harian HADIR, s2: harian SAKIT, s3: harian belum diisi, s4: mapel sudah tersimpan IZIN (harian HADIR)
+  const BARIS = [m('s1', null, 'HADIR'), m('s2', null, 'SAKIT'), m('s3', null, null), m('s4', 'IZIN', 'HADIR')];
+
+  it('hanya baris belum diisi dengan harian terisi yang disalin; belum diisi di harian tetap belum diisi', () => {
+    const isi = salinDariHarian(dariServerMapel(BARIS), BARIS);
+    expect(isi.s1?.status).toBe('HADIR');
+    expect(isi.s2?.status).toBe('SAKIT');
+    expect(isi.s3?.status).toBeNull();
+  });
+
+  it('presensi mapel yang sudah ada tidak ditimpa, dan alasan tidak ikut disalin', () => {
+    const isi = salinDariHarian(dariServerMapel(BARIS), BARIS);
+    expect(isi.s4).toEqual({ status: 'IZIN', keterangan: '' });
+    expect(isi.s2?.keterangan).toBe('');
+    // pilihan yang baru diketik guru (belum disimpan) juga tidak ditimpa
+    const diketik = { ...dariServerMapel(BARIS), s1: { status: 'ALPHA' as const, keterangan: 'Bolos' } };
+    expect(salinDariHarian(diketik, BARIS).s1).toEqual({ status: 'ALPHA', keterangan: 'Bolos' });
+  });
+
+  it('salin berulang idempoten; jumlah yang bisa disalin turun menjadi nol', () => {
+    const awal = dariServerMapel(BARIS);
+    expect(jumlahBisaDisalin(awal, BARIS)).toBe(2);
+    const sekali = salinDariHarian(awal, BARIS);
+    expect(salinDariHarian(sekali, BARIS)).toEqual(sekali);
+    expect(jumlahBisaDisalin(sekali, BARIS)).toBe(0);
+  });
+
+  it('tidak mengubah isian asli (fungsi murni)', () => {
+    const awal = dariServerMapel(BARIS);
+    const salinan = JSON.parse(JSON.stringify(awal));
+    salinDariHarian(awal, BARIS);
+    expect(awal).toEqual(salinan);
+  });
+
+  it('beda dari harian hanya bila keduanya terisi dan berlainan; yang disalin tanpa diubah bukan beda', () => {
+    const sekali = salinDariHarian(dariServerMapel(BARIS), BARIS);
+    expect(jumlahBedaHarian(sekali, BARIS)).toBe(1); // hanya s4 (mapel IZIN vs harian HADIR)
+    const ubah = { ...sekali, s1: { status: 'IZIN' as const, keterangan: 'Lomba' } };
+    expect(bedaDariHarian(BARIS[0]!, ubah)).toBe(true);
+    expect(bedaDariHarian(BARIS[2]!, { ...ubah, s3: { status: 'HADIR' as const, keterangan: '' } })).toBe(false); // harian kosong
+    expect(jumlahBedaHarian(ubah, BARIS)).toBe(2);
+  });
+
+  it('harian belum diisi sama sekali dikenali; daftar kosong bukan "belum diisi"', () => {
+    expect(harianBelumDiisi([m('a', null, null), m('b', null, null)])).toBe(true);
+    expect(harianBelumDiisi(BARIS)).toBe(false);
+    expect(harianBelumDiisi([])).toBe(false);
+  });
+
+  it('"Semua Hadir" di daftar jam: hanya baris yang belum punya catatan mapel, tanpa alasan', () => {
+    expect(barisKosongMapel(BARIS).map((b) => b.id_siswa)).toEqual(['s1', 's2', 's3']);
+    expect(bodySemuaHadir(BARIS)).toEqual([
+      { id_siswa: 's1', status_kehadiran: 'HADIR', alasan: null },
+      { id_siswa: 's2', status_kehadiran: 'HADIR', alasan: null },
+      { id_siswa: 's3', status_kehadiran: 'HADIR', alasan: null },
+    ]);
+    expect(bodySemuaHadir([m('x', 'ALPHA', 'HADIR')])).toEqual([]);
   });
 });

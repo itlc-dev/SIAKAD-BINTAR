@@ -107,3 +107,42 @@ export function warnaTerisi(terisi: number, peserta: number): 'secondary' | 'war
   if (terisi === 0) return 'secondary';
   return terisi >= peserta ? 'success' : 'warning';
 }
+
+// ─── Salin dari absensi harian (ADM-54, KEP-25) ─────────────────────────────────────────────────
+// `status_harian` datang dari server (hanya status). Menyalin hanya mengisi FORM di klien; baru menjadi data mapel saat guru menyimpan.
+
+/** Baris yang masih bisa diisi dari absensi harian: belum punya status di isian dan harian sudah diisi. */
+export const jumlahBisaDisalin = (isian: PetaIsian, baris: AbsensiMapelBaris[]): number =>
+  baris.filter((b) => b.status_harian !== null && (isian[b.id_siswa]?.status ?? null) === null).length;
+
+/**
+ * "Salin dari Absensi Harian": hanya baris yang belum diisi (di server maupun di layar) dan yang harian-nya sudah ada. Pilihan yang
+ * sudah ada tidak ditimpa, belum diisi di harian tetap belum diisi (bukan hadir), dan alasan tidak disalin (keterangan harian
+ * bukan alasan untuk jam pelajaran ini).
+ */
+export function salinDariHarian(isian: PetaIsian, baris: AbsensiMapelBaris[]): PetaIsian {
+  const hasil: PetaIsian = { ...isian };
+  for (const b of baris) {
+    const x = hasil[b.id_siswa] ?? { status: null, keterangan: '' };
+    if (x.status === null && b.status_harian !== null) hasil[b.id_siswa] = { ...x, status: b.status_harian };
+  }
+  return hasil;
+}
+
+/** Isian mapel berstatus yang berbeda dari absensi harian. Harian atau isian kosong = bukan beda. */
+export const bedaDariHarian = (b: AbsensiMapelBaris, isian: PetaIsian): boolean => {
+  const s = isian[b.id_siswa]?.status ?? null;
+  return s !== null && b.status_harian !== null && s !== b.status_harian;
+};
+
+export const jumlahBedaHarian = (isian: PetaIsian, baris: AbsensiMapelBaris[]): number => baris.filter((b) => bedaDariHarian(b, isian)).length;
+
+/** Harian tanggal itu belum diisi sama sekali (wali kelas atau sekretaris belum menyimpan). */
+export const harianBelumDiisi = (baris: AbsensiMapelBaris[]): boolean => baris.length > 0 && baris.every((b) => b.status_harian === null);
+
+/** Baris yang belum punya catatan mapel (dipakai "Semua Hadir" di daftar jam: hanya yang kosong, tidak menimpa). */
+export const barisKosongMapel = (baris: AbsensiMapelBaris[]): AbsensiMapelBaris[] => baris.filter((b) => b.status_kehadiran === null);
+
+/** Body PUT untuk "Semua Hadir": hanya baris yang belum diisi, semuanya HADIR tanpa alasan. */
+export const bodySemuaHadir = (baris: AbsensiMapelBaris[]): SimpanAbsensiMapelItem[] =>
+  barisKosongMapel(baris).map((b) => ({ id_siswa: b.id_siswa, status_kehadiran: 'HADIR' as const, alasan: null }));
