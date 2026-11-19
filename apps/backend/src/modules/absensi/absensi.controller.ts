@@ -5,11 +5,14 @@ import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
-import { AbsensiHarianQueryDto, HitungRekapDto, RekapAbsensiQueryDto, SimpanAbsensiDto } from './absensi.dto';
+import {
+  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, SesiAbsensiMapelQueryDto, SimpanAbsensiDto, SimpanAbsensiMapelDto,
+} from './absensi.dto';
 import { AbsensiService } from './absensi.service';
 
 /**
- * Route jenjang (F3-03 MVP). SEMENTARA: KEP-07, absensi harian per rombel oleh wali kelas (GAP-13 opsi A).
+ * Route jenjang (F3-03; KEP-25 absensi dua buku). Buku harian per rombel: wali kelas atau akun sekretaris kelas rombel itu, dan AJ.
+ * Buku mapel per jam pelajaran: guru pengampu jadwal itu, dan AJ. Kedua buku independen; konflik dibaca wali kelas.
  * GURU ikut di @Roles karena seed belum selalu memberi role WALI_KELAS; service tetap mewajibkan rombel.id_wali_kelas = guru user.
  */
 @ApiTags('absensi')
@@ -21,21 +24,66 @@ export class AbsensiController {
   constructor(private readonly svc: AbsensiService) {}
 
   @ApiOperation({
-    summary: 'GET /absensi/harian',
-    description: 'SQL: rombel, semester, penempatan_siswa, absensi_harian. Semua siswa AKTIF rombel; belum diisi = status null.',
+    summary: 'GET /absensi/rombel-saya',
+    description: 'SQL: rombel, semester, guru. Rombel semester aktif yang buku hariannya boleh diisi user: diwalikan atau ditautkan sebagai akun sekretaris (KEP-25).',
   })
-  @Roles('ADMIN_JENJANG', 'WALI_KELAS', 'GURU') @Get('harian')
+  @Roles('WALI_KELAS', 'GURU', 'SEKRETARIS_KELAS') @Get('rombel-saya')
+  rombelSaya(@CurrentUser() user: AuthUser) {
+    return this.svc.rombelSaya(user);
+  }
+
+  @ApiOperation({
+    summary: 'GET /absensi/harian',
+    description: 'SQL: rombel, semester, penempatan_siswa, absensi_harian. Semua siswa AKTIF rombel; belum diisi = status null. Wali kelas atau sekretaris rombel itu, atau AJ.',
+  })
+  @Roles('ADMIN_JENJANG', 'WALI_KELAS', 'GURU', 'SEKRETARIS_KELAS') @Get('harian')
   harian(@Query() q: AbsensiHarianQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.harian(q, user);
   }
 
   @ApiOperation({
     summary: 'PUT /absensi/harian (bulk upsert)',
-    description: 'SQL: absensi_harian (ON CONFLICT id_siswa+tanggal), rekap_absensi_bulanan dihitung ulang (SEMENTARA). Hanya wali kelas rombel itu atau AJ.',
+    description: 'SQL: absensi_harian (ON CONFLICT id_siswa+tanggal, id_user_pencatat = penyimpan terakhir), rekap_absensi_bulanan dihitung ulang. Wali kelas atau sekretaris rombel itu, atau AJ.',
   })
-  @Roles('ADMIN_JENJANG', 'WALI_KELAS', 'GURU') @Put('harian')
+  @Roles('ADMIN_JENJANG', 'WALI_KELAS', 'GURU', 'SEKRETARIS_KELAS') @Put('harian')
   simpan(@Query() q: AbsensiHarianQueryDto, @Body() dto: SimpanAbsensiDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.simpan(q, dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /absensi/mapel/sesi',
+    description: 'SQL: jadwal_pelajaran, slot_jam, pengampu_mapel, mata_pelajaran, guru, rombel, semester, penempatan_siswa, absensi_mapel. Jam pelajaran pada hari tanggal itu (semester aktif): GM/WLK jadwalnya sendiri, AJ semua (KEP-25).',
+  })
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get('mapel/sesi')
+  sesiMapel(@Query() q: SesiAbsensiMapelQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.sesiMapel(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'GET /absensi/mapel',
+    description: 'SQL: jadwal_pelajaran, semester, penempatan_siswa, siswa, absensi_mapel. Peserta jam itu (mapel agama: agama sesuai); belum diisi = status null. Guru pengampu jadwal itu, AJ; wali kelas rombel itu baca.',
+  })
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get('mapel')
+  mapel(@Query() q: AbsensiMapelQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.mapel(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'PUT /absensi/mapel (bulk upsert)',
+    description: 'SQL: absensi_mapel (ON CONFLICT id_siswa+tanggal+id_slot_jam; trigger trg_absensi_mapel_valid). Tidak menyentuh absensi_harian, rekap, atau rapor. Guru pengampu jadwal itu, atau AJ.',
+  })
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Put('mapel')
+  simpanMapel(@Query() q: AbsensiMapelQueryDto, @Body() dto: SimpanAbsensiMapelDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.simpanMapel(q, dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /absensi/konflik',
+    description: 'SQL: v_konflik_absensi (absensi_harian x absensi_mapel), siswa, penempatan_siswa. Status buku mapel yang berbeda dari buku harian, untuk ditinjau wali kelas rombel itu, atau AJ.',
+  })
+  @Roles('ADMIN_JENJANG', 'WALI_KELAS', 'GURU') @Get('konflik')
+  konflik(@Query() q: AbsensiHarianQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.konflik(q, user);
   }
 
   @ApiOperation({ summary: 'GET /absensi/rekap', description: 'SQL: rekap_absensi_bulanan, siswa, rombel, siswa_ortu. Urut alpha terbanyak.' })

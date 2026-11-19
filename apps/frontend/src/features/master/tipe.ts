@@ -43,6 +43,8 @@ export interface Rombel {
   id_kelas: string;
   id_semester: string;
   id_wali_kelas: string | null;
+  /** Akun sekretaris kelas (KEP-25). */
+  id_user_sekretaris: string | null;
   nama_rombel: string;
   jumlah_siswa: number;
   is_active: boolean;

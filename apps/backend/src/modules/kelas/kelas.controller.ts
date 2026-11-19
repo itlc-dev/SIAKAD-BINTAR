@@ -117,11 +117,21 @@ export class RombelController {
 
   @ApiOperation({
     summary: 'POST /rombel (buat)',
-    description: 'SQL: kelas, semester, guru, ruangan, rombel (trigger trg_rombel_kurikulum_default), schema_yayasan.user_roles (WALI_KELAS untuk wali).',
+    description: 'SQL: kelas, semester, guru, ruangan, rombel (trigger trg_rombel_kurikulum_default), schema_yayasan.user_roles (WALI_KELAS untuk wali, SEKRETARIS_KELAS untuk akun sekretaris).',
   })
   @Roles('ADMIN_JENJANG') @Post()
   buat(@Body() dto: CreateRombelDto, @Aktor() aktor: AktorDb) {
     return this.svc.buat(dto, aktor);
+  }
+
+  /** Sebelum `:id` supaya tidak tertangkap ParseUUIDPipe. */
+  @ApiOperation({
+    summary: 'GET /rombel/kandidat-sekretaris',
+    description: 'SQL: schema_yayasan.users, user_jenjang_access, user_roles, roles; rombel. Akun khusus (tanpa role selain SEKRETARIS_KELAS) ber-akses jenjang ini, untuk form rombel (KEP-25).',
+  })
+  @Roles('ADMIN_JENJANG') @Get('kandidat-sekretaris')
+  kandidatSekretaris() {
+    return this.svc.kandidatSekretaris();
   }
 
   @ApiOperation({
@@ -135,7 +145,7 @@ export class RombelController {
 
   @ApiOperation({
     summary: 'PATCH /rombel/:id (ubah)',
-    description: 'SQL: rombel, guru, ruangan, schema_yayasan.user_roles (WALI_KELAS diberikan ke wali baru, dicabut dari wali lama yang tidak mewalikan rombel lain).',
+    description: 'SQL: rombel, guru, ruangan, schema_yayasan.user_roles (WALI_KELAS diberikan ke wali baru, dicabut dari wali lama yang tidak mewalikan rombel lain; SEKRETARIS_KELAS dengan aturan sama untuk id_user_sekretaris).',
   })
   @Roles('ADMIN_JENJANG') @Patch(':id')
   ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRombelDto, @Aktor() aktor: AktorDb) {

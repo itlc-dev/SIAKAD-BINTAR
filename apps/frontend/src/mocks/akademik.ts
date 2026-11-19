@@ -52,7 +52,7 @@ const aktifDi = (idRombel: string) => (anggota[idRombel] ?? []).filter((p) => p.
 
 function keRombel(r: RombelDb): Rombel {
   const k = KELAS_MOCK.find((x) => x.id === r.id_kelas);
-  return { ...r, jumlah_siswa: aktifDi(r.id).length, nama_kelas: k?.nama_kelas ?? '-', tingkat: k?.tingkat ?? '-' };
+  return { id_user_sekretaris: null, ...r, jumlah_siswa: aktifDi(r.id).length, nama_kelas: k?.nama_kelas ?? '-', tingkat: k?.tingkat ?? '-' };
 }
 
 /** Id siswa penempatan AKTIF satu rombel, urut nomor urut. Dipakai `GET /siswa?id_rombel=` di handlers.ts. */
