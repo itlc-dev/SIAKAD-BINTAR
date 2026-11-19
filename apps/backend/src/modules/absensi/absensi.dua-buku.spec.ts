@@ -108,6 +108,25 @@ describe('buku mapel', () => {
     expect(r.baris.map((b) => b.status_kehadiran)).toEqual([null, null]);
   });
 
+  it('baris memuat status harian siswa pada tanggal itu (hanya status); null bila harian belum diisi', async () => {
+    let query: Baris = {};
+    const svc = layanan(tenant({
+      absensiHarian: { findMany: async (a: Baris) => { query = a; return [{ id_siswa: 's-1', status_kehadiran: 'IZIN' }]; } },
+    }));
+    const r = await svc.mapel({ id_jadwal: 'j-1', tanggal: hariIni }, user('GURU', 'u-guru'));
+    expect(r.baris.map((b) => [b.id_siswa, b.status_harian])).toEqual([['s-1', 'IZIN'], ['s-2', null]]);
+    // Hanya id_siswa dan status yang dibaca: keterangan dan bukti harian bukan urusan guru mapel.
+    expect(query.select).toEqual({ id_siswa: true, status_kehadiran: true });
+    expect(query.where.tanggal).toEqual(new Date(`${hariIni}T00:00:00.000Z`));
+  });
+
+  it('status harian tidak mengisi isian mapel: status_kehadiran mapel tetap null sampai guru menyimpan', async () => {
+    const svc = layanan(tenant({ absensiHarian: { findMany: async () => [{ id_siswa: 's-1', status_kehadiran: 'HADIR' }] } }));
+    const r = await svc.mapel({ id_jadwal: 'j-1', tanggal: hariIni }, user('GURU', 'u-guru'));
+    expect(r.baris[0]).toMatchObject({ status_harian: 'HADIR', status_kehadiran: null, id: null });
+    expect(r.sesi.jumlah_terisi).toBe(0);
+  });
+
   it('tanggal bukan hari jam itu = 422; masa depan = 422; siswa bukan peserta = 422', async () => {
     const svc = layanan(tenant({}));
     const guru = user('GURU', 'u-guru');

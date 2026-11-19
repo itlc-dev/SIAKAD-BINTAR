@@ -155,6 +155,12 @@ export interface AbsensiMapelBaris {
   id: string | null;
   status_kehadiran: StatusKehadiran | null;
   alasan: string | null;
+  /**
+   * Status siswa ini di buku HARIAN pada tanggal yang sama, hanya untuk dilihat dan disalin guru ke buku mapel (KEP-25). Hanya status:
+   * tanpa keterangan dan bukti (data wali kelas). null = absensi harian siswa ini belum diisi. Hanya bacaan; menyalinnya ke isian
+   * adalah tindakan di klien, dan baru menjadi data mapel saat disimpan. Buku mapel tetap independen dari buku harian.
+   */
+  status_harian: StatusKehadiran | null;
 }
 
 export interface AbsensiMapel {

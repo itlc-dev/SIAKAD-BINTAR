@@ -308,7 +308,14 @@ export class AbsensiService {
       where: { tanggal: dariTanggal(q.tanggal), id_slot_jam: j.id_slot_jam, id_siswa: { in: peserta.map((p) => p.id_siswa) } },
       select: { id: true, id_siswa: true, status_kehadiran: true, alasan: true },
     });
+    // Status buku harian (hanya status, tanpa keterangan dan bukti) supaya guru bisa melihat dan menyalinnya ke isian mapel. Hanya baca:
+    // guru pengampu tetap tidak punya GET /absensi/harian, dan buku mapel tidak pernah menulis buku harian.
+    const harian = await db.absensiHarian.findMany({
+      where: { tanggal: dariTanggal(q.tanggal), id_siswa: { in: peserta.map((p) => p.id_siswa) } },
+      select: { id_siswa: true, status_kehadiran: true },
+    });
     const per = new Map(isian.map((a) => [a.id_siswa, a]));
+    const perHarian = new Map(harian.map((h) => [h.id_siswa, h.status_kehadiran as StatusKehadiran]));
     const terisi = peserta.filter((p) => per.has(p.id_siswa)).length;
     return {
       sesi: this.keSesi(j, peserta.length, terisi),
@@ -318,6 +325,7 @@ export class AbsensiService {
         return {
           id_siswa: p.id_siswa, nomor_urut: p.nomor_urut, nis: p.siswa.nis, nama_lengkap: p.siswa.nama_lengkap,
           id: x?.id ?? null, status_kehadiran: (x?.status_kehadiran as StatusKehadiran | undefined) ?? null, alasan: x?.alasan ?? null,
+          status_harian: perHarian.get(p.id_siswa) ?? null,
         };
       }),
     };
