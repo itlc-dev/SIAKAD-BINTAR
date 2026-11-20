@@ -79,6 +79,14 @@ export interface AuthMe {
   must_change_password: boolean;
 }
 
+/**
+ * Respons `POST /auth/me/foto` (multipart, field `file`, JPEG atau PNG). `avatar_url` berbentuk `auth/me/foto?v=<id>` untuk foto unggahan
+ * (diunduh lewat `GET /auth/me/foto` dengan Authorization, jadi bukan alamat gambar publik) atau URL penuh untuk foto dari Google.
+ */
+export interface FotoProfilHasil {
+  avatar_url: string;
+}
+
 /** Respons `POST /auth/login`. `user.must_change_password` menandai token terbatas. */
 export type LoginResponse = TokenPair & { user: AuthMe };
 

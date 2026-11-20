@@ -55,10 +55,19 @@ export class KeuanganService {
   async daftarTagihan(q: DaftarTagihanQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
+    const kata = q.q?.trim();
     const where: Prisma.TagihanSppWhereInput = {
       ...(q.id_siswa && { id_siswa: q.id_siswa }),
       ...(q.id_semester && { id_semester: q.id_semester }),
       ...(q.status && { status_tagihan: q.status }),
+      ...(kata && {
+        OR: [
+          { siswa: { nama_lengkap: { contains: kata, mode: 'insensitive' } } },
+          { siswa: { nis: { startsWith: kata } } },
+          { siswa: { nisn: { startsWith: kata } } },
+          { jenis_tagihan: { nama: { contains: kata, mode: 'insensitive' } } },
+        ],
+      }),
     };
     const db = this.tenant.db;
     const [rows, total] = await Promise.all([

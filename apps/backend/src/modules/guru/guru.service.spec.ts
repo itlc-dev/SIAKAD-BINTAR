@@ -32,6 +32,20 @@ function buat(o: { guru?: Baris | null } = {}) {
   return { svc: new GuruService(tenant as never, {} as never), panggilan };
 }
 
+describe('GuruService.saya', () => {
+  it('mencari baris guru milik id_user dari token, bukan id dari klien', async () => {
+    const { svc, panggilan } = buat();
+    const r = await svc.saya('u-1');
+    expect(panggilan.findFirst).toMatchObject({ where: { id_user: 'u-1', deleted_at: null } });
+    expect(r.data).toMatchObject({ id: 'g-1', username: 'budi', nama_lengkap: 'Budi' });
+  });
+
+  it('akun tanpa baris guru di jenjang ini: 404', async () => {
+    const { svc } = buat({ guru: null });
+    await expect(svc.saya('u-9')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
 describe('GuruService.list dan get', () => {
   it('paginasi, hanya yang belum dihapus, urut nama, username dari yayasan, tanggal YYYY-MM-DD', async () => {
     const { svc, panggilan } = buat();

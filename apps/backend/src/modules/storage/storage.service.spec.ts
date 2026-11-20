@@ -106,6 +106,14 @@ describe('StorageService.upload', () => {
     expect(disimpan).toHaveLength(0);
   });
 
+  it('mimeDiizinkan mempersempit tipe: PDF ditolak untuk jalur gambar, PNG tetap lolos', async () => {
+    const gambar = new Set(['image/jpeg', 'image/png']);
+    const { svc, sql } = siapkan();
+    await expect(svc.upload(await multipart(PDF, 'application/pdf', 'a.pdf'), 'YAYASAN', 'avatar', { mimeDiizinkan: gambar })).rejects.toThrow('Tipe file application/pdf tidak diizinkan');
+    expect(sql).toHaveLength(0);
+    await expect(svc.upload(await multipart(PNG, 'image/png', 'a.png'), 'YAYASAN', 'avatar', { mimeDiizinkan: gambar })).resolves.toHaveProperty('id');
+  });
+
   it('klaim palsu: dikirim sebagai image/png tetapi isinya PDF atau program: 400, tidak ada baris atau objek', async () => {
     const { svc, sql, disimpan } = siapkan();
     await expect(svc.upload(await multipart(PDF, 'image/png'), 'SD', 'siswa')).rejects.toThrow('Isi berkas tidak cocok');

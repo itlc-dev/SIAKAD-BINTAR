@@ -13,6 +13,8 @@ export class DaftarTagihanQueryDto {
   @IsOptional() @IsUUID() id_siswa?: string;
   @IsOptional() @IsUUID() id_semester?: string;
   @IsOptional() @IsIn(STATUS_TAGIHAN_LIST) status?: StatusTagihan;
+  /** Pencarian: nama siswa (mengandung), NIS/NISN (berawalan), atau nama jenis tagihan (mengandung). */
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }

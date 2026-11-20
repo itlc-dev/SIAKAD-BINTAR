@@ -68,6 +68,13 @@ export class GuruService {
     return paged(rows.map((r) => keGuru(r, nama.get(r.id_user) ?? null)), page, limit, total);
   }
 
+  /** Baris guru milik akun yang login (Profil Saya). Kepemilikan = `id_user` dari token, bukan id dari klien. */
+  async saya(idUser: string) {
+    const g = await this.tenant.db.guru.findFirst({ where: { id_user: idUser, deleted_at: null } });
+    if (!g) throw new NotFoundException('Data guru untuk akun ini tidak ditemukan di jenjang ini');
+    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null));
+  }
+
   async get(id: string) {
     const g = await this.tenant.db.guru.findFirst({ where: { id, deleted_at: null } });
     if (!g) throw new NotFoundException('Guru tidak ditemukan');
