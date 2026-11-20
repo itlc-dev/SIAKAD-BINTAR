@@ -50,6 +50,9 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-38': () => import('../features/ujian/pages/CetakKartuPage').then((m) => ({ default: m.CetakKartuPage })),
   'ADM-19': () => import('../features/penilaian/pages/NilaiSumatifPage').then((m) => ({ default: m.NilaiSumatifPage })),
   'SO-10': () => import('../features/jadwal/pages/JadwalSiswaPage').then((m) => ({ default: m.JadwalSiswaPage })),
+  // Profil Saya: satu berkas, dua halaman (siswa dan guru).
+  'SO-11': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilSiswaPage })),
+  'ADM-55': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilGuruPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */

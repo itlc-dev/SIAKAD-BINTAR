@@ -16,6 +16,36 @@ body { background: var(--warna-kanvas); }
 .sidebar { --cui-sidebar-bg: var(--warna-sidebar); }
 .sidebar-nav .nav-link.active { box-shadow: inset 3px 0 0 var(--warna-aksen); }
 
+/* Layar sempit: lapisan geser tidak boleh selebar layar ponsel kecil, sisakan jalur untuk menutupnya dengan ketukan di luar. */
+@media (max-width: 991.98px) {
+  .sidebar { --cui-sidebar-width: min(16rem, 85vw); }
+}
+
+/* Merek di kepala sidebar: logo + nama, rata kiri (bawaan CoreUI memusatkannya). */
+.sidebar-brand-bintar { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 0.625rem; width: 100%; min-height: 56px; overflow: hidden; }
+.sidebar-logo { flex: 0 0 auto; object-fit: contain; }
+.sidebar-brand-sub { color: rgba(255, 255, 255, 0.55); font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: uppercase; }
+
+/*
+ * Menu panjang (portal admin: puluhan item) digulir di dalam sidebar. Scrollbar bawaan peramban tidak serasi dengan latar gelap
+ * dan di sebagian peramban tersembunyi, jadi pengguna tidak tahu menunya masih ada di bawah. Dibuat tipis dan terlihat, ditambah
+ * bayangan di tepi atas/bawah yang hanya muncul bila masih ada menu di arah itu (teknik background-attachment: local).
+ */
+.sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+  overscroll-behavior: contain;
+  background:
+    linear-gradient(var(--warna-sidebar) 30%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--warna-sidebar) 70%) bottom / 100% 28px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.55), transparent) top / 100% 12px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.55), transparent) bottom / 100% 12px no-repeat scroll;
+}
+.sidebar-nav::-webkit-scrollbar { width: 6px; }
+.sidebar-nav::-webkit-scrollbar-track { background: transparent; }
+.sidebar-nav::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.3); border-radius: 3px; }
+.sidebar-nav::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.5); }
+
 .btn-primary {
   --cui-btn-bg: var(--warna-aksen);
   --cui-btn-border-color: var(--warna-aksen);

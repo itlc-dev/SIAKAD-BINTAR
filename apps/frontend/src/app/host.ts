@@ -43,14 +43,6 @@ export function resolveHost(hostname: string, dev: boolean, devJenjang: string |
   return jenjang ? { mode: 'jenjang', jenjang } : { mode: 'invalid', jenjang: null };
 }
 
-export function simpanJenjangDev(pilihan: Jenjang | 'YAYASAN') {
-  try {
-    localStorage.setItem(KUNCI_DEV, pilihan);
-  } catch {
-    // diabaikan
-  }
-}
-
 export const host: HostInfo = resolveHost(
   location.hostname,
   import.meta.env.DEV,
