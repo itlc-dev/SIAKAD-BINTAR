@@ -119,3 +119,40 @@ export interface KartuUjian {
   };
   jadwal: JadwalUjianKartu[];
 }
+
+// ── ADM-37 Periode Ujian: `GET,POST /ujian/periode`, `PATCH /ujian/periode/:id` (AJ) ──
+
+/** Jenis ujian bebas 2-15 karakter huruf besar, angka, `_` atau `-` (GAP-07); dipakai pada format nomor peserta. Saran: PTS, PAS. */
+export const POLA_JENIS_UJIAN = /^[A-Z0-9_-]{2,15}$/;
+
+export interface PeriodeUjianBaris {
+  id: string;
+  id_semester: string;
+  nama_semester: string;
+  jenis_ujian: string;
+  tgl_mulai: string;
+  tgl_selesai: string;
+  is_active: boolean;
+  status_penempatan: 'BELUM' | 'DRAFT' | 'DIUMUMKAN';
+  /** Jumlah jadwal ujian pada periode ini; > 0 berarti tanggal tidak boleh diubah sampai jadwal keluar dari rentang baru. */
+  jumlah_jadwal: number;
+  /** Jumlah siswa per status kartu; semua 0 sebelum periode pernah diaktifkan. */
+  kartu: Record<StatusAksesKartu, number>;
+}
+
+export interface PeriodeUjianRequest {
+  id_semester: string;
+  jenis_ujian: string;
+  tgl_mulai: string;
+  tgl_selesai: string;
+}
+
+export type PeriodeUjianPatch = Partial<Omit<PeriodeUjianRequest, 'id_semester'>> & { is_active?: boolean };
+
+export interface PeriodeUjianHasil {
+  periode: PeriodeUjianBaris;
+  /** Jumlah siswa yang statusnya dievaluasi ulang (`sp_generate_hak_akses`); null bila evaluasi tidak dijalankan. */
+  siswa_diproses: number | null;
+  /** Jumlah periode LAIN yang juga aktif; > 0 berarti kartu dievaluasi terhadap lebih dari satu periode. */
+  aktif_bersamaan: number;
+}
