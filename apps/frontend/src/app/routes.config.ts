@@ -324,6 +324,14 @@ export const ROUTES: RouteDef[] = [
     roles: ['BENDAHARA', 'ADMIN_JENJANG'],
     menu: { grup: 'Keuangan', label: 'Generate Tagihan', ikon: cilSpreadsheet },
   },
+  // ── ADM-37: periode ujian (admin jenjang). Mengaktifkan periode menghitung status kartu seluruh siswa. ──
+  {
+    kode: 'ADM-37',
+    path: '/admin/ujian/periode',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Ujian', label: 'Periode Ujian', ikon: cilCalendarCheck },
+  },
   {
     kode: 'ADM-38',
     path: '/admin/ujian/kartu',
