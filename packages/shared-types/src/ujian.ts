@@ -30,6 +30,68 @@ export interface StatusKartu {
   batas_waktu_sementara: string | null;
   /** Sisa tagihan SPP jatuh tempo sampai tgl_mulai periode (fn_tunggakan_spp). */
   tunggakan: number;
+  /** Berapa kali dispensasi diberikan pada periode ini (0 = belum pernah). Dispensasi ke-N = `kali_pengajuan_override`. */
+  kali_pengajuan_override: number;
+  /** Maksimum hari dispensasi (`unit_jenjang.atribut_spesifik.maks_hari_dispensasi`); null bila belum dikonfigurasi. */
+  maks_hari_dispensasi: number | null;
+}
+
+// ── Dispensasi kartu ujian (KSR-03) dan riwayatnya (KSR-09) ──────────────────────────────────────────────────────
+
+/** Pilihan lama dispensasi di KSR-03: 1 sampai 7 hari (keputusan tim 2026-11-19). Dispensasi yang habis diperpanjang dengan dispensasi baru. */
+export const HARI_DISPENSASI_LIST = [1, 2, 3, 4, 5, 6, 7] as const;
+export type HariDispensasi = (typeof HARI_DISPENSASI_LIST)[number];
+
+/**
+ * POST /ujian/kartu/dispensasi (KASIR; SUPER_ADMIN). Dicatat ke shift kasir yang sedang BUKA milik pemanggil (tanpa shift: 409), jadi
+ * `id_shift_kasir` tidak dikirim. `hari` N berarti berlaku sampai akhir hari ke-N dengan hari ini sebagai hari pertama
+ * (1 = sampai 23.59 WIB hari ini, 7 = enam hari lagi), dipotong di akhir hari terakhir periode ujian. Hanya untuk siswa yang menunggak:
+ * kartu `BLOCKED` atau `EXPIRED_OVERRIDE` (perpanjangan); dispensasi yang masih aktif atau siswa yang sudah lunas ditolak 409.
+ */
+export interface DispensasiRequest {
+  id_siswa: string;
+  /** Bawaan: periode ujian aktif. */
+  id_periode_ujian?: string;
+  hari: HariDispensasi;
+  alasan_dispensasi: string;
+}
+
+export interface DispensasiHasil {
+  id_siswa: string;
+  id_periode_ujian: string;
+  status_akses: StatusAksesKartu;
+  /** ISO. Bisa lebih awal dari yang diminta bila terpotong akhir periode ujian (`dipotong_periode`). */
+  berlaku_sampai: string;
+  dipotong_periode: boolean;
+  /** Dispensasi ke-N pada periode ini. */
+  kali_pengajuan_override: number;
+  tunggakan: number;
+}
+
+/** Baris GET /ujian/kartu/riwayat-override (BND, AJ, KS). Terbaru dulu. */
+export interface RiwayatDispensasi {
+  id: string;
+  created_at: string;
+  id_siswa: string;
+  nama_siswa: string;
+  nis: string | null;
+  nama_petugas: string | null;
+  alasan_dispensasi: string;
+  nominal_tunggakan_saat_itu: number;
+  berlaku_mulai: string;
+  berlaku_sampai: string;
+  /** Masih berlaku sekarang (berlaku_sampai belum lewat dan siswa masih menunggak). */
+  aktif: boolean;
+}
+
+export interface RingkasanPetugasDispensasi {
+  nama_petugas: string;
+  jumlah: number;
+}
+
+export interface RiwayatDispensasiHasil {
+  baris: RiwayatDispensasi[];
+  per_petugas: RingkasanPetugasDispensasi[];
 }
 
 export interface JadwalUjianKartu {

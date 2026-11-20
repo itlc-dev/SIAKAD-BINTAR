@@ -122,7 +122,12 @@ export function PembayaranPage() {
                 <div className="fw-semibold">{siswa.nama_lengkap}</div>
                 <div className="small text-body-secondary">NIS {siswa.nis ?? '-'} · NISN {siswa.nisn ?? '-'} · {siswa.nama_rombel ?? 'tanpa rombel'}</div>
               </div>
-              <CButton size="sm" color="secondary" variant="outline" onClick={() => { setSiswa(null); setPilih({}); setHasil(null); }}>Ganti siswa</CButton>
+              <div className="d-flex gap-2">
+                {siswa.total_tunggakan > 0 && (
+                  <Link className="btn btn-sm btn-outline-warning" to={`/kasir/dispensasi?id_siswa=${siswa.id}`}>Beri dispensasi kartu</Link>
+                )}
+                <CButton size="sm" color="secondary" variant="outline" onClick={() => { setSiswa(null); setPilih({}); setHasil(null); }}>Ganti siswa</CButton>
+              </div>
             </div>
           ) : (
             <>

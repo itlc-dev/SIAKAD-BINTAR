@@ -18,6 +18,7 @@ const STAF_STATUS = ['KASIR', 'BENDAHARA', 'ADMIN_JENJANG'] as const;
 const STAF_CETAK = ['STAF_TU', 'ADMIN_JENJANG'] as const;
 
 interface HakAksesDb {
+  kali_pengajuan_override: number;
   status_akses: string;
   jenis_desain_kartu: string;
   batas_waktu_sementara: Date | null;
@@ -45,6 +46,8 @@ export class UjianService {
         jenis_desain_kartu: kartu.jenis_desain_kartu as DesainKartu,
         batas_waktu_sementara: kartu.batas_waktu_sementara?.toISOString() ?? null,
         tunggakan,
+        kali_pengajuan_override: kartu.kali_pengajuan_override,
+        maks_hari_dispensasi: await this.maksHariDispensasi(),
       };
       return hasil;
     });
@@ -129,8 +132,15 @@ export class UjianService {
 
   private async evaluasi(db: Db, idSiswa: string, idPeriode: string): Promise<HakAksesDb> {
     const [k] = await db.$queryRaw<HakAksesDb[]>`
-      SELECT status_akses, jenis_desain_kartu, batas_waktu_sementara FROM fn_evaluasi_kartu(${idSiswa}::uuid, ${idPeriode}::uuid)`;
+      SELECT status_akses, jenis_desain_kartu, batas_waktu_sementara, kali_pengajuan_override FROM fn_evaluasi_kartu(${idSiswa}::uuid, ${idPeriode}::uuid)`;
     return k!;
+  }
+
+  /** `unit_jenjang.atribut_spesifik.maks_hari_dispensasi` jenjang aktif (GAP-04: kasir perlu tahu batasnya); null bila belum dikonfigurasi. */
+  private async maksHariDispensasi(): Promise<number | null> {
+    const u = await this.tenant.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: this.tenant.jenjang }, select: { atribut_spesifik: true } });
+    const n = Number((u?.atribut_spesifik as { maks_hari_dispensasi?: unknown } | null)?.maks_hari_dispensasi);
+    return Number.isInteger(n) && n > 0 ? n : null;
   }
 
   private async tunggakan(db: Db, idSiswa: string, idPeriode: string): Promise<number> {

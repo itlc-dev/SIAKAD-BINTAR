@@ -273,6 +273,28 @@ export const ROUTES: RouteDef[] = [
     roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
   },
+  // ── KSR-03 dispensasi kartu ujian (kasir) dan KSR-09 riwayatnya (bendahara di portal kasir; AJ, KS, bendahara di portal admin). ──
+  {
+    kode: 'KSR-03',
+    path: '/kasir/dispensasi',
+    portal: 'kasir',
+    roles: ['KASIR'],
+    menu: { grup: 'Kasir', label: 'Dispensasi Kartu', ikon: cilTask },
+  },
+  {
+    kode: 'KSR-09',
+    path: '/kasir/riwayat-dispensasi',
+    portal: 'kasir',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Kasir', label: 'Riwayat Dispensasi', ikon: cilList },
+  },
+  {
+    kode: 'KSR-09A',
+    path: '/admin/keuangan/riwayat-dispensasi',
+    portal: 'admin',
+    roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Keuangan', label: 'Riwayat Dispensasi', ikon: cilList },
+  },
   // ── F4-02: jenis tagihan (KSR-04) dan generate tagihan massal (KSR-05), di portal kasir (bendahara) dan admin. ──
   {
     kode: 'KSR-04',
