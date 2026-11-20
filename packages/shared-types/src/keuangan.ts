@@ -50,6 +50,8 @@ export interface DaftarTagihanQuery {
   id_siswa?: string;
   id_semester?: string;
   status?: StatusTagihan;
+  /** Nama siswa (mengandung), NIS/NISN (berawalan), atau nama jenis tagihan (mengandung). */
+  q?: string;
   page?: number;
   limit?: number;
 }

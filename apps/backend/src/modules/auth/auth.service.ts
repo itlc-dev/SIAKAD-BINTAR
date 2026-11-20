@@ -1,15 +1,24 @@
-import { Injectable, UnauthorizedException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable, NotFoundException, StreamableFile, UnauthorizedException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   JENJANG_LIST, SANDI_MIN_PANJANG, type ApiFieldError, type AuthMe, type GantiSandiResponse, type Jenjang, type LoginResponse,
   type RoleAssignment, type Role, type TokenPair,
 } from '@siakad/shared-types';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { TenantPrisma } from '../../prisma/tenant-prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { LoginRateLimiter } from './login-rate-limiter';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
 
 const GAGAL_LOGIN = 'Username atau kata sandi salah';
+
+/** Foto profil: `users.avatar_url` = `auth/me/foto?v=<id storage_objects>`. `v` membuat cache peramban ikut berganti saat foto diganti. */
+export const URL_FOTO_PROFIL = 'auth/me/foto';
+const MIME_FOTO: ReadonlySet<string> = new Set(['image/jpeg', 'image/png']);
+const POLA_ID_FOTO = /^auth\/me\/foto\?v=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+/** Id objek penyimpanan dari avatar_url, atau null bila avatar bukan foto unggahan (mis. URL Google atau kosong). */
+export const idFotoDariUrl = (url: string | null): string | null => url?.match(POLA_ID_FOTO)?.[1] ?? null;
 
 /** Profil + role + jenjang untuk satu user aktif. Dipakai login, refresh, dan GET /auth/me. */
 export function susunProfil(u: {
@@ -66,6 +75,7 @@ export class AuthService {
     private readonly password: PasswordService,
     private readonly tokens: TokenService,
     private readonly limiter: LoginRateLimiter,
+    private readonly storage: StorageService,
   ) {}
 
   async login(username: string, password: string, ip: string | undefined, device: string | undefined): Promise<LoginResponse> {
@@ -120,6 +130,37 @@ export class AuthService {
     });
     if (!user) throw new UnauthorizedException('Akun tidak aktif');
     return susunProfil(user);
+  }
+
+  /**
+   * POST /auth/me/foto (multipart). Hanya JPEG atau PNG. Berkas lama ditandai ORPHANED supaya dibersihkan job GC.
+   * Kepemilikan tidak perlu dicek: selalu foto milik user di token, tidak pernah id dari klien.
+   */
+  async unggahFoto(req: Request, idUser: string): Promise<{ avatar_url: string }> {
+    const { id } = await this.storage.upload(req, 'YAYASAN', 'avatar', { mimeDiizinkan: MIME_FOTO });
+    const avatar_url = `${URL_FOTO_PROFIL}?v=${id}`;
+    await this.tenant.yayasan.$transaction(async (tx) => {
+      const user = await tx.user.findFirst({ where: { id: idUser, deleted_at: null, is_active: true }, select: { avatar_url: true } });
+      if (!user) throw new UnauthorizedException('Akun tidak aktif');
+      const lama = idFotoDariUrl(user.avatar_url);
+      await this.storage.attachStorage(tx, id, 'avatar', idUser);
+      await tx.user.update({ where: { id: idUser }, data: { avatar_url } });
+      if (lama) {
+        await tx.$executeRaw`
+          UPDATE schema_yayasan.storage_objects SET status_berkas = 'ORPHANED', updated_at = now()
+          WHERE id = ${lama}::uuid AND modul_asal = 'avatar' AND status_berkas = 'ATTACHED'`;
+      }
+    });
+    return { avatar_url };
+  }
+
+  /** GET /auth/me/foto: foto milik user di token, dialirkan apa adanya (bukan envelope JSON). 404 bila belum pernah mengunggah. */
+  async bukaFoto(idUser: string): Promise<StreamableFile> {
+    const user = await this.tenant.yayasan.user.findFirst({ where: { id: idUser, deleted_at: null, is_active: true }, select: { avatar_url: true } });
+    const id = idFotoDariUrl(user?.avatar_url ?? null);
+    if (!id) throw new NotFoundException('Foto profil belum diunggah');
+    const b = await this.storage.buka(id);
+    return new StreamableFile(b.stream, { type: b.mime, disposition: 'inline', ...(b.ukuran !== null ? { length: b.ukuran } : {}) });
   }
 
   /**

@@ -14,6 +14,8 @@ interface SesiState {
   masuk: (username: string, password: string) => Promise<AuthMe>;
   /** T2-08: aktivasi akun. Berhasil = token baru tanpa pembatasan, `me.must_change_password` false. */
   gantiSandi: (sandiLama: string, sandiBaru: string) => Promise<AuthMe>;
+  /** Profil Saya: foto baru langsung tampil di header tanpa menunggu `/auth/me` dimuat ulang. */
+  perbaruiAvatar: (avatarUrl: string) => void;
   keluar: () => Promise<void>;
 }
 
@@ -48,6 +50,10 @@ export const useSesi = create<SesiState>((set) => ({
     queryClient.clear();
     set({ status: 'masuk', me: data.user, pesan: null });
     return data.user;
+  },
+
+  perbaruiAvatar(avatar_url) {
+    set((s) => (s.me ? { me: { ...s.me, avatar_url } } : {}));
   },
 
   async keluar() {

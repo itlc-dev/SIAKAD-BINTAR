@@ -41,6 +41,8 @@ export interface OpsiUnggah {
    * Melempar = unggahan dibatalkan tanpa meninggalkan objek.
    */
   sebelumSimpan?: (bidang: Readonly<Record<string, string>>) => void | Promise<void>;
+  /** Mempersempit `MIME_DIIZINKAN` untuk satu jalur unggah, mis. foto profil hanya gambar. Bawaan: semua tipe yang diizinkan. */
+  mimeDiizinkan?: ReadonlySet<string>;
 }
 
 @Injectable()
@@ -90,7 +92,7 @@ export class StorageService {
               throw e;
             }
           }
-          return this.proses(store, file, info, jenjang, modul);
+          return this.proses(store, file, info, jenjang, modul, opsi?.mimeDiizinkan);
         };
         jalan().then((r) => {
           selesai = true;
@@ -111,9 +113,10 @@ export class StorageService {
     info: { filename?: string; mimeType: string },
     jenjang: string,
     modul: string,
+    mimeDiizinkan: ReadonlySet<string> = MIME_DIIZINKAN,
   ): Promise<{ id: string }> {
     const mime = info.mimeType;
-    if (!MIME_DIIZINKAN.has(mime)) {
+    if (!MIME_DIIZINKAN.has(mime) || !mimeDiizinkan.has(mime)) {
       file.resume();
       throw new BadRequestException(`Tipe file ${mime} tidak diizinkan`);
     }

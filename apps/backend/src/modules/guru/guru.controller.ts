@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
-import { JenjangScope, Roles } from '../../common/guards/access';
+import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import { CreateGuruDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
 import { GuruService } from './guru.service';
@@ -20,6 +20,13 @@ export class GuruController {
   @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH') @Get()
   list(@Query() q: ListPegawaiQueryDto) {
     return this.guru.list(q);
+  }
+
+  /** `GET /guru/me` harus dideklarasikan sebelum `:id`, kalau tidak "me" ditolak ParseUUIDPipe. */
+  @ApiOperation({ summary: 'GET /guru/me (saya)', description: 'SQL: guru (baris milik user di token). Halaman Profil Saya guru.' })
+  @Roles('GURU', 'WALI_KELAS', 'GURU_BK') @Get('me')
+  saya(@CurrentUser() user: AuthUser) {
+    return this.guru.saya(user.sub);
   }
 
   @ApiOperation({ summary: 'GET /guru/:id (get)', description: 'SQL: guru.' })

@@ -354,6 +354,23 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akademik', label: 'Kartu Ujian', ikon: cilPrint },
   },
 
+  // ── Profil Saya (revisi sekolah): ganti foto, data umum, ganti kata sandi. Siswa di portal siswa, guru di portal admin/guru.
+  //    Sengaja setelah route nyata lain: halaman awal portal = route pertama yang boleh dibuka. ──
+  {
+    kode: 'SO-11',
+    path: '/profil',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
+  },
+  {
+    kode: 'ADM-55',
+    path: '/admin/profil',
+    portal: 'admin',
+    roles: ['GURU', 'WALI_KELAS'],
+    menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
+  },
+
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──
   { kode: 'ADM-28', path: '/admin/surat', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Layanan', label: 'Surat Digital', ikon: cilEnvelopeClosed }, dikunci: { keterangan: 'Template surat, draf, dan tanda tangan kepala sekolah.' } },

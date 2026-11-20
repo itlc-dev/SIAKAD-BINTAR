@@ -11,7 +11,7 @@ export const bukaShift = (body: BukaShiftRequest) => kirim<ShiftKasir>('/kasir/s
 export const tutupShift = (id: string, body: TutupShiftRequest) => kirim<ShiftKasir>(`/kasir/shift/${id}/tutup`, body);
 export const cariSiswaKasir = (q: string) => ambil<SiswaKasir[]>('/kasir/siswa', { params: { q } });
 
-export const daftarTagihan = (p: { id_siswa?: string; status?: StatusTagihan; page?: number; limit?: number }) =>
+export const daftarTagihan = (p: { id_siswa?: string; status?: StatusTagihan; q?: string; page?: number; limit?: number }) =>
   ambil<TagihanBaris[]>('/keuangan/tagihan', { params: p });
 export const tagihanSaya = (id_semester?: string) => ambil<TagihanSaya>('/keuangan/tagihan/saya', { params: id_semester ? { id_semester } : {} });
 

@@ -1,5 +1,6 @@
 import { HttpException, UnauthorizedException, UnprocessableEntityException } from '@nestjs/common';
-import { AuthService, formatTanggalSandi, periksaSandiBaru, susunProfil } from './auth.service';
+import { Readable } from 'node:stream';
+import { AuthService, formatTanggalSandi, idFotoDariUrl, periksaSandiBaru, susunProfil } from './auth.service';
 import { LoginRateLimiter } from './login-rate-limiter';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
@@ -16,15 +17,20 @@ const userDb = (o: Baris = {}) => ({
   ...o,
 });
 
+const ID_FOTO_LAMA = '11111111-1111-4111-8111-111111111111';
+const ID_FOTO_BARU = '22222222-2222-4222-8222-222222222222';
+
 /** Database yayasan palsu: cukup untuk alur login, refresh, dan logout. */
 function buat() {
   const tokens = new TokenService();
   const password = new PasswordService();
   const limiter = new LoginRateLimiter();
   const rt: Baris[] = [];
+  const sql: string[] = [];
   const state = { user: userDb() as Baris | null, siswa: null as Baris | null };
-  const yayasan = {
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+  const yayasan: Baris = {
+    $transaction: async (ops: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) => (typeof ops === 'function' ? ops(yayasan) : Promise.all(ops)),
+    $executeRaw: async (...a: unknown[]) => { sql.push(String((a[0] as string[]).join('?'))); return 1; },
     user: {
       findFirst: async () => state.user,
       update: async ({ data }: Baris) => { if (state.user) Object.assign(state.user, data); return state.user; },
@@ -41,8 +47,14 @@ function buat() {
     },
   };
   const manager = { jenjang: () => ({ siswa: { findFirst: async () => state.siswa }, guru: { findFirst: async () => null } }) };
-  const svc = new AuthService({ yayasan } as never, manager as never, password, tokens, limiter);
-  return { svc, tokens, password, limiter, rt, state };
+  const lampir: string[] = [];
+  const storage = {
+    upload: async () => ({ id: ID_FOTO_BARU }),
+    attachStorage: async (_tx: unknown, id: string) => { lampir.push(id); },
+    buka: async () => ({ stream: Readable.from(['x']), mime: 'image/png', nama: 'f.png', ukuran: 1 }),
+  };
+  const svc = new AuthService({ yayasan } as never, manager as never, password, tokens, limiter, storage as never);
+  return { svc, tokens, password, limiter, rt, state, sql, lampir };
 }
 
 describe('susunProfil', () => {
@@ -178,3 +190,35 @@ describe('Aktivasi akun (T2-04)', () => {
   });
 });
 
+
+describe('foto profil', () => {
+  it('idFotoDariUrl hanya mengenali avatar unggahan, bukan URL luar', () => {
+    expect(idFotoDariUrl(`auth/me/foto?v=${ID_FOTO_LAMA}`)).toBe(ID_FOTO_LAMA);
+    expect(idFotoDariUrl('https://lh3.googleusercontent.com/a/x')).toBeNull();
+    expect(idFotoDariUrl('auth/me/foto?v=bukan-uuid')).toBeNull();
+    expect(idFotoDariUrl(null)).toBeNull();
+  });
+
+  it('unggahFoto menautkan objek baru, menyimpan avatar_url, dan menandai foto lama ORPHANED', async () => {
+    const { svc, state, sql, lampir } = buat();
+    state.user = userDb({ avatar_url: `auth/me/foto?v=${ID_FOTO_LAMA}` });
+    const hasil = await svc.unggahFoto({} as never, 'u-1');
+    expect(hasil.avatar_url).toBe(`auth/me/foto?v=${ID_FOTO_BARU}`);
+    expect(state.user?.avatar_url).toBe(hasil.avatar_url);
+    expect(lampir).toEqual([ID_FOTO_BARU]);
+    expect(sql.some((q) => q.includes('ORPHANED'))).toBe(true);
+  });
+
+  it('unggahFoto pertama kali tidak menandai apa pun ORPHANED', async () => {
+    const { svc, sql } = buat();
+    await svc.unggahFoto({} as never, 'u-1');
+    expect(sql).toHaveLength(0);
+  });
+
+  it('bukaFoto: 404 bila belum pernah mengunggah, mengalir bila sudah', async () => {
+    const { svc, state } = buat();
+    await expect(svc.bukaFoto('u-1')).rejects.toThrow('Foto profil belum diunggah');
+    state.user = userDb({ avatar_url: `auth/me/foto?v=${ID_FOTO_LAMA}` });
+    await expect(svc.bukaFoto('u-1')).resolves.toBeDefined();
+  });
+});

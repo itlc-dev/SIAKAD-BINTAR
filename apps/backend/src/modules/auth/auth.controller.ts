@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Authenticated, BolehSandiBelumDiganti, CurrentUser, Public, type AuthUser } from '../../common/guards/access';
 import { ok } from '../../common/api-result';
@@ -55,6 +55,28 @@ export class AuthController {
   @Authenticated() @BolehSandiBelumDiganti() @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     return ok(await this.auth.me(user.sub));
+  }
+
+  @ApiOperation({
+    summary: 'POST /auth/me/foto (multipart)',
+    description: 'SQL: users (avatar_url), storage_objects (schema_yayasan). Foto profil user yang sedang login (JPEG atau PNG, maks 10 MB). '
+      + 'Foto lama ditandai ORPHANED. Penyimpanan: disk VPS 2 (BERKAS_DIR); 503 bila belum dikonfigurasi.',
+  })
+  @ApiBearerAuth(SKEMA_BEARER)
+  @ApiConsumes('multipart/form-data')
+  @Authenticated() @Post('me/foto')
+  async unggahFoto(@Req() req: Request, @CurrentUser() user: AuthUser) {
+    return ok(await this.auth.unggahFoto(req, user.sub), 'Foto profil diperbarui');
+  }
+
+  @ApiOperation({
+    summary: 'GET /auth/me/foto (unduh)',
+    description: 'SQL: users, storage_objects (schema_yayasan). Foto profil user yang sedang login, dialirkan apa adanya (bukan envelope JSON). 404 bila belum ada.',
+  })
+  @ApiBearerAuth(SKEMA_BEARER)
+  @Authenticated() @Get('me/foto')
+  bukaFoto(@CurrentUser() user: AuthUser) {
+    return this.auth.bukaFoto(user.sub);
   }
 
   @ApiOperation({

@@ -73,7 +73,7 @@ const REFERENSI_JENJANG_AWAL = ['referensi/jenjang/10_template_deskripsi.sql'];
 const SINTETIS_JENJANG = ['sintetis/10_akademik.sql', 'sintetis/20_guru_staf.sql', 'sintetis/30_siswa.sql', 'sintetis/40_lingkup_tp.sql'];
 // interval_predikat butuh semester, jadi jalan setelah sintetis/10_akademik (atau setelah admin membuat semester).
 const REFERENSI_JENJANG_AKHIR = ['referensi/jenjang/20_interval_predikat.sql'];
-const SINTETIS_JENJANG_AKHIR = ['sintetis/50_penilaian.sql', 'sintetis/60_absensi.sql', 'sintetis/65_jadwal.sql', 'sintetis/66_absensi_dua_buku.sql',
+const SINTETIS_JENJANG_AKHIR = ['sintetis/50_penilaian.sql', 'sintetis/60_absensi.sql', 'sintetis/65_jadwal.sql', 'sintetis/66_absensi_dua_buku.sql', 'sintetis/67_jadwal_sabtu.sql',
   'sintetis/70_keuangan.sql',
   'sintetis/75_ujian.sql'];
 // Setelah semua jenjang: status aktivasi akun demo (T2-04). Lihat sintetis/90_aktivasi_demo.sql.
