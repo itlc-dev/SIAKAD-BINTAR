@@ -2,13 +2,14 @@ import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import { PrismaClient as JenjangClient } from '../generated/jenjang';
 import { PrismaClient as YayasanClient } from '../generated/yayasan';
+import { normalisasiHostLokal } from './db-url';
 
 // Anggaran koneksi: 4 worker PM2 x (5 x 3 + 5) = 80, di bawah max_connections 100.
 const POOL_JENJANG = 3;
 const POOL_YAYASAN = 5;
 
 function urlFor(schema: string, limit: number): string {
-  const url = new URL(process.env.DATABASE_URL!);
+  const url = new URL(normalisasiHostLokal(process.env.DATABASE_URL!));
   url.searchParams.set('schema', schema);
   url.searchParams.set('connection_limit', String(limit));
   return url.toString();

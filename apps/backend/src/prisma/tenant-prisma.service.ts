@@ -33,7 +33,8 @@ export class TenantPrisma {
                                   set_config('app.actor_roles', ${aktor.roles.join(',')}, true),
                                   set_config('app.actor_ip', ${aktor.ip ?? ''}, true)`;
       return fn(tx);
-    }, opsi);
+    // maxWait 10 detik (bawaan Prisma 2 detik): koneksi baru yang lambat atau pool yang sedang ramai menunggu, bukan langsung P2028 (BUG-048).
+    }, { maxWait: 10_000, ...opsi });
   }
 }
 
