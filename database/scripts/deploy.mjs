@@ -22,6 +22,9 @@ console.log(`db:deploy sebagai ${decodeURIComponent(new URL(base).username)}${pr
 const root = process.env.DB_DIR ?? 'database';
 const urlFor = (schema) => {
   const url = new URL(base);
+  // BUG-048: `localhost` di-resolve ke ::1 dulu dan menunggu ±2 detik per koneksi baru (port DB hanya di IPv4). Tiap
+  // `prisma db execute` membuka koneksi baru, jadi satu deploy penuh memakan ±5 menit. Pakai 127.0.0.1.
+  if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
   url.searchParams.set('schema', schema);
   return url.toString();
 };
