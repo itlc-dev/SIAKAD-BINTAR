@@ -30,6 +30,13 @@ INSERT INTO unit_jenjang (kode_jenjang, nama_jenjang) VALUES
   ('SMK', 'Sekolah Menengah Kejuruan')
 ON CONFLICT (kode_jenjang) DO NOTHING;
 
+-- Dispensasi kartu ujian (KSR-03): maksimum 7 hari (keputusan tim 2026-11-19; kasir memilih 1 sampai 7 hari, sesudah itu diperpanjang
+-- dengan dispensasi baru). `sp_override_kartu` menolak semua dispensasi bila nilai ini tidak ada. Hanya diisi bila belum ada, jadi nilai
+-- yang diubah Super Admin lewat PATCH /unit-jenjang/:id tidak tertimpa saat db:deploy berikutnya.
+UPDATE unit_jenjang
+SET atribut_spesifik = atribut_spesifik || jsonb_build_object('maks_hari_dispensasi', 7)
+WHERE NOT (atribut_spesifik ? 'maks_hari_dispensasi');
+
 -- Aktor SYSTEM (scheduler, trigger, job): id tetap, SYSTEM_USER_ID di apps/backend/src/common/decorators/aktor.decorator.ts.
 -- Tidak bisa login: password_hash NULL, is_active false.
 INSERT INTO users (id, username, nama_lengkap, auth_provider, is_active) VALUES
