@@ -1,4 +1,4 @@
-import { CBadge, CButton, CSpinner } from '@coreui/react';
+import { CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CSpinner } from '@coreui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -11,20 +11,27 @@ import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { hasRole } from '../../../lib/access';
 import { useSesi } from '../../auth/sesi';
-import type { Siswa } from '@siakad/shared-types';
+import { STATUS_SISWA_LIST, TINGKAT_JENJANG, type Siswa } from '@siakad/shared-types';
+import { ambilSemua } from '../../master/semua';
+import { AGAMA, type Rombel } from '../../master/tipe';
 import { daftarSiswa, hapusSiswa } from '../api';
+import { tahunMasukSah } from '../query';
 
 const WARNA_STATUS: Record<string, string> = { AKTIF: 'success', LULUS: 'info', PINDAH: 'warning', KELUAR: 'secondary' };
 
+interface Saring { status_siswa: string; tahun_masuk: string; tingkat: string; jenis_kelamin: string; agama: string; id_rombel: string; belum_berrombel: boolean }
+const SARING_KOSONG: Saring = { status_siswa: '', tahun_masuk: '', tingkat: '', jenis_kelamin: '', agama: '', id_rombel: '', belum_berrombel: false };
+
 /**
- * ADM-05. Baris = `Siswa` (kontrak F2-03). Kolom Rombel dan Akun tidak ada: `GET /siswa` tidak mengirim keduanya (BUG-003).
- * Menampilkannya butuh usulan perubahan kontrak ke pemilik modul `siswa`.
+ * ADM-05. Baris = `Siswa` (kontrak F2-03). Kolom Rombel memakai `rombel_aktif` (rombel di semester aktif); siswa AKTIF tanpa rombel
+ * diberi penanda (BUG-077). Filter PRM-08: status, tahun masuk, tingkat, rombel, jenis kelamin, agama, dan "belum berrombel".
  */
 export function SiswaDaftarPage() {
   const [halaman, setHalaman] = useState(1);
   const [batas, setBatas] = useState(10);
   const [cari, setCari] = useState('');
   const [cariTunda, setCariTunda] = useState('');
+  const [saring, setSaring] = useState<Saring>(SARING_KOSONG);
   const [importTampil, setImportTampil] = useState(false);
   const [dapodikTampil, setDapodikTampil] = useState(false);
   const navigate = useNavigate();
@@ -45,10 +52,14 @@ export function SiswaDaftarPage() {
   }, [cari]);
 
   const kunci = [host.jenjang ?? 'YAYASAN', 'siswa'] as const;
+  const tingkatJenjang = host.jenjang ? TINGKAT_JENJANG[host.jenjang] : [];
+  const rombelQ = useQuery({ queryKey: [...kunci, 'rombel-saring'], queryFn: () => ambilSemua<Rombel>('/rombel'), retry: false });
+  const rombelPilihan = rombelQ.data?.data ?? [];
   const query = useQuery({
-    queryKey: [...kunci, { halaman, batas, cari: cariTunda }],
-    queryFn: () => daftarSiswa({ page: halaman, limit: batas, q: cariTunda }),
+    queryKey: [...kunci, { halaman, batas, cari: cariTunda, saring }],
+    queryFn: () => daftarSiswa({ page: halaman, limit: batas, q: cariTunda, ...saring, tahun_masuk: tahunMasukSah(saring.tahun_masuk) }),
   });
+  const ubahSaring = (patch: Partial<Saring>) => { setSaring((s) => ({ ...s, ...patch })); setHalaman(1); };
 
   const hapus = useMutation({
     mutationFn: (id: string) => hapusSiswa(id),
@@ -70,6 +81,11 @@ export function SiswaDaftarPage() {
     { judul: 'L/P', rata: 'tengah', sel: (s) => s.jenis_kelamin },
     { judul: 'Tahun Masuk', rata: 'kanan', sel: (s) => s.tahun_masuk ?? '-' },
     { judul: 'Status', sel: (s) => <CBadge color={WARNA_STATUS[s.status_siswa] ?? 'secondary'}>{s.status_siswa}</CBadge> },
+    {
+      judul: 'Rombel',
+      sel: (s) => s.rombel_aktif
+        ?? (s.status_siswa === 'AKTIF' && s.rombel_aktif === null ? <CBadge color="danger" title="Belum punya rombel di semester aktif: tanpa tagihan, jadwal, dan nomor peserta ujian">Belum berrombel</CBadge> : '-'),
+    },
     {
       judul: 'Aksi',
       rata: 'tengah',
@@ -109,6 +125,33 @@ export function SiswaDaftarPage() {
           </div>
         ) : (
           <>
+            <div className="d-flex flex-wrap gap-2 align-items-end mb-3">
+              <CFormSelect size="sm" style={{ width: 'auto' }} aria-label="Status" value={saring.status_siswa} onChange={(e) => ubahSaring({ status_siswa: e.target.value })}>
+                <option value="">Semua status</option>
+                {STATUS_SISWA_LIST.map((x) => <option key={x} value={x}>{x}</option>)}
+              </CFormSelect>
+              <CFormSelect size="sm" style={{ width: 'auto' }} aria-label="Tingkat" value={saring.tingkat} onChange={(e) => ubahSaring({ tingkat: e.target.value })}>
+                <option value="">Semua tingkat</option>
+                {tingkatJenjang.map((x) => <option key={x} value={x}>Tingkat {x}</option>)}
+              </CFormSelect>
+              <CFormSelect size="sm" style={{ width: 'auto', maxWidth: 200 }} aria-label="Rombel" value={saring.id_rombel} onChange={(e) => ubahSaring({ id_rombel: e.target.value })}>
+                <option value="">Semua rombel</option>
+                {rombelPilihan.map((r) => <option key={r.id} value={r.id}>{r.nama_rombel}</option>)}
+              </CFormSelect>
+              <CFormSelect size="sm" style={{ width: 'auto' }} aria-label="Jenis kelamin" value={saring.jenis_kelamin} onChange={(e) => ubahSaring({ jenis_kelamin: e.target.value })}>
+                <option value="">L dan P</option>
+                <option value="L">Laki-laki</option>
+                <option value="P">Perempuan</option>
+              </CFormSelect>
+              <CFormSelect size="sm" style={{ width: 'auto' }} aria-label="Agama" value={saring.agama} onChange={(e) => ubahSaring({ agama: e.target.value })}>
+                <option value="">Semua agama</option>
+                {AGAMA.map((x) => <option key={x} value={x}>{x.charAt(0) + x.slice(1).toLowerCase()}</option>)}
+              </CFormSelect>
+              <CFormInput size="sm" style={{ width: 130 }} inputMode="numeric" maxLength={4} placeholder="Tahun masuk" aria-label="Tahun masuk" value={saring.tahun_masuk}
+                onChange={(e) => ubahSaring({ tahun_masuk: e.target.value.replace(/\D/g, '') })} />
+              <CFormCheck id="saring-belum-berrombel" label="Belum berrombel semester ini" checked={saring.belum_berrombel} onChange={(e) => ubahSaring({ belum_berrombel: e.target.checked })} />
+              {JSON.stringify(saring) !== JSON.stringify(SARING_KOSONG) && <CButton size="sm" color="secondary" variant="outline" onClick={() => ubahSaring(SARING_KOSONG)}>Reset filter</CButton>}
+            </div>
             {query.isFetching && <CSpinner size="sm" className="mb-2" />}
             <DataTable
               kolom={kolom}

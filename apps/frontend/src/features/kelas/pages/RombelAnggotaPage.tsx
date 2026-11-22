@@ -1,4 +1,4 @@
-import { CAlert, CBadge, CButton, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CProgress, CSpinner } from '@coreui/react';
+import { CAlert, CBadge, CButton, CFormCheck, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CProgress, CSpinner } from '@coreui/react';
 import type { AnggotaRombel, HasilPenempatan, Siswa } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -11,13 +11,16 @@ import { ambil, ApiError, taruh } from '../../../lib/api-client';
 import { ambilSemua } from '../../master/semua';
 import { useSesi } from '../../auth/sesi';
 import type { Guru, Kelas, Rombel } from '../../master/tipe';
+import { daftarJadwal, daftarSlot } from '../../jadwal/api';
+import { susunGrid } from '../../jadwal/grid';
+import { GridJadwal } from '../../jadwal/pages/GridJadwal';
 import { daftarSemester } from '../api';
 import { alasanTidakBolehUbah, bodyPenempatan, entriDariSiswa, keEntri, nomorBerikut, periksaAnggota, ringkasPerubahan, type Entri } from '../anggota';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
 /**
- * ADM-13. Lihat: AJ, GM, WLK. Ubah anggota: AJ.
+ * ADM-13. Lihat: AJ, TU, GM, WLK. Ubah anggota: AJ dan TU (TU menempatkan siswa baru, BUG-077).
  * Rombel dari `GET /rombel/:id` (BUG-011), anggota dari `GET /rombel/:id/siswa` dengan `nomor_urut` (BUG-004), simpan lewat
  * `PUT /rombel/:id/siswa`. Naik kelas tidak ada di sini: `POST /rombel/:id/naik-kelas` tidak pernah ada di backend, kenaikan
  * kelas = `/kelas/kenaikan` (`sp_kenaikan_kelas`) dan belum dibuat (BUG-010).
@@ -28,7 +31,7 @@ export function RombelAnggotaPage() {
   const dialog = useDialog();
   const qc = useQueryClient();
   const me = useSesi((s) => s.me);
-  const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
+  const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'STAF_TU'], host.jenjang);
   const [edit, setEdit] = useState<Entri[] | null>(null);
   const [picker, setPicker] = useState(false);
 
@@ -37,6 +40,16 @@ export function RombelAnggotaPage() {
   const kelasQ = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambilSemua<Kelas>('/kelas'), retry: false });
   const guruQ = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
+  // BUG-081: panel jadwal baca-saja. GET /jadwal/pelajaran terbuka untuk AJ, WK, KS, TU, dan wali kelas rombelnya sendiri.
+  const bolehLihatJadwal = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH', 'STAF_TU', 'WALI_KELAS'], host.jenjang);
+  const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot'], queryFn: daftarSlot, enabled: bolehLihatJadwal, retry: false });
+  const jadwalQ = useQuery({
+    queryKey: [jenjang, 'jadwal', 'rombel', id, rombel?.id_semester],
+    queryFn: () => daftarJadwal({ id_semester: rombel?.id_semester, id_rombel: id }),
+    enabled: bolehLihatJadwal && id !== '' && !!rombel,
+    retry: false,
+  });
+  const gridJadwal = useMemo(() => susunGrid(slotQ.data?.data ?? []), [slotQ.data]);
   const anggotaQ = useQuery({ queryKey: [jenjang, 'rombel-anggota', id], queryFn: () => ambil<AnggotaRombel[]>(`/rombel/${id}/siswa`), enabled: id !== '' });
 
   const kapasitas = kelasQ.data?.data.find((k) => k.id === rombel?.id_kelas)?.kapasitas ?? null;
@@ -124,6 +137,18 @@ export function RombelAnggotaPage() {
         </dl>
       </PanelCard>
 
+      {bolehLihatJadwal && (
+        <PanelCard judul="Jadwal Pelajaran">
+          {slotQ.isLoading || jadwalQ.isLoading ? <CSpinner size="sm" /> : jadwalQ.isError || slotQ.isError ? (
+            <p className="text-body-secondary mb-0">Jadwal rombel ini tidak dapat ditampilkan.</p>
+          ) : (jadwalQ.data?.data ?? []).length === 0 ? (
+            <p className="text-body-secondary mb-0">Belum ada jadwal pelajaran untuk rombel ini pada semester ini.</p>
+          ) : (
+            <GridJadwal grid={gridJadwal} jadwal={jadwalQ.data?.data ?? []} sudut="rombel" />
+          )}
+        </PanelCard>
+      )}
+
       <PanelCard
         judul="Anggota Rombel"
         aksi={
@@ -191,34 +216,41 @@ export function RombelAnggotaPage() {
         </div>
       </PanelCard>
 
-      {picker && <PilihSiswaModal sudah={new Set((edit ?? []).map((e) => e.id))} onPilih={tambahSiswa} onTutup={() => setPicker(false)} />}
+      {picker && <PilihSiswaModal sudah={new Set((edit ?? []).map((e) => e.id))} idSemester={rombel?.id_semester} onPilih={tambahSiswa} onTutup={() => setPicker(false)} />}
     </>
   );
 }
 
-/** Pencarian siswa jenjang ini. GAP-28: filter "belum punya rombel di semester ini" belum ada di kontrak. */
-function PilihSiswaModal(p: { sudah: Set<string>; onPilih: (s: Siswa) => void; onTutup: () => void }) {
+/** Pencarian siswa jenjang ini. Bawaan hanya siswa AKTIF yang belum berrombel di semester rombel ini (BUG-077, GAP-28). */
+function PilihSiswaModal(p: { sudah: Set<string>; idSemester?: string; onPilih: (s: Siswa) => void; onTutup: () => void }) {
   const [cari, setCari] = useState('');
+  const [hanyaBelum, setHanyaBelum] = useState(true);
   const [tunda, setTunda] = useState('');
   useEffect(() => {
     const t = setTimeout(() => setTunda(cari), 300);
     return () => clearTimeout(t);
   }, [cari]);
   const hasil = useQuery({
-    queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', 'picker', tunda],
-    queryFn: () => ambil<Siswa[]>('/siswa', { params: { q: tunda || undefined, limit: 10 } }),
+    queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', 'picker', tunda, hanyaBelum, p.idSemester],
+    queryFn: () => ambil<Siswa[]>('/siswa', {
+      params: { q: tunda || undefined, limit: 10, ...(hanyaBelum ? { belum_berrombel: true, id_semester: p.idSemester } : { status_siswa: 'AKTIF' }) },
+    }),
   });
   return (
     <CModal visible backdrop="static" onClose={p.onTutup}>
       <CModalHeader><CModalTitle>Tambah Siswa</CModalTitle></CModalHeader>
       <CModalBody>
         <CFormInput placeholder="Cari nama, NIS, atau NISN" value={cari} onChange={(e) => setCari(e.target.value)} className="mb-2" />
+        <CFormCheck id="hanya-belum-berrombel" className="mb-2" label="Hanya siswa aktif yang belum berrombel di semester ini" checked={hanyaBelum} onChange={(e) => setHanyaBelum(e.target.checked)} />
         {hasil.isFetching && <CSpinner size="sm" />}
         {hasil.isError && <p className="text-danger">{pesanGalat(hasil.error)}</p>}
         <ul className="list-group">
           {(hasil.data?.data ?? []).map((s) => (
             <li key={s.id} className="list-group-item d-flex justify-content-between align-items-center">
-              <span>{s.nama_lengkap} <small className="text-body-secondary">NIS {s.nis}</small></span>
+              <span>
+                {s.nama_lengkap} <small className="text-body-secondary">NIS {s.nis}</small>
+                {s.rombel_aktif && <small className="text-body-secondary"> · sudah di {s.rombel_aktif}</small>}
+              </span>
               <CButton size="sm" color="primary" disabled={p.sudah.has(s.id)} onClick={() => p.onPilih(s)}>{p.sudah.has(s.id) ? 'Sudah ada' : 'Tambah'}</CButton>
             </li>
           ))}

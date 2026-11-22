@@ -133,10 +133,10 @@ export const ROUTES: RouteDef[] = [
     kode: 'ADM-12',
     path: '/admin/rombel',
     portal: 'admin',
-    roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'],
+    roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS', 'STAF_TU'],
     menu: { grup: 'Akademik', label: 'Rombel', ikon: cilPeople },
   },
-  { kode: 'ADM-13', path: '/admin/rombel/:id', portal: 'admin', roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'], judul: 'Anggota Rombel', induk: 'ADM-12' },
+  { kode: 'ADM-13', path: '/admin/rombel/:id', portal: 'admin', roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS', 'STAF_TU'], judul: 'Anggota Rombel', induk: 'ADM-12' },
   {
     kode: 'ADM-14',
     path: '/admin/mapel',
