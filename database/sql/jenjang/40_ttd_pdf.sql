@@ -75,8 +75,13 @@ BEGIN
     RAISE EXCEPTION 'Anda bukan wali kelas rombel siswa ini' USING ERRCODE = 'BT403';
   END IF;
 
-  INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)
-  VALUES (p_id_siswa, p_id_semester, v_rombel.id, v_rombel.id_wali_kelas)
+  -- Kehadiran awal = jumlah rekap_absensi_bulanan semester itu (kontrak API_AND_DB_LOGIC §1.2). Tanpa ini wali kelas yang langsung mengajukan
+  -- (tanpa membuka isian catatan) menghasilkan baris 0/0/0 (default kolom), dan PDF rapor menulis "0 hari" padahal rekap absensi punya data.
+  INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas, sakit, izin, alpha)
+  SELECT p_id_siswa, p_id_semester, v_rombel.id, v_rombel.id_wali_kelas,
+         COALESCE(sum(r.total_sakit), 0)::int, COALESCE(sum(r.total_izin), 0)::int, COALESCE(sum(r.total_alpha), 0)::int
+  FROM (SELECT 1) AS x
+  LEFT JOIN rekap_absensi_bulanan r ON r.id_siswa = p_id_siswa AND r.id_semester = p_id_semester
   ON CONFLICT (id_siswa, id_semester) DO NOTHING;
   SELECT * INTO v_catatan FROM rapor_catatan WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester FOR UPDATE;
   IF v_catatan.status_rapor <> 'DRAFT' THEN
