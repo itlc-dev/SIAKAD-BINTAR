@@ -109,14 +109,24 @@ CREATE OR REPLACE FUNCTION sp_salin_jadwal_rombel(p_id_rombel_asal uuid, p_id_ro
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE v_n integer;
 BEGIN
+  PERFORM sp_salin_slot_semester((SELECT id_semester FROM rombel WHERE id = p_id_rombel_asal), (SELECT id_semester FROM rombel WHERE id = p_id_rombel_tujuan));
   INSERT INTO jadwal_pelajaran (id_semester, id_pengampu, id_guru, id_rombel, id_slot_jam, id_ruangan)
-  SELECT rt.id_semester, pt.id, pt.id_guru, rt.id, j.id_slot_jam, j.id_ruangan
+  SELECT rt.id_semester, pt.id, pt.id_guru, rt.id, st.id, j.id_ruangan
   FROM jadwal_pelajaran j
+  JOIN slot_jam sa ON sa.id = j.id_slot_jam
   JOIN pengampu_mapel pa ON pa.id = j.id_pengampu
   JOIN rombel rt ON rt.id = p_id_rombel_tujuan
+  -- BUG-098: jam bel per semester, jadi slot dipadankan menurut (hari, jam_ke) di semester tujuan.
+  JOIN slot_jam st ON st.id_semester = rt.id_semester AND st.hari = sa.hari AND st.jam_ke = sa.jam_ke AND st.jenis = 'PELAJARAN'
   JOIN pengampu_mapel pt ON pt.id_rombel = rt.id AND pt.id_mata_pelajaran = pa.id_mata_pelajaran AND pt.id_guru = pa.id_guru AND pt.is_active
   WHERE j.id_rombel = p_id_rombel_asal
-  ON CONFLICT DO NOTHING;
+    -- Bentrok dengan jadwal yang sudah ada dilewati lewat NOT EXISTS, bukan ON CONFLICT: unique guru dan rombel DEFERRABLE (BUG-096)
+    -- tidak boleh menjadi arbiter ON CONFLICT.
+    AND NOT EXISTS (
+      SELECT 1 FROM jadwal_pelajaran x
+      WHERE x.id_semester = rt.id_semester AND x.id_slot_jam = st.id
+        AND (x.id_guru = pt.id_guru OR x.id_rombel = rt.id OR (j.id_ruangan IS NOT NULL AND x.id_ruangan = j.id_ruangan))
+    );
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
 END $$;
@@ -133,6 +143,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM semester WHERE id = p_id_semester_asal) OR NOT EXISTS (SELECT 1 FROM semester WHERE id = p_id_semester_tujuan) THEN
     RAISE EXCEPTION 'Semester tidak ditemukan' USING ERRCODE = 'BT404';
   END IF;
+  -- BUG-098: jam bel semester tujuan disalin dulu bila belum ada.
+  PERFORM sp_salin_slot_semester(p_id_semester_asal, p_id_semester_tujuan);
   FOR r IN
     SELECT ra.id AS asal, rt.id AS tujuan
     FROM rombel ra JOIN rombel rt ON rt.id_kelas = ra.id_kelas AND rt.nama_rombel = ra.nama_rombel AND rt.id_semester = p_id_semester_tujuan

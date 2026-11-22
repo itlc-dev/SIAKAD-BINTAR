@@ -10,8 +10,19 @@
 -- Uji: database/tests/15_jadwal.sql (runner: database/tests/run-jadwal.mjs).
 
 -- Unique index dibuat di sini karena Prisma tidak bisa menulis index parsial dan ekspresi.
-CREATE UNIQUE INDEX IF NOT EXISTS uq_jadwal_guru   ON jadwal_pelajaran (id_semester, id_slot_jam, id_guru);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_jadwal_rombel ON jadwal_pelajaran (id_semester, id_slot_jam, id_rombel);
+-- BUG-096 (ACC-4): unique guru dan rombel berupa CONSTRAINT DEFERRABLE INITIALLY IMMEDIATE. Tetap diperiksa di akhir tiap pernyataan, tetapi
+-- bukan per baris, jadi satu UPDATE boleh menukar slot dua jadwal (sp_tukar_jadwal). Nama dan pesan galat (uq_jadwal_guru, uq_jadwal_rombel) tetap.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jadwal_pelajaran'::regclass AND conname = 'uq_jadwal_guru') THEN
+    DROP INDEX IF EXISTS uq_jadwal_guru;
+    ALTER TABLE jadwal_pelajaran ADD CONSTRAINT uq_jadwal_guru UNIQUE (id_semester, id_slot_jam, id_guru) DEFERRABLE INITIALLY IMMEDIATE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'jadwal_pelajaran'::regclass AND conname = 'uq_jadwal_rombel') THEN
+    DROP INDEX IF EXISTS uq_jadwal_rombel;
+    ALTER TABLE jadwal_pelajaran ADD CONSTRAINT uq_jadwal_rombel UNIQUE (id_semester, id_slot_jam, id_rombel) DEFERRABLE INITIALLY IMMEDIATE;
+  END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_jadwal_ruang  ON jadwal_pelajaran (id_semester, id_slot_jam, id_ruangan) WHERE id_ruangan IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_jadwal_ujian_kohort
   ON jadwal_ujian (id_periode_ujian, tanggal, id_sesi_ujian, tingkat, COALESCE(program_keahlian, ''));
@@ -50,10 +61,12 @@ FOR EACH ROW EXECUTE FUNCTION trg_jadwal_sinkron();
 CREATE OR REPLACE FUNCTION trg_slot_tumpang_tindih() RETURNS trigger
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
-  -- Serialisasi penulisan slot per schema dan hari agar dua simpan serentak yang beririsan tidak saling lolos (BUG-099).
-  PERFORM pg_advisory_xact_lock(hashtext('slot_jam:' || current_schema()), NEW.hari);
+  -- sp_simpan_susunan_hari memasang penanda ini selama menyusun ulang satu hari (keadaan antara boleh bertumpuk) lalu memeriksa hasil akhirnya.
+  IF current_setting('siakad.susun_slot', true) = '1' THEN RETURN NEW; END IF;
+  -- Serialisasi penulisan slot per semester dan hari agar dua simpan serentak yang beririsan tidak saling lolos (BUG-099).
+  PERFORM pg_advisory_xact_lock(hashtext('slot_jam:' || NEW.id_semester::text), NEW.hari);
   IF EXISTS (SELECT 1 FROM slot_jam s
-             WHERE s.hari = NEW.hari AND s.id <> NEW.id
+             WHERE s.id_semester = NEW.id_semester AND s.hari = NEW.hari AND s.id <> NEW.id
                AND s.jam_mulai < NEW.jam_selesai AND s.jam_selesai > NEW.jam_mulai) THEN
     RAISE EXCEPTION 'Rentang jam bertumpuk dengan slot lain pada hari yang sama' USING ERRCODE = 'BT409';
   END IF;
@@ -61,7 +74,7 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE TRIGGER trg_slot_tumpang_tindih
-BEFORE INSERT OR UPDATE OF hari, jam_mulai, jam_selesai ON slot_jam
+BEFORE INSERT OR UPDATE OF id_semester, hari, jam_mulai, jam_selesai ON slot_jam
 FOR EACH ROW EXECUTE FUNCTION trg_slot_tumpang_tindih();
 
 CREATE OR REPLACE FUNCTION trg_jadwal_ujian_valid() RETURNS trigger
@@ -181,6 +194,9 @@ BEGIN
   END IF;
   IF v_slot.jenis <> 'PELAJARAN' THEN
     RAISE EXCEPTION 'Slot istirahat tidak bisa diisi pelajaran' USING ERRCODE = 'BT422';
+  END IF;
+  IF v_slot.id_semester <> v_pm.id_semester THEN
+    RAISE EXCEPTION 'Slot jam bukan milik semester pengampu ini' USING ERRCODE = 'BT422';
   END IF;
 
   SELECT * INTO v_rombel FROM rombel WHERE id = v_pm.id_rombel;
@@ -524,3 +540,177 @@ CREATE OR REPLACE TRIGGER trg_pengampu_guru_sinkron
 AFTER UPDATE OF id_guru ON pengampu_mapel
 FOR EACH ROW WHEN (OLD.id_guru IS DISTINCT FROM NEW.id_guru)
 EXECUTE FUNCTION trg_pengampu_guru_sinkron();
+
+-- ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+-- ACC-4 (BUG-096, BUG-097, BUG-098): jam bel per semester, tukar jadwal, dan susun ulang satu hari secara atomik.
+-- ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+-- BUG-098: jadwal hanya boleh memakai slot milik semester jadwal itu (id_semester jadwal disalin dari pengampu oleh trg_jadwal_sinkron,
+-- yang berjalan lebih dulu karena namanya mendahului trigger ini).
+CREATE OR REPLACE FUNCTION trg_jadwal_slot_semester() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM slot_jam WHERE id = NEW.id_slot_jam AND id_semester = NEW.id_semester) THEN
+    RAISE EXCEPTION 'Slot jam bukan milik semester jadwal ini' USING ERRCODE = 'BT422';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_jadwal_slot_semester
+BEFORE INSERT OR UPDATE OF id_slot_jam, id_pengampu ON jadwal_pelajaran
+FOR EACH ROW EXECUTE FUNCTION trg_jadwal_slot_semester();
+
+-- Menyalin jam bel dari satu semester ke semester lain. Hanya slot yang belum ada di tujuan (nomor jam yang sama atau rentang yang beririsan
+-- dilewati), jadi aman diulang dan tidak menimpa penyesuaian admin. Mengembalikan jumlah slot yang tersalin.
+CREATE OR REPLACE FUNCTION sp_salin_slot_semester(p_id_semester_asal uuid, p_id_semester_tujuan uuid) RETURNS integer
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_n integer;
+BEGIN
+  IF p_id_semester_asal = p_id_semester_tujuan THEN RETURN 0; END IF;
+  INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai, jenis)
+  SELECT p_id_semester_tujuan, a.hari, a.jam_ke, a.jam_mulai, a.jam_selesai, a.jenis
+  FROM slot_jam a
+  WHERE a.id_semester = p_id_semester_asal
+    AND NOT EXISTS (SELECT 1 FROM slot_jam t
+                    WHERE t.id_semester = p_id_semester_tujuan AND t.hari = a.hari
+                      AND (t.jam_ke = a.jam_ke OR (t.jam_mulai < a.jam_selesai AND t.jam_selesai > a.jam_mulai)))
+  ORDER BY a.hari, a.jam_ke;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END $$;
+
+-- Semester baru otomatis mendapat jam bel dari semester terdekat sebelumnya (atau yang terakhir bila tidak ada yang lebih awal).
+CREATE OR REPLACE FUNCTION trg_semester_salin_slot() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_asal uuid;
+BEGIN
+  SELECT s.id INTO v_asal
+  FROM semester s
+  WHERE s.id <> NEW.id AND EXISTS (SELECT 1 FROM slot_jam j WHERE j.id_semester = s.id)
+  ORDER BY (s.tgl_mulai < NEW.tgl_mulai) DESC, s.tgl_mulai DESC
+  LIMIT 1;
+  IF v_asal IS NOT NULL THEN PERFORM sp_salin_slot_semester(v_asal, NEW.id); END IF;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_semester_salin_slot
+AFTER INSERT ON semester
+FOR EACH ROW EXECUTE FUNCTION trg_semester_salin_slot();
+
+-- BUG-096: tukar slot dua jadwal pelajaran dalam satu transaksi. Ruang dilepas sementara (indeks unik ruang parsial tidak bisa ditunda),
+-- slot ditukar dalam SATU pernyataan (unique guru dan rombel diperiksa di akhir pernyataan), lalu ruang masing-masing dikembalikan.
+-- Bentrok guru, rombel, dan ruang pada slot baru tetap ditolak BT409.
+CREATE OR REPLACE FUNCTION sp_tukar_jadwal(p_id_a uuid, p_id_b uuid) RETURNS SETOF jadwal_pelajaran
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE a jadwal_pelajaran; b jadwal_pelajaran; v_index text;
+BEGIN
+  IF p_id_a = p_id_b THEN
+    RAISE EXCEPTION 'Pilih dua jadwal yang berbeda' USING ERRCODE = 'BT422';
+  END IF;
+  PERFORM 1 FROM jadwal_pelajaran WHERE id IN (p_id_a, p_id_b) ORDER BY id FOR UPDATE;
+  SELECT * INTO a FROM jadwal_pelajaran WHERE id = p_id_a;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Jadwal pertama tidak ditemukan' USING ERRCODE = 'BT404'; END IF;
+  SELECT * INTO b FROM jadwal_pelajaran WHERE id = p_id_b;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Jadwal kedua tidak ditemukan' USING ERRCODE = 'BT404'; END IF;
+  IF a.id_semester <> b.id_semester THEN
+    RAISE EXCEPTION 'Kedua jadwal harus pada semester yang sama' USING ERRCODE = 'BT422';
+  END IF;
+  IF a.id_slot_jam = b.id_slot_jam THEN
+    RAISE EXCEPTION 'Kedua jadwal sudah berada pada jam yang sama' USING ERRCODE = 'BT422';
+  END IF;
+
+  BEGIN
+    UPDATE jadwal_pelajaran SET id_ruangan = NULL, updated_at = now() WHERE id IN (a.id, b.id);
+    UPDATE jadwal_pelajaran SET id_slot_jam = CASE id WHEN a.id THEN b.id_slot_jam ELSE a.id_slot_jam END, updated_at = now()
+    WHERE id IN (a.id, b.id);
+    UPDATE jadwal_pelajaran SET id_ruangan = CASE id WHEN a.id THEN a.id_ruangan ELSE b.id_ruangan END WHERE id IN (a.id, b.id);
+  EXCEPTION WHEN unique_violation THEN
+    GET STACKED DIAGNOSTICS v_index = CONSTRAINT_NAME;
+    RAISE EXCEPTION '%', CASE v_index
+      WHEN 'uq_jadwal_guru'   THEN 'Guru sudah mengajar pada jam tujuan'
+      WHEN 'uq_jadwal_rombel' THEN 'Rombel sudah punya pelajaran pada jam tujuan'
+      WHEN 'uq_jadwal_ruang'  THEN 'Ruangan sudah dipakai pada jam tujuan'
+      ELSE 'Jadwal bentrok' END USING ERRCODE = 'BT409';
+  END;
+  RETURN QUERY SELECT * FROM jadwal_pelajaran WHERE id IN (a.id, b.id);
+END $$;
+
+-- BUG-097: simpan susunan jam bel satu hari secara atomik. p_slot = [{id?, jam_ke, jam_mulai, jam_selesai, jenis}]. Slot yang punya id
+-- dipertahankan (id tetap, jadi jadwal dan presensi yang memakainya ikut berpindah jam), yang tanpa id dibuat, yang tidak disebut dihapus
+-- (ditolak 409 bila masih dipakai jadwal atau presensi). Jam sesudahnya bergeser otomatis karena seluruh hari disimpan sekaligus.
+CREATE OR REPLACE FUNCTION sp_simpan_susunan_hari(p_id_semester uuid, p_hari integer, p_slot jsonb) RETURNS SETOF slot_jam
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_n integer; v_x text;
+BEGIN
+  IF p_hari NOT BETWEEN 1 AND 6 THEN
+    RAISE EXCEPTION 'Hari harus 1 (Senin) sampai 6 (Sabtu)' USING ERRCODE = 'BT422';
+  END IF;
+  IF p_slot IS NULL OR jsonb_typeof(p_slot) <> 'array' THEN
+    RAISE EXCEPTION 'Susunan hari harus berupa daftar jam' USING ERRCODE = 'BT422';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM semester WHERE id = p_id_semester) THEN
+    RAISE EXCEPTION 'Semester tidak ditemukan' USING ERRCODE = 'BT404';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('slot_jam:' || p_id_semester::text), p_hari);
+
+  -- Validasi isi (lewat jsonb_to_recordset: siakad_app tidak punya hak TEMP untuk tabel sementara).
+  IF EXISTS (SELECT 1 FROM jsonb_to_recordset(p_slot) AS x(id uuid, jam_ke integer, jam_mulai time, jam_selesai time, jenis text)
+             WHERE x.jam_ke IS NULL OR x.jam_ke < 1 OR x.jam_mulai IS NULL OR x.jam_selesai IS NULL OR x.jam_selesai <= x.jam_mulai
+                OR x.jenis NOT IN ('PELAJARAN', 'ISTIRAHAT') OR x.jenis IS NULL) THEN
+    RAISE EXCEPTION 'Setiap jam wajib punya jam_ke >= 1, jam_mulai < jam_selesai, dan jenis PELAJARAN atau ISTIRAHAT' USING ERRCODE = 'BT422';
+  END IF;
+  SELECT x.jam_ke::text INTO v_x FROM jsonb_to_recordset(p_slot) AS x(id uuid, jam_ke integer, jam_mulai time, jam_selesai time, jenis text)
+  GROUP BY x.jam_ke HAVING count(*) > 1 LIMIT 1;
+  IF v_x IS NOT NULL THEN
+    RAISE EXCEPTION 'Jam ke-% muncul lebih dari sekali', v_x USING ERRCODE = 'BT422';
+  END IF;
+  SELECT format('jam ke-%s dan jam ke-%s', a.jam_ke, b.jam_ke) INTO v_x
+  FROM jsonb_to_recordset(p_slot) AS a(id uuid, jam_ke integer, jam_mulai time, jam_selesai time, jenis text)
+  JOIN jsonb_to_recordset(p_slot) AS b(id uuid, jam_ke integer, jam_mulai time, jam_selesai time, jenis text)
+    ON a.jam_ke < b.jam_ke AND a.jam_mulai < b.jam_selesai AND a.jam_selesai > b.jam_mulai
+  LIMIT 1;
+  IF v_x IS NOT NULL THEN
+    RAISE EXCEPTION 'Rentang jam bertumpuk: %', v_x USING ERRCODE = 'BT409';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_to_recordset(p_slot) AS x(id uuid, jam_ke integer, jam_mulai time, jam_selesai time, jenis text)
+             WHERE x.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM slot_jam s WHERE s.id = x.id AND s.id_semester = p_id_semester AND s.hari = p_hari)) THEN
+    RAISE EXCEPTION 'Ada jam yang bukan milik semester dan hari ini' USING ERRCODE = 'BT422';
+  END IF;
+
+  -- Jam yang dibuang atau dijadikan istirahat tidak boleh masih dipakai.
+  SELECT format('jam ke-%s dipakai %s jadwal dan %s presensi', s.jam_ke,
+                (SELECT count(*) FROM jadwal_pelajaran j WHERE j.id_slot_jam = s.id),
+                (SELECT count(*) FROM absensi_mapel a WHERE a.id_slot_jam = s.id)) INTO v_x
+  FROM slot_jam s
+  WHERE s.id_semester = p_id_semester AND s.hari = p_hari
+    AND (NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(p_slot) AS x(id uuid) WHERE x.id = s.id)
+         OR EXISTS (SELECT 1 FROM jsonb_to_recordset(p_slot) AS x(id uuid, jenis text) WHERE x.id = s.id AND x.jenis = 'ISTIRAHAT' AND s.jenis = 'PELAJARAN'))
+    AND (EXISTS (SELECT 1 FROM jadwal_pelajaran j WHERE j.id_slot_jam = s.id) OR EXISTS (SELECT 1 FROM absensi_mapel a WHERE a.id_slot_jam = s.id))
+  ORDER BY s.jam_ke LIMIT 1;
+  IF v_x IS NOT NULL THEN
+    RAISE EXCEPTION 'Jam tidak bisa dibuang atau dijadikan istirahat: %. Kosongkan jadwalnya dulu', v_x USING ERRCODE = 'BT409';
+  END IF;
+
+  -- Terapkan. Penanda dipasang agar keadaan antara boleh bertumpuk; hasil akhir diperiksa di bawah.
+  PERFORM set_config('siakad.susun_slot', '1', true);
+  UPDATE slot_jam SET jam_ke = jam_ke + 1000 WHERE id_semester = p_id_semester AND hari = p_hari;
+  DELETE FROM slot_jam s
+  WHERE s.id_semester = p_id_semester AND s.hari = p_hari
+    AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(p_slot) AS x(id uuid) WHERE x.id = s.id);
+  UPDATE slot_jam s SET jam_ke = x.jam_ke, jam_mulai = x.jam_mulai, jam_selesai = x.jam_selesai, jenis = x.jenis, updated_at = now()
+  FROM jsonb_to_recordset(p_slot) AS x(id uuid, jam_ke integer, jam_mulai time, jam_selesai time, jenis text)
+  WHERE s.id = x.id;
+  INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai, jenis)
+  SELECT p_id_semester, p_hari, x.jam_ke, x.jam_mulai, x.jam_selesai, x.jenis
+  FROM jsonb_to_recordset(p_slot) AS x(id uuid, jam_ke integer, jam_mulai time, jam_selesai time, jenis text)
+  WHERE x.id IS NULL;
+  PERFORM set_config('siakad.susun_slot', '', true);
+
+  SELECT count(*) INTO v_n FROM slot_jam a JOIN slot_jam b
+    ON a.id_semester = b.id_semester AND a.hari = b.hari AND a.id < b.id AND a.jam_mulai < b.jam_selesai AND a.jam_selesai > b.jam_mulai
+  WHERE a.id_semester = p_id_semester AND a.hari = p_hari;
+  IF v_n > 0 THEN
+    RAISE EXCEPTION 'Rentang jam bertumpuk dengan slot lain pada hari yang sama' USING ERRCODE = 'BT409';
+  END IF;
+  RETURN QUERY SELECT * FROM slot_jam WHERE id_semester = p_id_semester AND hari = p_hari ORDER BY jam_ke;
+END $$;
