@@ -143,14 +143,14 @@ export function bangunHtmlRapor(d: DataRaporPdf): string {
   }
   * { box-sizing: border-box; }
   html { background: #fff; color-scheme: light; }
-  body { margin: 0; font: 9.5px/1.3 Calibri, Carlito, "Segoe UI", Arial, sans-serif; color: #111; }
+  body { margin: 0; font: 9.5px/1.3 Calibri, Carlito, "Segoe UI", Arial, sans-serif; color: #000; }
   .watermark { position: fixed; inset: 0; z-index: -1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .watermark img { width: 150mm; opacity: .16; }
   table { width: 100%; border-collapse: collapse; }
   /* thead tabel luar diulang di setiap halaman: kepala identitas muncul di semua halaman seperti contoh rapor. */
   table.halaman > thead { display: table-header-group; }
   table.halaman > tbody > tr > td, table.halaman > thead > tr > td { padding: 0; border: 0; vertical-align: top; }
-  .id { margin-bottom: 7px; border-bottom: 1px solid #999; padding-bottom: 3px; }
+  .id { margin-bottom: 7px; border-bottom: 2.5px solid #000; padding-bottom: 3px; }
   .id td { padding: 1.5px 2px; vertical-align: top; }
   .id .l { width: 21%; } .id .v { width: 44%; } .id .l2 { width: 14%; }
   h1 { font-size: 12.5px; text-align: center; margin: 12px 0 14px; text-transform: uppercase; letter-spacing: .02em; }
@@ -158,7 +158,7 @@ export function bangunHtmlRapor(d: DataRaporPdf): string {
   .nilai th, .nilai td { border: 1px solid #555; padding: 3px 5px; vertical-align: middle; }
   .nilai th { background: rgba(244, 185, 122, .85); font-weight: 700; text-align: center; }
   .nilai tr { break-inside: avoid; }
-  .nilai .pita td { background: rgba(230, 149, 63, .9); color: #fff; font-weight: 700; }
+  .nilai .pita td { background: rgba(230, 149, 63, .9); color: #000; font-weight: 700; }
   .nilai .induk { font-weight: 400; }
   .nilai .sub { display: inline-block; min-width: 20px; margin-left: 4px; }
   .nilai .mid { vertical-align: middle; }
@@ -167,7 +167,7 @@ export function bangunHtmlRapor(d: DataRaporPdf): string {
   .kotak { border: 1px solid #555; padding: 5px 7px; min-height: 26px; }
   .blok { break-inside: avoid; }
   .absen { width: 42%; }
-  .absen td:first-child { width: 58%; }
+  .absen td { padding-left: 8px; }
   .ttd { margin-top: 22px; break-inside: avoid; font-size: 9.5px; }
   .ttd .baris { display: flex; justify-content: space-between; }
   .ttd .kol { width: 40%; text-align: center; }
@@ -192,7 +192,7 @@ ${watermark}
 <tbody>${ekstra}</tbody></table>
 <div class="blok">
 <h2>C. Ketidakhadiran</h2>
-<table class="nilai absen"><tr><td>Sakit</td><td class="c">${d.catatan.sakit}</td><td class="c">hari</td></tr><tr><td>Izin</td><td class="c">${d.catatan.izin}</td><td class="c">hari</td></tr><tr><td>Tanpa Keterangan</td><td class="c">${d.catatan.alpha}</td><td class="c">hari</td></tr></table>
+<table class="nilai absen"><tr><td>Sakit : ${d.catatan.sakit} hari</td></tr><tr><td>Izin : ${d.catatan.izin} hari</td></tr><tr><td>Tanpa Keterangan : ${d.catatan.alpha} hari</td></tr></table>
 </div>
 <div class="blok">
 <h2>D. Catatan Wali Kelas</h2>

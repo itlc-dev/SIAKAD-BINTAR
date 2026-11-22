@@ -152,7 +152,10 @@ export class RaporService {
     await this.bolehLihatRombel(db, q.id_rombel, user);
     const baris = await db.$queryRaw<BarisCatatanSql[]>`
       SELECT ps.id_siswa, ps.nomor_urut, s.nama_lengkap, c.catatan_wali_kelas,
-             COALESCE(c.sakit, rk.sakit, 0)::int AS sakit, COALESCE(c.izin, rk.izin, 0)::int AS izin, COALESCE(c.alpha, rk.alpha, 0)::int AS alpha,
+             -- Catatan 0/0/0 (bawaan kolom) = belum diisi wali kelas: tampilkan rekap absensi, sama dengan yang dicetak ke PDF.
+             CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.sakit ELSE COALESCE(rk.sakit, 0)::int END AS sakit,
+             CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.izin ELSE COALESCE(rk.izin, 0)::int END AS izin,
+             CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.alpha ELSE COALESCE(rk.alpha, 0)::int END AS alpha,
              c.keputusan, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor, COALESCE(c.is_locked, false) AS is_locked,
              k.total AS mapel_total, k.lengkap AS mapel_lengkap,
              EXISTS (SELECT 1 FROM rapor_intrakurikuler r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid
