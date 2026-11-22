@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, type AuthUser } from '../../common/guards/access';
 import { ApiEnvelope, SKEMA_BEARER } from '../../common/swagger';
-import { CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
+import { BulkGenerateUsersDto, CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
 import { UserService } from './user.service';
 import { RoleRefDoc, UnitJenjangRingkasDoc, UserRingkasDoc } from './user.swagger';
 
@@ -15,12 +15,21 @@ export class UserController {
 
   @ApiOperation({
     summary: 'Daftar user (paginasi)',
-    description: 'SQL: users, user_roles, user_jenjang_access. SUPER_ADMIN melihat semua; ADMIN_JENJANG hanya user jenjangnya.',
+    description: 'SQL: users, user_roles, user_jenjang_access. DEVELOPER dan SUPER_ADMIN melihat semua; ADMIN_JENJANG hanya user jenjangnya.',
   })
   @ApiEnvelope({ data: [UserRingkasDoc], paged: true })
-  @Roles('ADMIN_JENJANG') @Get()
+  @Roles('ADMIN_JENJANG', 'DEVELOPER') @Get()
   list(@Query() q: ListUsersQueryDto, @CurrentUser() actor: AuthUser) {
     return this.users.list(q, actor);
+  }
+
+  @ApiOperation({
+    summary: 'Bulk generate akun dan sandi awal (khusus DEVELOPER)',
+    description: 'SQL: users, user_roles, user_jenjang_access, siswa, guru, staf, orang_tua, audit_log. PRM-09 / K-03. Hanya DEVELOPER (SUPER_ADMIN ditolak 403). SISWA/GURU: sandi awal tanggal lahir ddMMyyyy (belum aktif); ORTU: username ortu.<NISN> dengan sandi_bersama (langsung aktif).',
+  })
+  @Roles('DEVELOPER') @Post('bulk-generate') @HttpCode(200)
+  bulkGenerate(@Body() dto: BulkGenerateUsersDto, @CurrentUser() actor: AuthUser) {
+    return this.users.bulkGenerate(dto, actor);
   }
 
   @ApiOperation({

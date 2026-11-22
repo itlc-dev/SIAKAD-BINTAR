@@ -1,4 +1,7 @@
+import 'reflect-metadata';
 import { UnprocessableEntityException } from '@nestjs/common';
+import { ROLES } from '../../common/guards/access';
+import { AuditController } from './audit.controller';
 import { AuditService, redact, uraiBatasWaktu } from './audit.service';
 
 describe('redact', () => {
@@ -77,5 +80,11 @@ describe('AuditService (BUG-075)', () => {
   it('daftar menolak rentang sampai < dari (422)', async () => {
     const svc = new AuditService({ yayasan: {} } as never);
     await expect(svc.daftar({ dari: '2026-11-24', sampai: '2026-11-23' })).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('PRM-01 / K-02: GET /audit-log memberi akses baca ke DEVELOPER dan SUPER_ADMIN', () => {
+    const roles: string[] = Reflect.getMetadata(ROLES, AuditController.prototype.daftar) ?? [];
+    expect(roles).toContain('DEVELOPER');
+    expect(roles).toContain('SUPER_ADMIN');
   });
 });

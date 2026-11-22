@@ -184,17 +184,17 @@ export const BULK_SUMBER_LIST = ['SISWA', 'GURU', 'ORTU'] as const;
 export type BulkSumber = (typeof BULK_SUMBER_LIST)[number];
 
 /**
- * POST /users/bulk-generate (SA, AJ; jenjang dari `X-Jenjang`). Hanya membuat akun untuk data yang belum punya akun.
- * - `SISWA`: username NISN, email `<NISN>@` + `DOMAIN_EMAIL_SISWA`, sandi awal tanggal lahir `ddMMyyyy`, belum aktif.
- * - `GURU` (guru dan staf): username aturan KEP-06 (prefix email huruf kecil, bentrok `+2`, atau diisi admin),
- *   sandi awal tanggal lahir, belum aktif.
- * - `ORTU`: username `ortu.<NISN anak>`, sandi bersama dari `sandi_bersama`, langsung aktif. Hanya `SUPER_ADMIN`.
+ * POST /users/bulk-generate (khusus DEVELOPER — PRM-09 / K-03; jenjang dari body `jenjang` atau header `X-Jenjang`).
+ * Hanya menginisialisasi akun/sandi untuk data yang belum punya sandi/akun:
+ * - `SISWA`: sandi awal tanggal lahir `ddMMyyyy`, belum aktif; email diisi `<NISN>@students.ypbinatarunajaya.sch.id` bila kosong.
+ * - `GURU` (guru dan staf): sandi awal tanggal lahir `ddMMyyyy`, belum aktif.
+ * - `ORTU`: username `ortu.<NISN anak>`, sandi bersama dari `sandi_bersama`, langsung aktif.
  * Data tanpa tanggal lahir tidak diberi sandi dan dilaporkan di `tanpa_sandi`.
  */
 export type BulkGenerateUsersRequest =
-  | { sumber: 'SISWA' }
-  | { sumber: 'GURU' }
-  | { sumber: 'ORTU'; /** Minimal `SANDI_MIN_PANJANG` karakter. Diganti SA tiap semester. */ sandi_bersama: string };
+  | { sumber: 'SISWA'; jenjang?: Jenjang }
+  | { sumber: 'GURU'; jenjang?: Jenjang }
+  | { sumber: 'ORTU'; jenjang?: Jenjang; /** Minimal `SANDI_MIN_PANJANG` karakter. */ sandi_bersama: string };
 
 export const ALASAN_TANPA_SANDI_LIST = ['TANPA_TANGGAL_LAHIR'] as const;
 export type AlasanTanpaSandi = (typeof ALASAN_TANPA_SANDI_LIST)[number];

@@ -76,7 +76,7 @@ function FormSiswa({ siswa }: { siswa?: SiswaDetail }) {
   });
 
   function kirimForm() {
-    const lokal = [...validasi(fields, nilai), ...periksaSiswa(nilai)];
+    const lokal = [...validasi(fields, nilai), ...periksaSiswa(nilai, undefined, host.jenjang ?? undefined)];
     setGalat(lokal.length ? lokal : null);
     if (lokal.length === 0) simpan.mutate();
   }

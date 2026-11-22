@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { Siswa, SiswaDetail } from '@siakad/shared-types';
+import { validasiUsiaSiswa, type Jenjang, type Siswa, type SiswaDetail } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
@@ -51,10 +51,14 @@ const keDetail = (s: BarisDetail): SiswaDetail => ({
 
 const sertakanOrtu = { siswa_ortu: { include: { orang_tua: { select: { nama_lengkap: true, hubungan: true } } }, orderBy: [{ is_wali_utama: 'desc' as const }, { created_at: 'asc' as const }] } };
 
-function tanggalLahir(s: string): Date {
+function tanggalLahir(s: string, jenjang?: Jenjang, tahunMasuk?: string | null): Date {
   const d = parseTanggal(s);
   if (!d) throw new UnprocessableEntityException('tanggal_lahir tidak ada di kalender');
   if (d > new Date()) throw new UnprocessableEntityException('tanggal_lahir tidak boleh di masa depan');
+  if (jenjang) {
+    const galatUsia = validasiUsiaSiswa(s, jenjang, tahunMasuk);
+    if (galatUsia) throw new UnprocessableEntityException(galatUsia);
+  }
   return d;
 }
 
@@ -117,9 +121,9 @@ export class SiswaService {
   }
 
   async buat(dto: CreateSiswaDto, aktor: Aktor) {
-    const lahir = tanggalLahir(dto.tanggal_lahir);
-    periksaAtribut(dto.atribut_spesifik);
     const jenjang = this.tenant.jenjang;
+    const lahir = tanggalLahir(dto.tanggal_lahir, jenjang, dto.tahun_masuk);
+    periksaAtribut(dto.atribut_spesifik);
     try {
       const row = await this.tenant.transaksi(aktor, async (tx) => {
         if (await tx.siswa.findFirst({ where: { nisn: dto.nisn, deleted_at: null }, select: { id: true } })) throw new ConflictException('NISN sudah terdaftar');
@@ -155,12 +159,21 @@ export class SiswaService {
   }
 
   async ubah(id: string, dto: UpdateSiswaDto, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
     const lahir = dto.tanggal_lahir ? tanggalLahir(dto.tanggal_lahir) : undefined;
     periksaAtribut(dto.atribut_spesifik);
     try {
       const row = await this.tenant.transaksi(aktor, async (tx) => {
         const lama = await tx.siswa.findFirst({ where: { id, deleted_at: null } });
         if (!lama) throw new NotFoundException('Siswa tidak ditemukan');
+        if (dto.tanggal_lahir !== undefined || dto.tahun_masuk !== undefined) {
+          const lahirEfektif = dto.tanggal_lahir ?? (lama.tanggal_lahir ? keTanggal(lama.tanggal_lahir) : null);
+          const tahunMasukEfektif = dto.tahun_masuk !== undefined ? dto.tahun_masuk : lama.tahun_masuk;
+          if (lahirEfektif) {
+            const galatUsia = validasiUsiaSiswa(lahirEfektif, jenjang, tahunMasukEfektif);
+            if (galatUsia) throw new UnprocessableEntityException(galatUsia);
+          }
+        }
         if (dto.nis && dto.nis !== lama.nis && (await tx.siswa.findFirst({ where: { nis: dto.nis, deleted_at: null, id: { not: id } }, select: { id: true } }))) {
           throw new ConflictException('NIS sudah dipakai');
         }
