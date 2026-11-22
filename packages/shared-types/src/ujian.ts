@@ -20,6 +20,8 @@ export interface PeriodeUjianRingkas {
   tgl_mulai: string;
   tgl_selesai: string;
   status_penempatan: string;
+  /** Kode tahun ajaran dari relasi semester ("2026/2027"); kartu mencetaknya tanpa menebak dari tanggal (BUG-064). */
+  tahun_ajaran?: string;
 }
 
 // GET /ujian/kartu/status?id_siswa=&id_periode_ujian= (KSR, BND, AJ, SIS, ORT). Selalu lewat fn_evaluasi_kartu.
@@ -145,17 +147,23 @@ export interface CetakKartuMassalHasil {
 
 // ── ADM-37 Periode Ujian: `GET,POST /ujian/periode`, `PATCH /ujian/periode/:id` (AJ) ──
 
-/** Jenis ujian bebas 2-15 karakter huruf besar, angka, `_` atau `-` (GAP-07); dipakai pada format nomor peserta. Saran: PTS, PAS. */
-export const POLA_JENIS_UJIAN = /^[A-Z0-9_-]{2,15}$/;
+/** Jenis ujian hanya PTS (tengah semester) dan PAS (akhir semester); dipakai pada format nomor peserta (BUG-061). */
+export const JENIS_UJIAN_LIST = ['PTS', 'PAS'] as const;
+export type JenisUjian = (typeof JENIS_UJIAN_LIST)[number];
 
 export interface PeriodeUjianBaris {
   id: string;
   id_semester: string;
   nama_semester: string;
-  jenis_ujian: string;
+  /** Kode tahun ajaran dan nomor semester, untuk label "2026/2027 · Ganjil" (BUG-064). */
+  kode_tahun_ajaran: string;
+  semester_ke: 1 | 2;
+  jenis_ujian: JenisUjian;
   tgl_mulai: string;
   tgl_selesai: string;
   is_active: boolean;
+  /** true: jenis dan semester tidak bisa diubah lagi, karena penempatan peserta atau jadwal ujian sudah ada (BUG-067). */
+  terkunci: boolean;
   status_penempatan: 'BELUM' | 'DRAFT' | 'DIUMUMKAN';
   /** Jumlah jadwal ujian pada periode ini; > 0 berarti tanggal tidak boleh diubah sampai jadwal keluar dari rentang baru. */
   jumlah_jadwal: number;
@@ -165,7 +173,7 @@ export interface PeriodeUjianBaris {
 
 export interface PeriodeUjianRequest {
   id_semester: string;
-  jenis_ujian: string;
+  jenis_ujian: JenisUjian;
   tgl_mulai: string;
   tgl_selesai: string;
 }

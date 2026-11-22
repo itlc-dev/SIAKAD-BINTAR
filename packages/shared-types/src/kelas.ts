@@ -49,12 +49,20 @@ export interface TahunAjaran {
 export interface Semester {
   id: string;
   id_tahun_ajaran: string;
+  /** Kode tahun ajaran induk ("2026/2027"), supaya dropdown semester tidak ambigu (BUG-064, BUG-100). */
+  kode_tahun_ajaran: string;
   semester_ke: 1 | 2;
   nama: string;
   tgl_mulai: string;
   tgl_selesai: string;
   is_active: boolean;
   created_at: string;
+}
+
+/** Label semester untuk semua dropdown dan daftar: "2026/2027 · Ganjil" (BUG-064, BUG-100). */
+export function labelSemester(s: { kode_tahun_ajaran?: string | null; semester_ke: number }): string {
+  const nama = s.semester_ke === 1 ? 'Ganjil' : 'Genap';
+  return s.kode_tahun_ajaran ? `${s.kode_tahun_ajaran} · ${nama}` : nama;
 }
 
 export interface Kelas {
