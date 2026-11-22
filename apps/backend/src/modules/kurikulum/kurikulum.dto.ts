@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { FASE_LIST, KELOMPOK_MAPEL_LIST, POLA_PEMINATAN, type Fase, type KelompokMapel, type ProgramKeahlian } from '@siakad/shared-types';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { AGAMA_LIST, FASE_LIST, KELOMPOK_MAPEL_LIST, POLA_PEMINATAN, type Agama, type Fase, type KelompokMapel, type ProgramKeahlian } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -30,6 +30,9 @@ export class UpdateMapelDto {
   @IsOptional() @Transform(trim) @Matches(POLA_PEMINATAN, { message: 'Peminatan: 2-20 karakter huruf besar atau angka (mis. TKR, TSM)' }) program_keahlian?: ProgramKeahlian;
   @WajibBilaAda() @IsInt() @Min(0) @Max(999) urutan_rapor?: number;
   @WajibBilaAda() @IsBoolean() is_muatan_lokal?: boolean;
+  /** Mapel khusus satu agama (BUG-110). `null` pada PATCH mengosongkan; huruf kecil dinormalkan. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsIn(AGAMA_LIST, { message: 'untuk_agama harus salah satu dari ISLAM, KRISTEN, KATOLIK, HINDU, BUDDHA, KONGHUCU' }) untuk_agama?: Agama | null;
   @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
@@ -47,6 +50,11 @@ export class ListPengampuQueryDto extends PaginasiQueryDto {
   @IsOptional() @IsUUID() id_rombel?: string;
   @IsOptional() @IsUUID() id_guru?: string;
   @IsOptional() @IsUUID() id_mata_pelajaran?: string;
+}
+
+/** `PATCH /pengampu/:id`: hanya mengganti guru (BUG-079). Rombel, mapel, dan semester tetap. */
+export class UpdatePengampuDto {
+  @IsUUID() id_guru!: string;
 }
 
 export class CreatePengampuDto {
