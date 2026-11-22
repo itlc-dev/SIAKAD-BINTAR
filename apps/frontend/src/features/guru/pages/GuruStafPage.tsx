@@ -1,11 +1,13 @@
-import { CBadge, CNav, CNavItem, CNavLink } from '@coreui/react';
+import { CAlert, CBadge, CButton, CFormInput, CFormLabel, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CNav, CNavItem, CNavLink, CSpinner } from '@coreui/react';
 import { FASE_LIST, ROLE_STAF_LIST, type MataPelajaran } from '@siakad/shared-types';
-import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
 import type { FieldDef } from '../../../components/ui/FormBuilder';
+import { useDialog } from '../../../components/ui/Dialogs';
 import { hasRole } from '../../../lib/access';
+import { ApiError, kirim } from '../../../lib/api-client';
 import { NAMA_ROLE } from '../../../lib/enums';
 import { useSesi } from '../../auth/sesi';
 import { MasterCrud, type FilterDef, type MasterConfig } from '../../master/MasterCrud';
@@ -130,8 +132,50 @@ function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
  * ADM-08. Dua tab dalam satu halaman: `/admin/guru` dan `/admin/staf`. Tombol Import tidak ada: `POST /import/batch` hanya
  * mendukung jenis SISWA, jenis GURU belum ada di backend (BUG-007).
  */
+/** BUG-094: menautkan akun guru yang sudah ada di jenjang lain (satu orang = satu akun, jadwalnya diperiksa lintas jenjang). */
+function TautkanGuru(p: { tampil: boolean; onTutup: () => void }) {
+  const dialog = useDialog();
+  const qc = useQueryClient();
+  const [f, setF] = useState({ akun: '', nip: '', jabatan: '' });
+  const simpan = useMutation({
+    mutationFn: () => {
+      const akun = f.akun.trim();
+      return kirim<Guru>('/guru/tautkan', { ...(akun.includes('@') ? { email: akun } : { username: akun }), ...(f.nip.trim() ? { nip: f.nip.trim() } : {}), ...(f.jabatan.trim() ? { jabatan: f.jabatan.trim() } : {}) });
+    },
+    onSuccess: async (r) => {
+      setF({ akun: '', nip: '', jabatan: '' });
+      p.onTutup();
+      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'guru'] });
+      dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server'),
+  });
+  return (
+    <CModal visible={p.tampil} onClose={p.onTutup} alignment="center">
+      <CModalHeader><CModalTitle>Tautkan Akun Guru dari Jenjang Lain</CModalTitle></CModalHeader>
+      <CModalBody>
+        <CAlert color="info" className="py-2 small">
+          Untuk guru yang sudah punya akun di jenjang lain: akun yang sama dijadikan guru di jenjang ini, tanpa akun kedua. Dengan begitu bentrok jadwal
+          mengajar di dua jenjang dapat terdeteksi.
+        </CAlert>
+        <CFormLabel htmlFor="tautkan-akun">Username atau email akun <span className="text-danger">*</span></CFormLabel>
+        <CFormInput id="tautkan-akun" value={f.akun} onChange={(e) => setF({ ...f, akun: e.target.value })} className="mb-2" />
+        <CFormLabel htmlFor="tautkan-nip">NIP di jenjang ini (opsional)</CFormLabel>
+        <CFormInput id="tautkan-nip" value={f.nip} maxLength={30} onChange={(e) => setF({ ...f, nip: e.target.value })} className="mb-2" />
+        <CFormLabel htmlFor="tautkan-jabatan">Jabatan di jenjang ini (opsional)</CFormLabel>
+        <CFormInput id="tautkan-jabatan" value={f.jabatan} maxLength={100} onChange={(e) => setF({ ...f, jabatan: e.target.value })} />
+      </CModalBody>
+      <CModalFooter>
+        <CButton color="secondary" variant="outline" onClick={p.onTutup}>Batal</CButton>
+        <CButton color="primary" disabled={f.akun.trim().length < 3 || simpan.isPending} onClick={() => simpan.mutate()}>{simpan.isPending ? <CSpinner size="sm" /> : 'Tautkan'}</CButton>
+      </CModalFooter>
+    </CModal>
+  );
+}
+
 export function GuruStafPage() {
   const { pathname } = useLocation();
+  const [tautkanTampil, setTautkanTampil] = useState(false);
   const navigate = useNavigate();
   const me = useSesi((s) => s.me);
   const tabStaf = pathname.endsWith('/staf');
@@ -152,7 +196,13 @@ export function GuruStafPage() {
           <CNavLink href="#" active={tabStaf} onClick={(e) => { e.preventDefault(); void navigate('/admin/staf'); }}>Staf</CNavLink>
         </CNavItem>
       </CNav>
+      {!tabStaf && bolehPeran && (
+        <div className="mb-2">
+          <CButton size="sm" color="secondary" variant="outline" onClick={() => setTautkanTampil(true)}>Tautkan Akun Guru dari Jenjang Lain</CButton>
+        </div>
+      )}
       {tabStaf ? <MasterCrud config={STAF} /> : <MasterCrud config={GURU} />}
+      <TautkanGuru tampil={tautkanTampil} onTutup={() => setTautkanTampil(false)} />
     </>
   );
 }
