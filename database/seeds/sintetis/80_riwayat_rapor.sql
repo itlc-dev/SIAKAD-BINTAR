@@ -412,7 +412,11 @@ SELECT pg_temp.uid('riwayat-rapor:catatan:' || ph.id_siswa || ':' || ph.id_semes
        floor(pg_temp.acak('skt:' || ph.id_siswa || ':' || ph.id_semester) * 3)::int,
        floor(pg_temp.acak('izn:' || ph.id_siswa || ':' || ph.id_semester) * 3)::int,
        CASE WHEN pg_temp.acak('alp:' || ph.id_siswa || ':' || ph.id_semester) < 0.25 THEN 1 ELSE 0 END,
-       CASE WHEN ph.semester_ke = 2 THEN 'NAIK' ELSE NULL END,
+       -- Kelas akhir LULUS, kelas lain NAIK, dan semester Ganjil tanpa keputusan (fn_cek_keputusan, ACC-2).
+       CASE WHEN ph.semester_ke = 2 THEN
+         CASE WHEN (SELECT kl.tingkat::int FROM rombel ro JOIN kelas kl ON kl.id = ro.id_kelas WHERE ro.id = ph.id_rombel) >= fn_tingkat_akhir()
+              THEN 'LULUS' ELSE 'NAIK' END
+       ELSE NULL END,
        'DISETUJUI', true
 FROM _penempatan_hist ph
 ON CONFLICT (id_siswa, id_semester) DO NOTHING;

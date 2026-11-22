@@ -65,12 +65,12 @@ CREATE TEMP TABLE r2 AS SELECT pg_temp.rombel_aktif(pg_temp.sis(1)) AS r10g, pg_
 SELECT pg_temp.setujui(pg_temp.sis(1), sem2, r10g, 'NAIK') FROM f, r2;
 SELECT pg_temp.setujui(pg_temp.sis(2), sem2, r10g, 'TINGGAL') FROM f, r2;
 SELECT pg_temp.setujui(pg_temp.sis(3), sem2, r10g, NULL) FROM f, r2;
-SELECT pg_temp.setujui(pg_temp.sis(12), sem2, r12g, 'NAIK') FROM f, r2;
+SELECT pg_temp.setujui(pg_temp.sis(12), sem2, r12g, 'LULUS') FROM f, r2;
 
 SELECT pg_temp.cek('B1 tahun ajaran berikutnya belum ada -> siswa NAIK tetap di rombel genap (MENUNGGU_SEMESTER)',
   pg_temp.rombel_aktif(pg_temp.sis(1)) = (SELECT r10g FROM r2)
   AND (SELECT sp_naikkan_siswa(pg_temp.sis(1), sem2) ->> 'status' FROM f) = 'MENUNGGU_SEMESTER');
-SELECT pg_temp.cek('B2 NAIK di tingkat akhir (12) = LULUS: status_siswa LULUS, tanpa penempatan AKTIF',
+SELECT pg_temp.cek('B2 LULUS di tingkat akhir (12): status_siswa LULUS, tanpa penempatan AKTIF',
   (SELECT status_siswa FROM siswa WHERE id = pg_temp.sis(12)) = 'LULUS' AND pg_temp.rombel_aktif(pg_temp.sis(12)) IS NULL);
 
 -- Admin membuat tahun ajaran baru + semester ganjil -> siswa yang menunggu diproses otomatis (trigger pada semester).
@@ -119,11 +119,46 @@ SELECT pg_temp.cek('C2 sp_salin_rombel_semester menyalin rombel dan anggota seme
   (SELECT (sp_salin_rombel_semester(f3.sem3, s.id) ->> 'siswa')::int >= 3 FROM f3, semester s JOIN tahun_ajaran ta ON ta.id = s.id_tahun_ajaran
    WHERE ta.kode = '2027/2028' AND s.semester_ke = 2));
 
+-- ─── E. Keputusan menurut semester dan tingkat (ACC-2: BUG-083, BUG-084) ───────────────────────────────────────────────
+CREATE FUNCTION pg_temp.galat(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN EXECUTE p_sql; RETURN 'OK'; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ': ' || SQLERRM; END $$;
+SELECT pg_temp.cek('E1 Ganjil dengan keputusan ditolak BT422',
+  pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, ''NAIK'')', (SELECT r10 FROM f), (SELECT sem1 FROM f))) LIKE 'BT422:%semester Genap%');
+SELECT pg_temp.cek('E2 LULUS di kelas bukan akhir ditolak BT422',
+  pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, ''LULUS'')', (SELECT r10 FROM f), (SELECT sem2 FROM f))) LIKE 'BT422:%hanya untuk kelas akhir%');
+SELECT pg_temp.cek('E3 NAIK di kelas akhir ditolak BT422',
+  pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, ''NAIK'')', (SELECT r12 FROM f), (SELECT sem2 FROM f))) LIKE 'BT422:%kelas akhir%');
+SELECT pg_temp.cek('E4 pilihan sah lolos: NAIK/TINGGAL (bukan akhir), LULUS/TINGGAL (akhir), NULL di mana pun',
+  pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, ''NAIK'')', (SELECT r10 FROM f), (SELECT sem2 FROM f))) = 'OK'
+  AND pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, ''TINGGAL'')', (SELECT r10 FROM f), (SELECT sem2 FROM f))) = 'OK'
+  AND pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, ''LULUS'')', (SELECT r12 FROM f), (SELECT sem2 FROM f))) = 'OK'
+  AND pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, ''TINGGAL'')', (SELECT r12 FROM f), (SELECT sem2 FROM f))) = 'OK'
+  AND pg_temp.galat(format('SELECT fn_cek_keputusan(%L, %L, NULL)', (SELECT r10 FROM f), (SELECT sem1 FROM f))) = 'OK');
+-- Trigger pada rapor_catatan: siswa dari rombel 10 yang belum punya catatan.
+CREATE TEMP TABLE e AS
+SELECT p.id_siswa FROM penempatan_siswa p, f WHERE p.id_rombel = f.r10 AND p.id_siswa NOT IN (SELECT id_siswa FROM s) ORDER BY p.id_siswa LIMIT 1;
+SELECT pg_temp.cek('E5 trigger: catatan baru Genap dengan LULUS di kelas 10 ditolak BT422',
+  pg_temp.galat(format('INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, keputusan) SELECT e.id_siswa, f.sem2, %L, ''LULUS'' FROM e, f', (SELECT r10g FROM r2))) LIKE 'BT422:%');
+SELECT pg_temp.cek('E6 trigger: catatan baru Ganjil dengan NAIK ditolak BT422',
+  pg_temp.galat(format('INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, keputusan) SELECT e.id_siswa, f.sem1, f.r10, ''NAIK'' FROM e, f')) LIKE 'BT422:%');
+SELECT pg_temp.cek('E7 trigger: catatan baru Genap dengan NAIK di kelas 10 berhasil',
+  pg_temp.galat(format('INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, keputusan) SELECT e.id_siswa, f.sem2, %L, ''NAIK'' FROM e, f', (SELECT r10g FROM r2))) = 'OK');
+
+-- ─── F. Batas kehadiran rapor (ACC-2: BUG-087) ───────────────────────────────────────────────────────────────────────────
+SELECT pg_temp.cek('F1 fn_hari_semester menghitung Senin-Sabtu: Genap 2026/2027 (2027-01-04 s.d. 2027-06-19) = 144 hari',
+  (SELECT fn_hari_semester(sem2) FROM f) = (SELECT count(*)::int FROM semester s, generate_series(s.tgl_mulai::timestamp, s.tgl_selesai::timestamp, interval '1 day') d
+                                           WHERE s.id = (SELECT sem2 FROM f) AND extract(isodow FROM d) <= 6));
+SELECT pg_temp.cek('F2 sakit + izin + alpha melebihi hari semester ditolak BT422',
+  pg_temp.galat(format('UPDATE rapor_catatan SET sakit = 366, izin = 366, alpha = 366 WHERE id_siswa = %L AND id_semester = %L', (SELECT id_siswa FROM e), (SELECT sem2 FROM f))) LIKE 'BT422:%melebihi jumlah hari semester%');
+SELECT pg_temp.cek('F3 tepat sebesar hari semester lolos',
+  pg_temp.galat(format('UPDATE rapor_catatan SET sakit = %s, izin = 0, alpha = 0 WHERE id_siswa = %L AND id_semester = %L', (SELECT fn_hari_semester(sem2) FROM f), (SELECT id_siswa FROM e), (SELECT sem2 FROM f))) = 'OK');
+
 -- ─── D. Hak aplikasi: alur trigger sebagai siakad_app ──────────────────────────────────────────────────────────────────
 SELECT pg_temp.cek('D1 siakad_app punya EXECUTE semua fungsi kenaikan (termasuk helper yang dipanggil trigger)',
   (SELECT bool_and(has_function_privilege('siakad_app', f::regprocedure, 'EXECUTE')) FROM unnest(ARRAY[
      'sp_kenaikan_kelas(uuid,uuid,uuid)', 'sp_salin_rombel_semester(uuid,uuid)', 'sp_naikkan_siswa(uuid,uuid)', 'sp_kenaikan_otomatis(uuid)',
-     'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid,uuid,uuid)', 'fn_tingkat_akhir()', 'fn_fase_tingkat(integer)']) f));
+     'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid,uuid,uuid)', 'fn_tingkat_akhir()', 'fn_fase_tingkat(integer)',
+     'fn_cek_keputusan(uuid,uuid,character varying)', 'fn_hari_semester(uuid)']) f));
 CREATE TEMP TABLE d AS
 SELECT p.id_siswa, p.id_rombel FROM penempatan_siswa p JOIN rombel r ON r.id = p.id_rombel JOIN semester s ON s.id = r.id_semester AND s.is_active
 WHERE p.status = 'AKTIF' AND p.id_rombel <> (SELECT r10 FROM f) ORDER BY p.id_siswa LIMIT 1;

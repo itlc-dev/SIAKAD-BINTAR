@@ -190,6 +190,8 @@ BEGIN
   IF v_genap AND v_catatan.keputusan IS NULL THEN
     RAISE EXCEPTION 'Keputusan (NAIK, TINGGAL, atau LULUS) wajib diisi untuk rapor semester genap' USING ERRCODE = 'BT422';
   END IF;
+  -- BUG-083/084: keputusan harus sesuai semester dan tingkat (juga untuk data lama yang tersimpan sebelum aturan ini).
+  PERFORM fn_cek_keputusan(v_catatan.id_rombel, p_id_semester, v_catatan.keputusan);
 
   UPDATE rapor_catatan SET status_rapor = 'DIAJUKAN', updated_at = now() WHERE id = v_catatan.id;
   RETURN v_k.total;
@@ -260,6 +262,8 @@ BEGIN
   IF v_genap AND v_catatan.keputusan IS NULL THEN
     RAISE EXCEPTION 'Keputusan (NAIK, TINGGAL, atau LULUS) wajib diisi untuk rapor semester genap' USING ERRCODE = 'BT422';
   END IF;
+  -- BUG-083/084: keputusan harus sesuai semester dan tingkat (juga untuk data lama yang tersimpan sebelum aturan ini).
+  PERFORM fn_cek_keputusan(v_catatan.id_rombel, p_id_semester, v_catatan.keputusan);
 
   PERFORM fn_siapkan_pdf_ttd(p_id_storage, p_bucket, p_key, format('rapor-%s.pdf', p_id_siswa), 'RAPOR', v_catatan.id);
 
@@ -397,3 +401,29 @@ REVOKE ALL ON FUNCTION sp_ajukan_rapor(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_kembalikan_rapor(uuid, uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_setujui_rapor(uuid, uuid, uuid, uuid, varchar, varchar) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_lampirkan_pdf_ttd(uuid, varchar, bigint) FROM PUBLIC;
+
+-- ═══ Batas kehadiran rapor (ACC-2, BUG-087) ═════════════════════════════════════════════════════════════════════════
+-- Jumlah sakit + izin + alpha satu siswa tidak boleh melebihi jumlah hari semester (Senin sampai Sabtu, sesuai slot_jam.hari 1-6).
+-- Batas atas longgar (hari libur tidak dikurangi): tujuannya menolak angka mustahil, bukan menghitung hari efektif.
+CREATE OR REPLACE FUNCTION fn_hari_semester(p_id_semester uuid) RETURNS int
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  SELECT count(*)::int
+  FROM semester s, generate_series(s.tgl_mulai::timestamp, s.tgl_selesai::timestamp, interval '1 day') d
+  WHERE s.id = p_id_semester AND extract(isodow FROM d) <= 6
+$$;
+
+CREATE OR REPLACE FUNCTION trg_rapor_catatan_absen() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_hari int; v_total int := NEW.sakit + NEW.izin + NEW.alpha;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.sakit = OLD.sakit AND NEW.izin = OLD.izin AND NEW.alpha = OLD.alpha THEN RETURN NEW; END IF;
+  v_hari := fn_hari_semester(NEW.id_semester);
+  IF v_total > v_hari THEN
+    RAISE EXCEPTION 'Jumlah sakit, izin, dan alpha (% hari) melebihi jumlah hari semester (% hari)', v_total, v_hari USING ERRCODE = 'BT422';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_rapor_catatan_absen
+BEFORE INSERT OR UPDATE OF sakit, izin, alpha ON rapor_catatan
+FOR EACH ROW EXECUTE FUNCTION trg_rapor_catatan_absen();
