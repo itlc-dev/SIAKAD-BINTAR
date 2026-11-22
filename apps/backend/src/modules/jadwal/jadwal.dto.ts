@@ -46,6 +46,12 @@ export class UpdateJadwalPelajaranDto {
   @IsOptional() @IsUUID() id_ruangan?: string;
 }
 
+/** `POST /jadwal/salin` (BUG-082): menyalin jadwal pelajaran semua rombel dari satu semester ke semester lain. */
+export class SalinJadwalDto {
+  @IsUUID() id_semester_asal!: string;
+  @IsUUID() id_semester_tujuan!: string;
+}
+
 // ─── Jadwal saya ────────────────────────────────────────────────────────────────────────────────
 
 export class JadwalSayaQueryDto {

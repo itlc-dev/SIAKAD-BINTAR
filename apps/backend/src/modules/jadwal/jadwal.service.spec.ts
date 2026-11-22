@@ -34,16 +34,35 @@ describe('JadwalService.listPelajaran', () => {
 
   it('tanpa filter atau lebih dari satu filter = 400', async () => {
     const svc = new JadwalService(tenant(db) as never);
-    await expect(svc.listPelajaran({})).rejects.toBeInstanceOf(BadRequestException);
-    await expect(svc.listPelajaran({ id_rombel: 'r-1', id_guru: 'g-1' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.listPelajaran({}, user('ADMIN_JENJANG'))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.listPelajaran({ id_rombel: 'r-1', id_guru: 'g-1' }, user('ADMIN_JENJANG'))).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('satu filter: semester kosong memakai semester aktif', async () => {
     let where: Baris = {};
     const svc = new JadwalService(tenant({ ...db, jadwalPelajaran: { findMany: async (a: Baris) => { where = a.where; return [barisJadwal({})]; } } }) as never);
-    const r = await svc.listPelajaran({ id_guru: 'g-1' });
+    const r = await svc.listPelajaran({ id_guru: 'g-1' }, user('STAF_TU'));
     expect(where).toEqual({ id_semester: 'sem', id_guru: 'g-1' });
     expect(r[0]).toMatchObject({ hari: 1, jam_ke: 2, jam_mulai: '07:00', nama_mapel: 'Matematika', nama_ruangan: null });
+  });
+});
+
+describe('JadwalService.listPelajaran: wali kelas (BUG-081)', () => {
+  const buat = (waliBenar: boolean) => new JadwalService(tenant({
+    semester: { findFirst: async () => ({ id: 'sem' }) },
+    rombel: { findFirst: async () => (waliBenar ? { id: 'r-1' } : null) },
+    jadwalPelajaran: { findMany: async () => [barisJadwal({})] },
+  }) as never);
+
+  it('wali kelas hanya boleh membaca jadwal rombel yang diwalikannya', async () => {
+    await expect(buat(true).listPelajaran({ id_rombel: 'r-1' }, user('WALI_KELAS'))).resolves.toHaveLength(1);
+    await expect(buat(false).listPelajaran({ id_rombel: 'r-2' }, user('WALI_KELAS'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(buat(true).listPelajaran({ id_guru: 'g-1' }, user('WALI_KELAS'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('TU dan admin membaca semua tanpa pemeriksaan wali', async () => {
+    await expect(buat(false).listPelajaran({ id_rombel: 'r-2' }, user('STAF_TU'))).resolves.toHaveLength(1);
+    await expect(buat(false).listPelajaran({ id_guru: 'g-1' }, user('ADMIN_JENJANG'))).resolves.toHaveLength(1);
   });
 });
 

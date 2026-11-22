@@ -36,7 +36,7 @@ export class RombelService {
    * yang mereka walikan atau ajar (`API_AND_DB_LOGIC.md` §1: "GM, WLK (GET)"). Pencocokan lewat `guru.id_user`.
    */
   private saringanAkses(user: AuthUser): Prisma.RombelWhereInput {
-    if (hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'BENDAHARA'], this.tenant.jenjang)) return {};
+    if (hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'BENDAHARA', 'STAF_TU'], this.tenant.jenjang)) return {};
     return { OR: [{ wali_kelas: { id_user: user.sub } }, { pengampu_mapel: { some: { guru: { id_user: user.sub } } } }] };
   }
 

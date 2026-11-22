@@ -5,7 +5,7 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto,
+  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto, SalinJadwalDto,
   UpdateJadwalPelajaranDto, UpdateSlotJamDto,
 } from './jadwal.dto';
 import { JadwalService } from './jadwal.service';
@@ -50,11 +50,12 @@ export class JadwalController {
 
   @ApiOperation({
     summary: 'GET /jadwal/pelajaran (list)',
-    description: 'SQL: jadwal_pelajaran + slot_jam, mata_pelajaran, guru, rombel, ruangan. Tepat satu filter id_rombel/id_guru/id_ruangan.',
+    description: 'SQL: jadwal_pelajaran + slot_jam, mata_pelajaran, guru, rombel, ruangan. Tepat satu filter id_rombel/id_guru/id_ruangan. '
+      + 'STAF_TU membaca semua; WALI_KELAS hanya id_rombel rombel yang diwalikannya (BUG-081).',
   })
-  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH') @Get('pelajaran')
-  listPelajaran(@Query() q: ListJadwalPelajaranQueryDto) {
-    return this.svc.listPelajaran(q);
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH', 'STAF_TU', 'WALI_KELAS') @Get('pelajaran')
+  listPelajaran(@Query() q: ListJadwalPelajaranQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.listPelajaran(q, user);
   }
 
   @ApiOperation({ summary: 'POST /jadwal/pelajaran (buat)', description: 'SQL: sp_simpan_jadwal. Bentrok guru/rombel/ruang = 409, ruang tidak muat = 422.' })
@@ -73,6 +74,15 @@ export class JadwalController {
   @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Delete('pelajaran/:id') @HttpCode(200)
   hapusPelajaran(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
     return this.svc.hapusPelajaran(id, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /jadwal/salin (salin jadwal semester)',
+    description: 'SQL: sp_salin_jadwal_semester. BUG-082. Rombel dipadankan menurut (kelas, nama rombel); pengampu menurut (guru, mapel). Idempoten: yang bentrok dilewati.',
+  })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('salin') @HttpCode(200)
+  salin(@Body() dto: SalinJadwalDto, @Aktor() aktor: AktorDb) {
+    return this.svc.salinJadwal(dto, aktor);
   }
 
   // ─── Jadwal saya ──────────────────────────────────────────────────────────────────────────────

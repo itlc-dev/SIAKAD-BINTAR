@@ -1,11 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { HARI_NAMA, type Hari, type JadwalPelajaran, type JadwalSaya, type JenisSlot, type SlotJam } from '@siakad/shared-types';
+import { HARI_NAMA, type Hari, type JadwalPelajaran, type JadwalSaya, type JenisSlot, type SalinJadwalHasil, type SlotJam } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type {
-  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto,
+  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto, SalinJadwalDto,
   UpdateJadwalPelajaranDto, UpdateSlotJamDto,
 } from './jadwal.dto';
 
@@ -120,10 +120,16 @@ export class JadwalService {
 
   // ─── Jadwal pelajaran ─────────────────────────────────────────────────────────────────────────
 
-  async listPelajaran(q: ListJadwalPelajaranQueryDto) {
+  async listPelajaran(q: ListJadwalPelajaranQueryDto, user: AuthUser) {
     const filter = [q.id_rombel && 'id_rombel', q.id_guru && 'id_guru', q.id_ruangan && 'id_ruangan'].filter(Boolean);
     if (filter.length !== 1) throw new BadRequestException('Isi tepat satu filter: id_rombel, id_guru, atau id_ruangan');
     const db = this.tenant.db;
+    // BUG-081: wali kelas (yang bukan pengelola) hanya boleh membaca jadwal rombel yang ia walikan.
+    if (!hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH', 'STAF_TU'], this.tenant.jenjang)) {
+      if (!q.id_rombel) throw new ForbiddenException('Wali kelas hanya dapat melihat jadwal rombel yang diwalikannya');
+      const wali = await db.rombel.findFirst({ where: { id: q.id_rombel, wali_kelas: { id_user: user.sub } }, select: { id: true } });
+      if (!wali) throw new ForbiddenException('Wali kelas hanya dapat melihat jadwal rombel yang diwalikannya');
+    }
     const idSemester = q.id_semester ?? (await this.semesterAktif(db)).id;
     const rows = await db.jadwalPelajaran.findMany({
       where: {
@@ -136,6 +142,16 @@ export class JadwalService {
       orderBy: [...urutJadwal],
     });
     return rows.map(keJadwal);
+  }
+
+  /** BUG-082: menyalin jadwal semester asal ke semester tujuan (rombel padanan menurut kelas dan nama). Aman diulang. */
+  async salinJadwal(dto: SalinJadwalDto, aktor: Aktor) {
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      const [r] = await tx.$queryRaw<{ hasil: SalinJadwalHasil }[]>`
+        SELECT sp_salin_jadwal_semester(${dto.id_semester_asal}::uuid, ${dto.id_semester_tujuan}::uuid) AS hasil`;
+      return r!.hasil;
+    });
+    return ok(hasil, hasil.jadwal > 0 ? `${hasil.jadwal} jadwal tersalin untuk ${hasil.rombel} rombel` : 'Tidak ada jadwal baru yang perlu disalin');
   }
 
   async buatPelajaran(dto: CreateJadwalPelajaranDto, aktor: Aktor) {
