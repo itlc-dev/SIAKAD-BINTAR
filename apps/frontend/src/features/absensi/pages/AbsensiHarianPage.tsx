@@ -57,7 +57,7 @@ export function AbsensiHarianPage() {
   });
   const slotQ = useQuery({
     queryKey: [jenjang, 'jadwal', 'slot'],
-    queryFn: daftarSlot,
+    queryFn: () => daftarSlot(),
     enabled: !sekretaris && !pilihan.memuat,
     retry: false,
   });
