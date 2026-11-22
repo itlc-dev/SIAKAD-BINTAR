@@ -76,10 +76,7 @@ export function LoginPage() {
       <CCol lg="auto" className="d-flex align-items-center justify-content-center p-4" style={{ background: 'var(--cui-tertiary-bg)', width: '100%', maxWidth: 560 }}>
         <form onSubmit={(e) => void submit(e)} style={{ width: '100%', maxWidth: 400 }} noValidate>
           <div className="text-center mb-4">
-            {/* SEMENTARA: logo resmi menunggu aset sekolah (PLAN §9.3). */}
-            <div className="rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center text-white fw-bold" style={{ width: 72, height: 72, background: 'var(--warna-aksen)' }} aria-hidden="true">
-              {unit.slice(0, 3)}
-            </div>
+            <img src={`${import.meta.env.BASE_URL}logo-bintar.png`} alt="Logo Yaspend Bina Taruna Jaya" width={86} height={107} className="mb-3" />
             <h4 className="mb-1">SIAKAD Bina Taruna</h4>
             <div className="text-body-secondary">{host.mode === 'yayasan' ? 'Portal Yayasan' : `Masuk ke SIAKAD ${unit}`}</div>
           </div>

@@ -27,8 +27,8 @@ const sidebarAwalTampil = () => typeof window === 'undefined' || !window.matchMe
 /** Sidebar sedang berupa lapisan geser (layar sempit): menutup sendiri setelah menu dipilih supaya konten tidak tertutup. */
 const sidebarBerupaLapisan = () => typeof window !== 'undefined' && !!window.matchMedia && !window.matchMedia('(min-width: 992px)').matches;
 
-/** Logo yayasan: berkas `public/logo-bintar.svg` (ganti berkas itu untuk memakai logo resmi tanpa mengubah kode). */
-const LOGO = `${import.meta.env.BASE_URL}logo-bintar.svg`;
+/** Logo resmi Yaspend Bina Taruna Jaya: `public/logo-bintar.png` (PNG transparan, rasio 4:5). */
+const LOGO = `${import.meta.env.BASE_URL}logo-bintar.png`;
 
 /** AppShell R1-R3: sidebar gelap 256 px, header solid aksen 56 px, breadcrumb putih, kanvas abu, footer satu baris. */
 export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps) {
@@ -79,7 +79,7 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
       <CSidebar ref={sidebarRef} colorScheme="dark" position="fixed" visible={sidebarTampil} onVisibleChange={setSidebarTampil}>
         <CSidebarHeader className="border-bottom" style={{ minHeight: 56 }}>
           <CSidebarBrand className="sidebar-brand-bintar">
-            <img src={LOGO} alt="Logo Bina Taruna" className="sidebar-logo" width={36} height={36} />
+            <img src={LOGO} alt="Logo Bina Taruna" className="sidebar-logo" width={32} height={40} />
             <span className="d-flex flex-column lh-sm text-start">
               <span className="fw-semibold">SIAKAD {NAMA_UNIT[unit]}</span>
               <small className="sidebar-brand-sub">Bina Taruna</small>
@@ -111,7 +111,7 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
             </CHeaderToggler>
             {/* Layar sempit: sidebar tertutup, jadi merek tampil di header (layout ponsel Figma SO-01). */}
             <span className="d-flex d-lg-none align-items-center gap-2 ms-2 fw-semibold text-white">
-              <img src={LOGO} alt="" width={28} height={28} />
+              <img src={LOGO} alt="" width={24} height={30} />
               SIAKAD {NAMA_UNIT[unit]}
             </span>
             <CHeaderNav className="ms-auto align-items-center gap-3">

@@ -22,7 +22,7 @@ const catatan = {
   id: 'cat-1', catatan_wali_kelas: 'Rajin', sakit: 1, izin: 0, alpha: 0, keputusan: null,
   siswa: { nama_lengkap: 'Ani Budi', nisn: '001', nis: '2026001' },
   semester: { nama: 'Ganjil', tahun_ajaran: { nama: '2026/2027' } },
-  rombel: { nama_rombel: '7-A', wali_kelas: { nama_lengkap: 'Bu Guru' } },
+  rombel: { nama_rombel: '7-A', wali_kelas: { nama_lengkap: 'Bu Guru' }, kelas: { fase: 'D' } },
 };
 
 interface Opsi {
@@ -48,12 +48,13 @@ function buat(o: Opsi = {}) {
         if (g) throw g;
         return [];
       }
-      if (teks.includes('FROM v_rapor_intrakurikuler')) return [{ nama_mapel_rapor: 'Matematika', nilai_akhir_angka: '91.23', predikat: 'A', deskripsi_capaian: 'Baik' }];
+      if (teks.includes('FROM v_rapor_intrakurikuler')) return [{ nama_mapel_rapor: 'Matematika', nilai_akhir_angka: '91.23', predikat: 'A', deskripsi_capaian: 'Baik', kelompok_mapel: 'UMUM', nama_induk: null, jenis_kurikulum: 'MERDEKA' }];
       if (teks.includes('FROM rapor_catatan c JOIN siswa')) return o.rowPdf === undefined ? [] : [o.rowPdf];
       if (teks.includes('SELECT DISTINCT')) return [{ id_semester: SEM, nama_semester: 'Ganjil', nama_tahun_ajaran: '2026/2027', status_rapor: 'DISETUJUI', pdf_siap: true }];
       return [];
     },
     raporCatatan: { findUnique: async () => catatan },
+    raporEkstra: { findMany: async () => [{ nama_ekstrakurikuler: 'Pramuka', predikat: 'B', deskripsi: 'Aktif' }] },
     rombel: { findUnique: async () => ({ wali_kelas: { id_user: o.waliRombel ?? 'u-wali' } }) },
     siswa: { findFirst: async () => (o.siswaSendiri === undefined ? { id: S1 } : o.siswaSendiri) },
     siswaOrtu: { findFirst: async () => (o.anak === undefined ? { id: 'so-1' } : o.anak) },
@@ -110,7 +111,9 @@ describe('RaporPdfService.setujui', () => {
     expect(jobs[0]!.id).toBe(idStorage);
     const html = String(jobs[0]!.payload.html);
     expect(html).toContain('Ani Budi');
-    expect(html).toContain('91,23');
+    expect(html).toContain('>91<');
+    expect(html).toContain('Pramuka');
+    expect(html).toContain('Fase');
     expect(html).toContain('Pak Kepsek');
     expect(html).toContain('data:image/png;base64,'); // QR tertanam
     const m = new RegExp(`https://api\\.contoh\\.sch\\.id/api/v1/verifikasi/${idStorage}\\.([0-9a-f]{64})`).exec(html);
@@ -245,9 +248,10 @@ describe('RaporPdfService.kirimUlangPending (BUG-032)', () => {
             id: ID_REC, catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null,
             siswa: { nama_lengkap: 'Ani', nisn: '1', nis: '2026001' },
             semester: { nama: 'Ganjil', tahun_ajaran: { nama: '2026/2027' } },
-            rombel: { nama_rombel: '7-A', wali_kelas: null },
+            rombel: { nama_rombel: '7-A', wali_kelas: null, kelas: { fase: 'D' } },
           }),
       },
+      raporEkstra: { findMany: async () => [] },
       $queryRaw: async () => [],
     };
     const manager = { yayasan, jenjang: () => db };

@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Logo Bina Taruna">
-  <!-- SEMENTARA: logo sementara (monogram). Ganti berkas ini dengan logo resmi Yayasan Pendidikan Bina Taruna (PNG atau SVG, rasio 1:1)
-       dan, bila formatnya PNG, ubah konstanta LOGO di components/ui/AppShell.tsx. -->
-  <rect width="64" height="64" rx="14" fill="#ffffff"/>
-  <path d="M32 8 52 18v14c0 12-8.5 20.5-20 24C20.500 52.500 12 44 12 32V18z" fill="#1f4e79"/>
-  <path d="M32 8 52 18v14c0 12-8.5 20.5-20 24z" fill="#ffffff" opacity=".12"/>
-  <text x="32" y="38" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#ffffff">BT</text>
-</svg>

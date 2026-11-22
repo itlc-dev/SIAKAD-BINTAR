@@ -2,6 +2,8 @@ import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundExce
 import { JENJANG_LIST, type HasilAksiRapor, type Jenjang, type RaporSayaItem, type StatusRapor } from '@siakad/shared-types';
 import QRCode from 'qrcode';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
@@ -14,6 +16,21 @@ import type { AksiRaporDto, RaporPdfQueryDto, RaporSayaQueryDto } from './rapor.
 import { bangunHtmlRapor, type DataRaporPdf } from './rapor-html';
 import { statusPdf } from './rapor.service';
 import { bacaRahasiaTtd, signTtd, tautanHalamanVerifikasi, tautanVerifikasi } from './ttd.util';
+
+/**
+ * Logo biru untuk watermark rapor (`apps/backend/assets/logo-bintar-biru.png`, sumber: LogoBINTARJA_Biru.jpg). Dibaca sekali lalu
+ * disimpan sebagai data URL karena pdf-worker memblokir semua jaringan. Berkas hilang = rapor tetap dibuat tanpa watermark.
+ */
+let watermarkCache: string | null | undefined;
+export function watermarkRapor(): string | null {
+  if (watermarkCache !== undefined) return watermarkCache;
+  try {
+    watermarkCache = `data:image/png;base64,${readFileSync(join(__dirname, '../../../assets/logo-bintar-biru.png')).toString('base64')}`;
+  } catch {
+    watermarkCache = null;
+  }
+  return watermarkCache;
+}
 
 const ROLE_ADMIN = ['SUPER_ADMIN', 'ADMIN_JENJANG'] as const;
 const ROLE_LIHAT_SEMUA = [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'] as const;
@@ -130,17 +147,26 @@ export class RaporPdfService implements OnModuleInit {
       include: {
         siswa: { select: { nama_lengkap: true, nisn: true, nis: true } },
         semester: { select: { nama: true, tahun_ajaran: { select: { nama: true } } } },
-        rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } } } },
+        rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } }, kelas: { select: { fase: true } } } },
       },
     });
     if (!catatan) throw new NotFoundException('Catatan rapor tidak ditemukan');
-    const mapel = await db.$queryRaw<{ nama_mapel_rapor: string; nilai_akhir_angka: unknown; predikat: string | null; deskripsi_capaian: string | null }[]>`
-      SELECT v.nama_mapel_rapor, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian
+    const mapel = await db.$queryRaw<
+      { nama_mapel_rapor: string; nilai_akhir_angka: unknown; predikat: string | null; deskripsi_capaian: string | null; kelompok_mapel: string; nama_induk: string | null; jenis_kurikulum: string }[]
+    >`
+      SELECT v.nama_mapel_rapor, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.kelompok_mapel, v.jenis_kurikulum,
+             COALESCE(ind.nama_rapor, ind.nama_mapel) AS nama_induk
       FROM v_rapor_intrakurikuler v
+      LEFT JOIN mata_pelajaran ind ON ind.id = v.id_induk
       WHERE v.id_siswa = ${idSiswa}::uuid AND v.id_semester = ${idSemester}::uuid AND v.jenis_rapor = 'SAS'
       ORDER BY v.urutan_rapor NULLS LAST, v.nama_mapel_rapor`;
+    const ekstra = await db.raporEkstra.findMany({
+      where: { id_siswa: idSiswa, id_semester: idSemester },
+      orderBy: { nama_ekstrakurikuler: 'asc' },
+      select: { nama_ekstrakurikuler: true, predikat: true, deskripsi: true },
+    });
     const [unit, penyetuju] = await Promise.all([
-      this.manager.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { nama_jenjang: true } }),
+      this.manager.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { alamat: true } }),
       idPenyetuju ? this.manager.yayasan.user.findUnique({ where: { id: idPenyetuju }, select: { nama_lengkap: true } }) : Promise.resolve(null),
     ]);
 
@@ -149,15 +175,22 @@ export class RaporPdfService implements OnModuleInit {
     const web = process.env.PUBLIC_WEB_URL?.trim();
     const tautan = web ? tautanHalamanVerifikasi(web, `${idStorage}.${hmac}`) : tautanVerifikasi(process.env.PUBLIC_API_URL ?? 'http://localhost:3000', idStorage, hmac);
     const data: DataRaporPdf = {
-      sekolah: unit?.nama_jenjang ?? `Yayasan ${jenjang}`,
+      // SEMENTARA: nama resmi sekolah dan alamat belum ada di unit_jenjang (alamat kosong di seed). Nama disusun dari kode jenjang,
+      // alamat memakai alamat sekolah pada contoh rapor sampai admin mengisinya.
+      sekolah: `${jenjang} Swasta Bina Taruna Medan`,
       jenjang,
+      alamat: unit?.alamat?.trim() || 'Jl. Marelan Raya III No. 100',
+      kurikulum: mapel[0]?.jenis_kurikulum === 'K13' ? '2013' : 'Merdeka',
+      watermark_data_url: watermarkRapor(),
       siswa: {
         nama_lengkap: catatan.siswa.nama_lengkap, nisn: catatan.siswa.nisn, nis: catatan.siswa.nis,
-        kelas: catatan.rombel.nama_rombel, semester: catatan.semester.nama, tahun_ajaran: catatan.semester.tahun_ajaran.nama,
+        kelas: catatan.rombel.nama_rombel, fase: catatan.rombel.kelas.fase, semester: catatan.semester.nama, tahun_ajaran: catatan.semester.tahun_ajaran.nama,
       },
       mapel: mapel.map((m) => ({
         nama: m.nama_mapel_rapor, nilai: m.nilai_akhir_angka === null ? null : Number(m.nilai_akhir_angka), predikat: m.predikat, deskripsi: m.deskripsi_capaian,
+        kelompok: m.kelompok_mapel, induk: m.nama_induk,
       })),
+      ekstra: ekstra.map((e) => ({ nama: e.nama_ekstrakurikuler, predikat: e.predikat, keterangan: e.deskripsi })),
       catatan: {
         catatan_wali_kelas: catatan.catatan_wali_kelas, sakit: catatan.sakit, izin: catatan.izin, alpha: catatan.alpha,
         keputusan: catatan.keputusan, wali_kelas: catatan.rombel.wali_kelas?.nama_lengkap ?? null,
