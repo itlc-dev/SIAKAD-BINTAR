@@ -22,7 +22,7 @@ describe('rapor-html', () => {
     expect(h).toContain('Ani Budi');
     expect(h).toContain('>91<'); // nilai akhir ditampilkan bulat
     expect(h).toContain('Ananda Ani menguasai A.</td></tr><tr><td>Perlu bimbingan B.');
-    expect(h).toContain('<td>Sakit</td><td class="c">1</td><td class="c">hari</td>');
+    expect(h).toContain('<td>Sakit : 1 hari</td>');
     expect(h).toContain('Orang Tua/Wali');
     expect(h).toContain('Medan, 14 November 2026');
     expect(h).toContain('src="data:image/png;base64,AAA"');
