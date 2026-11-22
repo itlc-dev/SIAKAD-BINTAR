@@ -147,7 +147,7 @@ export class RaporPdfService implements OnModuleInit {
       include: {
         siswa: { select: { nama_lengkap: true, nisn: true, nis: true } },
         semester: { select: { nama: true, tahun_ajaran: { select: { nama: true } } } },
-        rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } }, kelas: { select: { fase: true } } } },
+        rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } }, kelas: { select: { fase: true, tingkat: true } } } },
       },
     });
     if (!catatan) throw new NotFoundException('Catatan rapor tidak ditemukan');
@@ -203,6 +203,7 @@ export class RaporPdfService implements OnModuleInit {
       catatan: {
         catatan_wali_kelas: catatan.catatan_wali_kelas, sakit, izin, alpha,
         keputusan: catatan.keputusan, wali_kelas: catatan.rombel.wali_kelas?.nama_lengkap ?? null,
+        tingkat: Number.parseInt(catatan.rombel.kelas.tingkat, 10) || null,
       },
       ttd: {
         penyetuju: penyetuju?.nama_lengkap ?? null,

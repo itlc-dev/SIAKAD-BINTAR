@@ -24,6 +24,11 @@ BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'Record % terkunci, tidak dapat dihapus', TG_TABLE_NAME USING ERRCODE = 'BT423';
   END IF;
+  -- Jalur pembukaan resmi dari sp_buka_persetujuan_rapor (40_ttd_pdf.sql): hanya untuk UPDATE yang benar-benar membuka is_locked.
+  -- siakad_app tidak punya hak UPDATE pada kolom is_locked (95_grants.sql), jadi tidak bisa menyalahgunakan setting ini langsung.
+  IF NOT NEW.is_locked AND current_setting('app.buka_persetujuan_rapor', true) = 'on' THEN
+    RETURN NEW;
+  END IF;
 
   v_old := to_jsonb(OLD) - 'updated_at';
   v_new := to_jsonb(NEW) - 'updated_at';

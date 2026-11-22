@@ -244,6 +244,41 @@ SELECT pg_temp.cek('G4a keputusan dikosongkan setelah diajukan (kolom isian, mas
 SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
 SELECT pg_temp.cek('G4 setujui tanpa keputusan ditolak BT422 (diperiksa ulang saat setujui)',
   pg_temp.galat(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/z'')', (SELECT siswa[3] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) = 'BT422');
+
+-- ─── H. Buka persetujuan (sp_buka_persetujuan_rapor: koreksi keputusan oleh ADMIN_JENJANG) ─────────────────────────
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
+SELECT pg_temp.cek('H1 kepala sekolah tidak boleh membuka persetujuan: BT403',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Salah keputusan'')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT403');
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('H2 alasan kosong ditolak BT422',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''   '')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT422');
+SELECT pg_temp.cek('H3 status selain DISETUJUI ditolak BT409',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT siswa[3] FROM f), (SELECT sem FROM f))) = 'BT409');
+-- Bila siswa sudah punya absensi di rombel tujuan, pembukaan ditolak BT409.
 RESET ROLE;
+INSERT INTO absensi_harian (id_siswa, id_rombel, tanggal, status_kehadiran)
+SELECT f.siswa[1], ps.id_rombel, DATE '2099-01-15', 'HADIR'
+FROM f JOIN penempatan_siswa ps ON ps.id_siswa = f.siswa[1] AND ps.status = 'AKTIF' AND ps.id_rombel <> f.rombel;
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('H4 siswa sudah punya absensi di rombel tujuan -> ditolak BT409',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT409');
+RESET ROLE;
+DELETE FROM absensi_harian WHERE id_siswa = (SELECT siswa[1] FROM f) AND tanggal = DATE '2099-01-15';
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('H5 admin membuka persetujuan siswa 1: pemindahan dibatalkan',
+  (SELECT sp_buka_persetujuan_rapor(siswa[1], sem, 'Salah pilih keputusan') ->> 'pemindahan' FROM f) = 'DIBATALKAN');
+SELECT pg_temp.cek('H6 status kembali DRAFT, is_locked false, id PDF dilepas, penempatan kembali AKTIF di rombel asal',
+  EXISTS (SELECT 1 FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem AND c.status_rapor = 'DRAFT' AND NOT c.is_locked)
+  AND NOT EXISTS (SELECT 1 FROM rapor_intrakurikuler r, f WHERE r.id_siswa = f.siswa[1] AND r.id_semester = f.sem AND (r.is_locked OR r.id_storage_object_pdf IS NOT NULL))
+  AND (SELECT id_rombel FROM penempatan_siswa, f WHERE id_siswa = f.siswa[1] AND status = 'AKTIF') = (SELECT rombel FROM f));
+RESET ROLE;
+SELECT pg_temp.cek('H7 PDF lama tetap ATTACHED (immutable), audit_log BUKA_RAPOR tercatat, dan trigger lock aktif kembali',
+  EXISTS (SELECT 1 FROM schema_yayasan.storage_objects o, st WHERE o.id = st.id AND o.status_berkas = 'ATTACHED')
+  AND EXISTS (SELECT 1 FROM schema_yayasan.audit_log a, rapor_catatan c, f
+              WHERE a.aksi = 'BUKA_RAPOR' AND a.id_record_target = c.id AND c.id_siswa = f.siswa[1] AND c.id_semester = f.sem)
+  AND NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class cl ON cl.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+                  WHERE ns.nspname = current_schema() AND t.tgname = 'trg_guard_locked' AND t.tgenabled <> 'O'));
 
 ROLLBACK;

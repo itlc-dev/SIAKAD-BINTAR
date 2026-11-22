@@ -1,5 +1,5 @@
 import type {
-  AjukanRaporRequest, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest, RaporBarisIntrakurikuler, RaporCatatanSiswa,
+  AjukanRaporRequest, BukaPersetujuanRaporRequest, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest, RaporBarisIntrakurikuler, RaporCatatanSiswa,
   RaporSayaItem, SimpanCatatanRaporRequest,
 } from '@siakad/shared-types';
 import { ambil, http, kirim, taruh } from '../../lib/api-client';
@@ -11,6 +11,7 @@ export const hitungRombelRapor = (body: HitungRaporRombelRequest) => kirim<Hitun
 export const ajukanRapor = (body: AjukanRaporRequest) => kirim<HasilAksiRapor>('/rapor/ajukan', body);
 export const kembalikanRapor = (body: KembalikanRaporRequest) => kirim<HasilAksiRapor>('/rapor/kembalikan', body);
 export const setujuiRapor = (body: AjukanRaporRequest) => kirim<HasilAksiRapor>('/rapor/setujui', body);
+export const bukaPersetujuanRapor = (body: BukaPersetujuanRaporRequest) => kirim<HasilAksiRapor>('/rapor/buka-persetujuan', body);
 export const raporSaya = (id_siswa?: string) => ambil<RaporSayaItem[]>('/rapor/saya', { params: id_siswa ? { id_siswa } : {} });
 
 /** Isi rapor satu rombel (SAS) untuk pratinjau kepala sekolah (ADM-22). */

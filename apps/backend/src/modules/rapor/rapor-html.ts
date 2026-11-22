@@ -34,7 +34,8 @@ export interface DataRaporPdf {
   siswa: { nama_lengkap: string; nisn: string | null; nis: string; kelas: string; fase?: string | null; semester: string; tahun_ajaran: string };
   mapel: MapelRaporPdf[];
   ekstra?: EkstraRaporPdf[];
-  catatan: { catatan_wali_kelas: string | null; sakit: number; izin: number; alpha: number; keputusan: string | null; wali_kelas: string | null };
+  /** `tingkat` = tingkat kelas siswa pada rapor ini (angka), dipakai untuk kalimat keputusan ("Naik ke kelas 7"). */
+  catatan: { catatan_wali_kelas: string | null; sakit: number; izin: number; alpha: number; keputusan: string | null; wali_kelas: string | null; tingkat?: number | null };
   ttd: { penyetuju: string | null; tanggal: string; qr_data_url: string; tautan: string };
   /** Data URL gambar watermark (logo biru). Kosong = tanpa watermark. */
   watermark_data_url?: string | null;
@@ -46,6 +47,19 @@ export const esc = (v: string | number | null | undefined): string => String(v ?
 /** Literal string CSS untuk `content:` kaki halaman. Entitas HTML tidak dikenali di <style>, jadi karakter berbahaya di-escape gaya CSS. */
 const cssStr = (v: string): string =>
   `"${v.replace(/[\\"<>&\r\n]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+
+/** Tingkat terakhir per jenjang; sama dengan fn_tingkat_akhir() di 24_kenaikan.sql (NAIK di tingkat ini diproses sebagai LULUS). */
+const TINGKAT_AKHIR: Record<string, number> = { SD: 6, SMP: 9, MTS: 9 };
+
+/** Kalimat keputusan untuk rapor, bukan kode mentah. Tanpa tingkat, kembali ke kalimat umum. */
+export function teksKeputusan(keputusan: string, jenjang: string, tingkat?: number | null): string {
+  const akhir = TINGKAT_AKHIR[jenjang.toUpperCase()] ?? 12;
+  const ada = typeof tingkat === 'number' && Number.isFinite(tingkat);
+  if (keputusan === 'LULUS' || (keputusan === 'NAIK' && ada && tingkat >= akhir)) return 'Lulus';
+  if (keputusan === 'NAIK') return ada ? `Naik ke kelas ${tingkat + 1}` : 'Naik kelas';
+  if (keputusan === 'TINGGAL') return ada ? `Tinggal di kelas ${tingkat}` : 'Tinggal kelas';
+  return keputusan;
+}
 
 /** Deskripsi dua kalimat dipisah baris baru di database (fn_kalimat); di HTML menjadi `<br>`. */
 const paragraf = (t: string | null) => (t ? esc(t).replace(/\r?\n/g, '<br>') : '-');
@@ -198,7 +212,7 @@ ${watermark}
 <h2>D. Catatan Wali Kelas</h2>
 <div class="kotak">${paragraf(d.catatan.catatan_wali_kelas)}</div>
 </div>
-${d.catatan.keputusan ? `<div class="blok"><h2>E. Keputusan</h2><div class="kotak">${esc(d.catatan.keputusan)}</div></div>` : ''}
+${d.catatan.keputusan ? `<div class="blok"><h2>E. Keputusan</h2><div class="kotak">${esc(teksKeputusan(d.catatan.keputusan, d.jenjang, d.catatan.tingkat))}</div></div>` : ''}
 <div class="ttd">
   <div class="baris">
     <div class="kol">Mengetahui:<br>Orang Tua/Wali,<br><span class="garis"></span>(................................)</div>
