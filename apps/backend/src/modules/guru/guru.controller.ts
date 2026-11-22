@@ -4,7 +4,7 @@ import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
-import { CreateGuruDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
+import { CreateGuruDto, ListGuruQueryDto, UpdateGuruDto } from './guru.dto';
 import { GuruService } from './guru.service';
 
 /** Route jenjang: wajib X-Jenjang dan hak akses ke jenjang itu. SUPER_ADMIN lolos semua @Roles(). */
@@ -18,7 +18,7 @@ export class GuruController {
 
   @ApiOperation({ summary: 'GET /guru (list)', description: 'SQL: guru.' })
   @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH') @Get()
-  list(@Query() q: ListPegawaiQueryDto) {
+  list(@Query() q: ListGuruQueryDto) {
     return this.guru.list(q);
   }
 

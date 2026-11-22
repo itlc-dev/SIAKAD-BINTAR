@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, type JenisKelamin } from '@siakad/shared-types';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { FASE_LIST, JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, type Fase, type JenisKelamin } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 import { POLA_USERNAME } from '../user/username';
 
@@ -11,8 +11,23 @@ export const keBoolean = ({ value }: { value: unknown }) => (value === 'true' ? 
 export class ListPegawaiQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(100) q?: string;
   @IsOptional() @Transform(keBoolean) @IsBoolean() is_active?: boolean;
+  /** PRM-18: jabatan (mengandung teks), status kepegawaian (persis), dan ada tidaknya NIP. */
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(100) jabatan?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(30) status_kepegawaian?: string;
+  @IsOptional() @Transform(keBoolean) @IsBoolean() ada_nip?: boolean;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+}
+
+/** `GET /guru` (PRM-18, PRM-19): ditambah mapel yang diampu dan fase yang diajar. */
+export class ListGuruQueryDto extends ListPegawaiQueryDto {
+  @IsOptional() @IsUUID() id_mata_pelajaran?: string;
+  @IsOptional() @IsIn(FASE_LIST) fase?: Fase;
+}
+
+/** `GET /staf` (PRM-18): ditambah bagian. */
+export class ListStafQueryDto extends ListPegawaiQueryDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(100) bagian?: string;
 }
 
 /** Kolom bersama guru dan staf. Batas panjang mengikuti kolom tabel (VarChar). */
