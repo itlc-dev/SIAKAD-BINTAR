@@ -54,4 +54,14 @@ describe('bolehBuka (meniru RolesGuard)', () => {
     expect(bolehBuka(tu, ['ADMIN_JENJANG', 'STAF_TU'], 'SD')).toBe(true);
     expect(bolehBuka(tu, ['ADMIN_JENJANG'], 'SD')).toBe(false);
   });
+
+  it('PRM-01 / PRM-09: DEVELOPER terblokir dari route uang/nilai, route khusus DEVELOPER menolak SUPER_ADMIN', () => {
+    const dev = user([{ role: 'DEVELOPER', jenjang: null }]);
+    const sa = user([{ role: 'SUPER_ADMIN', jenjang: null }]);
+    expect(bolehBuka(dev, ['KASIR'], 'SD')).toBe(false);
+    expect(bolehBuka(dev, ['GURU'], 'SD')).toBe(false);
+    expect(bolehBuka(dev, ['DEVELOPER', 'SUPER_ADMIN'], null)).toBe(true);
+    expect(bolehBuka(dev, ['DEVELOPER'], null)).toBe(true);
+    expect(bolehBuka(sa, ['DEVELOPER'], null)).toBe(false);
+  });
 });

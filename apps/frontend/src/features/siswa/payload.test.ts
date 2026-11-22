@@ -85,6 +85,19 @@ describe('field opsional dan No HP (BUG-017)', () => {
     const galat = periksaSiswa({ ...FORM, tanggal_lahir: '2030-01-01', tahun_masuk: '24' }, '2026-11-13').map((g) => g.field);
     expect(galat).toEqual(['tanggal_lahir', 'tahun_masuk']);
   });
+
+  it('validasi usia sekolah per jenjang dan tahun masuk sebelum tahun lahir (BUG-076 / K-07)', () => {
+    // SD (5,5–12 th pada 1 Juli tahun masuk)
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '2019-05-01', tahun_masuk: '2026' }, '2026-11-23', 'SD')).toEqual([]);
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '2026-11-21', tahun_masuk: '2026' }, '2026-11-23', 'SD').map((g) => g.field)).toEqual(['tanggal_lahir']);
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '1900-01-01', tahun_masuk: '2026' }, '2026-11-23', 'SD').map((g) => g.field)).toEqual(['tanggal_lahir']);
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '2020-01-01', tahun_masuk: '1995' }, '2026-11-23', 'SD').map((g) => g.field)).toEqual(['tanggal_lahir']);
+    // SMP (11–15 th) dan SMA (14–21 th)
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '2012-03-04', tahun_masuk: '2024' }, '2026-11-23', 'SMP')).toEqual([]);
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '2016-01-01', tahun_masuk: '2026' }, '2026-11-23', 'SMP').map((g) => g.field)).toEqual(['tanggal_lahir']);
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '2010-03-04', tahun_masuk: '2026' }, '2026-11-23', 'SMA')).toEqual([]);
+    expect(periksaSiswa({ ...FORM, tanggal_lahir: '2013-01-01', tahun_masuk: '2026' }, '2026-11-23', 'SMKTR').map((g) => g.field)).toEqual(['tanggal_lahir']);
+  });
 });
 
 describe('dariDetail (BUG-002)', () => {

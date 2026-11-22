@@ -1,14 +1,19 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
-import { JENJANG_LIST, type AlasanResetSandi, type Jenjang, type RiwayatResetSandi, type Role, type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UserRingkas } from '@siakad/shared-types';
+import {
+  AWALAN_USERNAME_ORTU, DOMAIN_EMAIL_SISWA, JENJANG_LIST, SANDI_MIN_PANJANG,
+  type AlasanResetSandi, type BulkGenerateTanpaSandi, type BulkGenerateUsersResult, type Jenjang, type RiwayatResetSandi, type Role,
+  type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UserRingkas,
+} from '@siakad/shared-types';
 import { paged, ok } from '../../common/api-result';
 import { SYSTEM_USER_ID } from '../../common/decorators/aktor.decorator';
 import type { AuthUser } from '../../common/guards/access';
 import type { Prisma } from '../../generated/yayasan';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
+import { tenantStorage } from '../../prisma/tenant.context';
 import { TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { PasswordService } from '../auth/password.service';
 import { StatusAkunService } from '../auth/status-akun.service';
-import type { CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
+import type { BulkGenerateUsersDto, CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
 
 /** Kondisi pencarian GET /users: nama lengkap, username, atau email. `contains` Prisma meloloskan karakter khusus LIKE (% dan _). */
 export const kondisiCariUser = (q?: string): Prisma.UserWhereInput | null => {
@@ -38,9 +43,9 @@ const INCLUDE = {
 } as const;
 type UserLengkap = Prisma.UserGetPayload<{ include: typeof INCLUDE }>;
 
-/** Jenjang yang boleh dikelola aktor. `null` = semua (SUPER_ADMIN, atau ADMIN_JENJANG global). */
+/** Jenjang yang boleh dikelola/dilihat aktor. `null` = semua (DEVELOPER global, SUPER_ADMIN global, atau ADMIN_JENJANG global). */
 export function jenjangKelola(actor: AuthUser): Jenjang[] | null {
-  if (actor.roles.some((r) => r.role === 'SUPER_ADMIN' && r.jenjang === null)) return null;
+  if (actor.roles.some((r) => (r.role === 'SUPER_ADMIN' || r.role === 'DEVELOPER') && r.jenjang === null)) return null;
   const aj = actor.roles.filter((r) => r.role === 'ADMIN_JENJANG');
   if (aj.some((r) => r.jenjang === null)) return null;
   return aj.map((r) => r.jenjang as Jenjang);
@@ -77,7 +82,7 @@ export function sandiAwal(lahir: Date): string {
   return `${d}${m}${lahir.getUTCFullYear()}`;
 }
 
-const ROLE_ADMIN: Role[] = ['SUPER_ADMIN', 'ADMIN_JENJANG'];
+const ROLE_ADMIN: Role[] = ['DEVELOPER', 'SUPER_ADMIN', 'ADMIN_JENJANG'];
 
 @Injectable()
 export class UserService {
@@ -93,7 +98,7 @@ export class UserService {
     const limit = q.limit ?? 20;
     const scope = jenjangKelola(actor);
     const and: Prisma.UserWhereInput[] = [];
-    if (scope) and.push(terkait(scope), { user_roles: { none: { role: { nama_role: 'SUPER_ADMIN' } } } });
+    if (scope) and.push(terkait(scope), { user_roles: { none: { role: { nama_role: { in: ['SUPER_ADMIN', 'DEVELOPER'] } } } } });
     if (q.jenjang) and.push(terkait([q.jenjang]));
     if (q.role) and.push({ user_roles: { some: { role: { nama_role: q.role } } } });
     const cari = kondisiCariUser(q.q);
@@ -187,18 +192,24 @@ export class UserService {
     return ok(null, 'User dihapus');
   }
 
-  /** Mengganti seluruh daftar role (SUPER_ADMIN). Akses jenjang ditambahkan untuk setiap role berjenjang. */
+  /** Mengganti seluruh daftar role (SUPER_ADMIN). Akses jenjang ditambahkan untuk setiap role berjenjang. PRM-01: role DEVELOPER tidak bisa diberikan/diubah lewat API. */
   async setRoles(id: string, dto: SetUserRolesDto, actor: AuthUser) {
     const db = this.tenant.yayasan;
-    await this.muatDanPeriksa(id, actor);
+    const target = await this.muatDanPeriksa(id, actor);
+    if (target.user_roles.some((r) => r.role.nama_role === 'DEVELOPER')) {
+      throw new ForbiddenException('Role akun DEVELOPER tidak dapat diubah lewat aplikasi');
+    }
     const unik = [...new Map(dto.roles.map((r) => [`${r.id_role}|${r.id_unit_jenjang ?? ''}`, r])).values()];
     const idRole = [...new Set(unik.map((r) => r.id_role))];
     const idUnit = [...new Set(unik.flatMap((r) => (r.id_unit_jenjang ? [r.id_unit_jenjang] : [])))];
     const [roles, units] = await Promise.all([
-      db.role.findMany({ where: { id: { in: idRole } }, select: { id: true } }),
+      db.role.findMany({ where: { id: { in: idRole } }, select: { id: true, nama_role: true } }),
       db.unitJenjang.findMany({ where: { id: { in: idUnit } }, select: { id: true } }),
     ]);
     if (roles.length !== idRole.length) throw new BadRequestException('id_role tidak dikenal');
+    if (roles.some((r) => r.nama_role === 'DEVELOPER')) {
+      throw new ForbiddenException('Role DEVELOPER hanya dapat ditetapkan lewat bootstrap sistem');
+    }
     if (units.length !== idUnit.length) throw new BadRequestException('id_unit_jenjang tidak dikenal');
     await this.txYayasan(actor, async (tx) => {
       await tx.userRole.deleteMany({ where: { id_user: id } });
@@ -206,6 +217,130 @@ export class UserService {
       await tx.userJenjangAccess.createMany({ data: idUnit.map((u) => ({ id_user: id, id_unit_jenjang: u })), skipDuplicates: true });
     });
     return ok(keRingkas(await this.muatDanPeriksa(id, actor)), 'Role diperbarui');
+  }
+
+  /**
+   * POST /users/bulk-generate (PRM-09 / K-03, khusus DEVELOPER).
+   * - SISWA & GURU (guru + staf): mengisi sandi awal `ddMMyyyy` bagi akun hasil impor yang belum punya sandi (`password_hash` null);
+   *   data tanpa tanggal lahir dilaporkan di `tanpa_sandi[]`.
+   * - ORTU: membuat akun `ortu.<NISN>` dengan `sandi_bersama` (langsung aktif) bagi orang tua yang belum punya akun.
+   */
+  async bulkGenerate(dto: BulkGenerateUsersDto, actor: AuthUser) {
+    const jenjang = dto.jenjang ?? tenantStorage.getStore()?.jenjang;
+    if (!jenjang) throw new BadRequestException('Pilih jenjang atau kirim header X-Jenjang');
+    if (dto.sumber === 'ORTU' && (!dto.sandi_bersama || dto.sandi_bersama.length < SANDI_MIN_PANJANG || dto.sandi_bersama.length > 72)) {
+      throw new UnprocessableEntityException([{ field: 'sandi_bersama', message: `Sandi bersama wajib ${SANDI_MIN_PANJANG}-72 karakter` }]);
+    }
+
+    const dbJenjang = this.manager.jenjang(jenjang);
+    const dbYayasan = this.tenant.yayasan;
+    let dibuat = 0;
+    let dilewati = 0;
+    const tanpa_sandi: BulkGenerateTanpaSandi[] = [];
+
+    if (dto.sumber === 'SISWA') {
+      const daftar = await dbJenjang.siswa.findMany({
+        where: { deleted_at: null },
+        select: { id: true, id_user: true, nisn: true, nama_lengkap: true, tanggal_lahir: true },
+      });
+      const users = daftar.length
+        ? await dbYayasan.user.findMany({ where: { id: { in: daftar.map((s) => s.id_user) }, deleted_at: null }, select: { id: true, password_hash: true, email: true } })
+        : [];
+      const petaUser = new Map(users.map((u) => [u.id, u]));
+      for (const s of daftar) {
+        const u = petaUser.get(s.id_user);
+        if (!u || u.password_hash) { dilewati += 1; continue; }
+        if (!s.tanggal_lahir) { tanpa_sandi.push({ id_sumber: s.id, nama_lengkap: s.nama_lengkap, alasan: 'TANPA_TANGGAL_LAHIR' }); continue; }
+        const password_hash = await this.password.hash(sandiAwal(s.tanggal_lahir));
+        const emailBaru = !u.email && s.nisn ? `${s.nisn}@${DOMAIN_EMAIL_SISWA}`.toLowerCase() : undefined;
+        try {
+          await dbYayasan.user.update({ where: { id: u.id }, data: { password_hash, activated_at: null, is_active: true, ...(emailBaru ? { email: emailBaru } : {}) } });
+        } catch (e) {
+          if (bentrok(e) && emailBaru) {
+            await dbYayasan.user.update({ where: { id: u.id }, data: { password_hash, activated_at: null, is_active: true } });
+          } else {
+            throw e;
+          }
+        }
+        dibuat += 1;
+      }
+    } else if (dto.sumber === 'GURU') {
+      const [gurus, stafs] = await Promise.all([
+        dbJenjang.guru.findMany({ where: { deleted_at: null }, select: { id: true, id_user: true, nama_lengkap: true, tanggal_lahir: true } }),
+        dbJenjang.staf.findMany({ where: { deleted_at: null }, select: { id: true, id_user: true, nama_lengkap: true } }),
+      ]);
+      const semuaId = [...new Set([...gurus.map((g) => g.id_user), ...stafs.map((st) => st.id_user)])];
+      const users = semuaId.length
+        ? await dbYayasan.user.findMany({ where: { id: { in: semuaId }, deleted_at: null }, select: { id: true, password_hash: true } })
+        : [];
+      const petaUser = new Map(users.map((u) => [u.id, u]));
+      for (const g of gurus) {
+        const u = petaUser.get(g.id_user);
+        if (!u || u.password_hash) { dilewati += 1; continue; }
+        if (!g.tanggal_lahir) { tanpa_sandi.push({ id_sumber: g.id, nama_lengkap: g.nama_lengkap, alasan: 'TANPA_TANGGAL_LAHIR' }); continue; }
+        const password_hash = await this.password.hash(sandiAwal(g.tanggal_lahir));
+        await dbYayasan.user.update({ where: { id: u.id }, data: { password_hash, activated_at: null, is_active: true } });
+        dibuat += 1;
+      }
+      for (const st of stafs) {
+        const u = petaUser.get(st.id_user);
+        if (!u || u.password_hash) { dilewati += 1; continue; }
+        tanpa_sandi.push({ id_sumber: st.id, nama_lengkap: st.nama_lengkap, alasan: 'TANPA_TANGGAL_LAHIR' });
+      }
+    } else {
+      const [roleOrtu, unit] = await Promise.all([
+        dbYayasan.role.findUnique({ where: { nama_role: 'ORANG_TUA' }, select: { id: true } }),
+        dbYayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { id: true } }),
+      ]);
+      if (!roleOrtu || !unit) throw new BadRequestException('Referensi role ORANG_TUA atau unit jenjang belum tersedia');
+      const password_hash = await this.password.hash(dto.sandi_bersama!);
+      const ortus = await dbJenjang.orangTua.findMany({
+        select: {
+          id: true, id_user: true, nama_lengkap: true, no_hp: true,
+          siswa_ortu: {
+            where: { siswa: { deleted_at: null } },
+            select: { siswa: { select: { nisn: true } } },
+            orderBy: [{ is_wali_utama: 'desc' }, { created_at: 'asc' }],
+            take: 1,
+          },
+        },
+      });
+      for (const o of ortus) {
+        if (o.id_user) { dilewati += 1; continue; }
+        const nisn = o.siswa_ortu[0]?.siswa?.nisn;
+        if (!nisn) { dilewati += 1; continue; }
+        const username = `${AWALAN_USERNAME_ORTU}${nisn}`;
+        if (await dbYayasan.user.findFirst({ where: { username, deleted_at: null }, select: { id: true } })) {
+          dilewati += 1;
+          continue;
+        }
+        const baru = await dbYayasan.user.create({
+          data: {
+            username,
+            nama_lengkap: o.nama_lengkap,
+            no_hp: o.no_hp,
+            password_hash,
+            activated_at: new Date(),
+            is_active: true,
+            user_roles: { create: [{ id_role: roleOrtu.id, id_unit_jenjang: unit.id }] },
+            user_jenjang_access: { create: [{ id_unit_jenjang: unit.id, is_primary: true }] },
+          },
+          select: { id: true },
+        });
+        await dbJenjang.orangTua.update({ where: { id: o.id }, data: { id_user: baru.id } });
+        dibuat += 1;
+      }
+    }
+
+    if (typeof dbYayasan.$executeRaw === 'function') {
+      const ringkasan = JSON.stringify({ jenjang, sumber: dto.sumber, dibuat, dilewati, tanpa_sandi: tanpa_sandi.length });
+      await dbYayasan.$executeRaw`
+        INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, data_sesudah)
+        VALUES (${actor.sub}::uuid, 'BULK_GENERATE', 'user', 'users', ${ringkasan}::jsonb)`;
+    }
+
+    const hasil: BulkGenerateUsersResult = { dibuat, dilewati, tanpa_sandi };
+    return ok(hasil, `Bulk generate ${dto.sumber} (${jenjang}): ${dibuat} dibuat, ${dilewati} dilewati`);
   }
 
   /** `GET /roles` (USL-025): referensi `id_role` untuk `PUT /users/:id/roles`. Tertinggi dulu, seri diurutkan nama. */
@@ -317,10 +452,13 @@ export class UserService {
     return this.tenant.yayasan.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } });
   }
 
-  /** 404 untuk user yang tidak ada, SYSTEM, atau di luar jenjang aktor (tidak membocorkan keberadaannya). */
+  /** 404 untuk user yang tidak ada, SYSTEM, atau di luar jenjang aktor (tidak membocorkan keberadaannya). PRM-01: akun DEVELOPER dilindungi dari non-DEVELOPER. */
   private async muatDanPeriksa(id: string, actor: AuthUser): Promise<UserLengkap> {
     const u = id === SYSTEM_USER_ID ? null : await this.tenant.yayasan.user.findFirst({ where: { id, deleted_at: null }, include: INCLUDE });
     if (!u) throw new NotFoundException('User tidak ditemukan');
+    const targetDev = u.user_roles.some((r) => r.role.nama_role === 'DEVELOPER');
+    const aktorDev = actor.roles.some((r) => r.role === 'DEVELOPER');
+    if (targetDev && !aktorDev) throw new ForbiddenException('Tidak boleh mengubah akun DEVELOPER');
     const scope = jenjangKelola(actor);
     if (scope) {
       const jenjangUser = new Set<string>([

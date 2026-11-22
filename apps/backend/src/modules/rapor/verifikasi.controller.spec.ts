@@ -1,6 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { VerifikasiController } from './verifikasi.controller';
-import { signTtd } from './ttd.util';
+import { buatTokenKwitansi, signTtd } from './ttd.util';
 
 const STO = '22222222-2222-4222-8222-222222222222';
 const REC = '11111111-1111-4111-8111-111111111111';
@@ -51,5 +51,24 @@ describe('VerifikasiController', () => {
   it('PDF belum dilampirkan: tetap sah, sha256 null', async () => {
     const r = await buat({ storage: { jenjang_unit: 'SMP', modul_asal: 'RAPOR', id_record_asal: REC, sha256_hash: null } }).periksa(token());
     expect(r.data?.sha256_hash).toBeNull();
+  });
+
+  it('PRM-04: token kwitansi sah mengembalikan detail pembayaran, token palsu ditolak 404', async () => {
+    const barisKw = {
+      no_kwitansi: 'KW/SD/202611/0001', nominal_bayar: '150000', metode_pembayaran: 'TUNAI',
+      created_at: new Date('2026-11-23T04:00:00Z'), nama_lengkap: 'Ani Lestari', nis: '2026001',
+      jenis_tagihan: 'SPP Bulanan', bulan: '2026-11', semester: 'Semester Ganjil', tahun_ajaran: '2026/2027',
+      nama_petugas: 'Kasir SD',
+    };
+    const tok = buatTokenKwitansi('SD', REC);
+    const r = await buat({ rapor: barisKw }).periksa(tok);
+    expect(r.data).toMatchObject({
+      valid: true, jenis_dokumen: 'Kwitansi Pembayaran', jenjang: 'SD', nama_siswa: 'Ani Lestari',
+      no_kwitansi: 'KW/SD/202611/0001', nominal_bayar: 150000, metode_pembayaran: 'TUNAI',
+      uraian: 'SPP Bulanan (2026-11)', petugas: 'Kasir SD', sha256_hash: null,
+    });
+    const tokPalsu = tok.replace('kw-sd-', 'kw-smp-');
+    await expect(buat({ rapor: barisKw }).periksa(tokPalsu)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(buat({ rapor: null }).periksa(tok)).rejects.toBeInstanceOf(NotFoundException);
   });
 });

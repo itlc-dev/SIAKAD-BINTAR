@@ -1,4 +1,5 @@
 // Modul siswa (Yosua). Siswa dan orang tua (F2-03). Tabel per jenjang: siswa, orang_tua, siswa_ortu (`erd.md` §3).
+import type { Jenjang } from './tenant';
 
 /** Status siswa. SEMENTARA: kolom `siswa.status_siswa` belum punya CHECK di database; daftar ini mengikuti status penempatan. */
 /** Agama yang dipakai `siswa.agama` dan `mata_pelajaran.untuk_agama` (huruf besar; dicocokkan persis oleh rapor, BUG-110). */
@@ -109,3 +110,63 @@ export interface SiswaOrtuInput {
  */
 export const POLA_NO_HP = /^(?=(?:\D*\d){6})[0-9+\-\s]{6,20}$/;
 export const PESAN_NO_HP = 'No HP hanya boleh angka, +, -, dan spasi, minimal 6 digit';
+
+/**
+ * Parameter minimal dan batas wajar usia masuk sekolah per jenjang terhadap 1 Juli tahun masuk (BUG-076 / K-07).
+ * Sumber tunggal untuk form frontend dan backend (`SiswaService`); angka yang sama ditegakkan di `70_import.sql`.
+ */
+export interface BatasUsiaJenjang {
+  /** Usia minimal dalam bulan pada 1 Juli tahun acuan (SD: 66 bulan = 5 tahun 6 bulan). */
+  minBulan: number;
+  /** Usia maksimal wajar dalam tahun penuh pada 1 Juli tahun acuan. */
+  maksTahun: number;
+  /** Rentang terbaca manusia untuk pesan galat. */
+  label: string;
+}
+
+export const BATAS_USIA_JENJANG: Record<Jenjang, BatasUsiaJenjang> = {
+  SD: { minBulan: 66, maksTahun: 12, label: '5,5–12 tahun' },
+  SMP: { minBulan: 132, maksTahun: 15, label: '11–15 tahun' },
+  MTS: { minBulan: 132, maksTahun: 15, label: '11–15 tahun' },
+  SMA: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
+  SMKTR: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
+  SMKBM: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
+};
+
+/**
+ * Validasi usia siswa terhadap 1 Juli tahun masuk (atau 1 Juli tahun berjalan bila `tahunMasuk` kosong).
+ * Mengembalikan pesan galat untuk `tanggal_lahir`, atau `null` bila wajar.
+ */
+export function validasiUsiaSiswa(
+  tanggalLahirIso: string,
+  jenjang: Jenjang,
+  tahunMasuk?: string | null,
+  hariIso?: string,
+): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggalLahirIso)) return null;
+  const tahunLahir = Number(tanggalLahirIso.slice(0, 4));
+  const tahunSekarang = hariIso && /^\d{4}/.test(hariIso) ? Number(hariIso.slice(0, 4)) : new Date().getFullYear();
+  const pakaiTahunMasuk = Boolean(tahunMasuk && /^\d{4}$/.test(tahunMasuk));
+  const tahunAcuan = pakaiTahunMasuk ? Number(tahunMasuk) : tahunSekarang;
+
+  if (pakaiTahunMasuk && tahunAcuan < tahunLahir) {
+    return `Tanggal lahir tidak boleh sesudah tahun masuk (${tahunAcuan})`;
+  }
+
+  const batas = BATAS_USIA_JENJANG[jenjang];
+  const totalBulanTermuda = tahunAcuan * 12 + 6 - batas.minBulan;
+  const tahunTermuda = Math.floor(totalBulanTermuda / 12);
+  const bulanTermuda = (totalBulanTermuda % 12) + 1;
+  const batasTermuda = `${String(tahunTermuda).padStart(4, '0')}-${String(bulanTermuda).padStart(2, '0')}-01`;
+  const batasTertua = `${String(tahunAcuan - batas.maksTahun).padStart(4, '0')}-07-01`;
+
+  const acuan = pakaiTahunMasuk ? `1 Juli ${tahunAcuan} (tahun masuk)` : `1 Juli ${tahunAcuan}`;
+  if (tanggalLahirIso > batasTermuda) {
+    return `Usia siswa terlalu muda untuk jenjang ${jenjang} pada ${acuan} (wajar ${batas.label})`;
+  }
+  if (tanggalLahirIso < batasTertua) {
+    const saran = pakaiTahunMasuk ? '' : '; isi tahun masuk jika siswa kelas atas';
+    return `Usia siswa melampaui batas wajar jenjang ${jenjang} pada ${acuan} (wajar ${batas.label}${saran})`;
+  }
+  return null;
+}

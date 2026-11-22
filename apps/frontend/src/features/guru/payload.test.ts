@@ -1,7 +1,7 @@
 import type { Guru } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import { STATUS_KEPEGAWAIAN } from '../master/tipe';
-import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, periksaAkunBaru, teksFaseGuru } from './payload';
+import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, peranStafDiizinkan, periksaAkunBaru, teksFaseGuru } from './payload';
 
 // Field yang diterima DTO backend (`guru.dto.ts`, `staf.dto.ts`). Field lain ditolak 400 karena `forbidNonWhitelisted`.
 const PROFIL = ['nip', 'jabatan', 'status_kepegawaian', 'no_hp'];
@@ -111,14 +111,30 @@ describe('No HP pegawai minimal 6 digit (BUG-038)', () => {
   });
 });
 
-describe('bolehKelolaStaf (BUG-102) dan STATUS_KEPEGAWAIAN (BUG-103)', () => {
-  it('TU hanya boleh mengelola STAF_TU atau baris tanpa peran, bukan KASIR/BENDAHARA; admin boleh semua', () => {
-    expect(bolehKelolaStaf(false, 'STAF_TU')).toBe(true);
-    expect(bolehKelolaStaf(false, null)).toBe(true);
-    expect(bolehKelolaStaf(false, 'KASIR')).toBe(false);
-    expect(bolehKelolaStaf(false, 'BENDAHARA')).toBe(false);
-    expect(bolehKelolaStaf(true, 'KASIR')).toBe(true);
-    expect(bolehKelolaStaf(true, 'BENDAHARA')).toBe(true);
+describe('bolehKelolaStaf & peranStafDiizinkan (BUG-102, BUG-074 / K-05) dan STATUS_KEPEGAWAIAN (BUG-103)', () => {
+  it('AJ/TU hanya STAF_TU; BENDAHARA hanya KASIR; SUPER_ADMIN semua', () => {
+    const tu = peranStafDiizinkan({ superAdmin: false, bendahara: false, adminAtauTu: true });
+    const bend = peranStafDiizinkan({ superAdmin: false, bendahara: true, adminAtauTu: false });
+    const superA = peranStafDiizinkan({ superAdmin: true, bendahara: false, adminAtauTu: false });
+    const ganda = peranStafDiizinkan({ superAdmin: false, bendahara: true, adminAtauTu: true });
+
+    expect(tu).toEqual(['STAF_TU']);
+    expect(bend).toEqual(['KASIR']);
+    expect(superA).toEqual(['STAF_TU', 'KASIR', 'BENDAHARA']);
+    expect(ganda).toEqual(['STAF_TU', 'KASIR']);
+
+    expect(bolehKelolaStaf(tu, 'STAF_TU')).toBe(true);
+    expect(bolehKelolaStaf(tu, null)).toBe(true);
+    expect(bolehKelolaStaf(tu, 'KASIR')).toBe(false);
+    expect(bolehKelolaStaf(tu, 'BENDAHARA')).toBe(false);
+
+    expect(bolehKelolaStaf(bend, 'KASIR')).toBe(true);
+    expect(bolehKelolaStaf(bend, null)).toBe(true);
+    expect(bolehKelolaStaf(bend, 'STAF_TU')).toBe(false);
+    expect(bolehKelolaStaf(bend, 'BENDAHARA')).toBe(false);
+
+    expect(bolehKelolaStaf(superA, 'KASIR')).toBe(true);
+    expect(bolehKelolaStaf(superA, 'BENDAHARA')).toBe(true);
   });
 
   it('pilihan status kepegawaian tidak memuat PNS dan PPPK', () => {

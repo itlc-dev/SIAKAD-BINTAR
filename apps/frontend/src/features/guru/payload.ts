@@ -117,12 +117,24 @@ export const dariStaf = (s: Staf): NilaiForm => ({
   bagian: keIsian(s.bagian), status_kepegawaian: keIsian(s.status_kepegawaian), no_hp: keIsian(s.no_hp), is_active: s.is_active,
 });
 
-const ROLE_KEUANGAN: readonly RoleStaf[] = ['KASIR', 'BENDAHARA'];
+/**
+ * Daftar peran staf yang boleh diberikan/dikelola oleh pengguna (BUG-074 / K-05, sama dengan `bolehMemberiRole` di backend):
+ * - SUPER_ADMIN: STAF_TU, KASIR, BENDAHARA
+ * - BENDAHARA: KASIR
+ * - ADMIN_JENJANG / STAF_TU: STAF_TU
+ */
+export function peranStafDiizinkan(akses: { superAdmin: boolean; bendahara: boolean; adminAtauTu: boolean }): RoleStaf[] {
+  if (akses.superAdmin) return ['STAF_TU', 'KASIR', 'BENDAHARA'];
+  const daftar: RoleStaf[] = [];
+  if (akses.adminAtauTu) daftar.push('STAF_TU');
+  if (akses.bendahara) daftar.push('KASIR');
+  return daftar;
+}
 
 /**
- * Apakah pengguna boleh mengubah atau menghapus baris staf ini (BUG-102). Sama dengan `pastikanBolehMengelola` di backend:
- * STAF_TU tidak boleh mengelola staf berperan KASIR atau BENDAHARA, jadi tombol Ubah/Hapus disembunyikan pada baris itu.
+ * Apakah pengguna boleh mengubah atau menghapus baris staf ini (BUG-102, BUG-074 / K-05). Sama dengan `pastikanBolehMengelola` di backend:
+ * tombol Ubah/Hapus hanya muncul pada baris yang perannya masuk kewenangan pengguna (atau baris tanpa peran / nonaktif).
  */
-export function bolehKelolaStaf(bolehPeran: boolean, role: RoleStaf | null): boolean {
-  return bolehPeran || !role || !ROLE_KEUANGAN.includes(role);
+export function bolehKelolaStaf(peranDiizinkan: readonly RoleStaf[], role: RoleStaf | null): boolean {
+  return !role || peranDiizinkan.includes(role);
 }

@@ -1,4 +1,7 @@
-import type { AuthUser } from '../../common/guards/access';
+import 'reflect-metadata';
+import { ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
+import { ROLES, type AuthUser } from '../../common/guards/access';
+import { UserController } from './user.controller';
 import { UserService, jenjangKelola, kondisiCariUser, miripNomorSiswa } from './user.service';
 
 const user = (roles: AuthUser['roles']): AuthUser => ({ sub: 'u', jenjang: [], roles });
@@ -166,5 +169,103 @@ describe('GET /users?q=: NIS dan NISN siswa (BUG-104)', () => {
     await l.svc.list({ q: '9999999' }, superAdmin);
     const kondisi = (l.ambilWhere().AND as Record<string, unknown>[])[0];
     expect(kondisi).toEqual(kondisiCariUser('9999999'));
+  });
+});
+
+describe('Role DEVELOPER dan Bulk Generate (PRM-01 / K-02, PRM-09 / K-03)', () => {
+  const sa: AuthUser = { sub: 'sa-1', jenjang: [], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
+  const dev: AuthUser = { sub: 'dev-1', jenjang: [], roles: [{ role: 'DEVELOPER', jenjang: null }] };
+
+  it('POST /users/bulk-generate hanya mengizinkan DEVELOPER', () => {
+    const roles: string[] = Reflect.getMetadata(ROLES, UserController.prototype.bulkGenerate) ?? [];
+    expect(roles).toEqual(['DEVELOPER']);
+  });
+
+  it('SUPER_ADMIN ditolak memberi role DEVELOPER atau mengubah akun DEVELOPER (403)', async () => {
+    const targetBiasa = { id: 'u-1', deleted_at: null, user_roles: [], user_jenjang_access: [] };
+    const svc1 = new UserService({
+      yayasan: {
+        user: { findFirst: async () => targetBiasa },
+        role: { findMany: async () => [{ id: 'r-dev', nama_role: 'DEVELOPER' }] },
+        unitJenjang: { findMany: async () => [] },
+      },
+    } as never, {} as never, {} as never);
+    await expect(svc1.setRoles('u-1', { roles: [{ id_role: 'r-dev', id_unit_jenjang: null }] }, sa)).rejects.toBeInstanceOf(ForbiddenException);
+
+    const targetDev = {
+      id: 'u-dev', deleted_at: null,
+      user_roles: [{ role: { nama_role: 'DEVELOPER' }, unit_jenjang: null }],
+      user_jenjang_access: [],
+    };
+    const svc2 = new UserService({ yayasan: { user: { findFirst: async () => targetDev } } } as never, {} as never, {} as never);
+    await expect(svc2.update('u-dev', { nama_lengkap: 'Diubah SA' }, sa)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc2.remove('u-dev', sa)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc2.setRoles('u-dev', { roles: [] }, dev)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('bulkGenerate SISWA: mengisi sandi ddMMyyyy bagi akun tanpa sandi, melewati yang sudah punya sandi, melaporkan tanpa tanggal lahir', async () => {
+    const updates: unknown[] = [];
+    const yayasan = {
+      user: {
+        findMany: async () => [
+          { id: 'u-1', password_hash: null, email: null },
+          { id: 'u-2', password_hash: 'sudah-ada', email: 'a@b.id' },
+          { id: 'u-3', password_hash: null, email: null },
+        ],
+        update: async (args: unknown) => { updates.push(args); return args; },
+      },
+    };
+    const manager = {
+      jenjang: () => ({
+        siswa: {
+          findMany: async () => [
+            { id: 's-1', id_user: 'u-1', nisn: '0012345678', nama_lengkap: 'Ani', tanggal_lahir: new Date('2015-05-04T00:00:00Z') },
+            { id: 's-2', id_user: 'u-2', nisn: '0012345679', nama_lengkap: 'Budi', tanggal_lahir: new Date('2015-01-01T00:00:00Z') },
+            { id: 's-3', id_user: 'u-3', nisn: '0012345680', nama_lengkap: 'Citra', tanggal_lahir: null },
+          ],
+        },
+      }),
+    };
+    const svc = new UserService({ yayasan } as never, { hash: async (s: string) => `hash(${s})` } as never, manager as never);
+    const r = await svc.bulkGenerate({ sumber: 'SISWA', jenjang: 'SD' }, dev);
+    expect(r.data).toEqual({
+      dibuat: 1,
+      dilewati: 1,
+      tanpa_sandi: [{ id_sumber: 's-3', nama_lengkap: 'Citra', alasan: 'TANPA_TANGGAL_LAHIR' }],
+    });
+    expect(updates[0]).toEqual({
+      where: { id: 'u-1' },
+      data: { password_hash: 'hash(04052015)', activated_at: null, is_active: true, email: '0012345678@students.ypbinatarunajaya.sch.id' },
+    });
+  });
+
+  it('bulkGenerate ORTU: menolak tanpa sandi_bersama (422) dan membuat akun ortu.<nisn> aktif', async () => {
+    const dibuatUsers: unknown[] = [];
+    const tautanOrtu: unknown[] = [];
+    const yayasan = {
+      role: { findUnique: async () => ({ id: 'r-ortu' }) },
+      unitJenjang: { findUnique: async () => ({ id: 'u-sd' }) },
+      user: {
+        findFirst: async () => null,
+        create: async (args: unknown) => { dibuatUsers.push(args); return { id: 'usr-ortu-1' }; },
+      },
+    };
+    const manager = {
+      jenjang: () => ({
+        orangTua: {
+          findMany: async () => [
+            { id: 'o-1', id_user: null, nama_lengkap: 'Ayah Ani', no_hp: '0812345678', siswa_ortu: [{ siswa: { nisn: '0012345678' } }] },
+            { id: 'o-2', id_user: 'usr-lama', nama_lengkap: 'Ibu Budi', no_hp: null, siswa_ortu: [{ siswa: { nisn: '0012345679' } }] },
+          ],
+          update: async (args: unknown) => { tautanOrtu.push(args); return args; },
+        },
+      }),
+    };
+    const svc = new UserService({ yayasan } as never, { hash: async (s: string) => `hash(${s})` } as never, manager as never);
+    await expect(svc.bulkGenerate({ sumber: 'ORTU', jenjang: 'SD' }, dev)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    const r = await svc.bulkGenerate({ sumber: 'ORTU', jenjang: 'SD', sandi_bersama: 'SandiOrtu2026' }, dev);
+    expect(r.data).toEqual({ dibuat: 1, dilewati: 1, tanpa_sandi: [] });
+    expect(dibuatUsers[0]).toMatchObject({ data: { username: 'ortu.0012345678', password_hash: 'hash(SandiOrtu2026)', is_active: true } });
+    expect(tautanOrtu[0]).toEqual({ where: { id: 'o-1' }, data: { id_user: 'usr-ortu-1' } });
   });
 });

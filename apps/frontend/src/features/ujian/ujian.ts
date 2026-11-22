@@ -10,10 +10,45 @@ export function labelStatusKartu(s: StatusAksesKartu): { teks: string; warna: 's
   }
 }
 
-/** Nama jenis ujian di kepala kartu. */
+/** Nama jenis ujian di kepala kartu (K-08 / PRM-06: hanya PTS dan PAS di kedua semester, tanpa PAT). */
 export function namaJenisUjian(jenis: string): string {
-  const nama: Record<string, string> = { PTS: 'Penilaian Tengah Semester', PAS: 'Penilaian Akhir Semester', PAT: 'Penilaian Akhir Tahun' };
+  const nama: Record<string, string> = { PTS: 'Penilaian Tengah Semester', PAS: 'Penilaian Akhir Semester' };
   return nama[jenis] ?? jenis;
+}
+
+/** Tahun pelajaran dari tanggal mulai ujian: Juli–Desember = tahun ini/depan, Januari–Juni = tahun lalu/ini. */
+export function tahunPelajaranDariTanggal(iso: string): string | null {
+  const m = /^(\d{4})-(\d{2})/.exec(iso);
+  if (!m) return null;
+  const tahun = Number(m[1]);
+  return Number(m[2]) >= 7 ? `${tahun}/${tahun + 1}` : `${tahun - 1}/${tahun}`;
+}
+
+/** Semester dari tanggal mulai ujian: Juli–Desember = Ganjil, Januari–Juni = Genap (PRM-06). */
+export function semesterDariTanggal(iso: string): 'Ganjil' | 'Genap' | null {
+  const m = /^(\d{4})-(\d{2})/.exec(iso);
+  if (!m) return null;
+  return Number(m[2]) >= 7 ? 'Ganjil' : 'Genap';
+}
+
+/** Varian template kartu ujian (PRM-06 / K-08): PAS memiliki judul, label semester, dan aksen kop tersendiri dibanding PTS. */
+export function infoTemplateKartu(jenis: string, tglMulai: string): {
+  adalahPas: boolean;
+  judulUtama: string;
+  subJudul: string;
+  labelSemester: string | null;
+  tahunPelajaran: string | null;
+} {
+  const kode = jenis.toUpperCase();
+  const adalahPas = kode === 'PAS';
+  const sem = semesterDariTanggal(tglMulai);
+  return {
+    adalahPas,
+    judulUtama: adalahPas ? 'KARTU PESERTA PAS' : 'KARTU PESERTA',
+    subJudul: namaJenisUjian(kode),
+    labelSemester: sem ? `Semester ${sem}` : null,
+    tahunPelajaran: tahunPelajaranDariTanggal(tglMulai),
+  };
 }
 
 /** Item siswa di keranjang cetak jamak (PRM-05). */
@@ -83,11 +118,15 @@ export const CSS_KARTU_UJIAN = `
   break-inside: avoid; page-break-inside: avoid; }
 .kartu-ujian.kartu-ujian-jamak { width: 90mm; height: 80mm; }
 .kartu-ujian .kop { display: flex; border-bottom: 0.4mm solid #000; height: 19mm; flex: none; }
+.kartu-ujian.kartu-ujian-pas .kop { background: #eef3fa; border-bottom-width: 0.6mm; }
 .kartu-ujian .judul { flex: 1; text-align: center; display: flex; flex-direction: column; justify-content: center; padding: 0 2mm; line-height: 1.25; }
 .kartu-ujian .judul .utama { font-size: 14pt; font-weight: 700; }
 .kartu-ujian.kartu-ujian-jamak .judul .utama { font-size: 12.5pt; }
+.kartu-ujian.kartu-ujian-pas .judul .utama { font-size: 12.5pt; letter-spacing: 0.2px; }
+.kartu-ujian.kartu-ujian-jamak.kartu-ujian-pas .judul .utama { font-size: 11.5pt; }
 .kartu-ujian .judul .sub { font-size: 6.5pt; font-weight: 700; text-transform: uppercase; }
 .kartu-ujian .judul .sekolah { font-size: 6pt; font-weight: 700; text-transform: uppercase; }
+.kartu-ujian .judul .periode-pas { font-size: 5.8pt; font-weight: 700; text-transform: uppercase; }
 .kartu-ujian .logo { width: 22mm; border-left: 0.4mm solid #000; display: flex; align-items: center; justify-content: center; flex: none; }
 .kartu-ujian.kartu-ujian-jamak .logo { width: 19mm; }
 .kartu-ujian .logo img { height: 16mm; width: auto; }
@@ -114,6 +153,7 @@ export const CSS_KARTU_UJIAN = `
   main { padding: 0 !important; }
   body { background: #fff !important; }
   .kartu-ujian { border: 1px solid #000 !important; break-inside: avoid; page-break-inside: avoid; margin: 0; }
+  .kartu-ujian.kartu-ujian-pas .kop { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .lembar-kartu-jamak { margin-bottom: 0; break-after: page; page-break-after: always; }
   .lembar-kartu-jamak:last-child { break-after: auto; page-break-after: auto; }
 }

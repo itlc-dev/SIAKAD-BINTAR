@@ -75,31 +75,33 @@ export function terbilangRupiah(n: number): string {
 }
 
 /**
- * CSS cetak kwitansi 1 halaman (BUG-073): saat `window.print()`, seluruh chrome aplikasi, modal, dan elemen `.d-print-none`
- * disembunyikan sehingga hanya `.kwitansi-cetak` yang tercetak rapi dalam satu halaman A4.
+ * CSS cetak kwitansi 1 halaman A5 landscape / setengah halaman A4 (BUG-073, PRM-04): saat `window.print()`, seluruh chrome aplikasi,
+ * modal, dan elemen `.d-print-none` disembunyikan sehingga hanya `.kwitansi-cetak` yang tercetak rapi dalam 1 lembar A5 landscape.
  */
 export const CSS_KWITANSI = `
-.kwitansi-cetak { max-width: 186mm; margin: 0 auto; padding: 8mm 10mm; background: #fff; color: #000; border: 1px solid #000;
-  font-family: Calibri, Carlito, Arial, sans-serif; font-size: 10.5pt; line-height: 1.4; box-sizing: border-box;
+.kwitansi-cetak { max-width: 194mm; margin: 0 auto; padding: 5mm 7mm; background: #fff; color: #000; border: 1px solid #000;
+  font-family: Calibri, Carlito, Arial, sans-serif; font-size: 9.5pt; line-height: 1.3; box-sizing: border-box;
   break-inside: avoid; page-break-inside: avoid; }
-.kwitansi-cetak .kop { display: flex; align-items: center; gap: 4mm; border-bottom: 1.5px solid #000; padding-bottom: 3mm; margin-bottom: 4mm; }
-.kwitansi-cetak .kop img { height: 14mm; width: auto; flex: none; }
-.kwitansi-cetak .kop .nama-yayasan { font-size: 9pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; }
-.kwitansi-cetak .kop .nama-unit { font-size: 12pt; font-weight: 700; text-transform: uppercase; }
-.kwitansi-cetak .kop .alamat { font-size: 8.5pt; color: #333; }
-.kwitansi-cetak .judul-bar { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4mm; }
-.kwitansi-cetak .judul { font-size: 13pt; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; }
-.kwitansi-cetak .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5mm 6mm; margin-bottom: 4mm; font-size: 9.5pt; }
-.kwitansi-cetak table.rincian { width: 100%; border-collapse: collapse; margin-bottom: 4mm; font-size: 9.5pt; }
-.kwitansi-cetak table.rincian th, .kwitansi-cetak table.rincian td { border: 1px solid #000; padding: 1.8mm 2.5mm; }
+.kwitansi-cetak .kop { display: flex; align-items: center; gap: 3.5mm; border-bottom: 1.5px solid #000; padding-bottom: 2.2mm; margin-bottom: 3mm; }
+.kwitansi-cetak .kop img { height: 12mm; width: auto; flex: none; }
+.kwitansi-cetak .kop .nama-yayasan { font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; }
+.kwitansi-cetak .kop .nama-unit { font-size: 11pt; font-weight: 700; text-transform: uppercase; }
+.kwitansi-cetak .kop .alamat { font-size: 8pt; color: #333; }
+.kwitansi-cetak .judul-bar { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2.5mm; }
+.kwitansi-cetak .judul { font-size: 11.5pt; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; }
+.kwitansi-cetak .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 6mm; margin-bottom: 2.5mm; font-size: 8.8pt; }
+.kwitansi-cetak table.rincian { width: 100%; border-collapse: collapse; margin-bottom: 2.5mm; font-size: 8.8pt; }
+.kwitansi-cetak table.rincian th, .kwitansi-cetak table.rincian td { border: 1px solid #000; padding: 1.2mm 2mm; }
 .kwitansi-cetak table.rincian th { background: #f2f2f2; text-align: left; }
 .kwitansi-cetak table.rincian td.angka, .kwitansi-cetak table.rincian th.angka { text-align: right; white-space: nowrap; }
-.kwitansi-cetak .terbilang { border: 1px dashed #333; padding: 2mm 3mm; margin-bottom: 5mm; font-size: 9.5pt; font-style: italic; }
-.kwitansi-cetak .tanda-tangan { display: flex; justify-content: space-between; gap: 8mm; margin-top: 6mm; font-size: 9.5pt; }
-.kwitansi-cetak .tanda-tangan .kolom { text-align: center; min-width: 52mm; }
-.kwitansi-cetak .tanda-tangan .ruang-ttd { height: 14mm; }
-.kwitansi-cetak .tanda-tangan .garis { border-top: 1px solid #000; padding-top: 1mm; font-weight: 700; }
-@page { size: A4; margin: 12mm; }
+.kwitansi-cetak .terbilang { border: 1px dashed #333; padding: 1.5mm 2.5mm; margin-bottom: 3mm; font-size: 8.8pt; font-style: italic; }
+.kwitansi-cetak .tanda-tangan { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; margin-top: 3mm; font-size: 8.8pt; }
+.kwitansi-cetak .tanda-tangan .kolom { text-align: center; min-width: 48mm; }
+.kwitansi-cetak .tanda-tangan .ruang-ttd { height: 11mm; }
+.kwitansi-cetak .tanda-tangan .garis { border-top: 1px solid #000; padding-top: 0.8mm; font-weight: 700; }
+.kwitansi-cetak .qr-verifikasi { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 7pt; color: #333; }
+.kwitansi-cetak .qr-verifikasi img { width: 22mm; height: 22mm; display: block; margin-bottom: 0.8mm; }
+@page { size: A5 landscape; margin: 8mm; }
 @media print {
   .sidebar, .sidebar-backdrop, .header-jenjang, .breadcrumb, .wrapper > div:has(> nav > .breadcrumb),
   .footer, footer, .modal, .modal-backdrop, .d-print-none { display: none !important; }
