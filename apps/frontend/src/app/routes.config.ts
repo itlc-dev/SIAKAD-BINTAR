@@ -66,6 +66,14 @@ export function jejakRoute(def: RouteDef, semua: RouteDef[] = ROUTES): string[] 
 export const ROUTES: RouteDef[] = [
   { kode: 'PUB-01', path: '/login', portal: 'publik' },
   { kode: 'PUB-05', path: '/verifikasi/:token', portal: 'publik' }, // tanpa login (F5-07, BUG-041)
+  // ADM-01: halaman awal portal admin bagi AJ dan KS (urutan ROUTES menentukan `halamanAwalPortal`, jadi harus paling depan di portal itu).
+  {
+    kode: 'ADM-01',
+    path: '/admin',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Beranda', label: 'Dashboard', ikon: cilSpeedometer },
+  },
   {
     kode: 'ADM-05',
     path: '/admin/siswa',

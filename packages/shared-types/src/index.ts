@@ -3,6 +3,7 @@ export * from './absensi';
 export * from './api';
 export * from './arsip';
 export * from './auth';
+export * from './dashboard';
 export * from './guru';
 export * from './import';
 export * from './inventaris';

@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AkunSiswaService } from './akun-siswa.service';
+import { DashboardController } from './dashboard.controller';
+import { DashboardService } from './dashboard.service';
 import { OrangTuaService } from './orang-tua.service';
 import { OrangTuaController, SiswaController } from './siswa.controller';
 import { SiswaService } from './siswa.service';
 
 @Module({
-  controllers: [SiswaController, OrangTuaController],
-  providers: [SiswaService, OrangTuaService, AkunSiswaService],
+  controllers: [SiswaController, OrangTuaController, DashboardController],
+  providers: [SiswaService, OrangTuaService, AkunSiswaService, DashboardService],
 })
 export class SiswaModule {}

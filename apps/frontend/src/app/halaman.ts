@@ -23,6 +23,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-06': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaDetailPage })),
   'ADM-06B': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaBaruPage })),
   'ADM-06U': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaUbahPage })),
+  'ADM-01': () => import('../features/dashboard/pages/DashboardJenjangPage').then((m) => ({ default: m.DashboardJenjangPage })),
   'ADM-40': () => import('../features/jadwal/pages/JamPelajaranPage').then((m) => ({ default: m.JamPelajaranPage })),
   'ADM-41': () => import('../features/jadwal/pages/JadwalPelajaranPage').then((m) => ({ default: m.JadwalPelajaranPage })),
   'ADM-44': () => import('../features/jadwal/pages/JadwalSayaGuruPage').then((m) => ({ default: m.JadwalSayaGuruPage })),
