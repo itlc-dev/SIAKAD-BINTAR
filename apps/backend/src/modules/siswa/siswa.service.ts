@@ -85,21 +85,42 @@ export class SiswaService {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
     const batas = this.batasan(user);
+    const db = this.tenant.db;
+    // Semester acuan penanda "belum berrombel" dan filter belum_berrombel (BUG-077): yang dipilih, atau semester aktif.
+    const idSemester = q.id_semester ?? (await db.semester.findFirst({ where: { is_active: true }, select: { id: true } }))?.id;
+    const dan: Prisma.SiswaWhereInput[] = [];
+    if (batas) dan.push(batas);
+    if (q.id_rombel) dan.push({ penempatan_siswa: { some: { id_rombel: q.id_rombel, status: 'AKTIF' } } });
+    if (q.tingkat) dan.push({ penempatan_siswa: { some: { status: 'AKTIF', rombel: { kelas: { tingkat: q.tingkat } } } } });
+    if (q.belum_berrombel) {
+      dan.push({ status_siswa: 'AKTIF' });
+      if (idSemester) dan.push({ NOT: { penempatan_siswa: { some: { status: 'AKTIF', rombel: { id_semester: idSemester } } } } });
+    }
     const where: Prisma.SiswaWhereInput = {
       deleted_at: null,
       ...(q.status_siswa ? { status_siswa: q.status_siswa } : {}),
-      ...(q.id_rombel ? { penempatan_siswa: { some: { id_rombel: q.id_rombel, status: 'AKTIF' } } } : {}),
+      ...(q.tahun_masuk ? { tahun_masuk: q.tahun_masuk } : {}),
+      ...(q.jenis_kelamin ? { jenis_kelamin: q.jenis_kelamin } : {}),
+      ...(q.agama ? { agama: { equals: q.agama, mode: 'insensitive' as const } } : {}),
       ...(q.q
         ? { OR: [{ nama_lengkap: { contains: q.q, mode: 'insensitive' } }, { nisn: { startsWith: q.q } }, { nis: { startsWith: q.q } }] }
         : {}),
-      ...(batas ? { AND: [batas] } : {}),
+      ...(dan.length ? { AND: dan } : {}),
     };
-    const db = this.tenant.db;
     const [rows, total] = await Promise.all([
       db.siswa.findMany({ where, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
       db.siswa.count({ where }),
     ]);
-    return paged(rows.map(keSiswa), page, limit, total);
+    // Penanda di daftar: nama rombel pada semester acuan, null bila belum ditempatkan (hanya bermakna untuk siswa AKTIF).
+    const rombelAktif = new Map<string, string>();
+    if (idSemester && rows.length) {
+      const pen = await db.penempatanSiswa.findMany({
+        where: { id_siswa: { in: rows.map((r) => r.id) }, status: 'AKTIF', rombel: { id_semester: idSemester } },
+        select: { id_siswa: true, rombel: { select: { nama_rombel: true } } },
+      });
+      for (const p of pen) rombelAktif.set(p.id_siswa, p.rombel.nama_rombel);
+    }
+    return paged(rows.map((r) => ({ ...keSiswa(r), rombel_aktif: rombelAktif.get(r.id) ?? null })), page, limit, total);
   }
 
   async detail(id: string, user: AuthUser) {

@@ -80,7 +80,11 @@ describe('SiswaService.buat', () => {
 
 describe('SiswaService hak baca', () => {
   const wheres: Baris[] = [];
-  const db = { siswa: { findMany: async (a: Baris) => { wheres.push(a.where); return []; }, count: async () => 0, findFirst: async (a: Baris) => { wheres.push(a.where); return null; } } };
+  const db = {
+    siswa: { findMany: async (a: Baris) => { wheres.push(a.where); return []; }, count: async () => 0, findFirst: async (a: Baris) => { wheres.push(a.where); return null; } },
+    semester: { findFirst: async () => ({ id: 'sem-aktif' }) },
+    penempatanSiswa: { findMany: async () => [] },
+  };
 
   it('GURU dan WALI_KELAS dibatasi ke rombel yang diwalikan atau diajar; AJ, KS, BK tanpa batas', async () => {
     wheres.length = 0;
@@ -102,7 +106,32 @@ describe('SiswaService hak baca', () => {
     wheres.length = 0;
     await buatSvc(db).list({ q: 'bud', id_rombel: 'r-1' }, orang('ADMIN_JENJANG') as never);
     expect(wheres[0].OR).toEqual([{ nama_lengkap: { contains: 'bud', mode: 'insensitive' } }, { nisn: { startsWith: 'bud' } }, { nis: { startsWith: 'bud' } }]);
-    expect(wheres[0].penempatan_siswa).toEqual({ some: { id_rombel: 'r-1', status: 'AKTIF' } });
+    expect(wheres[0].AND).toEqual([{ penempatan_siswa: { some: { id_rombel: 'r-1', status: 'AKTIF' } } }]);
+  });
+
+  it('PRM-08: filter tahun masuk, jenis kelamin, agama (tanpa beda huruf besar), tingkat penempatan AKTIF, dan status', async () => {
+    wheres.length = 0;
+    await buatSvc(db).list({ tahun_masuk: '2024', jenis_kelamin: 'P', agama: 'ISLAM', tingkat: '10', status_siswa: 'AKTIF' }, orang('ADMIN_JENJANG') as never);
+    expect(wheres[0]).toMatchObject({ tahun_masuk: '2024', jenis_kelamin: 'P', status_siswa: 'AKTIF', agama: { equals: 'ISLAM', mode: 'insensitive' } });
+    expect(wheres[0].AND).toEqual([{ penempatan_siswa: { some: { status: 'AKTIF', rombel: { kelas: { tingkat: '10' } } } } }]);
+  });
+
+  it('BUG-077: belum_berrombel = siswa AKTIF tanpa penempatan AKTIF di semester aktif (bawaan) atau semester yang dipilih', async () => {
+    wheres.length = 0;
+    await buatSvc(db).list({ belum_berrombel: true }, orang('STAF_TU') as never);
+    await buatSvc(db).list({ belum_berrombel: true, id_semester: 'sem-lain' }, orang('STAF_TU') as never);
+    expect(wheres[0].AND).toEqual([{ status_siswa: 'AKTIF' }, { NOT: { penempatan_siswa: { some: { status: 'AKTIF', rombel: { id_semester: 'sem-aktif' } } } } }]);
+    expect(wheres[1].AND).toEqual([{ status_siswa: 'AKTIF' }, { NOT: { penempatan_siswa: { some: { status: 'AKTIF', rombel: { id_semester: 'sem-lain' } } } } }]);
+  });
+
+  it('BUG-077: penanda rombel_aktif memuat nama rombel semester aktif, null bila belum berrombel', async () => {
+    const baris = [siswaBaris({ id: 's-1' }), siswaBaris({ id: 's-2' })];
+    const r = await buatSvc({
+      siswa: { findMany: async () => baris, count: async () => 2 },
+      semester: { findFirst: async () => ({ id: 'sem-aktif' }) },
+      penempatanSiswa: { findMany: async () => [{ id_siswa: 's-1', rombel: { nama_rombel: '10-TR-A' } }] },
+    }).list({}, orang('ADMIN_JENJANG') as never);
+    expect(r.data?.map((s) => s.rombel_aktif)).toEqual(['10-TR-A', null]);
   });
 
   it('GET /siswa/me: tanpa baris siswa untuk akun ini = 404', async () => {
