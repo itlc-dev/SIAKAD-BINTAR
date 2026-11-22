@@ -1,5 +1,6 @@
 import { CBadge, CNav, CNavItem, CNavLink } from '@coreui/react';
-import { ROLE_STAF_LIST } from '@siakad/shared-types';
+import { FASE_LIST, ROLE_STAF_LIST, type MataPelajaran } from '@siakad/shared-types';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
@@ -7,9 +8,18 @@ import type { FieldDef } from '../../../components/ui/FormBuilder';
 import { hasRole } from '../../../lib/access';
 import { NAMA_ROLE } from '../../../lib/enums';
 import { useSesi } from '../../auth/sesi';
-import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
+import { MasterCrud, type FilterDef, type MasterConfig } from '../../master/MasterCrud';
+import { ambilSemua } from '../../master/semua';
 import { STATUS_KEPEGAWAIAN, opsi, type Guru, type Staf } from '../../master/tipe';
-import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, dariStaf, periksaAkunBaru } from '../payload';
+import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, dariStaf, periksaAkunBaru, teksFaseGuru } from '../payload';
+
+/** Filter PRM-18 yang sama untuk guru dan staf: status akun, status kepegawaian, NIP, dan jabatan. */
+const FILTER_UMUM: FilterDef[] = [
+  { param: 'is_active', label: 'Akun:', pilihan: [{ nilai: 'true', label: 'Aktif' }, { nilai: 'false', label: 'Nonaktif' }] },
+  { param: 'status_kepegawaian', label: 'Status:', pilihan: opsi(STATUS_KEPEGAWAIAN) },
+  { param: 'ada_nip', label: 'NIP:', pilihan: [{ nilai: 'true', label: 'Sudah ada' }, { nilai: 'false', label: 'Belum ada' }] },
+  { param: 'jabatan', label: 'Jabatan:', pilihan: [], tipe: 'teks' },
+];
 
 const CATATAN = 'Perubahan hanya berlaku untuk jenjang ini.';
 const CATATAN_AKUN = `${CATATAN} Akun login dibuat bersamaan: isi username atau email, dan kata sandi awal. `
@@ -28,7 +38,7 @@ const fieldAkun = (): FieldDef[] => [
  * ADM-08, tab Guru. Payload tambah dan ubah mengikuti DTO masing-masing (`../payload`, BUG-005). Kolom "Akun" dihapus:
  * setiap guru yang dibuat backend punya akun, yang ditampilkan sekarang `username`.
  */
-const GURU: MasterConfig<Guru> = {
+const buatGuru = (mapel: MataPelajaran[]): MasterConfig<Guru> => ({
   judul: 'Data Guru',
   item: 'Guru',
   kunci: 'guru',
@@ -39,9 +49,15 @@ const GURU: MasterConfig<Guru> = {
     { judul: 'Nama', sel: (g) => g.nama_lengkap },
     { judul: 'Username', sel: (g) => g.username ?? '-' },
     { judul: 'Jabatan', sel: (g) => g.jabatan ?? '-' },
+    { judul: 'Fase', rata: 'tengah', sel: (g) => (g.fase.length > 0 ? g.fase.join(', ') : '-') },
     { judul: 'Status Kepegawaian', sel: (g) => g.status_kepegawaian ?? '-' },
     { judul: 'No HP', sel: (g) => g.no_hp ?? '-' },
     { judul: 'Akun Aktif', rata: 'tengah', sel: (g) => <CBadge color={g.is_active ? 'success' : 'secondary'}>{g.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
+  ],
+  filter: [
+    ...FILTER_UMUM,
+    { param: 'fase', label: 'Fase:', pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
+    { param: 'id_mata_pelajaran', label: 'Mapel:', pilihan: mapel.map((m) => ({ nilai: m.id, label: m.nama_mapel })) },
   ],
   fields: (_nilai, mode) => [
     { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
@@ -49,18 +65,20 @@ const GURU: MasterConfig<Guru> = {
     { nama: 'nip', label: 'NIP', maxLength: 30 },
     { nama: 'nuptk', label: 'NUPTK', maxLength: 30 },
     { nama: 'jabatan', label: 'Jabatan', maxLength: 100 },
+    // PRM-19: fase otomatis dari pengampu, baca saja (tidak dikirim ke server).
+    { nama: 'fase', label: 'Fase (otomatis dari pengampu)', dikunci: true },
     { nama: 'status_kepegawaian', label: 'Status Kepegawaian', tipe: 'select', pilihan: opsi(STATUS_KEPEGAWAIAN) },
     { nama: 'no_hp', label: 'No HP', maxLength: 20 },
     ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Akun Aktif', tipe: 'switch' as const }] : []),
   ],
-  awal: { nama_lengkap: '', username: '', email: '', password: '', nip: '', nuptk: '', jabatan: '', status_kepegawaian: '', no_hp: '', is_active: true },
+  awal: { fase: teksFaseGuru([]), nama_lengkap: '', username: '', email: '', password: '', nip: '', nuptk: '', jabatan: '', status_kepegawaian: '', no_hp: '', is_active: true },
   periksa: periksaAkunBaru,
   keBody: (n, mode) => (mode === 'tambah' ? { ...bodyGuru(n, 'tambah') } : { ...bodyGuru(n, 'ubah') }),
   dariBaris: dariGuru,
   hapus: { pesan: () => PESAN_HAPUS },
   roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],
   catatanForm: CATATAN_AKUN,
-};
+});
 
 /** Peran keuangan (KASIR, BENDAHARA) hanya boleh diberikan AJ: TU tidak melihat field peran dan akunnya tetap STAF_TU. */
 function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
@@ -101,6 +119,7 @@ function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
     },
     dariBaris: dariStaf,
     hapus: { pesan: () => 'Data staf tidak akan tampil lagi. Jika ia masih dirujuk data lain, sebaiknya dinonaktifkan.' },
+    filter: [...FILTER_UMUM, { param: 'bagian', label: 'Bagian:', pilihan: [], tipe: 'teks' }],
     bolehKelolaBaris: (s) => bolehKelolaStaf(bolehPeran, s.role),
     roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],
     catatanForm: CATATAN_AKUN,
@@ -118,6 +137,9 @@ export function GuruStafPage() {
   const tabStaf = pathname.endsWith('/staf');
   const bolehPeran = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const STAF = useMemo(() => buatStaf(bolehPeran), [bolehPeran]);
+  // Daftar mapel untuk filter "guru per mapel" (PRM-18); gagal memuat = filter kosong, halaman tetap jalan.
+  const mapelQ = useQuery({ queryKey: [host.jenjang ?? 'YAYASAN', 'mapel', 'pilihan-guru'], queryFn: () => ambilSemua<MataPelajaran>('/mapel', { is_active: true }), retry: false, enabled: !tabStaf });
+  const GURU = useMemo(() => buatGuru(mapelQ.data?.data ?? []), [mapelQ.data]);
 
   return (
     <>

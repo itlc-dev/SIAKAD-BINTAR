@@ -1,7 +1,7 @@
 import type { Guru } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import { STATUS_KEPEGAWAIAN } from '../master/tipe';
-import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, periksaAkunBaru } from './payload';
+import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, periksaAkunBaru, teksFaseGuru } from './payload';
 
 // Field yang diterima DTO backend (`guru.dto.ts`, `staf.dto.ts`). Field lain ditolak 400 karena `forbidNonWhitelisted`.
 const PROFIL = ['nip', 'jabatan', 'status_kepegawaian', 'no_hp'];
@@ -83,7 +83,7 @@ describe('dariGuru', () => {
   it('kolom null menjadi string kosong, bukan "null"', () => {
     const g = { id: 'a', id_user: 'u', username: null, nip: null, nuptk: null, nama_lengkap: 'Budi', tempat_lahir: null, tanggal_lahir: null,
       jenis_kelamin: null, agama: null, pendidikan_terakhir: null, jabatan: null, status_kepegawaian: null, no_hp: null, email: null,
-      is_active: true, created_at: '', updated_at: '' } satisfies Guru;
+      fase: [], is_active: true, created_at: '', updated_at: '' } satisfies Guru;
     expect(Object.values(dariGuru(g))).not.toContain('null');
     expect(dariGuru(g).status_kepegawaian).toBe('');
   });
@@ -125,5 +125,15 @@ describe('bolehKelolaStaf (BUG-102) dan STATUS_KEPEGAWAIAN (BUG-103)', () => {
     expect(STATUS_KEPEGAWAIAN).not.toContain('PNS');
     expect(STATUS_KEPEGAWAIAN).not.toContain('PPPK');
     expect(STATUS_KEPEGAWAIAN).toEqual(['GTY', 'GTT', 'HONORER']);
+  });
+});
+
+describe('fase guru otomatis (PRM-19)', () => {
+  it('teks fase: daftar fase atau petunjuk; fase tidak ikut payload', () => {
+    expect(teksFaseGuru(['C', 'D'])).toBe('C, D');
+    expect(teksFaseGuru([])).toBe('Otomatis setelah ada pengampu');
+    expect(teksFaseGuru(undefined)).toBe('Otomatis setelah ada pengampu');
+    expect(Object.keys(bodyGuru({ ...FORM, fase: 'C, D' }, 'ubah'))).not.toContain('fase');
+    expect(Object.keys(bodyGuru({ ...FORM, fase: 'C, D' }, 'tambah'))).not.toContain('fase');
   });
 });

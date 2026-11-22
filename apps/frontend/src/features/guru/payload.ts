@@ -103,7 +103,11 @@ export function bodyStaf(n: NilaiForm, mode: Mode): CreateStafRequest | UbahStaf
   };
 }
 
+/** Teks fase guru (PRM-19): "C, D", atau petunjuk bila guru belum punya pengampu. Baca saja, tidak dikirim ke server. */
+export const teksFaseGuru = (fase: readonly string[] | undefined): string => (fase && fase.length > 0 ? fase.join(', ') : 'Otomatis setelah ada pengampu');
+
 export const dariGuru = (g: Guru): NilaiForm => ({
+  fase: teksFaseGuru(g.fase),
   nama_lengkap: g.nama_lengkap, email: keIsian(g.email), nip: keIsian(g.nip), nuptk: keIsian(g.nuptk), jabatan: keIsian(g.jabatan),
   status_kepegawaian: keIsian(g.status_kepegawaian), no_hp: keIsian(g.no_hp), is_active: g.is_active,
 });
