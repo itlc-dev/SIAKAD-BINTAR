@@ -8,7 +8,7 @@ import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { jalankanPerSiswa, petakanGalatDb } from './galat-db';
 import type {
-  AksiRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, SimpanCatatanDto, UbahDeskripsiDto,
+  AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, SimpanCatatanDto, UbahDeskripsiDto,
 } from './rapor.dto';
 
 type Db = Prisma.TransactionClient;
@@ -29,6 +29,7 @@ interface BarisCatatanSql {
   is_locked: boolean;
   mapel_total: number;
   mapel_lengkap: number;
+  mapel_di_bawah_kkm: number;
   pdf_siap: boolean;
 }
 
@@ -157,7 +158,7 @@ export class RaporService {
              CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.izin ELSE COALESCE(rk.izin, 0)::int END AS izin,
              CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.alpha ELSE COALESCE(rk.alpha, 0)::int END AS alpha,
              c.keputusan, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor, COALESCE(c.is_locked, false) AS is_locked,
-             k.total AS mapel_total, k.lengkap AS mapel_lengkap,
+             k.total AS mapel_total, k.lengkap AS mapel_lengkap, COALESCE(kk.n, 0)::int AS mapel_di_bawah_kkm,
              EXISTS (SELECT 1 FROM rapor_intrakurikuler r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid
                      AND r.id_storage_object_pdf IS NOT NULL) AS pdf_siap
       FROM penempatan_siswa ps
@@ -166,6 +167,10 @@ export class RaporService {
       LEFT JOIN LATERAL (SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
                          FROM rekap_absensi_bulanan r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid) rk ON true
       CROSS JOIN LATERAL fn_kelengkapan_rapor(ps.id_siswa, ${q.id_semester}::uuid) k
+      -- KKM hanya tersimpan per rapor K13 (rapor_detail_k13.kkm); Kurikulum Merdeka tidak punya KKM, jadi hitungannya 0.
+      LEFT JOIN LATERAL (SELECT count(*)::int AS n FROM rapor_intrakurikuler ri JOIN rapor_detail_k13 d ON d.id_rapor = ri.id
+                         WHERE ri.id_siswa = ps.id_siswa AND ri.id_semester = ${q.id_semester}::uuid AND ri.jenis_rapor = 'SAS'
+                           AND d.kkm IS NOT NULL AND ri.nilai_akhir_angka IS NOT NULL AND ri.nilai_akhir_angka < d.kkm) kk ON true
       WHERE ps.id_rombel = ${q.id_rombel}::uuid
       ORDER BY ps.nomor_urut NULLS LAST, s.nama_lengkap`;
     const hasil: RaporCatatanSiswa[] = baris.map((b) => ({
@@ -181,6 +186,7 @@ export class RaporService {
       is_locked: b.is_locked,
       mapel_total: b.mapel_total,
       mapel_lengkap: b.mapel_lengkap,
+      mapel_di_bawah_kkm: b.mapel_di_bawah_kkm,
       pdf: statusPdf(b.status_rapor, b.pdf_siap),
     }));
     return ok(hasil);
@@ -248,6 +254,21 @@ export class RaporService {
         });
       }),
       'Pengembalian rapor diproses',
+    );
+  }
+
+  /**
+   * `DISETUJUI` -> `DRAFT` oleh admin jenjang untuk mengoreksi keputusan (sp_buka_persetujuan_rapor). Pemindahan kenaikan dibatalkan dan
+   * PDF lama dilepas; ditolak (409) bila siswa sudah punya absensi, nilai, atau rapor di rombel tujuan. Alasan wajib (audit_log).
+   */
+  async bukaPersetujuan(dto: BukaPersetujuanRaporDto, aktor: Aktor) {
+    return ok(
+      await jalankanPerSiswa(dto.id_siswa, async (idSiswa) => {
+        await this.tenant.transaksi(aktor, async (tx) => {
+          await tx.$queryRaw`SELECT sp_buka_persetujuan_rapor(${idSiswa}::uuid, ${dto.id_semester}::uuid, ${dto.alasan}::text)`;
+        });
+      }),
+      'Pembukaan persetujuan rapor diproses',
     );
   }
 

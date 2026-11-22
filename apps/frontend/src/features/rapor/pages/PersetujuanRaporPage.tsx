@@ -14,8 +14,8 @@ import { usePilihanRombel } from '../../absensi/pilihan-rombel';
 import { daftarSemester } from '../../kelas/api';
 import { bukaPdfRapor, catatanRapor, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
 import {
-  bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, ringkasStatus, tampilanPdf,
-  teksKelengkapan, WARNA_STATUS, type PesanAksi,
+  bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanKeputusan,
+  ringkasStatus, tampilanPdf, teksKelengkapan, WARNA_STATUS, type PesanAksi,
 } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -185,7 +185,12 @@ export function PersetujuanRaporPage() {
                     <CTableDataCell><CFormCheck aria-label={`Pilih ${b.nama_lengkap}`} checked={terpilih.has(b.id_siswa)} disabled={!bisaDisetujui(b)} onChange={(e) => ubah(b.id_siswa, e.target.checked)} /></CTableDataCell>
                     <CTableDataCell>{b.nama_lengkap}</CTableDataCell>
                     <CTableDataCell className={nilaiLengkap(b) ? '' : 'text-danger fw-semibold'}>{teksKelengkapan(b)}</CTableDataCell>
-                    <CTableDataCell>{b.keputusan ?? '-'}</CTableDataCell>
+                    <CTableDataCell>
+                      {b.keputusan ?? '-'}
+                      {peringatanKeputusan(b, b.keputusan) && (
+                        <div className="small text-warning-emphasis">{peringatanKeputusan(b, b.keputusan)}</div>
+                      )}
+                    </CTableDataCell>
                     <CTableDataCell>
                       <CBadge color={WARNA_STATUS[b.status_rapor]}>{LABEL_STATUS[b.status_rapor]}</CBadge>
                       {b.pdf === 'DIPROSES' && <span className="ms-2 small text-body-secondary">PDF sedang diproses</span>}
@@ -208,7 +213,7 @@ export function PersetujuanRaporPage() {
       <CModal visible={konfirmasiSetuju} onClose={() => setKonfirmasiSetuju(false)} alignment="center">
         <CModalHeader><CModalTitle>Setujui {terpilih.size} rapor?</CModalTitle></CModalHeader>
         <CModalBody>
-          <p>Rapor akan <strong>dikunci permanen</strong> dan ditandatangani digital. <strong>Tidak ada cara membuka kunci setelah ini.</strong> Siswa yang rapornya disetujui dipindahkan otomatis ke rombel semester berikutnya.</p>
+          <p>Rapor akan <strong>dikunci</strong> dan ditandatangani digital. Pembukaan kunci untuk koreksi keputusan hanya bisa dilakukan oleh Admin Jenjang selama siswa belum punya data di rombel tujuan. Siswa yang rapornya disetujui dipindahkan otomatis ke rombel semester berikutnya.</p>
           <CFormCheck id="sudah-periksa" label="Saya sudah memeriksa isi rapor." checked={sudahPeriksa} onChange={(e) => setSudahPeriksa(e.target.checked)} />
         </CModalBody>
         <CModalFooter>

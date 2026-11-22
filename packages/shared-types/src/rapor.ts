@@ -27,7 +27,7 @@ export interface HitungRaporHasil {
 // ─── Putaran 4: daftar, catatan, ajukan, setujui, PDF ber-QR (F5-05, F5-06) ─────────────────────────────────────
 // Sumber: API_AND_DB_LOGIC.md §1.2 baris Penilaian/Rapor, §4.3; SQL 40_ttd_pdf.sql (sp_ajukan_rapor, sp_kembalikan_rapor, sp_setujui_rapor).
 
-/** `rapor_catatan.status_rapor`. DRAFT -> DIAJUKAN (wali kelas) -> DISETUJUI (kepala sekolah, terkunci, tidak ada unlock). */
+/** `rapor_catatan.status_rapor`. DRAFT -> DIAJUKAN (wali kelas) -> DISETUJUI (kepala sekolah, terkunci). Admin jenjang bisa membuka DISETUJUI kembali ke DRAFT untuk koreksi. */
 export const STATUS_RAPOR_LIST = ['DRAFT', 'DIAJUKAN', 'DISETUJUI'] as const;
 export type StatusRapor = (typeof STATUS_RAPOR_LIST)[number];
 
@@ -82,6 +82,8 @@ export interface RaporCatatanSiswa {
   /** Mapel wajib (pengampu aktif rombel, mapel agama lain dilewati) dan yang sudah punya nilai akhir SAS. */
   mapel_total: number;
   mapel_lengkap: number;
+  /** Mapel SAS dengan nilai akhir di bawah KKM. KKM hanya ada pada rapor K13; Kurikulum Merdeka selalu 0. Dasar peringatan keputusan NAIK. */
+  mapel_di_bawah_kkm: number;
   pdf: StatusPdfRapor;
 }
 
@@ -105,6 +107,11 @@ export interface AjukanRaporRequest {
 /** `POST /rapor/kembalikan` (KS). Catatan wajib; status kembali DRAFT. */
 export interface KembalikanRaporRequest extends AjukanRaporRequest {
   catatan: string;
+}
+
+/** `POST /rapor/buka-persetujuan` (AJ). DISETUJUI kembali DRAFT untuk koreksi keputusan; alasan wajib. 409 bila siswa sudah punya data di rombel tujuan. */
+export interface BukaPersetujuanRaporRequest extends AjukanRaporRequest {
+  alasan: string;
 }
 
 /** Hasil per siswa untuk aksi massal: satu siswa gagal tidak membatalkan yang lain (satu transaksi per siswa). */

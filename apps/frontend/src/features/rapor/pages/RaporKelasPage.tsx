@@ -14,10 +14,10 @@ import { ApiError } from '../../../lib/api-client';
 import { usePilihanRombel } from '../../absensi/pilihan-rombel';
 import { useSesi } from '../../auth/sesi';
 import { daftarSemester } from '../../kelas/api';
-import { ajukanRapor, bukaPdfRapor, catatanRapor, hitungRombelRapor, simpanCatatanRapor } from '../api';
+import { ajukanRapor, bukaPdfRapor, bukaPersetujuanRapor, catatanRapor, hitungRombelRapor, simpanCatatanRapor } from '../api';
 import {
-  bisaDiajukan, bisaDiubah, kurangKeputusan, LABEL_STATUS, nilaiLengkap, pesanHasilAksi, peringatanAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf,
-  teksKelengkapan, WARNA_STATUS, type PesanAksi,
+  bisaDiajukan, bisaDibukaPersetujuan, bisaDiubah, kurangKeputusan, LABEL_STATUS, nilaiLengkap, pesanHasilAksi, peringatanAjukan, peringatanKeputusan,
+  peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan, WARNA_STATUS, type PesanAksi,
 } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -47,6 +47,7 @@ export function RaporKelasPage() {
   const qc = useQueryClient();
   const me = useSesi((s) => s.me);
   const bolehTulis = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WALI_KELAS'], host.jenjang);
+  const bolehBukaPersetujuan = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const [params, setParams] = useSearchParams();
   const pilihan = usePilihanRombel(['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH']);
   const idRombel = params.get('id_rombel') || pilihan.daftar[0]?.id || '';
@@ -54,6 +55,8 @@ export function RaporKelasPage() {
   const [pesan, setPesan] = useState<PesanAksi | null>(null);
   const [edit, setEdit] = useState<RaporCatatanSiswa | null>(null);
   const [isian, setIsian] = useState<Isian>({ catatan: '', sakit: '0', izin: '0', alpha: '0', keputusan: '' });
+  const [bukaTarget, setBukaTarget] = useState<RaporCatatanSiswa | null>(null);
+  const [alasanBuka, setAlasanBuka] = useState('');
 
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const semester = semQ.data?.data.find((s) => s.is_active);
@@ -106,6 +109,17 @@ export function RaporKelasPage() {
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
 
+  const bukaPersetujuan = useMutation({
+    mutationFn: (b: RaporCatatanSiswa) => bukaPersetujuanRapor({ id_siswa: [b.id_siswa], id_semester: idSemester, alasan: alasanBuka.trim() }),
+    onSuccess: async (r) => {
+      setBukaTarget(null);
+      setAlasanBuka('');
+      await segarkan();
+      setPesan(pesanHasilAksi(r.data, 'dibuka kembali ke Draft', namaSiswa));
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+
   const pilihRombel = (id: string) => {
     const p = new URLSearchParams(params);
     p.set('id_rombel', id);
@@ -124,7 +138,7 @@ export function RaporKelasPage() {
   const kirimPengajuan = async () => {
     const dipilih = baris.filter((b) => terpilih.has(b.id_siswa));
     if (dipilih.length === 0) return;
-    const peringatan = peringatanAjukan(dipilih, genap);
+    const peringatan = [peringatanAjukan(dipilih, genap), peringatanKkmAjukan(dipilih)].filter(Boolean).join(' ');
     const ya = await dialog.konfirmasi({
       pesan: `Ajukan ${dipilih.length} rapor ke kepala sekolah?${peringatan ? ` ${peringatan}` : ''} Setelah diajukan, catatan tidak bisa diubah sampai dikembalikan.`,
       tombol: 'Ya, Ajukan',
@@ -219,13 +233,21 @@ export function RaporKelasPage() {
                     <CTableDataCell>{b.nama_lengkap}</CTableDataCell>
                     <CTableDataCell className={nilaiLengkap(b) ? '' : 'text-danger fw-semibold'}>{teksKelengkapan(b)}</CTableDataCell>
                     <CTableDataCell>{b.catatan_wali_kelas?.trim() ? '✓' : <span className="text-body-secondary">-</span>}</CTableDataCell>
-                    <CTableDataCell className={kurangKeputusan(b, genap) ? 'text-danger' : ''}>{b.keputusan ?? (genap ? 'belum diisi' : '-')}</CTableDataCell>
+                    <CTableDataCell className={kurangKeputusan(b, genap) ? 'text-danger' : ''}>
+                      {b.keputusan ?? (genap ? 'belum diisi' : '-')}
+                      {peringatanKeputusan(b, b.keputusan) && (
+                        <div className="small text-warning-emphasis">{peringatanKeputusan(b, b.keputusan)}</div>
+                      )}
+                    </CTableDataCell>
                     <CTableDataCell><CBadge color={WARNA_STATUS[b.status_rapor]}>{LABEL_STATUS[b.status_rapor]}</CBadge></CTableDataCell>
                     <CTableDataCell>
                       {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">{pdf.teks}</span>}
                     </CTableDataCell>
-                    <CTableDataCell className="text-end">
+                    <CTableDataCell className="text-end text-nowrap">
                       {bolehTulis && <CButton size="sm" color="secondary" variant="ghost" disabled={!bisaDiubah(b)} onClick={() => bukaEdit(b)}>Catatan</CButton>}
+                      {bolehBukaPersetujuan && bisaDibukaPersetujuan(b) && (
+                        <CButton size="sm" color="warning" variant="ghost" onClick={() => { setAlasanBuka(''); setBukaTarget(b); }}>Buka</CButton>
+                      )}
                     </CTableDataCell>
                   </CTableRow>
                 );
@@ -256,11 +278,32 @@ export function RaporKelasPage() {
               {KEPUTUSAN_RAPOR_LIST.map((k) => <option key={k} value={k}>{k}</option>)}
             </CFormSelect>
           </label>
+          {edit && peringatanKeputusan(edit, isian.keputusan) && (
+            <CAlert color="warning" className="mt-2 mb-0 py-2 small">{peringatanKeputusan(edit, isian.keputusan)} Simpan tetap diperbolehkan.</CAlert>
+          )}
           <p className="small text-body-secondary mt-2 mb-0">Kehadiran awal dijumlah dari rekap absensi; ubah di sini bila perlu.</p>
         </CModalBody>
         <CModalFooter>
           <CButton color="secondary" variant="outline" onClick={() => setEdit(null)}>Batal</CButton>
           <CButton color="primary" disabled={simpan.isPending || edit === null} onClick={() => edit && simpan.mutate(edit)}>Simpan</CButton>
+        </CModalFooter>
+      </CModal>
+
+      <CModal visible={bukaTarget !== null} onClose={() => setBukaTarget(null)} alignment="center">
+        <CModalHeader><CModalTitle>Buka persetujuan · {bukaTarget?.nama_lengkap}</CModalTitle></CModalHeader>
+        <CModalBody>
+          <p className="small">
+            Rapor kembali ke status <strong>Draft</strong> agar keputusan dapat dikoreksi, pemindahan rombel otomatis dibatalkan, dan PDF lama dilepas.
+            Pembukaan ditolak bila siswa sudah punya absensi, nilai, atau rapor di rombel tujuan.
+          </p>
+          <label className="form-label" htmlFor="alasan-buka">Alasan membuka persetujuan (wajib, min. 3 karakter)</label>
+          <CFormTextarea id="alasan-buka" rows={3} maxLength={500} value={alasanBuka} onChange={(e) => setAlasanBuka(e.target.value)} />
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" onClick={() => setBukaTarget(null)}>Batal</CButton>
+          <CButton color="warning" disabled={alasanBuka.trim().length < 3 || bukaPersetujuan.isPending || bukaTarget === null} onClick={() => bukaTarget && bukaPersetujuan.mutate(bukaTarget)}>
+            Ya, Buka Persetujuan
+          </CButton>
         </CModalFooter>
       </CModal>
     </>

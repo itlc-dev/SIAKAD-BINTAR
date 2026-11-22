@@ -5,7 +5,7 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AksiRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, RaporPdfQueryDto, RaporSayaQueryDto, SimpanCatatanDto, UbahDeskripsiDto,
+  AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, RaporPdfQueryDto, RaporSayaQueryDto, SimpanCatatanDto, UbahDeskripsiDto,
 } from './rapor.dto';
 import { RaporPdfService } from './rapor-pdf.service';
 import { RaporService } from './rapor.service';
@@ -78,11 +78,20 @@ export class RaporController {
 
   @ApiOperation({
     summary: 'POST /rapor/setujui',
-    description: 'SQL: sp_setujui_rapor per siswa, trg_rapor_kenaikan_otomatis: rapor terkunci permanen (tidak ada unlock), siswa pindah rombel otomatis (KEP-21), PDF ber-QR dirender di belakang (antrean pdf-render).',
+    description: 'SQL: sp_setujui_rapor per siswa, trg_rapor_kenaikan_otomatis: rapor terkunci, siswa pindah rombel otomatis (KEP-21), PDF ber-QR dirender di belakang (antrean pdf-render). Koreksi lewat POST /rapor/buka-persetujuan.',
   })
   @Roles('KEPALA_SEKOLAH') @Post('setujui') @HttpCode(200)
   setujui(@Body() dto: AksiRaporDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.pdf.setujui(dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /rapor/buka-persetujuan',
+    description: 'SQL: sp_buka_persetujuan_rapor, audit_log. DISETUJUI kembali DRAFT untuk koreksi keputusan: pemindahan kenaikan dibatalkan, PDF lama dilepas. Alasan wajib. 409 bila siswa sudah punya absensi/nilai/rapor di rombel tujuan.',
+  })
+  @Roles('ADMIN_JENJANG') @Post('buka-persetujuan') @HttpCode(200)
+  bukaPersetujuan(@Body() dto: BukaPersetujuanRaporDto, @Aktor() aktor: AktorDb) {
+    return this.svc.bukaPersetujuan(dto, aktor);
   }
 
   @ApiOperation({ summary: 'GET /rapor/saya', description: 'SQL: semester, rapor_catatan, storage_objects. Semester siswa beserta status rapor dan kesiapan PDF. ORANG_TUA wajib mengirim id_siswa anak.' })

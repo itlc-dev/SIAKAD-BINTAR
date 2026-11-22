@@ -102,6 +102,16 @@ describe('RaporService.ajukan dan kembalikan', () => {
     expect(sql[0]).toContain('Perbaiki catatan');
     expect(r.data?.berhasil).toBe(1);
   });
+
+  it('bukaPersetujuan mengirim alasan ke sp_buka_persetujuan_rapor; penolakan 409 (data tujuan sudah ada) dilaporkan per siswa', async () => {
+    const { svc, sql } = buat();
+    const r = await svc.bukaPersetujuan({ id_siswa: [S1], id_semester: SEM, alasan: 'Keputusan salah ketik' }, { id: 'admin', roles: ['ADMIN_JENJANG'] });
+    expect(sql[0]).toContain('sp_buka_persetujuan_rapor');
+    expect(sql[0]).toContain('Keputusan salah ketik');
+    expect(r.data?.berhasil).toBe(1);
+    const b = buat({ galat: () => galatBt('BT409', 'Siswa sudah punya absensi, nilai, atau rapor di rombel tujuan; persetujuan tidak dapat dibuka') });
+    expect((await b.svc.bukaPersetujuan({ id_siswa: [S1], id_semester: SEM, alasan: 'Koreksi' }, aktor)).data?.hasil[0]).toMatchObject({ berhasil: false, status: 409 });
+  });
 });
 
 describe('RaporService.simpanCatatan', () => {
@@ -166,7 +176,7 @@ describe('RaporService.daftar dan catatan', () => {
   });
 
   it('catatan: status PDF diturunkan dari status rapor dan kesiapan PDF', async () => {
-    const dasar = { nomor_urut: 1, nama_lengkap: 'A', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null, is_locked: false, mapel_total: 14, mapel_lengkap: 14 };
+    const dasar = { nomor_urut: 1, nama_lengkap: 'A', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null, is_locked: false, mapel_total: 14, mapel_lengkap: 14, mapel_di_bawah_kkm: 0 };
     const baris = [
       { ...dasar, id_siswa: S1, status_rapor: 'DISETUJUI', pdf_siap: true },
       { ...dasar, id_siswa: S2, status_rapor: 'DISETUJUI', pdf_siap: false },

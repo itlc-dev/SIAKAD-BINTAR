@@ -54,6 +54,11 @@ export class KembalikanRaporDto extends AksiRaporDto {
   @IsString() @MinLength(3) @MaxLength(500) catatan!: string;
 }
 
+/** `POST /rapor/buka-persetujuan` (AJ). Alasan wajib, disimpan di audit_log. */
+export class BukaPersetujuanRaporDto extends AksiRaporDto {
+  @IsString() @MinLength(3) @MaxLength(500) alasan!: string;
+}
+
 /** `GET /rapor/saya`. ORANG_TUA wajib mengirim `id_siswa` anak. */
 export class RaporSayaQueryDto {
   @IsOptional() @IsUUID() id_siswa?: string;

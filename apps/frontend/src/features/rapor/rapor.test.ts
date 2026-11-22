@@ -1,13 +1,14 @@
 import type { HasilAksiRapor, RaporCatatanSiswa } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  BATAS_POLLING_MS, bisaDiajukan, bisaDisetujui, kurangKeputusan, labelRaporSiswa, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang,
-  pesanHasilAksi, peringatanAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan,
+  BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, kurangKeputusan, labelRaporSiswa, nilaiLengkap, pdfBelumSiapSetelahBatas,
+  perluMemuatUlang, pesanHasilAksi, peringatanAjukan, peringatanKeputusan, peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf,
+  teksKelengkapan,
 } from './rapor';
 
 const baris = (o: Partial<RaporCatatanSiswa> = {}): RaporCatatanSiswa => ({
   id_siswa: 's1', nomor_urut: 1, nama_lengkap: 'Ani', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null,
-  status_rapor: 'DRAFT', is_locked: false, mapel_total: 14, mapel_lengkap: 14, pdf: 'BELUM', ...o,
+  status_rapor: 'DRAFT', is_locked: false, mapel_total: 14, mapel_lengkap: 14, mapel_di_bawah_kkm: 0, pdf: 'BELUM', ...o,
 });
 
 describe('status dan kelengkapan', () => {
@@ -101,5 +102,29 @@ describe('label SO-02', () => {
     expect(labelRaporSiswa('DIAJUKAN', 'BELUM').teks).toBe('Rapor belum tersedia.');
     expect(labelRaporSiswa('DISETUJUI', 'DIPROSES').teks).toContain('sedang disiapkan');
     expect(labelRaporSiswa('DISETUJUI', 'SIAP')).toEqual({ teks: 'Rapor tersedia', warna: 'success' });
+  });
+});
+
+describe('peringatan keputusan dan buka persetujuan', () => {
+  it('bisaDibukaPersetujuan hanya untuk status DISETUJUI', () => {
+    expect(bisaDibukaPersetujuan(baris({ status_rapor: 'DRAFT' }))).toBe(false);
+    expect(bisaDibukaPersetujuan(baris({ status_rapor: 'DIAJUKAN' }))).toBe(false);
+    expect(bisaDibukaPersetujuan(baris({ status_rapor: 'DISETUJUI' }))).toBe(true);
+  });
+
+  it('peringatanKeputusan muncul untuk NAIK/LULUS bila nilai kosong atau di bawah KKM, tidak untuk TINGGAL', () => {
+    expect(peringatanKeputusan(baris({ mapel_lengkap: 12, mapel_di_bawah_kkm: 2 }), 'NAIK'))
+      .toBe('Perhatian: 2 mapel belum punya nilai akhir dan 2 mapel di bawah KKM.');
+    expect(peringatanKeputusan(baris({ mapel_di_bawah_kkm: 1 }), 'LULUS'))
+      .toBe('Perhatian: 1 mapel di bawah KKM.');
+    expect(peringatanKeputusan(baris({ mapel_lengkap: 10, mapel_di_bawah_kkm: 3 }), 'TINGGAL')).toBeNull();
+    expect(peringatanKeputusan(baris({ mapel_lengkap: 10, mapel_di_bawah_kkm: 3 }), null)).toBeNull();
+    expect(peringatanKeputusan(baris(), 'NAIK')).toBeNull();
+  });
+
+  it('peringatanKkmAjukan menghitung siswa NAIK/LULUS yang punya nilai di bawah KKM', () => {
+    expect(peringatanKkmAjukan([baris({ keputusan: 'NAIK', mapel_di_bawah_kkm: 2 }), baris({ keputusan: 'TINGGAL', mapel_di_bawah_kkm: 3 })]))
+      .toBe('1 siswa berkeputusan NAIK/LULUS punya nilai di bawah KKM.');
+    expect(peringatanKkmAjukan([baris({ keputusan: 'NAIK' })])).toBeNull();
   });
 });

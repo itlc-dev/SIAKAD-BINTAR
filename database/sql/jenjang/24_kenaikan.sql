@@ -186,7 +186,7 @@ END $$;
 
 -- Rombel tujuan di semester tujuan untuk kelas tujuan. Nama mengikuti rombel asal (tingkat di depan diganti: 10-TR-A -> 11-TR-A).
 -- Dibuat bila belum ada: semester berikutnya di tahun ajaran yang sama menyalin wali, ruang, kurikulum, dan pengampu;
--- tahun ajaran baru memakai kurikulum_berlaku (cadangan: kurikulum rombel asal) dan wali kelas dikosongkan untuk diisi admin.
+-- tahun ajaran baru memakai kurikulum_berlaku (cadangan: kurikulum rombel asal) dan wali kelas disalin dari rombel asal bila gurunya masih aktif (kosong bila tidak).
 CREATE OR REPLACE FUNCTION fn_rombel_tujuan(p_id_rombel_asal uuid, p_id_semester_tujuan uuid, p_id_kelas_tujuan uuid) RETURNS uuid
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE
@@ -218,8 +218,11 @@ BEGIN
     FROM kurikulum_berlaku kb JOIN semester s ON s.id = p_id_semester_tujuan AND s.id_tahun_ajaran = kb.id_tahun_ajaran
     WHERE kb.tingkat = v_kelas.tingkat AND (kb.program_keahlian IS NULL OR kb.program_keahlian = v_kelas.program_keahlian)
     ORDER BY (kb.program_keahlian IS NOT NULL) DESC LIMIT 1;
+    -- Wali kelas asal disalin sebagai nilai awal bila gurunya masih aktif (disetujui Yosua 2026-11-23); admin tetap bisa menggantinya.
     INSERT INTO rombel (id_kelas, id_semester, id_wali_kelas, id_ruangan, id_kurikulum, nama_rombel, is_active)
-    VALUES (p_id_kelas_tujuan, p_id_semester_tujuan, NULL, v_kelas.id_ruangan, coalesce(v_kurikulum, v_asal.id_kurikulum), v_nama, true)
+    VALUES (p_id_kelas_tujuan, p_id_semester_tujuan,
+            (SELECT g.id FROM guru g WHERE g.id = v_asal.id_wali_kelas AND g.is_active AND g.deleted_at IS NULL),
+            v_kelas.id_ruangan, coalesce(v_kurikulum, v_asal.id_kurikulum), v_nama, true)
     RETURNING id INTO v_id;
   END IF;
   RETURN v_id;
