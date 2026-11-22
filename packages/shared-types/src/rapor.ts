@@ -35,6 +35,38 @@ export type StatusRapor = (typeof STATUS_RAPOR_LIST)[number];
 export const KEPUTUSAN_RAPOR_LIST = ['NAIK', 'TINGGAL', 'LULUS'] as const;
 export type KeputusanRapor = (typeof KEPUTUSAN_RAPOR_LIST)[number];
 
+/** Tingkat kelas akhir per jenjang; sama dengan `fn_tingkat_akhir()` di 24_kenaikan.sql (BUG-083). Kode jenjang selain SD/SMP/MTS = 12. */
+export function tingkatAkhirJenjang(jenjang: string): number {
+  const j = jenjang.toUpperCase();
+  return j === 'SD' ? 6 : j === 'SMP' || j === 'MTS' ? 9 : 12;
+}
+
+/**
+ * Pilihan keputusan yang sah (BUG-083, BUG-084): Ganjil tanpa keputusan; Genap bukan kelas akhir NAIK atau TINGGAL; Genap kelas akhir
+ * LULUS atau TINGGAL. `tingkat` null (tidak diketahui) dianggap bukan kelas akhir.
+ */
+export function pilihanKeputusan(semesterKe: number, tingkat: number | null, akhir: number): KeputusanRapor[] {
+  if (semesterKe !== 2) return [];
+  return tingkat !== null && tingkat >= akhir ? ['LULUS', 'TINGGAL'] : ['NAIK', 'TINGGAL'];
+}
+
+/** Kalimat keputusan yang sama dengan PDF rapor: "Naik ke kelas 11", "Tinggal di kelas 10", "Lulus". */
+export function kalimatKeputusan(keputusan: KeputusanRapor, tingkat: number | null): string {
+  if (keputusan === 'LULUS') return 'Lulus';
+  if (tingkat === null) return keputusan === 'NAIK' ? 'Naik kelas' : 'Tinggal kelas';
+  return keputusan === 'NAIK' ? `Naik ke kelas ${tingkat + 1}` : `Tinggal di kelas ${tingkat}`;
+}
+
+/** Jumlah hari Senin sampai Sabtu antara dua tanggal `YYYY-MM-DD` (batas termasuk); sama dengan `fn_hari_semester` (BUG-087). */
+export function hariSemester(mulai: string, selesai: string): number {
+  const a = Date.parse(`${mulai}T00:00:00Z`);
+  const b = Date.parse(`${selesai}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b) || b < a) return 0;
+  let n = 0;
+  for (let t = a; t <= b; t += 86_400_000) if (new Date(t).getUTCDay() !== 0) n += 1;
+  return n;
+}
+
 /**
  * Status PDF rapor: BELUM = belum disetujui; DIPROSES = disetujui, PDF belum ATTACHED (pdf-worker bekerja);
  * SIAP = PDF ber-QR bisa diunduh lewat `GET /rapor/:id_siswa/pdf`.
@@ -80,6 +112,11 @@ export interface RaporCatatanSiswa {
   izin: number;
   alpha: number;
   keputusan: KeputusanRapor | null;
+  /** Tingkat kelas siswa (angka) dan pilihan keputusan yang sah untuk semester ini (BUG-083, BUG-084); kosong di semester Ganjil. */
+  tingkat: number | null;
+  pilihan_keputusan: KeputusanRapor[];
+  /** Jumlah hari semester (Senin-Sabtu): batas atas sakit + izin + alpha (BUG-087). */
+  hari_semester: number;
   status_rapor: StatusRapor;
   is_locked: boolean;
   /** Mapel wajib (pengampu aktif rombel, mapel agama lain dilewati) dan yang sudah punya nilai akhir SAS. */
