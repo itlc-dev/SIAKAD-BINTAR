@@ -87,11 +87,24 @@ SELECT pg_temp.aktor((SELECT user_wali FROM f), 'GURU,WALI_KELAS');
 SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
 SELECT pg_temp.cek('A4 kepala sekolah tidak boleh mengajukan (peran WALI_KELAS/admin saja): ditolak BT403',
   pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT403');
+-- Fixture kehadiran: siswa 1 punya rekap absensi (tahun 2099 supaya tidak bentrok dengan seed) dan belum punya baris rapor_catatan,
+-- jadi baris itu dibuat sp_ajukan_rapor pada A5 tanpa wali kelas pernah membuka isian catatan.
+RESET ROLE;
+INSERT INTO rekap_absensi_bulanan (id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin, total_alpha, total_hari_efektif, persentase_kehadiran)
+SELECT f.siswa[1], f.rombel, f.sem, m.bulan, 2099, 17, m.sakit, m.izin, m.alpha, 20, 85
+FROM f, (VALUES (1, 1, 0, 2), (2, 0, 4, 1)) AS m(bulan, sakit, izin, alpha);
+SET LOCAL ROLE siakad_app;
 SELECT pg_temp.aktor((SELECT user_wali FROM f), 'GURU,WALI_KELAS');
 SELECT pg_temp.cek('A5 wali kelas mengajukan siswa 1: berhasil, jumlah mapel dikembalikan',
   (SELECT sp_ajukan_rapor(siswa[1], sem) > 0 FROM f));
 SELECT pg_temp.cek('A6 status DIAJUKAN dan baris rapor_catatan terbentuk otomatis',
   EXISTS (SELECT 1 FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem AND c.status_rapor = 'DIAJUKAN' AND NOT c.is_locked));
+SELECT pg_temp.cek('A6b kehadiran awal rapor = jumlah rekap absensi semester itu, bukan 0 bawaan kolom (PDF rapor membacanya)',
+  (SELECT c.sakit + c.izin + c.alpha >= 7 AND c.sakit = k.sakit AND c.izin = k.izin AND c.alpha = k.alpha
+   FROM rapor_catatan c, f, LATERAL (SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
+                                     FROM rekap_absensi_bulanan r WHERE r.id_siswa = f.siswa[1] AND r.id_semester = f.sem) k
+   WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem),
+  (SELECT format('catatan %s/%s/%s', c.sakit, c.izin, c.alpha) FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem));
 SELECT pg_temp.cek('A7 mengajukan lagi ditolak BT409 (bukan DRAFT)',
   pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT409');
 

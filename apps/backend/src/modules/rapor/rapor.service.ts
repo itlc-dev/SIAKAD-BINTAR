@@ -207,9 +207,14 @@ export class RaporService {
       };
       // INSERT mentah dengan kolom seminimal mungkin: Prisma `create`/`upsert` ikut mengirim status_rapor, is_locked, dan created_at,
       // padahal siakad_app sengaja TIDAK boleh menulisnya (95_grants.sql; hanya sp_ajukan/setujui_rapor). Default database yang mengisinya.
+      // Kehadiran awal = jumlah `rekap_absensi_bulanan` semester itu (kontrak §1.2, sama dengan yang tampil di ADM-20 sebelum baris ada). Tanpa ini
+      // baris baru berisi 0/0/0 (default kolom) dan PDF rapor menulis "0 hari" padahal rekap absensi punya data; PUT parsial (tanpa sakit/izin/alpha) memicunya.
       await tx.$executeRaw`
-        INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)
-        VALUES (${dto.id_siswa}::uuid, ${dto.id_semester}::uuid, ${k.id_rombel}::uuid, ${rombel.id_wali_kelas}::uuid)
+        INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas, sakit, izin, alpha)
+        SELECT ${dto.id_siswa}::uuid, ${dto.id_semester}::uuid, ${k.id_rombel}::uuid, ${rombel.id_wali_kelas}::uuid,
+               COALESCE(sum(r.total_sakit), 0)::int, COALESCE(sum(r.total_izin), 0)::int, COALESCE(sum(r.total_alpha), 0)::int
+        FROM (SELECT 1) AS x
+        LEFT JOIN rekap_absensi_bulanan r ON r.id_siswa = ${dto.id_siswa}::uuid AND r.id_semester = ${dto.id_semester}::uuid
         ON CONFLICT (id_siswa, id_semester) DO NOTHING`;
       return tx.raporCatatan.update({
         where: { id_siswa_id_semester: { id_siswa: dto.id_siswa, id_semester: dto.id_semester } },
