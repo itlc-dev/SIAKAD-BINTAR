@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { RaporService, statusPdf } from './rapor.service';
 
@@ -116,9 +116,12 @@ describe('RaporService.ajukan dan kembalikan', () => {
 
 describe('RaporService.simpanCatatan', () => {
   const dto = { id_siswa: S1, id_semester: SEM, catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' as const };
+  /** Antrean $queryRaw: rombel siswa, lalu semester (periksaCatatan), lalu tingkat rombel (hanya bila ada keputusan). */
+  const genap = (tingkat = '7') => [[{ id_rombel: 'ro-1' }], [{ semester_ke: 2, tgl_mulai: new Date('2027-01-04'), tgl_selesai: new Date('2027-06-19') }], [{ tingkat }]];
+  const ganjil = () => [[{ id_rombel: 'ro-1' }], [{ semester_ke: 1, tgl_mulai: new Date('2026-07-13'), tgl_selesai: new Date('2026-12-19') }], [{ tingkat: '7' }]];
 
   it('wali kelas rombel itu: INSERT mentah berkolom minimal, lalu update hanya kolom yang dikirim', async () => {
-    const { svc, upserts, sisipan } = buat({ baris: [[{ id_rombel: 'ro-1' }]] });
+    const { svc, upserts, sisipan } = buat({ baris: genap() });
     await svc.simpanCatatan(dto, user('WALI_KELAS', 'u-wali'), aktor);
     expect(sisipan).toHaveLength(1);
     expect(sisipan[0]).toContain('INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas, sakit, izin, alpha)');
@@ -130,7 +133,7 @@ describe('RaporService.simpanCatatan', () => {
   });
 
   it('baris baru terisi dari rekap absensi, bukan 0 bawaan kolom (kehadiran awal rapor dan PDF)', async () => {
-    const { svc, sisipan } = buat({ baris: [[{ id_rombel: 'ro-1' }]] });
+    const { svc, sisipan } = buat({ baris: genap() });
     await svc.simpanCatatan({ id_siswa: S1, id_semester: SEM, catatan_wali_kelas: 'Rajin' }, user('WALI_KELAS', 'u-wali'), aktor); // PUT parsial: tanpa sakit/izin/alpha
     expect(sisipan[0]).toContain('LEFT JOIN rekap_absensi_bulanan r ON r.id_siswa =');
     expect(sisipan[0]).toMatch(/COALESCE\(sum\(r\.total_sakit\), 0\)::int, COALESCE\(sum\(r\.total_izin\), 0\)::int, COALESCE\(sum\(r\.total_alpha\), 0\)::int/);
@@ -139,7 +142,29 @@ describe('RaporService.simpanCatatan', () => {
   it('bukan wali kelas rombel itu 403; kepala sekolah juga 403 (hanya menyetujui); admin boleh', async () => {
     await expect(buat({ baris: [[{ id_rombel: 'ro-1' }]] }).svc.simpanCatatan(dto, user('WALI_KELAS', 'u-lain'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(buat({ baris: [[{ id_rombel: 'ro-1' }]] }).svc.simpanCatatan(dto, user('KEPALA_SEKOLAH', 'u-ks'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(buat({ baris: [[{ id_rombel: 'ro-1' }]] }).svc.simpanCatatan(dto, user('ADMIN_JENJANG', 'u-admin'), aktor)).resolves.toBeDefined();
+    await expect(buat({ baris: genap() }).svc.simpanCatatan(dto, user('ADMIN_JENJANG', 'u-admin'), aktor)).resolves.toBeDefined();
+  });
+
+  const galatField = async (baris: unknown[][], d: object) => {
+    const e = await buat({ baris }).svc.simpanCatatan({ id_siswa: S1, id_semester: SEM, ...d }, user('WALI_KELAS', 'u-wali'), aktor).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(UnprocessableEntityException);
+    return JSON.stringify((e as UnprocessableEntityException).getResponse());
+  };
+
+  it('BUG-083/084: semester Ganjil tanpa keputusan; kelas bukan akhir tanpa LULUS; kelas akhir tanpa NAIK (SMP: akhir = 9)', async () => {
+    expect(await galatField(ganjil(), { keputusan: 'NAIK' })).toContain('hanya diisi pada semester Genap');
+    expect(await galatField(genap('7'), { keputusan: 'LULUS' })).toContain('Naik ke kelas 8 atau Tinggal di kelas 7');
+    expect(await galatField(genap('9'), { keputusan: 'NAIK' })).toContain('Lulus atau Tinggal di kelas 9');
+    await expect(buat({ baris: genap('9') }).svc.simpanCatatan({ id_siswa: S1, id_semester: SEM, keputusan: 'LULUS' }, user('WALI_KELAS', 'u-wali'), aktor)).resolves.toBeDefined();
+    await expect(buat({ baris: genap('9') }).svc.simpanCatatan({ id_siswa: S1, id_semester: SEM, keputusan: 'TINGGAL' }, user('WALI_KELAS', 'u-wali'), aktor)).resolves.toBeDefined();
+    await expect(buat({ baris: ganjil() }).svc.simpanCatatan({ id_siswa: S1, id_semester: SEM, keputusan: null }, user('WALI_KELAS', 'u-wali'), aktor)).resolves.toBeDefined();
+  });
+
+  it('BUG-087: sakit + izin + alpha tidak melebihi hari semester (Senin-Sabtu); nilai lama ikut dihitung pada PUT parsial', async () => {
+    expect(await galatField(genap(), { sakit: 366, izin: 366, alpha: 366 })).toContain('melebihi jumlah hari semester');
+    // 2027-01-04 (Senin) s.d. 2027-06-19 (Sabtu) = 24 pekan x 6 hari = 144 hari.
+    await expect(buat({ baris: genap() }).svc.simpanCatatan({ id_siswa: S1, id_semester: SEM, sakit: 100, izin: 40, alpha: 4 }, user('WALI_KELAS', 'u-wali'), aktor)).resolves.toBeDefined();
+    expect(await galatField(genap(), { sakit: 100, izin: 40, alpha: 5 })).toContain('(145 hari)');
   });
 
   it('siswa tanpa rombel di semester itu 404; rapor DIAJUKAN 409', async () => {
