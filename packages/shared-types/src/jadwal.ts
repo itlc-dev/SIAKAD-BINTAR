@@ -123,3 +123,15 @@ export interface JadwalSaya {
   /** Belum dipakai: diisi setelah modul ujian (Putaran 5). */
   info_ujian: null;
 }
+
+/** `POST /jadwal/salin` (AJ, WK; BUG-082). */
+export interface SalinJadwalRequest {
+  id_semester_asal: string;
+  id_semester_tujuan: string;
+}
+
+export interface SalinJadwalHasil {
+  /** Rombel tujuan yang dipadankan dengan rombel asal, dan jumlah baris jadwal yang tersalin. */
+  rombel: number;
+  jadwal: number;
+}

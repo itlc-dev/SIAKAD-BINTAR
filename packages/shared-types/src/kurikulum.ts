@@ -1,3 +1,4 @@
+import type { Agama } from './siswa';
 import type { Fase, ProgramKeahlian } from './kelas';
 
 /**
@@ -24,6 +25,8 @@ export interface MataPelajaran {
   program_keahlian: ProgramKeahlian | null;
   urutan_rapor: number;
   is_muatan_lokal: boolean;
+  /** Mapel khusus satu agama (mis. Pendidikan Agama Islam): hanya siswa beragama itu yang wajib bernilai. Kosong = semua siswa (BUG-110). */
+  untuk_agama: Agama | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -53,10 +56,12 @@ export interface CreateMapelRequest {
   program_keahlian?: ProgramKeahlian;
   urutan_rapor?: number;
   is_muatan_lokal?: boolean;
+  /** Khusus satu agama (BUG-110). */
+  untuk_agama?: Agama;
 }
 
-// PATCH /mapel/:id (AJ, WK). Menonaktifkan mapel (`is_active: false`) tidak menghapus pengampu dan nilai lama.
-export type UpdateMapelRequest = Partial<Omit<CreateMapelRequest, 'kode_mapel'>> & { is_active?: boolean };
+// PATCH /mapel/:id (AJ, WK). Menonaktifkan mapel (`is_active: false`) tidak menghapus pengampu dan nilai lama. `untuk_agama: null` mengosongkan.
+export type UpdateMapelRequest = Partial<Omit<CreateMapelRequest, 'kode_mapel' | 'untuk_agama'>> & { is_active?: boolean; untuk_agama?: Agama | null };
 
 /** Baris `GET /pengampu`, dengan nama untuk ditampilkan. */
 export interface Pengampu {
