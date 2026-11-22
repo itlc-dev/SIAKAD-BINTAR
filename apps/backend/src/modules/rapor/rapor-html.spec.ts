@@ -3,7 +3,8 @@ import { bangunHtmlRapor, esc, type DataRaporPdf } from './rapor-html';
 const dasar = (): DataRaporPdf => ({
   sekolah: 'SMP Contoh',
   jenjang: 'SMP',
-  siswa: { nama_lengkap: 'Ani Budi', nisn: '0012345678', nis: '2026001', kelas: '7-A', semester: 'Ganjil', tahun_ajaran: '2026/2027' },
+  alamat: 'Jl. Contoh No. 1',
+  siswa: { nama_lengkap: 'Ani Budi', nisn: '0012345678', nis: '2026001', kelas: '7-A', fase: 'D', semester: 'Ganjil', tahun_ajaran: '2026/2027' },
   mapel: [{ nama: 'Matematika', nilai: 91.23, predikat: 'A', deskripsi: 'Ananda Ani menguasai A.\nPerlu bimbingan B.' }],
   catatan: { catatan_wali_kelas: 'Rajin', sakit: 1, izin: 2, alpha: 0, keputusan: null, wali_kelas: 'Bu Guru' },
   ttd: { penyetuju: 'Pak Kepsek', tanggal: '14 November 2026', qr_data_url: 'data:image/png;base64,AAA', tautan: 'https://x/api/v1/verifikasi/id.h' },
@@ -19,12 +20,14 @@ describe('rapor-html', () => {
   it('memuat identitas, nilai dengan koma desimal, kehadiran, QR, dan tautan', () => {
     const h = bangunHtmlRapor(dasar());
     expect(h).toContain('Ani Budi');
-    expect(h).toContain('91,23');
-    expect(h).toContain('Ananda Ani menguasai A.<br>Perlu bimbingan B.');
-    expect(h).toContain('1 hari');
+    expect(h).toContain('>91<'); // nilai akhir ditampilkan bulat
+    expect(h).toContain('Ananda Ani menguasai A.</td></tr><tr><td>Perlu bimbingan B.');
+    expect(h).toContain('<td>Sakit</td><td class="c">1</td><td class="c">hari</td>');
+    expect(h).toContain('Orang Tua/Wali');
+    expect(h).toContain('Medan, 14 November 2026');
     expect(h).toContain('src="data:image/png;base64,AAA"');
     expect(h).toContain('https://x/api/v1/verifikasi/id.h');
-    expect(h).not.toContain('D. Keputusan'); // semester ganjil: tanpa keputusan
+    expect(h).not.toContain('E. Keputusan'); // semester ganjil: tanpa keputusan
   });
 
   it('menampilkan keputusan bila ada, dan "-" untuk nilai kosong', () => {
@@ -32,8 +35,8 @@ describe('rapor-html', () => {
     d.catatan.keputusan = 'NAIK';
     d.mapel.push({ nama: 'IPA', nilai: null, predikat: null, deskripsi: null });
     const h = bangunHtmlRapor(d);
-    expect(h).toContain('<h2>D. Keputusan</h2>');
-    expect(h).toMatch(/<td>IPA<\/td><td class="c">-<\/td><td class="c">-<\/td><td>-<\/td>/);
+    expect(h).toContain('<h2>E. Keputusan</h2>');
+    expect(h).toMatch(/>IPA<\/td><td class="c mid" rowspan="2">-<\/td><td>-<\/td><\/tr><tr><td>-<\/td>/);
   });
 
   it('tidak membiarkan markup dari data masuk ke HTML', () => {
@@ -52,5 +55,71 @@ describe('rapor-html', () => {
     const d = dasar();
     d.mapel = [];
     expect(bangunHtmlRapor(d)).toContain('Belum ada nilai');
+  });
+
+  it('kepala identitas: NIS/NISN, sekolah, alamat, fase, dan tahun pelajaran', () => {
+    const h = bangunHtmlRapor(dasar());
+    expect(h).toContain('2026001/0012345678');
+    expect(h).toContain('Jl. Contoh No. 1');
+    expect(h).toContain(': D</td>');
+    expect(h).toContain('Tahun Pelajaran');
+    expect(h).toContain('ANI BUDI');
+  });
+
+  it('capaian dipecah dua baris dan mapel diberi pita kelompok A/B bernomor berlanjut', () => {
+    const d = dasar();
+    d.mapel = [
+      { nama: 'Bahasa Arab', nilai: 83, predikat: 'B', deskripsi: 'Menunjukkan X.\nPerlu bantuan Y.', kelompok: 'MULOK' },
+      { nama: 'Matematika', nilai: 84, predikat: 'B', deskripsi: 'Menunjukkan A.\nPerlu bantuan B.', kelompok: 'UMUM' },
+    ];
+    const h = bangunHtmlRapor(d);
+    expect(h.indexOf('Mata Pelajaran Umum')).toBeLessThan(h.indexOf('Matematika'));
+    expect(h.indexOf('Matematika')).toBeLessThan(h.indexOf('Muatan Lokal'));
+    expect(h).toContain('<td class="c">B</td><td colspan="3">Muatan Lokal');
+    expect(h).toContain('<td class="c" rowspan="2">2</td><td rowspan="2" class="mid">Bahasa Arab');
+    expect(h).toContain('<td>Menunjukkan A.</td></tr><tr><td>Perlu bantuan B.</td>');
+  });
+
+  it('sub-mapel dikelompokkan di bawah baris induk dan dinomori 5.1, 5.2', () => {
+    const d = dasar();
+    d.mapel = [
+      { nama: 'Matematika', nilai: 80, predikat: null, deskripsi: null },
+      { nama: 'Fisika', nilai: 83, predikat: null, deskripsi: null, induk: 'Ilmu Pengetahuan Alam' },
+      { nama: 'Kimia', nilai: 84, predikat: null, deskripsi: null, induk: 'Ilmu Pengetahuan Alam' },
+    ];
+    const h = bangunHtmlRapor(d);
+    expect(h.match(/Ilmu Pengetahuan Alam/g)).toHaveLength(1);
+    expect(h).toContain('<td class="c">2</td><td colspan="3" class="induk">Ilmu Pengetahuan Alam');
+    expect(h).toContain('<span class="sub">2.1</span>Fisika');
+    expect(h).toContain('<span class="sub">2.2</span>Kimia');
+  });
+
+  it('ekstrakurikuler: isi dari data, minimal dua baris', () => {
+    const d = dasar();
+    d.ekstra = [{ nama: 'Pramuka', predikat: 'B', keterangan: 'Aktif mengikuti kegiatan' }];
+    const h = bangunHtmlRapor(d);
+    expect(h).toContain('B. Ekstrakurikuler');
+    expect(h).toContain('<td>Pramuka</td><td class="c">B</td><td>Aktif mengikuti kegiatan</td>');
+    expect(h).toContain('<td class="c">2</td><td>&nbsp;</td>');
+  });
+
+  it('kaki halaman memuat wali kelas, kelas, kurikulum, tahun ajaran, dan nomor halaman; teks di-escape untuk CSS', () => {
+    const d = dasar();
+    d.kurikulum = 'Merdeka';
+    d.catatan.wali_kelas = 'Bu "Guru" </style><b>';
+    const h = bangunHtmlRapor(d);
+    expect(h).toContain('| Rapor Kurikulum Merdeka TP. 2026/2027');
+    expect(h).toContain('counter(page) " of " counter(pages)');
+    expect(h).not.toContain('</style><b>');
+    expect(h).not.toMatch(/content: "[^"]*"[^;]*Guru"/);
+  });
+
+  it('watermark logo ditaruh di lapisan paling belakang hanya bila datanya ada', () => {
+    const d = dasar();
+    expect(bangunHtmlRapor(d)).not.toContain('class="watermark"');
+    d.watermark_data_url = 'data:image/png;base64,BBB';
+    const h = bangunHtmlRapor(d);
+    expect(h).toContain('<div class="watermark"><img alt="" src="data:image/png;base64,BBB"></div>');
+    expect(h).toContain('z-index: -1');
   });
 });
