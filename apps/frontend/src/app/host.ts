@@ -12,6 +12,9 @@ export interface HostInfo {
 const KUNCI_DEV = 'dev.jenjang';
 const LOKAL = ['localhost', '127.0.0.1'];
 
+/** Host pengembangan lokal: jenjang dipilih lewat `?jenjang=` (bukan subdomain), karena hostname-nya tidak punya subdomain. */
+export const hostLokal = (hostname: string): boolean => LOKAL.includes(hostname);
+
 function daftarJenjang(nilai: string | null | undefined): Jenjang | null {
   const besar = nilai?.toUpperCase();
   return (JENJANG_LIST as readonly string[]).includes(besar ?? '') ? (besar as Jenjang) : null;
