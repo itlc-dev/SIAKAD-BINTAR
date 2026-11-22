@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { HARI_LIST, JENIS_SLOT_LIST, POLA_JAM, type Hari, type JenisSlot } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
@@ -8,6 +8,7 @@ const PESAN_JAM = { message: 'format jam harus HH:mm (24 jam)' };
 // ─── Slot jam ───────────────────────────────────────────────────────────────────────────────────
 
 export class ListSlotJamQueryDto {
+  @IsOptional() @IsUUID() id_semester?: string;
   @IsOptional() @Type(() => Number) @IsIn(HARI_LIST) hari?: Hari;
 }
 
@@ -19,11 +20,38 @@ export class UpdateSlotJamDto {
 }
 
 export class CreateSlotJamDto {
+  @IsOptional() @IsUUID() id_semester?: string;
   @IsIn(HARI_LIST) hari!: Hari;
   @IsInt() @Min(1) @Max(20) jam_ke!: number;
   @Matches(POLA_JAM, PESAN_JAM) jam_mulai!: string;
   @Matches(POLA_JAM, PESAN_JAM) jam_selesai!: string;
   @IsIn(JENIS_SLOT_LIST) jenis!: JenisSlot;
+}
+
+/** Satu baris `PUT /jadwal/slot-jam/susunan`. `id` ada = jam lama dipertahankan. */
+export class SlotSusunanDto {
+  @IsOptional() @IsUUID() id?: string;
+  @IsInt() @Min(1) @Max(30) jam_ke!: number;
+  @Matches(POLA_JAM, PESAN_JAM) jam_mulai!: string;
+  @Matches(POLA_JAM, PESAN_JAM) jam_selesai!: string;
+  @IsIn(JENIS_SLOT_LIST) jenis!: JenisSlot;
+}
+
+export class SimpanSusunanHariDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+  @Type(() => Number) @IsIn(HARI_LIST) hari!: Hari;
+  @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => SlotSusunanDto) slot!: SlotSusunanDto[];
+}
+
+export class SalinSlotJamDto {
+  @IsUUID() id_semester_asal!: string;
+  @IsUUID() id_semester_tujuan!: string;
+}
+
+/** `POST /jadwal/pelajaran/tukar` (BUG-096). */
+export class TukarJadwalDto {
+  @IsUUID() id_a!: string;
+  @IsUUID() id_b!: string;
 }
 
 // ─── Jadwal pelajaran ───────────────────────────────────────────────────────────────────────────

@@ -1,12 +1,12 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto, SalinJadwalDto,
-  UpdateJadwalPelajaranDto, UpdateSlotJamDto,
+  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto, SalinJadwalDto, SalinSlotJamDto,
+  SimpanSusunanHariDto, TukarJadwalDto, UpdateJadwalPelajaranDto, UpdateSlotJamDto,
 } from './jadwal.dto';
 import { JadwalService } from './jadwal.service';
 
@@ -26,6 +26,24 @@ export class JadwalController {
   @Get('slot-jam')
   listSlot(@Query() q: ListSlotJamQueryDto) {
     return this.svc.listSlot(q);
+  }
+
+  @ApiOperation({
+    summary: 'PUT /jadwal/slot-jam/susunan (simpan susunan satu hari)',
+    description: 'SQL: sp_simpan_susunan_hari. BUG-097. Menyimpan seluruh jam bel satu hari secara atomik (geser, sisip, perpanjang istirahat). Slot ber-id dipertahankan; yang tidak disebut dibuang (409 bila terpakai).',
+  })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Put('slot-jam/susunan')
+  simpanSusunan(@Body() dto: SimpanSusunanHariDto, @Aktor() aktor: AktorDb) {
+    return this.svc.simpanSusunanHari(dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /jadwal/slot-jam/salin-semester (salin jam bel semester)',
+    description: 'SQL: sp_salin_slot_semester. BUG-098. Hanya menambah slot yang belum ada di semester tujuan.',
+  })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('slot-jam/salin-semester') @HttpCode(200)
+  salinSlot(@Body() dto: SalinSlotJamDto, @Aktor() aktor: AktorDb) {
+    return this.svc.salinSlot(dto, aktor);
   }
 
   @ApiOperation({ summary: 'POST /jadwal/slot-jam (buat)', description: 'SQL: slot_jam (UNIQUE hari+jam_ke, trg_slot_tumpang_tindih BT409).' })
@@ -68,6 +86,15 @@ export class JadwalController {
   @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Patch('pelajaran/:id')
   ubahPelajaran(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateJadwalPelajaranDto, @Aktor() aktor: AktorDb) {
     return this.svc.ubahPelajaran(id, dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /jadwal/pelajaran/tukar',
+    description: 'SQL: sp_tukar_jadwal. BUG-096. Menukar jam dua jadwal dalam satu transaksi; bentrok guru, rombel, atau ruang pada jam baru = 409.',
+  })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('pelajaran/tukar') @HttpCode(200)
+  tukar(@Body() dto: TukarJadwalDto, @Aktor() aktor: AktorDb) {
+    return this.svc.tukarJadwal(dto, aktor);
   }
 
   @ApiOperation({ summary: 'DELETE /jadwal/pelajaran/:id (hapus)', description: 'SQL: jadwal_pelajaran.' })
