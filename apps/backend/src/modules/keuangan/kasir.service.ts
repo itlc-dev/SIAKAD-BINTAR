@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import QRCode from 'qrcode';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import type { AuthUser } from '../../common/guards/access';
 import { siswaMilikUser } from '../../common/siswa-milik';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
+import { buatTokenKwitansi, tautanHalamanVerifikasi } from '../../common/ttd.util';
 import type { BayarDto, BukaShiftDto, TutupShiftDto } from './keuangan.dto';
 
 type Db = Prisma.TransactionClient;
@@ -223,6 +225,7 @@ export class KasirService {
       this.tenant.yayasan.masterYayasan.findFirst({ select: { nama_yayasan: true, alamat: true } }),
       this.tenant.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: this.tenant.jenjang }, select: { nama_jenjang: true, alamat: true } }),
     ]);
+    const verifikasi = await this.buatQrVerifikasi(row.id);
     const data: KwitansiPembayaran = {
       id: row.id,
       no_kwitansi: row.no_kwitansi,
@@ -251,8 +254,20 @@ export class KasirService {
         nama_unit: unit?.nama_jenjang ?? `${this.tenant.jenjang} Swasta Bina Taruna Medan`,
         alamat: unit?.alamat?.trim() || yayasan?.alamat?.trim() || null,
       },
+      verifikasi,
     };
     return ok(data);
+  }
+
+  /** QR verifikasi bertanda HMAC menuju PUB-05 `/verifikasi/:token` (PRM-04). Null bila `HMAC_SIGNATURE_SECRET` belum diatur. */
+  private async buatQrVerifikasi(idPembayaran: string): Promise<KwitansiPembayaran['verifikasi']> {
+    const rahasia = process.env.HMAC_SIGNATURE_SECRET?.trim();
+    if (!rahasia) return null;
+    const token = buatTokenKwitansi(this.tenant.jenjang, idPembayaran, rahasia);
+    const baseWeb = process.env.PUBLIC_WEB_URL?.trim() || process.env.PUBLIC_API_URL?.trim() || 'https://ypbinatarunajaya.sch.id';
+    const url = tautanHalamanVerifikasi(baseWeb, token);
+    const qr_data_url = await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 160 });
+    return { token, url, qr_data_url };
   }
 
   // ─── Pembantu ────────────────────────────────────────────────────────────────────────────────────────────

@@ -13,17 +13,18 @@ const tgl = new Date('2026-11-07T00:00:00.000Z');
 const orang = (role: string, sub = 'u-1') => ({ sub, jenjang: ['SD'] as Jenjang[], roles: [{ role: role as never, jenjang: 'SD' as Jenjang }] });
 
 /** TenantPrisma palsu: `transaksi` meneruskan `tx` yang sama dengan `db`. */
-function tenant(tabel: Baris) {
+function tenant(tabel: Baris, jenjang: Jenjang = 'SD') {
   const tx = { $executeRaw: async () => 1, $queryRaw: async () => [], ...tabel };
-  return { jenjang: 'SD' as Jenjang, db: tx, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx) };
+  return { jenjang, db: tx, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx) };
 }
 const siswaBaris = (o: Baris = {}) => ({
   id: 's-1', id_user: 'usr-1', nisn: '0012345678', nis: '1001', nama_lengkap: 'Budi', nama_panggilan: null, tempat_lahir: null,
-  tanggal_lahir: new Date('2013-09-16'), jenis_kelamin: 'L', agama: null, alamat: null, kode_wilayah: null, no_hp: null, email: null,
-  status_siswa: 'AKTIF', tahun_masuk: null, atribut_spesifik: {}, created_at: tgl, updated_at: tgl, siswa_ortu: [], ...o,
+  tanggal_lahir: new Date('2018-09-16'), jenis_kelamin: 'L', agama: null, alamat: null, kode_wilayah: null, no_hp: null, email: null,
+  status_siswa: 'AKTIF', tahun_masuk: '2025', atribut_spesifik: {}, created_at: tgl, updated_at: tgl, siswa_ortu: [], ...o,
 });
-const dto = { nisn: '0012345678', nis: '1001', nama_lengkap: 'Budi', tanggal_lahir: '2013-09-16', jenis_kelamin: 'L' };
-const buatSvc = (t: Baris, akun?: Partial<AkunSiswaService>) => new SiswaService(tenant(t) as never, (akun ?? { buat: async () => 'usr-1', ubahProfil: async () => {}, cabut: async () => {} }) as never);
+const dto = { nisn: '0012345678', nis: '1001', nama_lengkap: 'Budi', tanggal_lahir: '2018-09-16', tahun_masuk: '2025', jenis_kelamin: 'L' };
+const buatSvc = (t: Baris, akun?: Partial<AkunSiswaService>, jenjang: Jenjang = 'SD') =>
+  new SiswaService(tenant(t, jenjang) as never, (akun ?? { buat: async () => 'usr-1', ubahProfil: async () => {}, cabut: async () => {} }) as never);
 
 describe('tanggal', () => {
   it('menolak tanggal yang tidak ada di kalender', () => {
@@ -41,9 +42,23 @@ describe('tanggal', () => {
 describe('SiswaService.buat', () => {
   const kosong = { siswa: { findFirst: async () => null, create: async (a: Baris) => siswaBaris(a.data) } };
 
-  it('tanggal lahir mustahil atau di masa depan ditolak 422', async () => {
-    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2013-02-31' }, aktor)).rejects.toThrow(/tidak ada di kalender/);
+  it('tanggal lahir mustahil, di masa depan, atau di luar usia sekolah per jenjang ditolak 422 (BUG-076 / K-07)', async () => {
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2018-02-31' }, aktor)).rejects.toThrow(/tidak ada di kalender/);
     await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2999-01-01' }, aktor)).rejects.toThrow(/masa depan/);
+    // Bayi berumur 2 hari pada 2026-11-23, kakek lahir 1900, tahun masuk sebelum tahun lahir
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2026-11-21', tahun_masuk: '2026' }, aktor)).rejects.toThrow(/terlalu muda/);
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '1900-01-01', tahun_masuk: '2026' }, aktor)).rejects.toThrow(/melampaui batas wajar/);
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2020-05-01', tahun_masuk: '1995' }, aktor)).rejects.toThrow(/sesudah tahun masuk/);
+    // Batas tepat SD (5,5–12 th pada 1 Juli 2026: 2014-07-01 s.d. 2021-01-01)
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2021-01-02', tahun_masuk: '2026' }, aktor)).rejects.toThrow(/terlalu muda/);
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2021-01-01', tahun_masuk: '2026' }, aktor)).resolves.toBeDefined();
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2014-07-01', tahun_masuk: '2026' }, aktor)).resolves.toBeDefined();
+    await expect(buatSvc(kosong).buat({ ...dto, tanggal_lahir: '2014-06-30', tahun_masuk: '2026' }, aktor)).rejects.toThrow(/melampaui batas wajar/);
+    // Batas SMP (11–15 th) dan SMA (14–21 th)
+    await expect(buatSvc(kosong, undefined, 'SMP').buat({ ...dto, tanggal_lahir: '2016-01-01', tahun_masuk: '2026' }, aktor)).rejects.toThrow(/terlalu muda/);
+    await expect(buatSvc(kosong, undefined, 'SMP').buat({ ...dto, tanggal_lahir: '2013-05-01', tahun_masuk: '2026' }, aktor)).resolves.toBeDefined();
+    await expect(buatSvc(kosong, undefined, 'SMA').buat({ ...dto, tanggal_lahir: '2010-05-01', tahun_masuk: '2026' }, aktor)).resolves.toBeDefined();
+    await expect(buatSvc(kosong, undefined, 'SMA').buat({ ...dto, tanggal_lahir: '2004-06-30', tahun_masuk: '2026' }, aktor)).rejects.toThrow(/melampaui batas wajar/);
   });
 
   it('atribut_spesifik melebihi 8 KB ditolak 422', async () => {
@@ -68,7 +83,7 @@ describe('SiswaService.buat', () => {
     const svc = buatSvc(kosong, { buat: async (_tx: never, p: Baris) => { dipakai = p; return 'usr-9'; } });
     const r = await svc.buat({ ...dto, email: 'Budi@Contoh.ID' }, aktor);
     expect(dipakai).toMatchObject({ jenjang: 'SD', nisn: '0012345678', nama_lengkap: 'Budi' });
-    expect(r.data).toMatchObject({ id_user: 'usr-9', nisn: '0012345678', status_siswa: 'AKTIF', tanggal_lahir: '2013-09-16', email: 'budi@contoh.id' });
+    expect(r.data).toMatchObject({ id_user: 'usr-9', nisn: '0012345678', status_siswa: 'AKTIF', tanggal_lahir: '2018-09-16', email: 'budi@contoh.id' });
     expect(r.message).toBe('Siswa dibuat');
   });
 
@@ -144,6 +159,14 @@ describe('SiswaService.ubah dan hapus', () => {
     const lama = siswaBaris();
     await expect(buatSvc({ siswa: { findFirst: async (a: Baris) => (a.where.id === 's-1' ? lama : { id: 's-lain' }) } }).ubah('s-1', { nis: '2002' }, aktor)).rejects.toThrow('NIS sudah dipakai');
     await expect(buatSvc({ siswa: { findFirst: async () => null } }).ubah('s-x', {}, aktor)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('ubah hanya tahun_masuk atau tanggal_lahir menjadi tidak wajar ditolak 422 (BUG-076)', async () => {
+    const lama = siswaBaris({ tanggal_lahir: new Date('2018-09-16'), tahun_masuk: '2025' });
+    const svc = buatSvc({ siswa: { findFirst: async () => lama, update: async (a: Baris) => ({ ...lama, ...a.data }) } });
+    await expect(svc.ubah('s-1', { tahun_masuk: '2015' }, aktor)).rejects.toThrow(/sesudah tahun masuk/);
+    await expect(svc.ubah('s-1', { tahun_masuk: '2020' }, aktor)).rejects.toThrow(/terlalu muda/);
+    await expect(svc.ubah('s-1', { tanggal_lahir: '1990-01-01' }, aktor)).rejects.toThrow(/melampaui batas wajar/);
   });
 
   it('hapus: soft delete, penempatan AKTIF menjadi KELUAR, jumlah_siswa dihitung ulang per rombel, akun dicabut', async () => {

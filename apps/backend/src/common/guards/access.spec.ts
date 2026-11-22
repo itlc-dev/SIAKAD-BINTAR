@@ -13,6 +13,7 @@ const ctx = (user: AuthUser) => ({
 const refl = (meta: Record<string, unknown>) => ({ getAllAndOverride: (k: string) => meta[k] }) as unknown as Reflector;
 const guru: AuthUser = { sub: 'u', jenjang: ['SD'], roles: [{ role: 'GURU', jenjang: 'SD' }] };
 const sa: AuthUser = { sub: 'a', jenjang: ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
+const dev: AuthUser = { sub: 'd', jenjang: [], roles: [{ role: 'DEVELOPER', jenjang: null }] };
 const di = <T>(jenjang: Jenjang, fn: () => T) => tenantStorage.run({ jenjang, verified: false }, fn);
 
 describe('JenjangScopeGuard', () => {
@@ -66,5 +67,17 @@ describe('RolesGuard (fail-closed)', () => {
     const g = new RolesGuard(refl({ roles: ['GURU'] }));
     expect(di('SD', () => g.canActivate(ctx(guru)))).toBe(true);
     expect(() => di('SMKTR', () => g.canActivate(ctx(guru)))).toThrow(ForbiddenException);
+  });
+
+  it('PRM-01 / K-02 & PRM-09 / K-03: DEVELOPER terblokir dari uang/nilai; route khusus DEVELOPER menolak SUPER_ADMIN', () => {
+    // DEVELOPER tidak boleh masuk endpoint kasir atau penilaian
+    expect(() => new RolesGuard(refl({ roles: ['KASIR'] })).canActivate(ctx(dev))).toThrow(ForbiddenException);
+    expect(() => new RolesGuard(refl({ roles: ['GURU', 'WALI_KELAS'] })).canActivate(ctx(dev))).toThrow(ForbiddenException);
+    // DEVELOPER & SUPER_ADMIN boleh masuk audit log
+    expect(new RolesGuard(refl({ roles: ['DEVELOPER', 'SUPER_ADMIN'] })).canActivate(ctx(dev))).toBe(true);
+    expect(new RolesGuard(refl({ roles: ['DEVELOPER', 'SUPER_ADMIN'] })).canActivate(ctx(sa))).toBe(true);
+    // Route khusus DEVELOPER (bulk-generate) hanya lolos DEVELOPER, menolak SUPER_ADMIN
+    expect(new RolesGuard(refl({ roles: ['DEVELOPER'] })).canActivate(ctx(dev))).toBe(true);
+    expect(() => new RolesGuard(refl({ roles: ['DEVELOPER'] })).canActivate(ctx(sa))).toThrow(ForbiddenException);
   });
 });

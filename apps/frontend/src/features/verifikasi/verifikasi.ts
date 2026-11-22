@@ -14,6 +14,12 @@ export interface HasilVerifikasi {
   tahun_ajaran: string;
   ditandatangani_pada: string | null;
   sha256_hash: string | null;
+  /** Khusus Kwitansi Pembayaran (PRM-04). */
+  no_kwitansi?: string;
+  nominal_bayar?: number;
+  metode_pembayaran?: string;
+  uraian?: string;
+  petugas?: string;
 }
 
 /** Waktu ISO (UTC) menjadi tanggal WIB: `2026-11-17T20:00:00Z` adalah 18 November di WIB. */

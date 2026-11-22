@@ -13,22 +13,46 @@ interface Akun { username: string | null; email: string | null; role: RoleStaf |
 
 const AKUN_KOSONG: Akun = { username: null, email: null, role: null };
 
-/** Role yang memberi hak atas tabel uang (kasir, tagihan). Diberikan dan diubah hanya oleh admin (USL-009, review #118). */
-const ROLE_KEUANGAN: readonly RoleStaf[] = ['KASIR', 'BENDAHARA'];
+const adalahSuperAdmin = (aktor: Aktor): boolean => aktor.roles.includes('SUPER_ADMIN');
 
-const adalahAdmin = (aktor: Aktor): boolean => aktor.roles.some((r) => r === 'ADMIN_JENJANG' || r === 'SUPER_ADMIN');
+/**
+ * Kewenangan pemberian dan pengelolaan role staf (BUG-074 / K-05, keputusan mitra 2026-11-23):
+ * - SUPER_ADMIN: semua role staf (STAF_TU, KASIR, BENDAHARA).
+ * - BENDAHARA: hanya KASIR (tidak boleh memberi atau mengelola BENDAHARA maupun STAF_TU).
+ * - ADMIN_JENJANG dan STAF_TU: hanya STAF_TU (tidak boleh memberi atau mengelola KASIR maupun BENDAHARA).
+ */
+export function bolehMemberiRole(aktor: Aktor, role: RoleStaf): boolean {
+  if (adalahSuperAdmin(aktor)) return true;
+  if (role === 'STAF_TU') return aktor.roles.some((r) => r === 'ADMIN_JENJANG' || r === 'STAF_TU');
+  if (role === 'KASIR') return aktor.roles.includes('BENDAHARA');
+  return false;
+}
 
-/** STAF_TU hanya boleh memberi role STAF_TU. KASIR dan BENDAHARA hanya dari ADMIN_JENJANG atau SUPER_ADMIN. */
+const PESAN_ROLE_DITOLAK: Record<RoleStaf, { beri: string; kelola: string }> = {
+  KASIR: {
+    beri: 'Hanya bendahara atau super admin yang boleh memberi role KASIR',
+    kelola: 'Hanya bendahara atau super admin yang boleh mengubah atau menghapus staf berperan KASIR',
+  },
+  BENDAHARA: {
+    beri: 'Hanya super admin yang boleh memberi role BENDAHARA',
+    kelola: 'Hanya super admin yang boleh mengubah atau menghapus staf berperan BENDAHARA',
+  },
+  STAF_TU: {
+    beri: 'Hanya admin jenjang, staf TU, atau super admin yang boleh memberi role STAF_TU',
+    kelola: 'Hanya admin jenjang, staf TU, atau super admin yang boleh mengubah atau menghapus staf berperan STAF_TU',
+  },
+};
+
 export function pastikanBolehMemberiRole(aktor: Aktor, role: RoleStaf): void {
-  if (ROLE_KEUANGAN.includes(role) && !adalahAdmin(aktor)) {
-    throw new ForbiddenException('Hanya admin jenjang yang boleh memberi role KASIR atau BENDAHARA');
+  if (!bolehMemberiRole(aktor, role)) {
+    throw new ForbiddenException(PESAN_ROLE_DITOLAK[role].beri);
   }
 }
 
-/** Staf yang sudah berperan KASIR atau BENDAHARA tidak boleh diubah atau dihapus oleh STAF_TU. */
+/** Staf yang sudah berperan hanya boleh diubah atau dihapus oleh aktor yang berwenang atas role tersebut. */
 export function pastikanBolehMengelola(aktor: Aktor, roleSekarang: RoleStaf | null): void {
-  if (roleSekarang && ROLE_KEUANGAN.includes(roleSekarang) && !adalahAdmin(aktor)) {
-    throw new ForbiddenException('Hanya admin jenjang yang boleh mengubah atau menghapus staf berperan KASIR atau BENDAHARA');
+  if (roleSekarang && !bolehMemberiRole(aktor, roleSekarang)) {
+    throw new ForbiddenException(PESAN_ROLE_DITOLAK[roleSekarang].kelola);
   }
 }
 
@@ -113,7 +137,7 @@ export class StafService {
 
   async create(dto: CreateStafDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
-    const role: RoleStaf = dto.role ?? 'STAF_TU';
+    const role: RoleStaf = dto.role ?? (bolehMemberiRole(aktor, 'STAF_TU') ? 'STAF_TU' : 'KASIR');
     pastikanBolehMemberiRole(aktor, role);
     const password_hash = await this.akun.hash(dto.password);
     try {
@@ -145,9 +169,9 @@ export class StafService {
   }
 
   /**
-   * BUG-101: `is_active` true menjadi false mencabut role dan sesi login staf di jenjang ini (akun tetap ada), dan false menjadi true
-   * memulihkannya dari jejak audit. KASIR dan BENDAHARA hanya dipulihkan bila pelakunya admin (USL-009, review #118); selain itu staf
-   * kembali sebagai STAF_TU, dan admin memberi role keuangan lewat `role`. Role di permintaan yang sama didahulukan.
+   * BUG-101 & BUG-074 (K-05): `is_active` true menjadi false mencabut role dan sesi login staf di jenjang ini (akun tetap ada), dan
+   * false menjadi true memulihkannya dari jejak audit sesuai kewenangan aktor (KASIR oleh BENDAHARA/SUPER_ADMIN, BENDAHARA hanya
+   * oleh SUPER_ADMIN, STAF_TU oleh ADMIN_JENJANG/STAF_TU/SUPER_ADMIN). Role di permintaan yang sama didahulukan.
    */
   async update(id: string, dto: UpdateStafDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
@@ -190,12 +214,24 @@ export class StafService {
           let pulih: Role[] = [];
           // Sudah punya role (dinonaktifkan lewat jalur lama) atau role baru diberikan di permintaan ini: tidak ada role yang dipulihkan.
           if (!sekarang && !dto.role) {
-            const boleh = adalahAdmin(aktor) ? jejak.roles : jejak.roles.filter((r) => !ROLE_KEUANGAN.includes(r as RoleStaf));
+            const boleh = jejak.roles.filter((r) => bolehMemberiRole(aktor, r as RoleStaf));
             const ditahan = jejak.roles.filter((r) => !boleh.includes(r));
-            pulih = boleh.length ? boleh : ['STAF_TU'];
-            pesan = ditahan.length
-              ? `Staf diaktifkan kembali sebagai STAF_TU: role ${ditahan.join(', ')} tidak dipulihkan otomatis, hanya admin jenjang yang boleh memberikannya`
-              : 'Staf diaktifkan kembali: role di jenjang ini dipulihkan';
+            if (boleh.length) {
+              pulih = boleh;
+              pesan = ditahan.length
+                ? `Staf diaktifkan kembali sebagai ${boleh.join(', ')}: role ${ditahan.join(', ')} tidak dipulihkan otomatis karena di luar kewenangan Anda`
+                : 'Staf diaktifkan kembali: role di jenjang ini dipulihkan';
+            } else if (bolehMemberiRole(aktor, 'STAF_TU')) {
+              pulih = ['STAF_TU'];
+              pesan = ditahan.length
+                ? `Staf diaktifkan kembali sebagai STAF_TU: role ${ditahan.join(', ')} tidak dipulihkan otomatis karena di luar kewenangan Anda`
+                : 'Staf diaktifkan kembali: role di jenjang ini dipulihkan';
+            } else if (ditahan.length) {
+              throw new ForbiddenException(`Role sebelumnya (${ditahan.join(', ')}) di luar kewenangan Anda untuk dipulihkan`);
+            } else {
+              pulih = ['KASIR'];
+              pesan = 'Staf diaktifkan kembali: role di jenjang ini dipulihkan';
+            }
           }
           // Akun yang ikut dinonaktifkan saat penonaktifan harus aktif lagi walau role diberikan lewat permintaan ini.
           await this.akun.pulihkan(tx, lama.id_user, pulih, jenjang, jejak.akunDinonaktifkan);

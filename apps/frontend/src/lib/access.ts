@@ -10,8 +10,14 @@ export function roleDiJenjang<R extends { jenjang: Jenjang | null }>(roles: R[],
   return roles.filter((r) => r.jenjang === null || r.jenjang === jenjang);
 }
 
-/** Sama dengan RolesGuard: SUPER_ADMIN selalu lolos, route tanpa roles ditolak (fail-closed). */
+/**
+ * Sama dengan RolesGuard (PRM-01 / K-02, PRM-09 / K-03):
+ * - Route tanpa roles ditolak (fail-closed).
+ * - DEVELOPER tidak otomatis lolos ke route lain (tanpa hak tulis uang/nilai).
+ * - Route khusus `['DEVELOPER']` tidak dilompati SUPER_ADMIN.
+ */
 export function bolehBuka(me: Pick<AuthMe, 'roles'>, roles: Role[] | undefined, jenjang: Jenjang | null): boolean {
   if (!roles?.length) return false;
-  return hasRole(me, ['SUPER_ADMIN', ...roles], jenjang);
+  const khususDeveloper = roles.length === 1 && roles[0] === 'DEVELOPER';
+  return hasRole(me, khususDeveloper ? [...roles] : ['SUPER_ADMIN', ...roles], jenjang);
 }

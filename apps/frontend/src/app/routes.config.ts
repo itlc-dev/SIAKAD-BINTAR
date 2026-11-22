@@ -99,6 +99,21 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG'],
     menu: { grup: 'Pengguna', label: 'Manajemen User', ikon: cilLockLocked },
   },
+  // ── PRM-01 (K-02) & PRM-09 (K-03): Audit Log lintas jenjang (DEVELOPER & SUPER_ADMIN) dan Bulk Generate Akun (khusus DEVELOPER). ──
+  {
+    kode: 'ADM-56',
+    path: '/admin/audit-log',
+    portal: 'admin',
+    roles: ['DEVELOPER', 'SUPER_ADMIN'],
+    menu: { grup: 'Pengguna', label: 'Audit Log', ikon: cilNotes },
+  },
+  {
+    kode: 'ADM-57',
+    path: '/admin/users/bulk-generate',
+    portal: 'admin',
+    roles: ['DEVELOPER'],
+    menu: { grup: 'Pengguna', label: 'Bulk Generate Akun', ikon: cilUserPlus },
+  },
   {
     kode: 'ADM-08',
     path: '/admin/guru',
@@ -311,7 +326,7 @@ export const ROUTES: RouteDef[] = [
     kode: 'KSR-06A',
     path: '/admin/keuangan/tagihan',
     portal: 'admin',
-    roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'STAF_TU'],
     menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
   },
   // ── KSR-03 dispensasi kartu ujian (kasir) dan KSR-09 riwayatnya (bendahara di portal kasir; AJ, KS, bendahara di portal admin). ──
@@ -364,6 +379,21 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['BENDAHARA', 'ADMIN_JENJANG'],
     menu: { grup: 'Keuangan', label: 'Generate Tagihan', ikon: cilSpreadsheet },
+  },
+  // ── BUG-074 / K-05 (keputusan mitra 2026-11-23): pengelolaan akun KASIR diberikan ke BENDAHARA (bukan ADMIN_JENJANG). ──
+  {
+    kode: 'KSR-10',
+    path: '/kasir/staf',
+    portal: 'kasir',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Kasir', label: 'Staf Kasir', ikon: cilPeople },
+  },
+  {
+    kode: 'KSR-10A',
+    path: '/admin/keuangan/staf',
+    portal: 'admin',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Keuangan', label: 'Staf Kasir', ikon: cilPeople },
   },
   // ── ADM-37: periode ujian (admin jenjang). Mengaktifkan periode menghitung status kartu seluruh siswa. ──
   {
@@ -418,6 +448,22 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['GURU', 'WALI_KELAS'],
     menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
+  },
+
+  // ── Portal Yayasan (PRM-01 / PRM-09): Audit Log dan Bulk Generate sebelum route terkunci agar menjadi halaman awal portal yayasan. ──
+  {
+    kode: 'YAY-06',
+    path: '/yayasan/audit-log',
+    portal: 'yayasan',
+    roles: ['DEVELOPER', 'SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Audit Log', ikon: cilNotes },
+  },
+  {
+    kode: 'YAY-07',
+    path: '/yayasan/bulk-generate',
+    portal: 'yayasan',
+    roles: ['DEVELOPER'],
+    menu: { grup: 'Yayasan', label: 'Bulk Generate Akun', ikon: cilUserPlus },
   },
 
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──

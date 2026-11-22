@@ -1,8 +1,8 @@
 import type { PesertaUjianBaris } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  bagiLembarKartu, CSS_KARTU_UJIAN, ekstrakRombelPeserta, ekstrakRuangPeserta, hapusDariKeranjang, KARTU_PER_HALAMAN_A4,
-  labelStatusKartu, namaJenisUjian, tambahKeKeranjang,
+  bagiLembarKartu, CSS_KARTU_UJIAN, ekstrakRombelPeserta, ekstrakRuangPeserta, hapusDariKeranjang, infoTemplateKartu,
+  KARTU_PER_HALAMAN_A4, labelStatusKartu, namaJenisUjian, semesterDariTanggal, tahunPelajaranDariTanggal, tambahKeKeranjang,
 } from './ujian';
 
 describe('ujian', () => {
@@ -13,9 +13,32 @@ describe('ujian', () => {
     expect(labelStatusKartu('BLOCKED')).toMatchObject({ bisaCetak: false, warna: 'danger' });
   });
 
-  it('nama jenis ujian', () => {
+  it('nama jenis ujian dan template PAS/PTS (PRM-06 / K-08, tanpa PAT)', () => {
     expect(namaJenisUjian('PTS')).toBe('Penilaian Tengah Semester');
+    expect(namaJenisUjian('PAS')).toBe('Penilaian Akhir Semester');
+    expect(namaJenisUjian('PAT')).toBe('PAT');
     expect(namaJenisUjian('LAIN')).toBe('LAIN');
+
+    expect(semesterDariTanggal('2026-12-01')).toBe('Ganjil');
+    expect(semesterDariTanggal('2027-06-05')).toBe('Genap');
+    expect(tahunPelajaranDariTanggal('2026-12-01')).toBe('2026/2027');
+    expect(tahunPelajaranDariTanggal('2027-06-05')).toBe('2026/2027');
+
+    expect(infoTemplateKartu('PAS', '2026-12-01')).toEqual({
+      adalahPas: true,
+      judulUtama: 'KARTU PESERTA PAS',
+      subJudul: 'Penilaian Akhir Semester',
+      labelSemester: 'Semester Ganjil',
+      tahunPelajaran: '2026/2027',
+    });
+    expect(infoTemplateKartu('PTS', '2027-03-10')).toEqual({
+      adalahPas: false,
+      judulUtama: 'KARTU PESERTA',
+      subJudul: 'Penilaian Tengah Semester',
+      labelSemester: 'Semester Genap',
+      tahunPelajaran: '2026/2027',
+    });
+    expect(CSS_KARTU_UJIAN).toContain('.kartu-ujian.kartu-ujian-pas');
   });
 
   it('BUG-071: CSS cetak kartu memakai A4 margin aman, mempertahankan border luar, break-inside avoid, tanpa position fixed', () => {
