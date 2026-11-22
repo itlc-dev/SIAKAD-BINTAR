@@ -1,32 +1,29 @@
 import type { KartuUjian } from '@siakad/shared-types';
 import { host } from '../../app/host';
 import { NAMA_UNIT } from '../../lib/enums';
-import { bagiLembarKartu, CSS_KARTU_UJIAN, namaJenisUjian } from './ujian';
+import { bagiLembarKartu, CSS_KARTU_UJIAN, infoTemplateKartu } from './ujian';
 
 const LOGO = `${import.meta.env.BASE_URL}logo-bintar.png`;
-
-/** Tahun pelajaran dari tanggal mulai ujian: Juli s.d. Desember = tahun ini/tahun depan, Januari s.d. Juni = tahun lalu/tahun ini. */
-function tahunPelajaran(iso: string): string | null {
-  const m = /^(\d{4})-(\d{2})/.exec(iso);
-  if (!m) return null;
-  const tahun = Number(m[1]);
-  return Number(m[2]) >= 7 ? `${tahun}/${tahun + 1}` : `${tahun - 1}/${tahun}`;
-}
 
 function IsiKartuUjian({ data, jamak = false }: { data: KartuUjian; jamak?: boolean }) {
   const unit = host.jenjang ? NAMA_UNIT[host.jenjang] : 'Yayasan';
   const sementara = data.kartu.jenis_desain_kartu === 'KARTU_SEMENTARA';
-  const tp = tahunPelajaran(data.periode.tgl_mulai);
+  const info = infoTemplateKartu(data.periode.jenis_ujian, data.periode.tgl_mulai);
   const ruang = data.peserta.ruang ? data.peserta.ruang.nama_ruangan : null;
   const kelasRuang = [data.siswa.nama_rombel, ruang].filter(Boolean).join(' / ') || '-';
   const tanggal = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
+  const kelasKartu = ['kartu-ujian', jamak ? 'kartu-ujian-jamak' : '', info.adalahPas ? 'kartu-ujian-pas' : ''].filter(Boolean).join(' ');
+  const barisPeriodePas = [info.labelSemester, info.tahunPelajaran ? `T.P. ${info.tahunPelajaran}` : null].filter(Boolean).join(' · ');
   return (
-    <div className={jamak ? 'kartu-ujian kartu-ujian-jamak' : 'kartu-ujian'}>
+    <div className={kelasKartu}>
       <div className="kop">
         <div className="judul">
-          <div className="utama">KARTU PESERTA</div>
-          <div className="sub">{namaJenisUjian(data.periode.jenis_ujian)}</div>
-          <div className="sekolah">{unit} Swasta Bina Taruna Medan{tp ? ` T.P. ${tp}` : ''}</div>
+          <div className="utama">{info.judulUtama}</div>
+          <div className="sub">{info.subJudul}</div>
+          {info.adalahPas && barisPeriodePas && <div className="periode-pas">{barisPeriodePas}</div>}
+          <div className="sekolah">
+            {unit} Swasta Bina Taruna Medan{!info.adalahPas && info.tahunPelajaran ? ` T.P. ${info.tahunPelajaran}` : ''}
+          </div>
         </div>
         <div className="logo"><img src={LOGO} alt="Logo Yaspend Bina Taruna Jaya" /></div>
       </div>

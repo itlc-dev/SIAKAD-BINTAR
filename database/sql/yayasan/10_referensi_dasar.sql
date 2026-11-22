@@ -1,11 +1,14 @@
 -- database/sql/yayasan/10_referensi_dasar.sql (F1-05, Yosua). IDEMPOTEN: INSERT ... ON CONFLICT DO NOTHING.
--- Data referensi yang WAJIB ada di setiap lingkungan (dev, uji, produksi): 13 role, 5 unit jenjang, dan aktor SYSTEM.
+-- Data referensi yang WAJIB ada di setiap lingkungan (dev, uji, produksi): 14 role, 6 unit jenjang, dan aktor SYSTEM.
+-- DEVELOPER (PRM-01 / K-02): di atas SUPER_ADMIN (level 110), hanya dibuat lewat bootstrap/SQL; baca semua audit log, bulk generate,
+-- dan rollback, tanpa hak tulis uang maupun nilai.
 -- SEKRETARIS_KELAS (KEP-25, 2026-11-19): akun khusus yang mengisi absensi harian satu rombel. Diberikan dan dicabut otomatis saat
 -- akun ditautkan/dilepas dari rombel.id_user_sekretaris (modul kelas), seperti WALI_KELAS.
 -- Bukan data dummy. Data sintetis dan akun demo ada di database/seeds/ (F1-08, Bayu).
 -- Nilai role mengikuti ROLE_LIST di packages/shared-types/src/tenant.ts. Jangan ubah nama tanpa mengubah ROLE_LIST.
 
 INSERT INTO roles (nama_role, deskripsi, level_hierarki) VALUES
+  ('DEVELOPER',            'Pengembang sistem: audit log lintas jenjang, bulk generate, rollback (tanpa hak tulis uang/nilai)', 110),
   ('SUPER_ADMIN',          'Administrator yayasan, semua jenjang',         100),
   ('ADMIN_JENJANG',        'Administrator satu atau beberapa jenjang',      90),
   ('KEPALA_SEKOLAH',       'Kepala sekolah',                                80),

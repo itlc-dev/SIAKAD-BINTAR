@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ambil, ApiError } from '../../../lib/api-client';
+import { rupiah } from '../../keuangan/keuangan';
 import { hashSama, potongHash, sha256Hex, tanggalWib, type HasilVerifikasi } from '../verifikasi';
 
 /**
@@ -47,17 +48,27 @@ export function VerifikasiDokumenPage() {
         <>
           <CAlert color="success">
             <div className="fs-5 fw-semibold">Dokumen Asli</div>
-            <div className="small">Dokumen ini diterbitkan dan ditandatangani secara digital oleh sekolah.</div>
+            <div className="small">
+              {q.data.data.jenis_dokumen === 'Kwitansi Pembayaran'
+                ? 'Kwitansi pembayaran ini sah dan tercatat pada sistem keuangan sekolah.'
+                : 'Dokumen ini diterbitkan dan ditandatangani secara digital oleh sekolah.'}
+            </div>
           </CAlert>
           <CCard className="mb-3">
             <CCardBody>
               <dl className="row mb-0">
                 <dt className="col-5">Jenis dokumen</dt><dd className="col-7">{q.data.data.jenis_dokumen}</dd>
+                {q.data.data.no_kwitansi && (<><dt className="col-5">No. kwitansi</dt><dd className="col-7"><code>{q.data.data.no_kwitansi}</code></dd></>)}
                 <dt className="col-5">Nama siswa</dt><dd className="col-7">{q.data.data.nama_siswa}</dd>
                 <dt className="col-5">Nomor induk</dt><dd className="col-7">{q.data.data.nomor_induk}</dd>
+                {q.data.data.uraian && (<><dt className="col-5">Uraian</dt><dd className="col-7">{q.data.data.uraian}</dd></>)}
+                {q.data.data.nominal_bayar !== undefined && (<><dt className="col-5">Nominal dibayar</dt><dd className="col-7 fw-semibold">{rupiah(q.data.data.nominal_bayar)}</dd></>)}
+                {q.data.data.metode_pembayaran && (<><dt className="col-5">Metode</dt><dd className="col-7">{q.data.data.metode_pembayaran}</dd></>)}
+                {q.data.data.petugas && (<><dt className="col-5">Petugas kasir</dt><dd className="col-7">{q.data.data.petugas}</dd></>)}
                 <dt className="col-5">Periode</dt><dd className="col-7">{q.data.data.semester} · {q.data.data.tahun_ajaran}</dd>
                 <dt className="col-5">Penerbit</dt><dd className="col-7">{q.data.data.jenjang}</dd>
-                <dt className="col-5">Ditandatangani</dt><dd className="col-7">{tanggalWib(q.data.data.ditandatangani_pada)}</dd>
+                <dt className="col-5">{q.data.data.jenis_dokumen === 'Kwitansi Pembayaran' ? 'Tanggal bayar' : 'Ditandatangani'}</dt>
+                <dd className="col-7">{tanggalWib(q.data.data.ditandatangani_pada)}</dd>
                 {q.data.data.sha256_hash && (
                   <>
                     <dt className="col-5">Sidik jari berkas</dt>
@@ -71,7 +82,7 @@ export function VerifikasiDokumenPage() {
             </CCardBody>
           </CCard>
 
-          {q.data.data.sha256_hash ? (
+          {q.data.data.jenis_dokumen !== 'Kwitansi Pembayaran' && (q.data.data.sha256_hash ? (
             <CCard>
               <CCardBody>
                 <CFormLabel htmlFor="berkas-pdf" className="fw-semibold">Periksa berkas PDF Anda</CFormLabel>
@@ -88,7 +99,7 @@ export function VerifikasiDokumenPage() {
             </CCard>
           ) : (
             <div className="small text-body-secondary">Berkas PDF resmi sedang diproses, jadi pemeriksaan berkas belum tersedia.</div>
-          )}
+          ))}
         </>
       )}
     </div>

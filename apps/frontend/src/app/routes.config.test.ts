@@ -71,4 +71,31 @@ describe('konfigurasi route', () => {
     expect(routeDikunci('/admin/surat')?.kode).toBe('ADM-28');
     expect(routeDikunci('/admin/mapel')).toBeUndefined();
   });
+
+  it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {
+    const ksr = ROUTES.find((r) => r.kode === 'KSR-10')!;
+    const adm = ROUTES.find((r) => r.kode === 'KSR-10A')!;
+    expect(ksr.roles).toEqual(['BENDAHARA']);
+    expect(adm.roles).toEqual(['BENDAHARA']);
+    expect(HALAMAN['KSR-10']).toBeDefined();
+    expect(HALAMAN['KSR-10A']).toBeDefined();
+  });
+
+  it('PRM-03 / K-04: STAF_TU boleh melihat Daftar Tagihan (KSR-06A) tetapi tidak mengakses halaman transaksi/tulis keuangan', () => {
+    const tagihan = ROUTES.find((r) => r.kode === 'KSR-06A')!;
+    expect(tagihan.roles).toContain('STAF_TU');
+    for (const kode of ['KSR-01', 'KSR-02', 'KSR-03', 'KSR-04', 'KSR-04A', 'KSR-05', 'KSR-05A', 'KSR-10', 'KSR-10A']) {
+      expect(ROUTES.find((r) => r.kode === kode)?.roles, `${kode} tidak boleh memuat STAF_TU`).not.toContain('STAF_TU');
+    }
+  });
+
+  it('PRM-01 / K-02 & PRM-09 / K-03: Audit Log untuk DEVELOPER+SA, Bulk Generate hanya DEVELOPER', () => {
+    expect(ROUTES.find((r) => r.kode === 'YAY-06')?.roles).toEqual(['DEVELOPER', 'SUPER_ADMIN']);
+    expect(ROUTES.find((r) => r.kode === 'ADM-56')?.roles).toEqual(['DEVELOPER', 'SUPER_ADMIN']);
+    expect(ROUTES.find((r) => r.kode === 'YAY-07')?.roles).toEqual(['DEVELOPER']);
+    expect(ROUTES.find((r) => r.kode === 'ADM-57')?.roles).toEqual(['DEVELOPER']);
+    for (const kode of ['YAY-06', 'YAY-07', 'ADM-56', 'ADM-57']) {
+      expect(HALAMAN[kode], `${kode} wajib terdaftar di HALAMAN`).toBeDefined();
+    }
+  });
 });

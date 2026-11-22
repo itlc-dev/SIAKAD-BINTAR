@@ -36,12 +36,13 @@ describe('keuangan', () => {
     expect(selisihKas(100000, 225000, 320000)).toBe(5000);
   });
 
-  it('BUG-073: terbilang nominal rupiah dan CSS cetak kwitansi 1 halaman menyembunyikan chrome serta modal', () => {
+  it('BUG-073 & PRM-04: terbilang nominal rupiah dan CSS cetak kwitansi 1 halaman A5 landscape dengan QR', () => {
     expect(terbilangRupiah(0)).toBe('Nol rupiah');
     expect(terbilangRupiah(150000)).toBe('Seratus lima puluh ribu rupiah');
     expect(terbilangRupiah(1250000)).toBe('Satu juta dua ratus lima puluh ribu rupiah');
     expect(terbilangRupiah(11500)).toBe('Sebelas ribu lima ratus rupiah');
-    expect(CSS_KWITANSI).toContain('@page { size: A4; margin: 12mm; }');
+    expect(CSS_KWITANSI).toContain('@page { size: A5 landscape; margin: 8mm; }');
+    expect(CSS_KWITANSI).toContain('.qr-verifikasi');
     expect(CSS_KWITANSI).toContain('.sidebar');
     expect(CSS_KWITANSI).toContain('.modal-backdrop');
     expect(CSS_KWITANSI).toContain('.d-print-none');

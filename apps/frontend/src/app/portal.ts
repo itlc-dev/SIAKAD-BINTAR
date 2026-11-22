@@ -6,13 +6,13 @@ import { nextCocokRoute, ROUTES, type Portal, type RouteDef } from './routes.con
 
 const KUNCI_PORTAL = 'portal.terakhir';
 
-/** SUPER_ADMIN global: `jenjang` role bernilai null (PLAN §4.4). */
-const superAdminGlobal = (me: AuthMe) => me.roles.some((r) => r.role === 'SUPER_ADMIN' && r.jenjang === null);
+/** Role global (SUPER_ADMIN atau DEVELOPER): `jenjang` role bernilai null (PLAN §4.4, PRM-01). */
+const aksesGlobal = (me: AuthMe) => me.roles.some((r) => (r.role === 'SUPER_ADMIN' || r.role === 'DEVELOPER') && r.jenjang === null);
 
 /** Pemeriksaan setelah login (PLAN §4.4). Header X-Jenjang bukan bukti akses: ini hanya untuk tampilan, backend tetap memeriksa. */
 export function bolehMasukHost(me: AuthMe): boolean {
-  if (host.mode === 'yayasan') return superAdminGlobal(me);
-  if (host.mode === 'jenjang') return superAdminGlobal(me) || (host.jenjang !== null && me.jenjang.includes(host.jenjang));
+  if (host.mode === 'yayasan') return aksesGlobal(me);
+  if (host.mode === 'jenjang') return aksesGlobal(me) || (host.jenjang !== null && me.jenjang.includes(host.jenjang));
   return false;
 }
 
