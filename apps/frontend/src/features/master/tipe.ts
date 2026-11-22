@@ -60,6 +60,7 @@ export interface Ruangan {
   kapasitas: number | null;
   lantai: string | null;
   kondisi: string | null;
+  keterangan_kondisi?: string | null;
 }
 
 export interface Kategori {
