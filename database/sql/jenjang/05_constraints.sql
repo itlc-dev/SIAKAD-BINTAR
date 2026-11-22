@@ -224,6 +224,30 @@ ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_penempatan;
 ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_penempatan CHECK (status_penempatan IN ('BELUM', 'DRAFT', 'DIUMUMKAN'));
 ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_tanggal;
 ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_tanggal CHECK (tgl_selesai >= tgl_mulai);
+
+-- ACC-1 (BUG-059, BUG-061, BUG-063): jenis ujian hanya PTS/PAS, satu periode per (semester, jenis), dan paling banyak SATU periode aktif.
+-- Data lama dibereskan dulu supaya constraint bisa dibuat: UTS menjadi PTS dan UAS menjadi PAS; periode aktif di luar semester aktif
+-- dinonaktifkan, dan bila masih ada beberapa yang aktif hanya periode dengan tanggal mulai terbaru yang dipertahankan. Kembar dalam
+-- satu semester TIDAK dibuang otomatis (bisa membawa kartu dan nomor peserta): deploy berhenti dengan pesan supaya admin yang memilih.
+UPDATE periode_ujian SET jenis_ujian = 'PTS' WHERE jenis_ujian = 'UTS';
+UPDATE periode_ujian SET jenis_ujian = 'PAS' WHERE jenis_ujian = 'UAS';
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM periode_ujian WHERE jenis_ujian NOT IN ('PTS', 'PAS')) THEN
+    RAISE EXCEPTION 'periode_ujian memuat jenis_ujian selain PTS/PAS. Ubah dulu datanya (UTS menjadi PTS, UAS menjadi PAS), lalu jalankan ulang deploy';
+  END IF;
+  IF EXISTS (SELECT 1 FROM periode_ujian GROUP BY id_semester, jenis_ujian HAVING count(*) > 1) THEN
+    RAISE EXCEPTION 'periode_ujian memuat periode kembar (semester dan jenis sama). Gabungkan atau hapus yang kembar dulu, lalu jalankan ulang deploy';
+  END IF;
+END $$;
+UPDATE periode_ujian p SET is_active = false
+WHERE p.is_active AND NOT EXISTS (SELECT 1 FROM semester s WHERE s.id = p.id_semester AND s.is_active);
+UPDATE periode_ujian p SET is_active = false
+WHERE p.is_active AND p.id <> (SELECT x.id FROM periode_ujian x WHERE x.is_active ORDER BY x.tgl_mulai DESC, x.id LIMIT 1);
+ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_jenis;
+ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_jenis CHECK (jenis_ujian IN ('PTS', 'PAS'));
+CREATE UNIQUE INDEX IF NOT EXISTS ux_periode_ujian_semester_jenis ON periode_ujian (id_semester, jenis_ujian);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_periode_ujian_aktif ON periode_ujian (is_active) WHERE is_active;
 ALTER TABLE hak_akses_kartu_ujian DROP CONSTRAINT IF EXISTS ck_kartu_status;
 ALTER TABLE hak_akses_kartu_ujian ADD  CONSTRAINT ck_kartu_status CHECK (
   (status_akses = 'BLOCKED'            AND jenis_desain_kartu = 'NONE') OR

@@ -373,3 +373,138 @@ BEGIN
   END;
   RETURN v;
 END $$;
+
+-- ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+-- ACC-1 (BUG-059/060/062/063/067/069): penjaga logika periode ujian dan rentang akademik. Kode galat BT409/BT422 seperti di atas.
+-- Unique index (semester, jenis) dan satu periode aktif ada di 05_constraints.sql; di sini aturan yang butuh membandingkan baris lain.
+-- ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION trg_periode_ujian_valid() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_sem semester; v_lain periode_ujian;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('periode_ujian:' || NEW.id_semester::text));
+  SELECT * INTO v_sem FROM semester WHERE id = NEW.id_semester;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Semester tidak ditemukan' USING ERRCODE = 'BT422';
+  END IF;
+
+  -- BUG-067: jenis dan semester terkunci begitu nomor peserta dibuat (penempatan bukan BELUM) atau jadwal ujian sudah ada.
+  IF TG_OP = 'UPDATE' AND (NEW.jenis_ujian <> OLD.jenis_ujian OR NEW.id_semester <> OLD.id_semester)
+     AND (OLD.status_penempatan <> 'BELUM'
+          OR EXISTS (SELECT 1 FROM jadwal_ujian WHERE id_periode_ujian = OLD.id)
+          OR EXISTS (SELECT 1 FROM peserta_ujian WHERE id_periode_ujian = OLD.id)) THEN
+    RAISE EXCEPTION 'Jenis ujian dan semester tidak bisa diubah setelah penempatan peserta atau jadwal ujian dibuat' USING ERRCODE = 'BT409';
+  END IF;
+
+  IF TG_OP = 'INSERT' OR NEW.id_semester <> OLD.id_semester OR NEW.jenis_ujian <> OLD.jenis_ujian
+     OR NEW.tgl_mulai <> OLD.tgl_mulai OR NEW.tgl_selesai <> OLD.tgl_selesai THEN
+    -- BUG-060: tanggal periode berada di dalam rentang semesternya.
+    IF NEW.tgl_mulai < v_sem.tgl_mulai OR NEW.tgl_selesai > v_sem.tgl_selesai THEN
+      RAISE EXCEPTION 'Tanggal periode harus berada di dalam semester (% s.d. %)', v_sem.tgl_mulai, v_sem.tgl_selesai USING ERRCODE = 'BT422';
+    END IF;
+    -- BUG-062: dalam satu semester PTS wajib selesai sebelum PAS mulai.
+    IF NEW.jenis_ujian = 'PAS' THEN
+      SELECT * INTO v_lain FROM periode_ujian WHERE id_semester = NEW.id_semester AND jenis_ujian = 'PTS' AND id <> NEW.id;
+      IF FOUND AND NEW.tgl_mulai <= v_lain.tgl_selesai THEN
+        RAISE EXCEPTION 'PAS harus mulai setelah PTS selesai (PTS selesai %)', v_lain.tgl_selesai USING ERRCODE = 'BT422';
+      END IF;
+    ELSE
+      SELECT * INTO v_lain FROM periode_ujian WHERE id_semester = NEW.id_semester AND jenis_ujian = 'PAS' AND id <> NEW.id;
+      IF FOUND AND NEW.tgl_selesai >= v_lain.tgl_mulai THEN
+        RAISE EXCEPTION 'PTS harus selesai sebelum PAS mulai (PAS mulai %)', v_lain.tgl_mulai USING ERRCODE = 'BT422';
+      END IF;
+    END IF;
+  END IF;
+
+  -- BUG-063: hanya periode pada semester aktif yang boleh diaktifkan.
+  IF NEW.is_active AND (TG_OP = 'INSERT' OR NOT OLD.is_active) AND NOT v_sem.is_active THEN
+    RAISE EXCEPTION 'Periode hanya bisa diaktifkan pada semester yang sedang aktif' USING ERRCODE = 'BT409';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_periode_ujian_valid
+BEFORE INSERT OR UPDATE ON periode_ujian
+FOR EACH ROW EXECUTE FUNCTION trg_periode_ujian_valid();
+
+-- BUG-063: semester yang berhenti aktif membawa periode ujiannya ikut nonaktif (kartu bawaan tidak menunjuk semester lama).
+CREATE OR REPLACE FUNCTION trg_semester_nonaktifkan_periode() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+  UPDATE periode_ujian SET is_active = false, updated_at = now() WHERE id_semester = NEW.id AND is_active;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_semester_nonaktifkan_periode
+AFTER UPDATE OF is_active ON semester
+FOR EACH ROW WHEN (OLD.is_active AND NOT NEW.is_active)
+EXECUTE FUNCTION trg_semester_nonaktifkan_periode();
+
+-- BUG-069: tahun ajaran tidak bertumpang tindih.
+CREATE OR REPLACE FUNCTION trg_tahun_ajaran_rentang() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('rentang_akademik:' || current_schema()));
+  IF EXISTS (SELECT 1 FROM tahun_ajaran t WHERE t.id <> NEW.id AND t.tgl_mulai <= NEW.tgl_selesai AND t.tgl_selesai >= NEW.tgl_mulai) THEN
+    RAISE EXCEPTION 'Rentang tahun ajaran bertumpang tindih dengan tahun ajaran lain' USING ERRCODE = 'BT409';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_tahun_ajaran_rentang
+BEFORE INSERT OR UPDATE OF tgl_mulai, tgl_selesai ON tahun_ajaran
+FOR EACH ROW EXECUTE FUNCTION trg_tahun_ajaran_rentang();
+
+-- BUG-069: semester tidak bertumpang tindih dengan semester lain, dan Genap baru mulai setelah Ganjil selesai.
+CREATE OR REPLACE FUNCTION trg_semester_rentang() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_lain semester;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('rentang_akademik:' || current_schema()));
+  IF EXISTS (SELECT 1 FROM semester s WHERE s.id <> NEW.id AND s.tgl_mulai <= NEW.tgl_selesai AND s.tgl_selesai >= NEW.tgl_mulai) THEN
+    RAISE EXCEPTION 'Rentang semester bertumpang tindih dengan semester lain' USING ERRCODE = 'BT409';
+  END IF;
+  SELECT * INTO v_lain FROM semester WHERE id_tahun_ajaran = NEW.id_tahun_ajaran AND semester_ke <> NEW.semester_ke AND id <> NEW.id;
+  IF FOUND THEN
+    IF NEW.semester_ke = 2 AND NEW.tgl_mulai <= v_lain.tgl_selesai THEN
+      RAISE EXCEPTION 'Semester Genap harus mulai setelah semester Ganjil selesai (Ganjil selesai %)', v_lain.tgl_selesai USING ERRCODE = 'BT422';
+    ELSIF NEW.semester_ke = 1 AND NEW.tgl_selesai >= v_lain.tgl_mulai THEN
+      RAISE EXCEPTION 'Semester Ganjil harus selesai sebelum semester Genap mulai (Genap mulai %)', v_lain.tgl_mulai USING ERRCODE = 'BT422';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_semester_rentang
+BEFORE INSERT OR UPDATE OF tgl_mulai, tgl_selesai, semester_ke, id_tahun_ajaran ON semester
+FOR EACH ROW EXECUTE FUNCTION trg_semester_rentang();
+
+-- BUG-066: hapus periode yang salah input. SECURITY DEFINER karena siakad_app tidak boleh menghapus hak_akses_kartu_ujian (95_grants.sql).
+-- Hanya periode yang tidak aktif, belum punya sesi/ruang/jadwal/peserta/pengawas, dan tanpa dispensasi kartu. Baris hak akses yang
+-- dibentuk otomatis saat periode pernah diaktifkan ikut dihapus.
+CREATE OR REPLACE FUNCTION sp_hapus_periode_ujian(p_id_periode uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE v periode_ujian;
+BEGIN
+  SELECT * INTO v FROM periode_ujian WHERE id = p_id_periode FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Periode ujian tidak ditemukan' USING ERRCODE = 'BT404';
+  END IF;
+  IF v.is_active THEN
+    RAISE EXCEPTION 'Periode yang sedang aktif tidak bisa dihapus. Nonaktifkan dulu' USING ERRCODE = 'BT409';
+  END IF;
+  IF v.status_penempatan <> 'BELUM'
+     OR EXISTS (SELECT 1 FROM jadwal_ujian WHERE id_periode_ujian = p_id_periode)
+     OR EXISTS (SELECT 1 FROM peserta_ujian WHERE id_periode_ujian = p_id_periode)
+     OR EXISTS (SELECT 1 FROM sesi_ujian WHERE id_periode_ujian = p_id_periode)
+     OR EXISTS (SELECT 1 FROM ruang_ujian WHERE id_periode_ujian = p_id_periode)
+     OR EXISTS (SELECT 1 FROM pengawas_ujian WHERE id_periode_ujian = p_id_periode) THEN
+    RAISE EXCEPTION 'Periode sudah punya sesi, ruang, jadwal, atau peserta ujian. Hapus itu dulu' USING ERRCODE = 'BT409';
+  END IF;
+  IF EXISTS (SELECT 1 FROM riwayat_override_kasir r JOIN hak_akses_kartu_ujian h ON h.id = r.id_hak_akses WHERE h.id_periode_ujian = p_id_periode) THEN
+    RAISE EXCEPTION 'Periode sudah punya riwayat dispensasi kartu dan tidak bisa dihapus' USING ERRCODE = 'BT409';
+  END IF;
+  DELETE FROM hak_akses_kartu_ujian WHERE id_periode_ujian = p_id_periode;
+  DELETE FROM periode_ujian WHERE id = p_id_periode;
+END $$;

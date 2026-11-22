@@ -221,6 +221,12 @@ SELECT pg_temp.uji('E17 status penempatan di luar BELUM/DRAFT/DIUMUMKAN ditolak 
 DO $$
 DECLARE pc uuid := gen_random_uuid();
 BEGIN
+  -- Satu PAS per semester (BUG-059): periode A dan B milik bagian E dibuang beserta turunannya sebelum periode C dibuat.
+  DELETE FROM pengawas_ujian WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM jadwal_ujian   WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM ruang_ujian    WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM sesi_ujian     WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM periode_ujian  WHERE id IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
   INSERT INTO periode_ujian (id, id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (pc, pg_temp.f('S'), 'PAS', '2026-12-08', '2026-12-12');
   INSERT INTO pg_temp.fx VALUES ('PERIODE_C', pc);
 END $$;
@@ -280,6 +286,35 @@ SELECT pg_temp.cek('G7 nomor baru = nomor terbesar + 1',
   (SELECT substring(no_peserta FROM '\d+$')::int = (SELECT max(substring(no_peserta FROM '\d+$')::int) FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C'))
    FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C') AND id_siswa = pg_temp.f('SISWA2')));
 SELECT pg_temp.uji('G8 hapus ruang ujian yang masih berisi peserta ditolak', format('DELETE FROM ruang_ujian WHERE id = %L', pg_temp.f('RUANG_BEBAS')), 'BT409', 'masih berisi peserta');
+
+-- ─── PU. Logika periode ujian (ACC-1: BUG-059/060/061/062/063/067) ──────────────────────────────────────────────
+-- Periode C (PAS 2026-12-08 s.d. 12, DIUMUMKAN) masih ada di semester fixture S.
+SELECT pg_temp.uji('PU1 PAS kedua pada semester yang sama ditolak unique', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PAS'', ''2026-12-14'', ''2026-12-16'')', pg_temp.f('S')), '23505', 'ux_periode_ujian_semester_jenis');
+SELECT pg_temp.uji('PU2 jenis ujian di luar PTS/PAS ditolak CHECK', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''UTS'', ''2026-10-01'', ''2026-10-05'')', pg_temp.f('S')), '23514', 'ck_periode_ujian_jenis');
+SELECT pg_temp.uji('PU3 tanggal di luar rentang semester ditolak (BT422)', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PTS'', ''2027-03-01'', ''2027-03-05'')', pg_temp.f('S')), 'BT422', 'di dalam semester');
+SELECT pg_temp.uji('PU4 PTS yang tumpang tindih dengan PAS ditolak (BT422)', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PTS'', ''2026-12-04'', ''2026-12-09'')', pg_temp.f('S')), 'BT422', 'PTS harus selesai');
+SELECT pg_temp.uji('PU5 PTS sebelum PAS dalam semester berhasil', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PTS'', ''2026-10-05'', ''2026-10-09'')', pg_temp.f('S')));
+SELECT pg_temp.uji('PU6 PAS dimajukan sebelum PTS selesai ditolak (BT422)', format('UPDATE periode_ujian SET tgl_mulai = ''2026-10-07'' WHERE id = %L', pg_temp.f('PERIODE_C')), 'BT422', 'PAS harus mulai');
+SELECT pg_temp.uji('PU7 jenis periode yang sudah diumumkan tidak bisa diubah (BT409)', format('UPDATE periode_ujian SET jenis_ujian = ''PTS'' WHERE id = %L', pg_temp.f('PERIODE_C')), 'BT409', 'tidak bisa diubah');
+SELECT pg_temp.uji('PU8 periode di semester aktif bisa diaktifkan', format('UPDATE periode_ujian SET is_active = true WHERE id_semester = %L AND jenis_ujian = ''PTS''', pg_temp.f('S')));
+SELECT pg_temp.uji('PU9 periode kedua tidak bisa aktif bersamaan (unique parsial)', format('UPDATE periode_ujian SET is_active = true WHERE id = %L', pg_temp.f('PERIODE_C')), '23505', 'ux_periode_ujian_aktif');
+UPDATE semester SET is_active = false WHERE id = pg_temp.f('S');
+SELECT pg_temp.cek('PU10 semester dinonaktifkan: periode aktifnya ikut nonaktif',
+  NOT EXISTS (SELECT 1 FROM periode_ujian WHERE id_semester = pg_temp.f('S') AND is_active));
+SELECT pg_temp.uji('PU11 periode di semester tidak aktif tidak bisa diaktifkan (BT409)', format('UPDATE periode_ujian SET is_active = true WHERE id = %L', pg_temp.f('PERIODE_C')), 'BT409', 'semester yang sedang aktif');
+UPDATE semester SET is_active = true WHERE id = pg_temp.f('S');
+SELECT pg_temp.uji('PU12 periode yang sudah diumumkan tidak bisa dihapus (BT409)', format('SELECT sp_hapus_periode_ujian(%L)', pg_temp.f('PERIODE_C')), 'BT409', 'sesi, ruang, jadwal');
+SELECT pg_temp.uji('PU13 periode tanpa jadwal dan nonaktif bisa dihapus (BT-)', format('SELECT sp_hapus_periode_ujian(id) FROM periode_ujian WHERE id_semester = %L AND jenis_ujian = ''PTS''', pg_temp.f('S')));
+SELECT pg_temp.cek('PU14 PTS terhapus beserta hak aksesnya', NOT EXISTS (SELECT 1 FROM periode_ujian WHERE id_semester = pg_temp.f('S') AND jenis_ujian = 'PTS'));
+
+-- ─── TA. Rentang tahun ajaran dan semester (ACC-1: BUG-069) ───────────────────────────────────────────────────────
+SELECT pg_temp.uji('TA1 tahun ajaran dengan rentang yang sama ditolak (BT409)', 'INSERT INTO tahun_ajaran (kode, nama, tgl_mulai, tgl_selesai) SELECT ''UJI-TUMPANG'', ''Uji tumpang'', tgl_mulai, tgl_selesai FROM tahun_ajaran WHERE is_active', 'BT409', 'bertumpang tindih');
+INSERT INTO tahun_ajaran (kode, nama, tgl_mulai, tgl_selesai) VALUES ('2030/2031', 'Uji ACC-1', '2030-07-01', '2031-06-30');
+INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai)
+SELECT id, 1, 'Ganjil 2030', '2030-09-01', '2030-12-20' FROM tahun_ajaran WHERE kode = '2030/2031';
+SELECT pg_temp.uji('TA2 semester yang beririsan dengan semester lain ditolak (BT409)', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2026-08-01'', ''2026-09-30'' FROM tahun_ajaran WHERE kode = ''2030/2031''', 'BT409', 'bertumpang tindih');
+SELECT pg_temp.uji('TA3 Genap yang mulai sebelum Ganjil selesai ditolak (BT422)', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2030-07-10'', ''2030-08-01'' FROM tahun_ajaran WHERE kode = ''2030/2031''', 'BT422', 'Genap harus mulai');
+SELECT pg_temp.uji('TA4 Genap setelah Ganjil berhasil', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2031-01-05'', ''2031-06-20'' FROM tahun_ajaran WHERE kode = ''2030/2031''');
 
 -- ─── Ringkasan ───────────────────────────────────────────────────────────────────────────────────────────────────
 DO $$
