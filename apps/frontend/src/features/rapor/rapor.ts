@@ -1,4 +1,4 @@
-import type { HasilAksiRapor, HitungRaporRombelHasil, RaporBarisIntrakurikuler, RaporCatatanSiswa, StatusRapor } from '@siakad/shared-types';
+import { kalimatKeputusan, type HasilAksiRapor, type HitungRaporRombelHasil, type KeputusanRapor, type RaporBarisIntrakurikuler, type RaporCatatanSiswa, type StatusRapor } from '@siakad/shared-types';
 
 /**
  * Logika murni layar rapor (ADM-20, ADM-22, SO-02; F5-05, F5-06). Dipisah dari komponen supaya bisa diuji Vitest tanpa DOM
@@ -142,4 +142,26 @@ export function labelRaporSiswa(status: StatusRapor, pdf: 'BELUM' | 'DIPROSES' |
   if (status !== 'DISETUJUI') return { teks: 'Rapor belum tersedia.', warna: 'secondary' };
   if (pdf === 'SIAP') return { teks: 'Rapor tersedia', warna: 'success' };
   return { teks: 'Rapor sedang disiapkan. Coba lagi beberapa menit lagi.', warna: 'info' };
+}
+
+/** Label opsi keputusan di dropdown, sama dengan kalimat PDF: "Naik ke kelas 11", "Tinggal di kelas 10", "Lulus" (BUG-084). */
+export const labelKeputusan = (k: KeputusanRapor, tingkat: number | null): string => kalimatKeputusan(k, tingkat);
+
+/**
+ * Galat isian catatan sebelum disimpan (BUG-083, BUG-084, BUG-087); kosong bila boleh dikirim. Server dan database memeriksa ulang.
+ * Keputusan lama yang tidak lagi sah (mis. NAIK di kelas akhir) ditandai supaya wali kelas menggantinya.
+ */
+export function periksaIsianCatatan(
+  b: Pick<RaporCatatanSiswa, 'pilihan_keputusan' | 'tingkat' | 'hari_semester'>,
+  i: { sakit: number; izin: number; alpha: number; keputusan: KeputusanRapor | '' },
+): string[] {
+  const g: string[] = [];
+  if (i.keputusan !== '' && !b.pilihan_keputusan.includes(i.keputusan)) {
+    g.push(b.pilihan_keputusan.length === 0
+      ? 'Keputusan kenaikan hanya diisi pada semester Genap. Kosongkan pilihan keputusan.'
+      : `Keputusan harus ${b.pilihan_keputusan.map((k) => labelKeputusan(k, b.tingkat)).join(' atau ')}.`);
+  }
+  const total = i.sakit + i.izin + i.alpha;
+  if (b.hari_semester > 0 && total > b.hari_semester) g.push(`Jumlah sakit, izin, dan tanpa keterangan (${total} hari) melebihi jumlah hari semester (${b.hari_semester} hari).`);
+  return g;
 }
