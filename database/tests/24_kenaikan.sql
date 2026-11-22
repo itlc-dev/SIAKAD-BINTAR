@@ -60,6 +60,22 @@ SELECT pg_temp.cek('A4 jumlah_siswa rombel asal berkurang 3 (trigger penjaga)',
   (SELECT jumlah_siswa FROM rombel, f WHERE rombel.id = f.r10) = (SELECT r10_awal - 3 FROM jml));
 SELECT pg_temp.cek('A5 idempoten: diproses ulang = SUDAH', (SELECT sp_naikkan_siswa(pg_temp.sis(1), sem1) ->> 'status' FROM f) = 'SUDAH');
 
+-- BUG-082 (ACC-3): rombel genap hasil kenaikan otomatis ikut mendapat jadwal semester ganjil.
+SELECT pg_temp.cek('A6 rombel genap mendapat jadwal yang sama dengan rombel ganjil (jumlah, slot, dan guru)',
+  (SELECT a.n > 0 AND a.n = b.n AND a.slot = b.slot AND a.guru = b.guru
+   FROM (SELECT count(*) AS n, array_agg(id_slot_jam::text ORDER BY id_slot_jam) AS slot, array_agg(id_guru::text ORDER BY id_slot_jam) AS guru FROM jadwal_pelajaran, f WHERE id_rombel = f.r10) a,
+        (SELECT count(*) AS n, array_agg(id_slot_jam::text ORDER BY id_slot_jam) AS slot, array_agg(id_guru::text ORDER BY id_slot_jam) AS guru FROM jadwal_pelajaran
+         WHERE id_rombel = pg_temp.rombel_aktif(pg_temp.sis(1))) b));
+-- Rombel genap lain (yang tidak dilalui kenaikan di atas) belum berjadwal: salin manual mengisinya, lalu diulang tidak menambah lagi (idempoten).
+CREATE TEMP TABLE sj AS SELECT (sp_salin_jadwal_semester(sem1, sem2) ->> 'jadwal')::int AS pertama FROM f;
+SELECT pg_temp.cek('A7 sp_salin_jadwal_semester mengisi rombel genap yang kosong, dan aman diulang (kedua kali 0 jadwal baru)',
+  (SELECT pertama > 0 FROM sj) AND (SELECT (sp_salin_jadwal_semester(sem1, sem2) ->> 'jadwal')::int = 0 FROM f));
+DO $$ BEGIN
+  PERFORM sp_salin_jadwal_semester((SELECT sem1 FROM f), (SELECT sem1 FROM f));
+  RAISE EXCEPTION 'GAGAL  A7b semester sama tidak ditolak';
+EXCEPTION WHEN sqlstate 'BT422' THEN RAISE NOTICE 'LULUS  A7b salin jadwal ke semester yang sama ditolak BT422';
+END $$;
+
 -- ─── B. Genap: NAIK / TINGGAL / tanpa keputusan / LULUS ────────────────────────────────────────────────────────────────
 CREATE TEMP TABLE r2 AS SELECT pg_temp.rombel_aktif(pg_temp.sis(1)) AS r10g, pg_temp.rombel_aktif(pg_temp.sis(12)) AS r12g;
 SELECT pg_temp.setujui(pg_temp.sis(1), sem2, r10g, 'NAIK') FROM f, r2;

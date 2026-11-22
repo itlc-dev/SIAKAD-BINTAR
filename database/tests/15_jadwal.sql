@@ -316,6 +316,22 @@ SELECT pg_temp.uji('TA2 semester yang beririsan dengan semester lain ditolak (BT
 SELECT pg_temp.uji('TA3 Genap yang mulai sebelum Ganjil selesai ditolak (BT422)', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2030-07-10'', ''2030-08-01'' FROM tahun_ajaran WHERE kode = ''2030/2031''', 'BT422', 'Genap harus mulai');
 SELECT pg_temp.uji('TA4 Genap setelah Ganjil berhasil', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2031-01-05'', ''2031-06-20'' FROM tahun_ajaran WHERE kode = ''2030/2031''');
 
+-- ─── PG. Ganti guru pengampu memindahkan jadwal (ACC-3: BUG-079) ─────────────────────────────────────────────────────
+-- P5 punya jadwal di SLOT4; guru P4 juga mengajar di SLOT4 (A8b), jadi menggantinya ke guru P4 bentrok. Guru P3 bebas.
+SELECT pg_temp.uji('PG1 ganti guru ke guru yang sudah mengajar di jam yang sama ditolak (BT409)',
+  format('UPDATE pengampu_mapel SET id_guru = (SELECT id_guru FROM pengampu_mapel WHERE id = %L) WHERE id = %L', pg_temp.f('P4'), pg_temp.f('P5')), 'BT409', 'Guru baru sudah mengajar');
+SELECT pg_temp.uji('PG2 ganti guru ke guru yang bebas berhasil',
+  format('UPDATE pengampu_mapel SET id_guru = (SELECT id_guru FROM pengampu_mapel WHERE id = %L) WHERE id = %L', pg_temp.f('P3'), pg_temp.f('P5')));
+SELECT pg_temp.cek('PG3 jadwal P5 ikut atas nama guru baru',
+  (SELECT bool_and(j.id_guru = pm.id_guru) AND count(*) > 0 FROM jadwal_pelajaran j JOIN pengampu_mapel pm ON pm.id = j.id_pengampu WHERE j.id_pengampu = pg_temp.f('P5')));
+SELECT pg_temp.uji('PG4 jadwal guru lama bebas lagi: slot yang sama bisa dipakai guru lama',
+  format('INSERT INTO jadwal_pelajaran (id_semester, id_pengampu, id_guru, id_rombel, id_slot_jam) SELECT pm.id_semester, pm.id, pm.id_guru, pm.id_rombel, %L FROM pengampu_mapel pm WHERE pm.id = %L', pg_temp.f('SLOT4'), pg_temp.f('P4')), '23505', 'uq_jadwal');
+
+-- ─── RU. Kondisi ruangan hanya BAIK atau TIDAK BAIK (ACC-3: BUG-089) ────────────────────────────────────────────────
+SELECT pg_temp.uji('RU1 kondisi bebas ("lumayan") ditolak CHECK', 'INSERT INTO ruangan (kode_ruangan, nama_ruangan, kondisi) VALUES (''UJI-RU1'', ''Uji'', ''lumayan'')', '23514', 'ck_ruangan_kondisi');
+SELECT pg_temp.uji('RU2 kondisi TIDAK BAIK dengan keterangan berhasil', 'INSERT INTO ruangan (kode_ruangan, nama_ruangan, kondisi, keterangan_kondisi) VALUES (''UJI-RU2'', ''Uji'', ''TIDAK BAIK'', ''Atap bocor'')');
+SELECT pg_temp.uji('RU3 kondisi kosong boleh', 'INSERT INTO ruangan (kode_ruangan, nama_ruangan) VALUES (''UJI-RU3'', ''Uji'')');
+
 -- ─── Ringkasan ───────────────────────────────────────────────────────────────────────────────────────────────────
 DO $$
 DECLARE r record; total int := 0; gagal int := 0;

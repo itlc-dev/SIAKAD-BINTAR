@@ -1442,7 +1442,8 @@ model Ruangan {
   jenis_ruangan String?  @db.VarChar(30)
   kapasitas     Int?
   lantai        String?  @db.VarChar(10)
-  kondisi       String?  @db.VarChar(15)
+  kondisi       String?  @db.VarChar(15) // BAIK | TIDAK BAIK (CHECK ck_ruangan_kondisi di 05_constraints.sql, BUG-089)
+  keterangan_kondisi String? @db.VarChar(200)
   created_at    DateTime @default(now()) @db.Timestamptz(6)
   updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 

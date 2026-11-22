@@ -102,6 +102,50 @@ BEGIN
   RETURN jsonb_build_object('diproses', v_ok, 'gagal', v_gagal);
 END $$;
 
+-- BUG-082 (ACC-3): salin jadwal pelajaran satu rombel ke rombel padanannya di semester lain. Pengampu dicocokkan per (guru, mapel) pada
+-- rombel tujuan; slot jam dan ruang mengikuti jadwal asal. Idempoten: baris yang bentrok dengan jadwal yang sudah ada (unique guru, rombel,
+-- ruang per slot) dilewati, jadi aman dipanggil ulang. Mengembalikan jumlah baris jadwal yang tersalin.
+CREATE OR REPLACE FUNCTION sp_salin_jadwal_rombel(p_id_rombel_asal uuid, p_id_rombel_tujuan uuid) RETURNS integer
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_n integer;
+BEGIN
+  INSERT INTO jadwal_pelajaran (id_semester, id_pengampu, id_guru, id_rombel, id_slot_jam, id_ruangan)
+  SELECT rt.id_semester, pt.id, pt.id_guru, rt.id, j.id_slot_jam, j.id_ruangan
+  FROM jadwal_pelajaran j
+  JOIN pengampu_mapel pa ON pa.id = j.id_pengampu
+  JOIN rombel rt ON rt.id = p_id_rombel_tujuan
+  JOIN pengampu_mapel pt ON pt.id_rombel = rt.id AND pt.id_mata_pelajaran = pa.id_mata_pelajaran AND pt.id_guru = pa.id_guru AND pt.is_active
+  WHERE j.id_rombel = p_id_rombel_asal
+  ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END $$;
+
+-- Salin jadwal semua rombel dari satu semester ke semester lain. Rombel dipadankan menurut (kelas, nama rombel). Dipanggil otomatis oleh
+-- sp_salin_rombel_semester, dan manual lewat `POST /jadwal/salin` untuk rombel yang dibuat dengan cara lain (BUG-053).
+CREATE OR REPLACE FUNCTION sp_salin_jadwal_semester(p_id_semester_asal uuid, p_id_semester_tujuan uuid) RETURNS jsonb
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+DECLARE v_rombel integer := 0; v_jadwal integer := 0; v_n integer; r record;
+BEGIN
+  IF p_id_semester_asal = p_id_semester_tujuan THEN
+    RAISE EXCEPTION 'Semester asal dan tujuan tidak boleh sama' USING ERRCODE = 'BT422';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM semester WHERE id = p_id_semester_asal) OR NOT EXISTS (SELECT 1 FROM semester WHERE id = p_id_semester_tujuan) THEN
+    RAISE EXCEPTION 'Semester tidak ditemukan' USING ERRCODE = 'BT404';
+  END IF;
+  FOR r IN
+    SELECT ra.id AS asal, rt.id AS tujuan
+    FROM rombel ra JOIN rombel rt ON rt.id_kelas = ra.id_kelas AND rt.nama_rombel = ra.nama_rombel AND rt.id_semester = p_id_semester_tujuan
+    WHERE ra.id_semester = p_id_semester_asal
+    ORDER BY ra.nama_rombel
+  LOOP
+    v_n := sp_salin_jadwal_rombel(r.asal, r.tujuan);
+    v_rombel := v_rombel + 1;
+    v_jadwal := v_jadwal + v_n;
+  END LOOP;
+  RETURN jsonb_build_object('rombel', v_rombel, 'jadwal', v_jadwal);
+END $$;
+
 -- Semester ganjil -> genap pada tahun ajaran yang sama: salin rombel, anggota, dan pengampu secara set-based.
 -- PENYIMPANGAN dari spesifikasi-msbd/04 §4 (disengaja): rancangan memakai CREATE TEMP TABLE, padahal siakad_app tidak punya
 -- hak TEMP (00_bootstrap.sql mencabut semua hak database dari PUBLIC), jadi fungsi itu gagal saat dipanggil aplikasi.
@@ -109,7 +153,7 @@ END $$;
 -- snapshot yang sama, dan FK penempatan/pengampu ke rombel baru diperiksa di akhir pernyataan.
 CREATE OR REPLACE FUNCTION sp_salin_rombel_semester(p_id_semester_asal uuid, p_id_semester_tujuan uuid) RETURNS jsonb
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
-DECLARE v_rombel bigint; v_siswa bigint; v_pengampu bigint;
+DECLARE v_rombel bigint; v_siswa bigint; v_pengampu bigint; v_jadwal bigint;
 BEGIN
   IF EXISTS (SELECT 1 FROM rombel WHERE id_semester = p_id_semester_tujuan) THEN
     RAISE EXCEPTION 'Semester tujuan sudah punya rombel' USING ERRCODE = 'BT409';
@@ -143,7 +187,10 @@ BEGIN
   INTO v_rombel, v_siswa, v_pengampu
   FROM (SELECT count(*) FROM selesai) x;
 
-  RETURN jsonb_build_object('rombel', v_rombel, 'siswa', v_siswa, 'pengampu', v_pengampu);
+  -- BUG-082: jadwal pelajaran ikut tersalin (rombel dan pengampu baru sudah ada di snapshot ini).
+  v_jadwal := (sp_salin_jadwal_semester(p_id_semester_asal, p_id_semester_tujuan) ->> 'jadwal')::bigint;
+
+  RETURN jsonb_build_object('rombel', v_rombel, 'siswa', v_siswa, 'pengampu', v_pengampu, 'jadwal', v_jadwal);
 END $$;
 
 -- ═══ c) Kenaikan otomatis (KEP-21) ═════════════════════════════════════════════════════════════════════════════════════
@@ -198,12 +245,18 @@ BEGIN
                  ELSE regexp_replace(v_asal.nama_rombel, '^\d+', v_kelas.tingkat) END;
   PERFORM pg_advisory_xact_lock(hashtextextended(format('rombel|%s|%s|%s', p_id_semester_tujuan, p_id_kelas_tujuan, v_nama), 0));
 
-  SELECT id INTO v_id FROM rombel
-  WHERE id_semester = p_id_semester_tujuan AND id_kelas = p_id_kelas_tujuan AND nama_rombel = v_nama;
-  IF v_id IS NOT NULL THEN RETURN v_id; END IF;
-
   SELECT s1.id_tahun_ajaran = s2.id_tahun_ajaran INTO v_ta_sama
   FROM semester s1, semester s2 WHERE s1.id = v_asal.id_semester AND s2.id = p_id_semester_tujuan;
+
+  SELECT id INTO v_id FROM rombel
+  WHERE id_semester = p_id_semester_tujuan AND id_kelas = p_id_kelas_tujuan AND nama_rombel = v_nama;
+  IF v_id IS NOT NULL THEN
+    -- BUG-082: rombel tujuan yang sudah ada (mis. dibuat seed atau admin) tetapi belum berjadwal ikut mendapat jadwal semester asal.
+    IF v_ta_sama AND p_id_kelas_tujuan = v_asal.id_kelas AND NOT EXISTS (SELECT 1 FROM jadwal_pelajaran WHERE id_rombel = v_id) THEN
+      PERFORM sp_salin_jadwal_rombel(p_id_rombel_asal, v_id);
+    END IF;
+    RETURN v_id;
+  END IF;
 
   IF v_ta_sama THEN
     INSERT INTO rombel (id_kelas, id_semester, id_wali_kelas, id_ruangan, id_kurikulum, nama_rombel, is_active)
@@ -213,6 +266,8 @@ BEGIN
     SELECT pm.id_guru, pm.id_mata_pelajaran, v_id, p_id_semester_tujuan, true
     FROM pengampu_mapel pm WHERE pm.id_rombel = p_id_rombel_asal AND pm.is_active
     ON CONFLICT DO NOTHING;
+    -- BUG-082: rombel genap dari kenaikan otomatis ikut mendapat jadwal semester ganjil (kelas yang sama).
+    IF p_id_kelas_tujuan = v_asal.id_kelas THEN PERFORM sp_salin_jadwal_rombel(p_id_rombel_asal, v_id); END IF;
   ELSE
     SELECT kb.id_kurikulum INTO v_kurikulum
     FROM kurikulum_berlaku kb JOIN semester s ON s.id = p_id_semester_tujuan AND s.id_tahun_ajaran = kb.id_tahun_ajaran

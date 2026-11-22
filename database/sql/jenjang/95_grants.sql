@@ -59,7 +59,7 @@ BEGIN
     'sp_pindah_peserta(uuid, uuid, uuid, integer)', 'fn_prefix_peserta(uuid)', 'fn_kandidat_peserta(uuid)',
     'sp_hapus_periode_ujian(uuid)',
     -- 24_kenaikan.sql (KEP-21 kenaikan otomatis). Helper ikut di-GRANT karena dipanggil dari trigger atas nama siakad_app.
-    'sp_kenaikan_kelas(uuid, uuid, uuid)', 'sp_salin_rombel_semester(uuid, uuid)', 'sp_naikkan_siswa(uuid, uuid)',
+    'sp_salin_jadwal_rombel(uuid, uuid)', 'sp_salin_jadwal_semester(uuid, uuid)', 'sp_kenaikan_kelas(uuid, uuid, uuid)', 'sp_salin_rombel_semester(uuid, uuid)', 'sp_naikkan_siswa(uuid, uuid)',
     'sp_kenaikan_otomatis(uuid)', 'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid, uuid, uuid)', 'fn_tingkat_akhir()',
     'fn_fase_tingkat(integer)',
     -- 26_rekap_absensi.sql (F3-03: PUT absensi, job malam, koreksi manual)

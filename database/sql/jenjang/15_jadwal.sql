@@ -508,3 +508,19 @@ BEGIN
   DELETE FROM hak_akses_kartu_ujian WHERE id_periode_ujian = p_id_periode;
   DELETE FROM periode_ujian WHERE id = p_id_periode;
 END $$;
+
+-- BUG-079 (ACC-3): mengganti guru pengampu memindahkan jadwalnya ke guru baru. trg_jadwal_sinkron hanya berjalan saat id_pengampu
+-- berubah, jadi tanpa trigger ini jadwal tetap atas nama guru lama. Bentrok jam dengan guru baru (uq_jadwal_guru) ditolak BT409.
+CREATE OR REPLACE FUNCTION trg_pengampu_guru_sinkron() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+  UPDATE jadwal_pelajaran SET id_guru = NEW.id_guru, updated_at = now() WHERE id_pengampu = NEW.id;
+  RETURN NULL;
+EXCEPTION WHEN unique_violation THEN
+  RAISE EXCEPTION 'Guru baru sudah mengajar pada jam yang sama dengan salah satu jadwal pengampu ini' USING ERRCODE = 'BT409';
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_pengampu_guru_sinkron
+AFTER UPDATE OF id_guru ON pengampu_mapel
+FOR EACH ROW WHEN (OLD.id_guru IS DISTINCT FROM NEW.id_guru)
+EXECUTE FUNCTION trg_pengampu_guru_sinkron();
