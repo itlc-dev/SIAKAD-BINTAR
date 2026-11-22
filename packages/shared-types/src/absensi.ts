@@ -121,7 +121,13 @@ export interface HitungRekapHasil {
 // GET /absensi/mapel/sesi?tanggal= (GM, WLK, AJ). Jam pelajaran user pada hari tanggal itu, semester aktif (dari jadwal_pelajaran).
 // GM/WLK: jadwal mengajarnya sendiri. AJ: semua jadwal semester aktif pada hari itu. Tanggal masa depan boleh dilihat, tidak boleh diisi.
 export interface SesiAbsensiMapel {
-  id_jadwal: string;
+  /**
+   * Jadwal yang berlaku sekarang untuk jam ini. null = sesi RIWAYAT: jadwal sudah dipindah, tetapi presensi tanggal itu masih ada di
+   * `absensi_mapel` (BUG-095). Sesi riwayat dibuka dengan `id_pengampu` + `id_slot_jam`.
+   */
+  id_jadwal: string | null;
+  /** true bila sesi ini hanya ada di riwayat presensi (jadwalnya sudah dipindah atau dihapus). */
+  riwayat: boolean;
   id_pengampu: string;
   id_rombel: string;
   nama_rombel: string;
@@ -139,9 +145,12 @@ export interface SesiAbsensiMapel {
   jumlah_terisi: number;
 }
 
-// GET /absensi/mapel?id_jadwal=&tanggal= (guru pengampu jadwal itu, AJ; WLK rombel itu baca).
+// GET /absensi/mapel?id_jadwal=&tanggal= atau ?id_pengampu=&id_slot_jam=&tanggal= untuk sesi riwayat (guru pengampu jadwal itu, AJ; WLK rombel itu baca).
 export interface AbsensiMapelQuery {
-  id_jadwal: string;
+  id_jadwal?: string;
+  /** Sesi riwayat (BUG-095): pasangan pengampu + slot jam yang pernah punya presensi, tanpa jadwal yang berlaku. */
+  id_pengampu?: string;
+  id_slot_jam?: string;
   /** `YYYY-MM-DD`, di dalam semester aktif dan jatuh pada hari jam pelajaran itu. */
   tanggal: string;
 }
