@@ -1,7 +1,7 @@
 import type { AuthMe, Jenjang } from '@siakad/shared-types';
 import { bolehBuka } from '../lib/access';
 import { HALAMAN } from './halaman';
-import { host } from './host';
+import { host, hostLokal } from './host';
 import { nextCocokRoute, ROUTES, type Portal, type RouteDef } from './routes.config';
 
 const KUNCI_PORTAL = 'portal.terakhir';
@@ -78,9 +78,16 @@ export function tujuanSetelahLogin(me: AuthMe, next: string | null): string | nu
   return '/pilih-portal';
 }
 
-/** Alamat subdomain jenjang lain dengan protokol dan port yang sama (PUB-06 "salah jenjang"). */
-export function urlJenjang(jenjang: Jenjang | 'admin'): string {
-  const bagian = location.hostname.split('.');
+/**
+ * Alamat halaman login jenjang lain (PUB-06 "salah jenjang"). Produksi: subdomain jenjang dengan protokol dan port yang sama
+ * (`admin.domain` menjadi `smp.domain`). Lokal (`localhost`, `127.0.0.1`): hostname tidak punya subdomain, jadi mengganti label
+ * pertama menghasilkan host `smp` yang tidak ada (error); jenjang dipilih lewat `?jenjang=` pada alamat yang sama (`host.ts`).
+ */
+export function urlJenjang(jenjang: Jenjang | 'admin', lokasi: Pick<Location, 'hostname' | 'host' | 'protocol' | 'port'> = location): string {
+  if (hostLokal(lokasi.hostname)) {
+    return `${lokasi.protocol}//${lokasi.host}/login?jenjang=${jenjang === 'admin' ? 'YAYASAN' : jenjang.toUpperCase()}`;
+  }
+  const bagian = lokasi.hostname.split('.');
   bagian[0] = jenjang.toLowerCase();
-  return `${location.protocol}//${bagian.join('.')}${location.port ? `:${location.port}` : ''}/login`;
+  return `${lokasi.protocol}//${bagian.join('.')}${lokasi.port ? `:${lokasi.port}` : ''}/login`;
 }
