@@ -10,7 +10,8 @@ import { join } from 'node:path';
 
 const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
 
-const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smk'];
+// SMK dipecah menjadi dua sekolah: smktr (SMK lama) dan smkbm. Nama schema = `schema_<kode jenjang huruf kecil>`.
+const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
 // Role siakad_owner (pemilik objek) lewat DATABASE_URL_DEPLOY. Fallback ke DATABASE_URL (role siakad_app, tanpa hak
 // DDL) hanya untuk laptop yang belum menjalankan database/bootstrap/00_bootstrap.sql. String kosong dianggap belum diisi.
 const base = process.env.DATABASE_URL_DEPLOY || process.env.DATABASE_URL;
@@ -44,6 +45,8 @@ const applySql = (dir, schema) => {
   }
 };
 
+// Migrasi data lama harus sebelum `migrate deploy`: mengganti nama schema_smk menjadi schema_smktr (sql/migrasi/01_pecah_smk.sql).
+if (existsSync(join(root, 'sql/migrasi'))) applySql(join(root, 'sql/migrasi'), 'schema_yayasan');
 prisma(['migrate', 'deploy', '--schema', join(root, 'prisma/yayasan/schema.prisma')], { DATABASE_URL_YAYASAN: urlFor('schema_yayasan') });
 for (const j of JENJANG) {
   prisma(['migrate', 'deploy', '--schema', join(root, 'prisma/jenjang/schema.prisma')], { DATABASE_URL_JENJANG: urlFor(`schema_${j}`) });

@@ -1,17 +1,17 @@
 import { CAlert, CButton, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CPagination, CPaginationItem, CProgress, CSpinner, CTable } from '@coreui/react';
-import type { DetailImpor, JenisImpor, TerapkanImporResult, UnggahImporResult } from '@siakad/shared-types';
+import { CONTENT_TYPE_XLSX, type DetailImpor, type JenisImpor, type TerapkanImporResult, type UnggahImporResult } from '@siakad/shared-types';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ambil, ApiError, kirim } from '../../lib/api-client';
 import { unduhCsv } from '../../lib/download';
-import { adalahCsv, barisKesalahanCsv } from './import-util';
+import { adalahBerkasImpor, barisKesalahanCsv, ringkasanHasil } from './import-util';
 
 /**
  * ADM-07: satu dialog untuk semua jenis impor, tiga langkah sesuai kontrak `/import/batch` (BUG-007):
  * 1. unggah CSV mentah (`POST /import/batch?jenis=`, `Content-Type: text/csv`), backend langsung memvalidasi;
  * 2. pratinjau dari `GET /import/batch/:id`: ringkasan batch, kolom yang diabaikan, dan baris gagal (berpaginasi);
  * 3. "Terapkan" (`POST /import/batch/:id/terapkan`, hanya AJ): baris valid masuk, baris bergalat dilewati.
- * Frontend tidak membaca isi berkas (parsing di backend). Hanya `.csv`.
+ * Frontend tidak membaca isi berkas (parsing di backend). Format per jenis: `.csv` (SISWA) atau `.xlsx` unduhan Dapodik (SISWA_DAPODIK).
  */
 export interface JenisImport {
   /** Dipakai untuk nama berkas templat dan kesalahan. */
@@ -19,14 +19,22 @@ export interface JenisImport {
   label: string;
   /** Nilai `?jenis=` (`JENIS_IMPOR_LIST` di shared-types). */
   jenis: JenisImpor;
-  /** Baris judul templat (header baku backend). */
+  /** Baris judul templat (header baku backend). Kosong bila tidak ada templat (berkas diunduh dari sistem lain, mis. Dapodik). */
   kolom: string[];
+  /** Format berkas. Bawaan csv. */
+  format?: 'csv' | 'xlsx';
+  /** Kalimat pembuka di langkah unggah; bawaan sesuai format. */
+  petunjuk?: string;
 }
 
 const BARIS_PER_HALAMAN = 20;
 const pesanGalat = (err: unknown) => (err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server');
 
+const PETUNJUK_CSV =
+  'Unggah berkas CSV. Semua baris diperiksa dulu dan hasilnya ditampilkan sebelum data disimpan. Baris yang bergalat dilewati saat diterapkan, baris yang valid tetap masuk.';
+
 export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: JenisImport; onSelesai: () => void }) {
+  const format = p.jenis.format ?? 'csv';
   const [berkas, setBerkas] = useState<File | null>(null);
   const [progres, setProgres] = useState(0);
   const [unggahan, setUnggahan] = useState<UnggahImporResult | null>(null);
@@ -39,7 +47,7 @@ export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: J
     mutationFn: (f: File) =>
       kirim<UnggahImporResult>('/import/batch', f, {
         params: { jenis: p.jenis.jenis, nama_berkas: f.name },
-        headers: { 'Content-Type': 'text/csv' },
+        headers: { 'Content-Type': format === 'xlsx' ? CONTENT_TYPE_XLSX : 'text/csv' },
         onUploadProgress: (e) => setProgres(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
       }),
     onSuccess: (r) => {
@@ -70,7 +78,7 @@ export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: J
   function pilih(f: File | null) {
     setGalat(null);
     setProgres(0);
-    const valid = f === null || adalahCsv(f.name);
+    const valid = f === null || adalahBerkasImpor(f.name, format);
     setSalahFormat(!valid);
     setBerkas(valid ? f : null);
   }
@@ -98,25 +106,22 @@ export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: J
       <CModalBody>
         {hasil ? (
           <CAlert color="success" className="mb-0">
-            {hasil.ditambah} ditambah, {hasil.diperbarui} diperbarui, {hasil.dilewati} dilewati (bergalat).
+            {ringkasanHasil(hasil).map((baris) => <div key={baris}>{baris}</div>)}
           </CAlert>
         ) : !batch ? (
           <>
-            <p>
-              Unggah berkas CSV. Semua baris diperiksa dulu dan hasilnya ditampilkan sebelum data disimpan. Baris yang bergalat dilewati
-              saat diterapkan, baris yang valid tetap masuk.
-            </p>
-            <div className="mb-3">
+            <p>{p.jenis.petunjuk ?? PETUNJUK_CSV}</p>
+            {p.jenis.kolom.length > 0 && <div className="mb-3">
               <CButton size="sm" color="secondary" variant="outline" onClick={() => unduhCsv(`templat-${p.jenis.kode}.csv`, [p.jenis.kolom])}>
                 Unduh templat CSV
               </CButton>
-            </div>
+            </div>}
             <CFormInput
               type="file"
-              accept=".csv,text/csv"
+              accept={format === 'xlsx' ? '.xlsx' : '.csv,text/csv'}
               aria-label="Berkas import"
               invalid={salahFormat}
-              feedbackInvalid="Format berkas harus .csv"
+              feedbackInvalid={format === 'xlsx' ? 'Format berkas harus .xlsx (bukan .xls)' : 'Format berkas harus .csv'}
               disabled={unggah.isPending}
               onChange={(e) => pilih(e.target.files?.[0] ?? null)}
             />
@@ -126,7 +131,7 @@ export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: J
           <>
             <CAlert color={batch.baris_gagal > 0 ? 'warning' : 'info'}>
               <div><strong>{batch.nama_berkas}</strong>: {batch.total_baris} baris, {batch.baris_valid} valid, {batch.baris_gagal} bergalat.</div>
-              {unggahan.kolom_diabaikan.length > 0 && <div className="small mt-1">Kolom diabaikan (bukan bagian templat): {unggahan.kolom_diabaikan.join(', ')}</div>}
+              {unggahan.kolom_diabaikan.length > 0 && <div className="small mt-1">Kolom diabaikan ({format === 'xlsx' ? 'tidak dipakai SIAKAD, termasuk NIK' : 'bukan bagian templat'}): {unggahan.kolom_diabaikan.join(', ')}</div>}
             </CAlert>
             {batch.baris_gagal > 0 && (
               <>

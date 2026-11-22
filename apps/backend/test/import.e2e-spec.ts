@@ -38,7 +38,7 @@ describe('/import/batch: gerbang akses (tanpa database)', () => {
   it('tanpa token: 401; tanpa X-Jenjang: 403; jenjang bukan hak user: 403', async () => {
     await request(server()).post(`${url}?jenis=SISWA`).set('Content-Type', 'text/csv').send('a').set('X-Jenjang', 'SD').expect(401);
     await request(server()).post(`${url}?jenis=SISWA`).set('Authorization', `Bearer ${tu}`).set('Content-Type', 'text/csv').send('a').expect(403);
-    await request(server()).get(`${url}/${id}`).set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SMK').expect(403);
+    await request(server()).get(`${url}/${id}`).set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SMKTR').expect(403);
   });
 
   it('role GURU, SISWA, KASIR ditolak 403 pada semua route', async () => {
@@ -63,5 +63,21 @@ describe('/import/batch: gerbang akses (tanpa database)', () => {
     const r2 = await request(server()).post(`${url}?jenis=SISWA`).set(h).send({ a: 1 }).expect(415);
     expect(r2.body.message).toMatch(/text\/csv/);
     await request(server()).get(`${url}/bukan-uuid`).set(h).expect(400);
+  });
+
+  it('SISWA_DAPODIK menuntut berkas .xlsx; SISWA tetap menuntut CSV (415 sebelum berkas dibaca)', async () => {
+    const h = { Authorization: `Bearer ${tu}`, 'X-Jenjang': 'SD' };
+    const salah = await request(server()).post(`${url}?jenis=SISWA_DAPODIK`).set(h).set('Content-Type', 'text/csv').send('a,b').expect(415);
+    expect(salah.body.message).toMatch(/\.xlsx/);
+    const xlsxUntukCsv = await request(server()).post(`${url}?jenis=SISWA`).set(h)
+      .set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from('PK')).expect(415);
+    expect(xlsxUntukCsv.body.message).toMatch(/text\/csv/);
+  });
+
+  it('gerbang akses impor Dapodik sama dengan impor CSV: GURU 403, jenjang bukan hak user 403', async () => {
+    const guru = token({ roles: [{ role: 'GURU', jenjang: 'SD' }] });
+    const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    await request(server()).post(`${url}?jenis=SISWA_DAPODIK`).set({ Authorization: `Bearer ${guru}`, 'X-Jenjang': 'SD' }).set('Content-Type', xlsx).send(Buffer.from('PK')).expect(403);
+    await request(server()).post(`${url}?jenis=SISWA_DAPODIK`).set({ Authorization: `Bearer ${tu}`, 'X-Jenjang': 'SMKBM' }).set('Content-Type', xlsx).send(Buffer.from('PK')).expect(403);
   });
 });

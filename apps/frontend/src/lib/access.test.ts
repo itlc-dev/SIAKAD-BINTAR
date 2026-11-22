@@ -13,7 +13,7 @@ describe('hasRole', () => {
 
   it('role global (jenjang null) berlaku di semua jenjang', () => {
     const me = user([{ role: 'ADMIN_JENJANG', jenjang: null }]);
-    expect(hasRole(me, ['ADMIN_JENJANG'], 'SMK')).toBe(true);
+    expect(hasRole(me, ['ADMIN_JENJANG'], 'SMKBM')).toBe(true);
     expect(hasRole(me, ['ADMIN_JENJANG'], null)).toBe(true);
   });
 

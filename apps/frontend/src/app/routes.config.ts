@@ -19,7 +19,7 @@ export interface RouteDef {
   portal: Portal;
   /** Kosong pada halaman publik. Pada halaman lain, kosong = ditolak (fail-closed, sama dengan RolesGuard). */
   roles?: Role[];
-  /** Meniru `@JenjangScope('SMK')`: menu disembunyikan di jenjang lain, URL langsung menampilkan 403. */
+  /** Meniru `@JenjangScope('SMKTR', 'SMKBM')`: menu disembunyikan di jenjang lain, URL langsung menampilkan 403. */
   hanyaJenjang?: Jenjang[];
   menu?: { grup: string; label: string; ikon: string | string[] };
   /** Judul breadcrumb untuk route tanpa menu (BUG-019). Route bermenu memakai `menu.label`. */

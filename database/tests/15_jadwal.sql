@@ -1,7 +1,7 @@
 -- database/tests/15_jadwal.sql (F3-01, Vasha). Uji bentrok jadwal pelajaran (guru, ruang, rombel), slot jam, jadwal ujian, pengawas,
 -- dan penempatan peserta ujian untuk database/sql/jenjang/15_jadwal.sql. Spesifikasi: API_AND_DB_LOGIC.md §3.3.
 -- Pakai (runner: node database/tests/run-jadwal.mjs), atau langsung pada satu schema jenjang yang sudah di-deploy dan di-seed:
---   PGOPTIONS="-c search_path=schema_smk" psql -v ON_ERROR_STOP=1 -U siakad_owner -d <db> -f database/tests/15_jadwal.sql
+--   PGOPTIONS="-c search_path=schema_smktr" psql -v ON_ERROR_STOP=1 -U siakad_owner -d <db> -f database/tests/15_jadwal.sql
 -- Prasyarat: seed sintetis seeds/sintetis/10_akademik, 20_guru_staf, 30_siswa pada schema itu (pengampu, rombel, ruangan, siswa).
 -- Dijalankan sebagai siakad_owner: hak EXECUTE fungsi sp_* untuk siakad_app menunggu loop fungsi tahap 2 (95_grants.sql, F4-01).
 -- Seluruhnya berada dalam satu transaksi yang di-ROLLBACK, jadi tidak meninggalkan data. Gagal bila satu kasus tidak sesuai harapan.

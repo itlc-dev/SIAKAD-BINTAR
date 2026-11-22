@@ -141,7 +141,7 @@ describe('Auth + guard: gerbang akses (tanpa database)', () => {
     });
 
     it('JEN-06: header bukan bukti akses: user SD tidak bisa menyamar jadi SMK', async () => {
-      await request(server()).get('/api/v1/siswa').set('Authorization', `Bearer ${adminSd}`).set('X-Jenjang', 'SMK').expect(403);
+      await request(server()).get('/api/v1/siswa').set('Authorization', `Bearer ${adminSd}`).set('X-Jenjang', 'SMKTR').expect(403);
     });
 
     it('JEN-04: role global (jenjang null) tetap butuh akses jenjang pada claim token', async () => {

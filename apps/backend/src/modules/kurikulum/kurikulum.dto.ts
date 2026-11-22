@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { FASE_LIST, KELOMPOK_MAPEL_LIST, PROGRAM_KEAHLIAN_LIST, type Fase, type KelompokMapel, type ProgramKeahlian } from '@siakad/shared-types';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { FASE_LIST, KELOMPOK_MAPEL_LIST, POLA_PEMINATAN, type Fase, type KelompokMapel, type ProgramKeahlian } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -27,7 +27,7 @@ export class UpdateMapelDto {
   @IsOptional() @IsString() @MaxLength(10) tingkat?: string;
   @IsOptional() @IsIn(FASE_LIST) fase?: Fase;
   @IsOptional() @IsInt() @Min(0) @Max(40) jam_per_minggu?: number;
-  @IsOptional() @IsIn(PROGRAM_KEAHLIAN_LIST) program_keahlian?: ProgramKeahlian;
+  @IsOptional() @Transform(trim) @Matches(POLA_PEMINATAN, { message: 'Peminatan: 2-20 karakter huruf besar atau angka (mis. TKR, TSM)' }) program_keahlian?: ProgramKeahlian;
   @WajibBilaAda() @IsInt() @Min(0) @Max(999) urutan_rapor?: number;
   @WajibBilaAda() @IsBoolean() is_muatan_lokal?: boolean;
   @WajibBilaAda() @IsBoolean() is_active?: boolean;

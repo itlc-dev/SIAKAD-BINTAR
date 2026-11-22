@@ -60,12 +60,12 @@ function buat() {
 describe('susunProfil', () => {
   it('SUPER_ADMIN global mendapat semua jenjang', () => {
     const p = susunProfil(userDb({ user_roles: [{ role: { nama_role: 'SUPER_ADMIN' }, unit_jenjang: null }], user_jenjang_access: [] }));
-    expect(p.jenjang).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMK']);
+    expect(p.jenjang).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM']);
     expect(p.roles).toEqual([{ role: 'SUPER_ADMIN', jenjang: null }]);
   });
   it('jenjang dari akses dan role, unit nonaktif dibuang', () => {
     const p = susunProfil(userDb({
-      user_roles: [{ role: { nama_role: 'GURU' }, unit_jenjang: unit('SD') }, { role: { nama_role: 'KASIR' }, unit_jenjang: unit('SMK', false) }],
+      user_roles: [{ role: { nama_role: 'GURU' }, unit_jenjang: unit('SD') }, { role: { nama_role: 'KASIR' }, unit_jenjang: unit('SMKTR', false) }],
       user_jenjang_access: [{ unit_jenjang: unit('SMP') }],
     }));
     expect(p.jenjang).toEqual(['SD', 'SMP']);

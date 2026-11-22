@@ -265,7 +265,7 @@ export class UserService {
     return u;
   }
 
-  /** Tanggal lahir pemilik akun dari data siswa atau guru di jenjang yang bisa diaksesnya (urut SD, SMP, MTS, SMA, SMK). */
+  /** Tanggal lahir pemilik akun dari data siswa atau guru di jenjang yang bisa diaksesnya (urut SD, SMP, MTS, SMA, SMKTR, SMKBM). */
   private async tanggalLahir(u: UserLengkap): Promise<Date | null> {
     const kode = new Set<string>([
       ...u.user_jenjang_access.map((a) => a.unit_jenjang.kode_jenjang),

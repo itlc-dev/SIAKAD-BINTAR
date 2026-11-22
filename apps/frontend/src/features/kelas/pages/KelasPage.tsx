@@ -1,5 +1,5 @@
 import { CBadge } from '@coreui/react';
-import type { Jenjang } from '@siakad/shared-types';
+import { adalahSmk, TINGKAT_JENJANG } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { host } from '../../../app/host';
@@ -9,14 +9,6 @@ import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { Kelas, Ruangan } from '../../master/tipe';
 import { angkaNullable, angkaOpsional, keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
 
-// SEMENTARA: salinan dari `shared-types/src/kelas.ts` (PR #123). Ganti dengan impor setelah PR itu masuk main.
-const TINGKAT_JENJANG: Record<Jenjang, readonly string[]> = {
-  SD: ['1', '2', '3', '4', '5', '6'],
-  SMP: ['7', '8', '9'],
-  MTS: ['7', '8', '9'],
-  SMA: ['10', '11', '12'],
-  SMK: ['10', '11', '12'],
-};
 const FASE_LIST = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 
 function faseUntukTingkat(tingkat: string): string {
@@ -33,7 +25,7 @@ function faseUntukTingkat(tingkat: string): string {
 /** ADM-11. Kontrak nyata (PR #123): `tingkat` dan `program_keahlian` tidak bisa diubah setelah dibuat, ruangan dipilih lewat `id_ruangan`. */
 export function KelasPage() {
   const jenjang = host.jenjang;
-  const adaProgram = jenjang === 'SMK';
+  const adaProgram = adalahSmk(jenjang);
   const tingkatSah = jenjang ? TINGKAT_JENJANG[jenjang] : [];
 
   // Ruangan dari tabel `ruangan` (PR #114, GET /inventaris/ruangan). Kegagalan memuat tidak memblokir form: pilihan kosong.
@@ -56,7 +48,7 @@ export function KelasPage() {
         { judul: 'Nama Kelas', sel: (k) => k.nama_kelas },
         { judul: 'Tingkat', rata: 'tengah', sel: (k) => k.tingkat },
         { judul: 'Fase', rata: 'tengah', sel: (k) => k.fase ?? '-' },
-        ...(adaProgram ? [{ judul: 'Program Keahlian', rata: 'tengah' as const, sel: (k: Kelas) => k.program_keahlian ?? '-' }] : []),
+        ...(adaProgram ? [{ judul: 'Peminatan', rata: 'tengah' as const, sel: (k: Kelas) => k.program_keahlian ?? '-' }] : []),
         { judul: 'Ruangan', sel: (k) => (k.id_ruangan ? (namaRuangan.get(k.id_ruangan) ?? '-') : '-') },
         { judul: 'Kapasitas', rata: 'kanan', sel: (k) => k.kapasitas ?? '-' },
         { judul: 'Aktif', rata: 'tengah', sel: (k) => <CBadge color={k.is_active ? 'success' : 'secondary'}>{k.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
@@ -67,8 +59,7 @@ export function KelasPage() {
         // Fase otomatis dari tingkat (terkunci): server yang menentukan, klien tidak mengirimnya.
         { nama: 'fase', label: 'Fase (otomatis)', tipe: 'select', dikunci: true, pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
         ...(adaProgram
-          ? [{ nama: 'program_keahlian', label: 'Program Keahlian', tipe: 'select' as const, wajib: true, dikunci: mode === 'ubah',
-              pilihan: [{ nilai: 'TR', label: 'TR (Teknik/Rekayasa)' }, { nilai: 'BM', label: 'BM (Bisnis/Manajemen)' }] }]
+          ? [{ nama: 'program_keahlian', label: 'Peminatan (kompetensi keahlian, mis. TKR)', wajib: true, dikunci: mode === 'ubah', maxLength: 20 }]
           : []),
         { nama: 'id_ruangan', label: 'Ruangan', tipe: 'select', pilihan: (daftarRuangan ?? []).map((r) => ({ nilai: r.id, label: `${r.kode_ruangan} · ${r.nama_ruangan}` })) },
         { nama: 'kapasitas', label: 'Kapasitas', tipe: 'number', wajib: true, min: 1, max: 100 },
@@ -82,7 +73,7 @@ export function KelasPage() {
           ? {
               nama_kelas: teks(n.nama_kelas),
               tingkat: teks(n.tingkat),
-              program_keahlian: adaProgram ? teks(n.program_keahlian) : undefined, // jenjang lain: tidak dikirim, server menyimpan NULL
+              program_keahlian: adaProgram ? teks(n.program_keahlian).toUpperCase() : undefined, // jenjang lain: tidak dikirim, server menyimpan NULL
               kapasitas: angkaOpsional(n.kapasitas),
               id_ruangan: teksOpsional(n.id_ruangan),
             }

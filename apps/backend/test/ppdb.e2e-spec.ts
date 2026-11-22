@@ -18,16 +18,16 @@ const validationPipe = new ValidationPipe({
 });
 
 const token = (p: Partial<AccessTokenPayload>) =>
-  new TokenService().signAccess({ sub: 'u-1', jenjang: ['SMK'], roles: [], ...p }).token;
+  new TokenService().signAccess({ sub: 'u-1', jenjang: ['SMKTR'], roles: [], ...p }).token;
 const ID = '11111111-1111-4111-8111-111111111111';
 
 describe('modul ppdb: gerbang akses dan validasi (tanpa database)', () => {
   let app: INestApplication;
-  const aj = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SMK' }] });
-  const guru = token({ roles: [{ role: 'GURU', jenjang: 'SMK' }] });
-  const tu = token({ roles: [{ role: 'STAF_TU', jenjang: 'SMK' }] });
-  const siswa = token({ roles: [{ role: 'SISWA', jenjang: 'SMK' }] });
-  const auth = (t: string, jenjang = 'SMK') => ({ Authorization: `Bearer ${t}`, 'X-Jenjang': jenjang });
+  const aj = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SMKTR' }] });
+  const guru = token({ roles: [{ role: 'GURU', jenjang: 'SMKTR' }] });
+  const tu = token({ roles: [{ role: 'STAF_TU', jenjang: 'SMKTR' }] });
+  const siswa = token({ roles: [{ role: 'SISWA', jenjang: 'SMKTR' }] });
+  const auth = (t: string, jenjang = 'SMKTR') => ({ Authorization: `Bearer ${t}`, 'X-Jenjang': jenjang });
   const http = () => request(app.getHttpServer());
 
   // Sprint MVP (F3-14): fitur ini DIKUNCI (503). Uji gerbang di bawah tetap menjaga kodenya untuk saat dibuka lagi,
@@ -60,7 +60,7 @@ describe('modul ppdb: gerbang akses dan validasi (tanpa database)', () => {
     ];
 
     it.each(rute)('%s %s tanpa token: 401', async (metode, url) => {
-      await (http() as never as Record<string, (u: string) => request.Test>)[metode]!(`/api/v1${url}`).set('X-Jenjang', 'SMK').expect(401);
+      await (http() as never as Record<string, (u: string) => request.Test>)[metode]!(`/api/v1${url}`).set('X-Jenjang', 'SMKTR').expect(401);
     });
 
     it.each(rute)('%s %s tanpa X-Jenjang: 403', async (metode, url) => {
@@ -150,7 +150,7 @@ describe('modul ppdb: gerbang akses dan validasi (tanpa database)', () => {
     });
 
     it('lacak dengan tanggal salah format: 400', async () => {
-      await http().get('/api/v1/ppdb/pendaftar/lacak?no_pendaftaran=PPDB-2627-SMK-00001&tanggal_lahir=17/05/2012').expect(400);
+      await http().get('/api/v1/ppdb/pendaftar/lacak?no_pendaftaran=PPDB-2627-SMKTR-00001&tanggal_lahir=17/05/2012').expect(400);
     });
 
     it('POST /ppdb/pendaftar/:id/berkas: :id bukan UUID = 400, tidak butuh token', async () => {

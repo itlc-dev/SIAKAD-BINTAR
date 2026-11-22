@@ -5,7 +5,7 @@
 //
 //   node --env-file=.env database/scripts/rekap-absensi.mjs                    # bulan ini + bulan lalu, semua jenjang
 //   node --env-file=.env database/scripts/rekap-absensi.mjs --bulan 8 --tahun 2026
-//   node --env-file=.env database/scripts/rekap-absensi.mjs --jenjang smk,sd
+//   node --env-file=.env database/scripts/rekap-absensi.mjs --jenjang smktr,sd
 //
 // Dijadwalkan di VPS lewat cron, 23:30 WIB (16:30 UTC), sama dengan job `rekap-absensi` di API_AND_DB_LOGIC.md §4.4:
 //   30 16 * * *  cd /opt/siakad && node --env-file=.env database/scripts/rekap-absensi.mjs >> /var/log/siakad/rekap-absensi.log 2>&1
@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
-const SEMUA = ['sd', 'smp', 'mts', 'sma', 'smk'];
+const SEMUA = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
 
 const argv = process.argv.slice(2);
 const opsi = (nama) => {

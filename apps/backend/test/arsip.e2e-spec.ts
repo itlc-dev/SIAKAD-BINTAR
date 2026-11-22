@@ -59,7 +59,7 @@ describe('/arsip: gerbang akses (tanpa database)', () => {
   });
 
   it.each(semua)('%s %s jenjang yang bukan hak user: 403', async (metode, url) => {
-    const res = await kirim(metode, url, tu, 'SMK').expect(403);
+    const res = await kirim(metode, url, tu, 'SMKTR').expect(403);
     expect(res.body.message).toBe('Anda tidak memiliki akses ke jenjang ini');
   });
 

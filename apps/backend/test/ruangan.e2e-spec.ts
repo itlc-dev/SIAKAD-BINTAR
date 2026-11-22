@@ -44,7 +44,7 @@ describe('/inventaris/ruangan: gerbang akses (tanpa database)', () => {
   });
 
   it('jenjang yang bukan hak user: 403 (X-Jenjang bukan bukti akses)', async () => {
-    const res = await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SMK').expect(403);
+    const res = await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SMKTR').expect(403);
     expect(res.body.message).toBe('Anda tidak memiliki akses ke jenjang ini');
   });
 

@@ -50,7 +50,7 @@ describe('Kelola role (BUG-006)', () => {
   });
 
   it('role atau jenjang yang tidak ada di referensi dicatat sebagai hilang, bukan dibuang diam-diam', () => {
-    const { baris, hilang } = barisAwal([{ role: 'KASIR', jenjang: 'SD' }, { role: 'GURU', jenjang: 'SMK' }, { role: 'GURU', jenjang: 'SMP' }], ROLE, UNIT);
+    const { baris, hilang } = barisAwal([{ role: 'KASIR', jenjang: 'SD' }, { role: 'GURU', jenjang: 'SMKBM' }, { role: 'GURU', jenjang: 'SMP' }], ROLE, UNIT);
     expect(baris).toEqual([{ id_role: 'r-guru', id_unit_jenjang: 'u-smp' }]);
     expect(hilang).toBe(2);
   });

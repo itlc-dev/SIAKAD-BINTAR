@@ -1,8 +1,8 @@
 -- database/tests/26_rekap_absensi.sql (F3-03 sisa, sprint MVP). Uji untuk database/sql/jenjang/26_rekap_absensi.sql.
 -- Dijalankan sebagai superuser (siakad_app tidak punya hak TEMP); bagian F memindahkan sesi ke siakad_app (SET LOCAL ROLE)
 -- supaya hak EXECUTE fungsi dan hak tabel ikut teruji. Satu transaksi, ROLLBACK.
--- Prasyarat: db:deploy + seed sintetis (schema_smk punya absensi semester aktif dan rekap dari seed 60_absensi).
---   docker exec -i -e PGOPTIONS="-c search_path=schema_smk" siakad-dev-postgres-1 \
+-- Prasyarat: db:deploy + seed sintetis (schema_smktr punya absensi semester aktif dan rekap dari seed 60_absensi).
+--   docker exec -i -e PGOPTIONS="-c search_path=schema_smktr" siakad-dev-postgres-1 \
 --     psql -U siakad -d siakad_dev -v ON_ERROR_STOP=1 -f - < database/tests/26_rekap_absensi.sql
 BEGIN;
 

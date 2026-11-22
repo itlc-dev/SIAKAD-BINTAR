@@ -62,7 +62,7 @@ describe('modul siswa: gerbang akses (tanpa database)', () => {
   });
 
   it('jenjang yang bukan hak admin: 403', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/siswa').set({ Authorization: `Bearer ${aj}`, 'X-Jenjang': 'SMK' }).expect(403);
+    const res = await request(app.getHttpServer()).get('/api/v1/siswa').set({ Authorization: `Bearer ${aj}`, 'X-Jenjang': 'SMKTR' }).expect(403);
     expect(res.body.message).toBe('Anda tidak memiliki akses ke jenjang ini');
   });
 

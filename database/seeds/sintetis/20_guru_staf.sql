@@ -1,7 +1,7 @@
 -- database/seeds/sintetis/20_guru_staf.sql (F1-08, Bayu). Dijalankan pada tiap schema jenjang, SETELAH 10_akademik.sql
 -- dan 05_superadmin.sql. IDEMPOTEN. Membuat akun (schema_yayasan.users + role + akses jenjang), guru, staf, wali kelas,
 -- dan pengampu mapel. Kata sandi semua akun sintetis: Siakad#Dev2026. Nama fiktif, bukan data asli.
--- Akun demo per jenjang (huruf kecil jenjang = sd, smp, mts, sma, smk):
+-- Akun demo per jenjang (huruf kecil jenjang = sd, smp, mts, sma, smktr, smkbm):
 --   <j>.admin (ADMIN_JENJANG)  <j>.kepsek (KEPALA_SEKOLAH)  <j>.wakasek (WAKIL_KEPALA_SEKOLAH)  <j>.bk (GURU_BK)
 --   <j>.tu1 <j>.tu2 (STAF_TU)  <j>.kasir1 <j>.kasir2 (KASIR)  <j>.bendahara (BENDAHARA)  <j>.guru001 ... (GURU, WALI_KELAS)
 
@@ -106,7 +106,7 @@ INSERT INTO guru (id, id_user, nip, nuptk, nama_lengkap, tempat_lahir, tanggal_l
                   pendidikan_terakhir, jabatan, status_kepegawaian, no_hp, is_active)
 SELECT pg_temp.sid('guru', g.no), pg_temp.sid('user_guru', g.no),
        -- NIP dan NUPTK sintetis: awalan 9999 supaya tidak mungkin sama dengan nomor sungguhan.
-       '9999' || lpad(((CASE p.jenjang WHEN 'SD' THEN 1 WHEN 'SMP' THEN 2 WHEN 'MTS' THEN 3 WHEN 'SMA' THEN 4 ELSE 5 END) * 100000 + g.no)::text, 14, '0'),
+       '9999' || lpad(((CASE p.jenjang WHEN 'SD' THEN 1 WHEN 'SMP' THEN 2 WHEN 'MTS' THEN 3 WHEN 'SMA' THEN 4 WHEN 'SMKBM' THEN 6 ELSE 5 END) * 100000 + g.no)::text, 14, '0'),
        '9999' || lpad((g.no)::text, 12, '0'),
        u.nama_lengkap, (ARRAY['MEDAN','BINJAI','DELI SERDANG','LANGKAT','BELAWAN'])[1 + floor(random() * 5)::int],
        DATE '1972-01-01' + floor(random() * 8000)::int,

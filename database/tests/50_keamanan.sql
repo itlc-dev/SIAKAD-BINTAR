@@ -39,11 +39,11 @@ BEGIN
     UNION ALL
     SELECT 10 + n::int, format('UPDATE tagihan_spp SET sisa_tagihan = 0 (schema_%s)', s),
            format('UPDATE schema_%s.tagihan_spp SET sisa_tagihan = 0', s)
-    FROM unnest(ARRAY['smp','mts','sma','smk']) WITH ORDINALITY AS t(s, n)
+    FROM unnest(ARRAY['smp','mts','sma','smktr','smkbm']) WITH ORDINALITY AS t(s, n)
     UNION ALL
     SELECT 20 + n::int, format('UPDATE rapor_intrakurikuler SET nilai_akhir_angka = 100 (schema_%s)', s),
            format('UPDATE schema_%s.rapor_intrakurikuler SET nilai_akhir_angka = 100', s)
-    FROM unnest(ARRAY['smp','mts','sma','smk']) WITH ORDINALITY AS t(s, n)
+    FROM unnest(ARRAY['smp','mts','sma','smktr','smkbm']) WITH ORDINALITY AS t(s, n)
     ORDER BY 1
   LOOP
     total := total + 1;

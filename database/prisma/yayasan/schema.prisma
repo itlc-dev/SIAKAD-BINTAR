@@ -162,7 +162,7 @@ model RiwayatResetSandi {
 
 model UnitJenjang {
   id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  kode_jenjang       String   @unique @db.VarChar(10) // SD | SMP | MTS | SMA | SMK
+  kode_jenjang       String   @unique @db.VarChar(10) // SD | SMP | MTS | SMA | SMKTR | SMKBM
   nama_jenjang       String   @db.VarChar(100)
   npsn               String?  @db.VarChar(20)
   alamat             String?  @db.VarChar(255)

@@ -2,7 +2,7 @@
 //
 //   pnpm db:seed                                    seed referensi saja (aman di mana pun)
 //   pnpm db:seed:sintetis --skala 1                 referensi + data sintetis 5 jenjang (hanya dev dan uji)
-//   node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smk --lingkungan uji
+//   node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smktr --lingkungan uji
 //
 // Berkas dan urutannya dijelaskan di database/seeds/README.md. Semua berkas idempoten.
 // Penyimpangan dari rencana: ditulis .mjs, bukan seed.ts, seperti database/scripts/deploy.mjs. Node 20 tidak menjalankan TypeScript
@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smk'];
+const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
 const SKALA_MAKS = 30; // sama dengan pemeriksaan di database/seeds/sintetis/*.sql
 const root = dirname(fileURLToPath(import.meta.url));
 const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');

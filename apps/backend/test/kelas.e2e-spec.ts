@@ -76,13 +76,13 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
   });
 
   it('jenjang yang bukan hak admin: 403', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/kelas').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SMK').expect(403);
+    const res = await request(app.getHttpServer()).get('/api/v1/kelas').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SMKTR').expect(403);
     expect(res.body.message).toBe('Anda tidak memiliki akses ke jenjang ini');
   });
 
   it('POST /kelas dengan badan tidak valid: 400 dengan errors per field, tanpa menyentuh database', async () => {
     const res = await request(app.getHttpServer()).post('/api/v1/kelas').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
-      .send({ nama_kelas: '', tingkat: '1', program_keahlian: 'XX', kapasitas: 0 }).expect(400);
+      .send({ nama_kelas: '', tingkat: '1', program_keahlian: 'x', kapasitas: 0 }).expect(400);
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nama_kelas', 'program_keahlian', 'kapasitas']));
   });
 

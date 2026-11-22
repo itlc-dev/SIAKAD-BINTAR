@@ -80,7 +80,7 @@ export class UjianService {
         LEFT JOIN ruangan r ON r.id = ru.id_ruangan
         WHERE pu.id_periode_ujian = ${periode.id}::uuid AND pu.id_siswa = ${idSiswa}::uuid`;
       if (!peserta) throw new ConflictException('Siswa belum punya nomor peserta pada periode ini');
-      // Kelompok ujian = tingkat (dan program keahlian SMK) kelas rombel siswa di semester periode itu.
+      // Kelompok ujian = tingkat (dan peminatan di unit SMK) kelas rombel siswa di semester periode itu.
       const [kelompok] = await tx.$queryRaw<{ nama_rombel: string; tingkat: string; program_keahlian: string | null }[]>`
         SELECT r.nama_rombel, k.tingkat, k.program_keahlian
         FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel JOIN kelas k ON k.id = r.id_kelas

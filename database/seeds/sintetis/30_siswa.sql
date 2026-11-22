@@ -108,7 +108,7 @@ SELECT pg_temp.sid('siswa', s.no), pg_temp.sid('user_siswa', s.no),
        'AKTIF', (2026 - (s.tingkat - jk.t_awal))::text
 FROM _s s
 CROSS JOIN _nama n
-CROSS JOIN (SELECT CASE p.jenjang WHEN 'SD' THEN '1' WHEN 'SMP' THEN '2' WHEN 'MTS' THEN '3' WHEN 'SMA' THEN '4' ELSE '5' END AS n,
+CROSS JOIN (SELECT CASE p.jenjang WHEN 'SD' THEN '1' WHEN 'SMP' THEN '2' WHEN 'MTS' THEN '3' WHEN 'SMA' THEN '4' WHEN 'SMKBM' THEN '6' ELSE '5' END AS n,
                    CASE p.jenjang WHEN 'SD' THEN 1 WHEN 'SMP' THEN 7 WHEN 'MTS' THEN 7 ELSE 10 END AS t_awal FROM _p p) jk
 ON CONFLICT (id) DO NOTHING;
 

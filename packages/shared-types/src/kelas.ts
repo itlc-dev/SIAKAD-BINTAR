@@ -9,11 +9,17 @@ export const TINGKAT_JENJANG: Record<Jenjang, readonly string[]> = {
   SMP: ['7', '8', '9'],
   MTS: ['7', '8', '9'],
   SMA: ['10', '11', '12'],
-  SMK: ['10', '11', '12'],
+  SMKTR: ['10', '11', '12'],
+  SMKBM: ['10', '11', '12'],
 };
 
-export const PROGRAM_KEAHLIAN_LIST = ['TR', 'BM'] as const;
-export type ProgramKeahlian = (typeof PROGRAM_KEAHLIAN_LIST)[number];
+/**
+ * `program_keahlian` = peminatan (kompetensi keahlian) di dalam satu unit SMK, mis. TKR, TSM, TRO (nama kelas Dapodik
+ * "KELAS XI TKR 1"). Sejak SMK dipecah menjadi SMKTR dan SMKBM, nilai TR/BM tidak dipakai lagi: bidangnya sudah ditentukan unit.
+ * Kode bebas per sekolah (huruf besar atau angka, 2-20 karakter) karena daftar peminatan datang dari sekolah.
+ */
+export const POLA_PEMINATAN = /^[A-Z0-9]{2,20}$/;
+export type ProgramKeahlian = string;
 
 export const FASE_LIST = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 export type Fase = (typeof FASE_LIST)[number];
@@ -57,7 +63,7 @@ export interface Kelas {
   nama_kelas: string;
   tingkat: string;
   fase: string | null;
-  /** Hanya SMK (TR atau BM). NULL di jenjang lain. */
+  /** Peminatan (kompetensi keahlian), hanya unit SMK (SMKTR, SMKBM). NULL di jenjang lain. */
   program_keahlian: string | null;
   kapasitas: number | null;
   is_active: boolean;

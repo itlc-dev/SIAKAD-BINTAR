@@ -27,7 +27,7 @@ const halaman: RouteObject[] = ROUTES.flatMap((r) => {
   ];
 });
 
-// Alamat di luar sd/smp/mts/sma/smk/admin (dan localhost di dev) hanya melihat PUB-06 (PLAN §4.1).
+// Alamat di luar sd/smp/mts/sma/smktr/smkbm/admin (dan localhost di dev) hanya melihat PUB-06 (PLAN §4.1).
 const rute: RouteObject[] =
   host.mode === 'invalid'
     ? [{ path: '*', element: <HalamanSistemPage jenis="alamat-tidak-dikenal" /> }]

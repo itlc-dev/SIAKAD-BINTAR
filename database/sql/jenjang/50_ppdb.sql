@@ -6,7 +6,7 @@
 -- (CLAUDE.md §2.4), jadi atomisitas lintas schema_yayasan dan schema jenjang hanya bisa dijamin di sini.
 --
 -- SECURITY DEFINER: aktor dibatasi ke SUPER_ADMIN/ADMIN_JENJANG lewat fn_actor_punya_role (diisi TenantPrisma.transaksi); BT403 jika
--- bukan. Jenjang diambil dari nama schema (schema_smk -> SMK), tidak dari argumen, jadi pendaftar jenjang lain ditolak.
+-- bukan. Jenjang diambil dari nama schema (schema_smktr -> SMKTR), tidak dari argumen, jadi pendaftar jenjang lain ditolak.
 -- Akun dibuat TANPA kata sandi (username = NISN, USL-010): sandi awal dan aktivasi menunggu USL-012, seperti AkunSiswaService.
 CREATE OR REPLACE FUNCTION sp_finalisasi_ppdb(p_id_pendaftar uuid, p_nis text, p_nisn text DEFAULT NULL)
 RETURNS TABLE (id_siswa uuid, id_user uuid, nis text, nisn text, jumlah_orang_tua integer)

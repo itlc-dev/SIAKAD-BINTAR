@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { DataTable, type Kolom } from '../../../components/ui/DataTable';
 import { ImportWizard } from '../../../components/ui/ImportWizard';
-import { IMPORT_SISWA } from '../../master/import-jenis';
+import { IMPORT_SISWA, IMPORT_SISWA_DAPODIK } from '../../master/import-jenis';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
@@ -26,6 +26,7 @@ export function SiswaDaftarPage() {
   const [cari, setCari] = useState('');
   const [cariTunda, setCariTunda] = useState('');
   const [importTampil, setImportTampil] = useState(false);
+  const [dapodikTampil, setDapodikTampil] = useState(false);
   const navigate = useNavigate();
   const dialog = useDialog();
   const qc = useQueryClient();
@@ -91,6 +92,7 @@ export function SiswaDaftarPage() {
             <>
               <CButton size="sm" color="primary" onClick={() => void navigate('/admin/siswa/baru')}>+ Tambah</CButton>
               {bolehImport && <CButton size="sm" color="secondary" variant="outline" onClick={() => setImportTampil(true)}>Import</CButton>}
+              {bolehImport && <CButton size="sm" color="secondary" variant="outline" onClick={() => setDapodikTampil(true)}>Import Dapodik</CButton>}
             </>
           )
         }
@@ -120,6 +122,7 @@ export function SiswaDaftarPage() {
         )}
       </PanelCard>
       <ImportWizard tampil={importTampil} onTutup={() => setImportTampil(false)} jenis={IMPORT_SISWA} onSelesai={() => void qc.invalidateQueries({ queryKey: kunci })} />
+      <ImportWizard tampil={dapodikTampil} onTutup={() => setDapodikTampil(false)} jenis={IMPORT_SISWA_DAPODIK} onSelesai={() => void qc.invalidateQueries({ queryKey: kunci })} />
     </>
   );
 }
