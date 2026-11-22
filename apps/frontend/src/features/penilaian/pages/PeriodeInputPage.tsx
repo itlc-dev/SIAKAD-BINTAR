@@ -1,5 +1,5 @@
 import { CAlert, CBadge, CButton, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable } from '@coreui/react';
-import { JENIS_PERIODE_INPUT_LIST, type ApiFieldError, type JenisPeriodeInput, type PeriodeInputNilai } from '@siakad/shared-types';
+import { JENIS_PERIODE_INPUT_LIST, type ApiFieldError, type JenisPeriodeInput, type PeriodeInputNilai, labelSemester } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { host } from '../../../app/host';
@@ -110,7 +110,7 @@ export function PeriodeInputPage() {
           Semester:
           <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilih(e.target.value)} style={{ width: 'auto' }}>
             {daftarSem.map((s) => (
-              <option key={s.id} value={s.id}>{s.nama} ({s.tgl_mulai}){s.is_active ? ' · aktif' : ''}</option>
+              <option key={s.id} value={s.id}>{labelSemester(s)} ({s.tgl_mulai}){s.is_active ? ' · aktif' : ''}</option>
             ))}
           </CFormSelect>
         </label>

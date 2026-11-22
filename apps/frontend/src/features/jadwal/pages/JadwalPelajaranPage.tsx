@@ -1,7 +1,7 @@
 import {
   CAlert, CBadge, CButton, CCol, CFormLabel, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CRow, CSpinner,
 } from '@coreui/react';
-import type { JadwalPelajaran, MataPelajaran, Pengampu, SlotJam } from '@siakad/shared-types';
+import { labelSemester, type JadwalPelajaran, type MataPelajaran, type Pengampu, type SlotJam } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { host } from '../../../app/host';
@@ -13,7 +13,7 @@ import { ambilSemua } from '../../master/semua';
 import { useSesi } from '../../auth/sesi';
 import { daftarSemester } from '../../kelas/api';
 import type { Rombel, Ruangan, Semester } from '../../master/tipe';
-import { buatJadwal, daftarJadwal, daftarSlot, hapusJadwal, ubahJadwal } from '../api';
+import { buatJadwal, daftarJadwal, daftarSlot, hapusJadwal, salinJadwal, ubahJadwal } from '../api';
 import { bebanPengampu, namaHari, petaSel, rentangJam, susunGrid } from '../grid';
 import { judulPanelJadwal, sedangEditJadwal, type ModeTampilanJadwal as Mode } from '../mode-edit';
 import { GridJadwal } from './GridJadwal';
@@ -121,6 +121,25 @@ export function JadwalPelajaranPage() {
     onSuccess: (r) => segarkan(r.message),
     onError: (e) => setGalatDialog(pesanGalat(e)),
   });
+  // BUG-082: rombel semester Genap tidak otomatis berjadwal bila dibuat dengan cara lain; admin menyalin dari semester sebelumnya.
+  const salin = useMutation({
+    mutationFn: (asal: string) => salinJadwal({ id_semester_asal: asal, id_semester_tujuan: idSemester }),
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: [jenjang, 'jadwal'] });
+      dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+  async function klikSalin() {
+    const asal = semester.filter((s) => s.id !== idSemester).sort((a, b) => b.tgl_mulai.localeCompare(a.tgl_mulai)).find((s) => s.tgl_mulai < (semester.find((x) => x.id === idSemester)?.tgl_mulai ?? ''));
+    if (!asal) { dialog.gagal('Tidak ada semester sebelumnya untuk disalin.'); return; }
+    const tujuan = semester.find((s) => s.id === idSemester);
+    const ya = await dialog.konfirmasi({
+      pesan: `Salin jadwal pelajaran dari ${labelSemester(asal)} ke ${tujuan ? labelSemester(tujuan) : 'semester ini'}? Rombel dipadankan menurut kelas dan nama; jadwal yang sudah ada tidak ditimpa.`,
+      tombol: 'Ya, Salin!',
+    });
+    if (ya) salin.mutate(asal.id);
+  }
   const hapus = useMutation({
     mutationFn: (id: string) => hapusJadwal(id),
     onSuccess: (r) => segarkan(r.message),
@@ -151,7 +170,7 @@ export function JadwalPelajaranPage() {
         <label className="d-flex align-items-center gap-2">
           Semester:
           <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilihSemester(e.target.value)} style={{ width: 'auto' }}>
-            {semester.map((s) => <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' (aktif)' : ''}</option>)}
+            {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
           </CFormSelect>
         </label>
         <label className="d-flex align-items-center gap-2">
@@ -167,7 +186,12 @@ export function JadwalPelajaranPage() {
           {opsi.map((o) => <option key={o.nilai} value={o.nilai}>{o.label}</option>)}
         </CFormSelect>
       </div>
-      {semesterTerpilih && !semesterTerpilih.is_active && <CAlert color="warning">Anda sedang melihat {semesterTerpilih.nama}, bukan semester aktif.</CAlert>}
+      {bolehUbah && (
+        <div className="mb-3 d-print-none">
+          <CButton size="sm" color="secondary" variant="outline" disabled={salin.isPending} onClick={() => void klikSalin()}>Salin jadwal semester sebelumnya</CButton>
+        </div>
+      )}
+      {semesterTerpilih && !semesterTerpilih.is_active && <CAlert color="warning">Anda sedang melihat {labelSemester(semesterTerpilih)}, bukan semester aktif.</CAlert>}
       {sedangEdit && (
         <CAlert color="info" className="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 d-print-none">
           <span>Mode edit jadwal aktif. Klik sel kosong untuk mengisi atau sel terisi untuk memindahkan/menghapus.</span>

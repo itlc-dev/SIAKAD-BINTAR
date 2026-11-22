@@ -1,6 +1,6 @@
 import type {
-  CreateJadwalPelajaranRequest, CreateSlotJamRequest, JadwalPelajaran, JadwalSaya, ListJadwalPelajaranQuery, SlotJam,
-  UpdateJadwalPelajaranRequest, UpdateSlotJamRequest,
+  CreateJadwalPelajaranRequest, CreateSlotJamRequest, JadwalPelajaran, JadwalSaya, ListJadwalPelajaranQuery, SalinJadwalHasil, SalinJadwalRequest,
+  SlotJam, UpdateJadwalPelajaranRequest, UpdateSlotJamRequest,
 } from '@siakad/shared-types';
 import { ambil, hapus, kirim, ubah } from '../../lib/api-client';
 
@@ -15,4 +15,5 @@ export const buatJadwal = (b: CreateJadwalPelajaranRequest) => kirim<JadwalPelaj
 export const ubahJadwal = (id: string, b: UpdateJadwalPelajaranRequest) => ubah<JadwalPelajaran>(`/jadwal/pelajaran/${id}`, b);
 export const hapusJadwal = (id: string) => hapus<null>(`/jadwal/pelajaran/${id}`);
 
+export const salinJadwal = (b: SalinJadwalRequest) => kirim<SalinJadwalHasil>('/jadwal/salin', b);
 export const jadwalSaya = (q: { id_semester?: string; hari?: number; id_siswa?: string } = {}) => ambil<JadwalSaya>('/jadwal/saya', { params: q });
