@@ -6,6 +6,7 @@ const user = (role: Role, sub = 'u-1') => ({ sub, jenjang: ['SD'] as Jenjang[], 
 const aktor = { id: 'u-1', roles: ['SISWA'] };
 const periode = (status_penempatan = 'DIUMUMKAN') => ({
   id: 'pu-1', jenis_ujian: 'PTS', tgl_mulai: new Date('2026-11-09'), tgl_selesai: new Date('2026-11-20'), status_penempatan,
+  semester: { tahun_ajaran: { kode: '2026/2027' } },
 });
 
 function tenant(opsi: { desain: string; penempatan?: string; tunggakan?: number; kali?: number; maksHari?: unknown }) {

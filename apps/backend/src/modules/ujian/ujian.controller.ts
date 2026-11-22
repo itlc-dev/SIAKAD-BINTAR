@@ -103,6 +103,15 @@ export class UjianController {
     return this.periode.ubah(id, dto, aktor);
   }
 
+  @ApiOperation({
+    summary: 'DELETE /ujian/periode/:id',
+    description: 'SQL: sp_hapus_periode_ujian (definer). BUG-066. Hanya periode nonaktif tanpa sesi, ruang, jadwal, peserta, dan riwayat dispensasi; selain itu 409.',
+  })
+  @Roles('ADMIN_JENJANG') @Delete('periode/:id') @HttpCode(200)
+  hapusPeriode(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.periode.hapus(id, aktor);
+  }
+
   // ── F4-07: Sesi, Ruang, Jadwal, Penempatan, Daftar Hadir, Pengawas (BUG-065) ──
 
   @ApiOperation({ summary: 'GET /ujian/sesi', description: 'SQL: sesi_ujian (+ jumlah jadwal_ujian). Urut no_sesi.' })

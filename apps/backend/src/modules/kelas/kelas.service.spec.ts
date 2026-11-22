@@ -97,8 +97,23 @@ describe('TahunAjaranService', () => {
   });
 
   it('kode ganda (P2002) dijawab 409', async () => {
-    const svc = new TahunAjaranService(tenant('SD', { tahunAjaran: { create: async () => { throw { code: 'P2002' }; } } }) as never);
+    const svc = new TahunAjaranService(tenant('SD', { tahunAjaran: { findMany: async () => [], create: async () => { throw { code: 'P2002' }; } } }) as never);
     await expect(svc.buatTahunAjaran({ kode: '2026/2027', nama: 'TA', tgl_mulai: '2026-07-13', tgl_selesai: '2027-06-19' }, aktor)).rejects.toThrow('Kode tahun ajaran sudah dipakai');
+  });
+
+  it('BUG-069: tahun ajaran yang beririsan dengan tahun ajaran lain = 409', async () => {
+    const tabel = { tahunAjaran: { findMany: async () => [{ kode: '2026/2027', tgl_mulai: new Date('2026-07-13'), tgl_selesai: new Date('2027-06-19') }], create: async () => ta() } };
+    const svc = new TahunAjaranService(tenant('SD', tabel) as never);
+    await expect(svc.buatTahunAjaran({ kode: '2027/2028', nama: 'TA', tgl_mulai: '2027-06-19', tgl_selesai: '2028-06-17' }, aktor)).rejects.toThrow(/bertumpang tindih dengan tahun ajaran 2026\/2027/);
+    await expect(svc.buatTahunAjaran({ kode: '2027/2028', nama: 'TA', tgl_mulai: '2027-07-12', tgl_selesai: '2028-06-17' }, aktor)).resolves.toBeDefined();
+  });
+
+  it('BUG-069: semester yang beririsan atau Genap yang mendahului Ganjil ditolak', async () => {
+    const lain = [{ id_tahun_ajaran: 'ta-1', semester_ke: 1, tgl_mulai: new Date('2026-07-13'), tgl_selesai: new Date('2026-12-19'), tahun_ajaran: { kode: '2026/2027' } }];
+    const tabel = { tahunAjaran: { findUnique: async () => ta() }, semester: { findMany: async () => lain, create: async () => ({}) } };
+    const svc = new TahunAjaranService(tenant('SD', tabel) as never);
+    await expect(svc.buatSemester({ id_tahun_ajaran: 'ta-1', semester_ke: 2, nama: 'Genap', tgl_mulai: '2026-12-01', tgl_selesai: '2027-06-19' }, aktor)).rejects.toThrow(/bertumpang tindih dengan semester Ganjil/);
+    await expect(svc.buatSemester({ id_tahun_ajaran: 'ta-1', semester_ke: 2, nama: 'Genap', tgl_mulai: '2026-12-19', tgl_selesai: '2027-06-19' }, aktor)).rejects.toThrow(/bertumpang tindih/);
   });
 
   it('semester di luar periode tahun ajaran = 422', async () => {

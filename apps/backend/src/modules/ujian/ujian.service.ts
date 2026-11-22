@@ -191,10 +191,11 @@ export class UjianService {
     const p = await db.periodeUjian.findFirst({
       where: id ? { id } : { is_active: true },
       orderBy: { tgl_mulai: 'desc' },
-      select: { id: true, jenis_ujian: true, tgl_mulai: true, tgl_selesai: true, status_penempatan: true },
+      select: { id: true, jenis_ujian: true, tgl_mulai: true, tgl_selesai: true, status_penempatan: true, semester: { select: { tahun_ajaran: { select: { kode: true } } } } },
     });
     if (!p) throw new NotFoundException(id ? 'Periode ujian tidak ditemukan' : 'Belum ada periode ujian aktif');
-    return { ...p, tgl_mulai: tanggal(p.tgl_mulai), tgl_selesai: tanggal(p.tgl_selesai) };
+    const { semester, ...sisa } = p;
+    return { ...sisa, tahun_ajaran: semester.tahun_ajaran.kode, tgl_mulai: tanggal(p.tgl_mulai), tgl_selesai: tanggal(p.tgl_selesai) };
   }
 
   private async evaluasi(db: Db, idSiswa: string, idPeriode: string): Promise<HakAksesDb> {
