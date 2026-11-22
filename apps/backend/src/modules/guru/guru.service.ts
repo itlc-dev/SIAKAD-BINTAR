@@ -4,7 +4,7 @@ import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AkunPegawaiService, PESAN_AKUN_BENTROK, ROLE_TURUNAN_GURU, bentrokUnik } from './akun-pegawai.service';
-import type { CreateGuruDto, ListGuruQueryDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
+import type { CreateGuruDto, ListGuruQueryDto, ListPegawaiQueryDto, TautkanGuruDto, UpdateGuruDto } from './guru.dto';
 
 type Baris = Prisma.GuruGetPayload<object>;
 
@@ -159,6 +159,42 @@ export class GuruService {
       return ok(keGuru(g, username), 'Guru dibuat');
     } catch (e) {
       if (bentrokUnik(e)) throw new ConflictException(PESAN_AKUN_BENTROK);
+      throw e;
+    }
+  }
+
+  /**
+   * BUG-094: menautkan akun guru yang sudah ada di jenjang lain sebagai guru jenjang ini (tanpa akun kedua). Dengan satu `id_user` untuk
+   * orang yang sama, jadwal mengajar di dua jenjang bisa diperiksa bentroknya (JadwalService.periksaLintasJenjang).
+   */
+  async tautkan(dto: TautkanGuruDto, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
+    try {
+      const { g, username } = await this.tenant.transaksi(aktor, async (tx) => {
+        if (dto.nip && (await tx.guru.findFirst({ where: { nip: dto.nip, deleted_at: null }, select: { id: true } }))) {
+          throw new ConflictException('NIP sudah dipakai');
+        }
+        const akun = await this.akun.tautkan(tx, { jenjang, role: 'GURU', username: dto.username, email: dto.email });
+        if (await tx.guru.findFirst({ where: { id_user: akun.id_user, deleted_at: null }, select: { id: true } })) {
+          throw new ConflictException('Akun ini sudah menjadi guru di jenjang ini');
+        }
+        const baru = await tx.guru.create({
+          data: {
+            id_user: akun.id_user,
+            nip: dto.nip ?? null,
+            nuptk: dto.nuptk ?? null,
+            nama_lengkap: akun.nama_lengkap,
+            jabatan: dto.jabatan ?? null,
+            status_kepegawaian: dto.status_kepegawaian ?? null,
+            no_hp: dto.no_hp ?? akun.no_hp,
+            email: akun.email,
+          },
+        });
+        return { g: baru, username: akun.username };
+      });
+      return ok(keGuru(g, username), 'Akun guru ditautkan ke jenjang ini');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException('Akun ini sudah menjadi guru di jenjang ini');
       throw e;
     }
   }
