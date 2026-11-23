@@ -51,3 +51,61 @@ export const totalBayar = (pilihan: PilihanBayar[]): number => pilihan.reduce((a
 /** Selisih kas saat tutup shift (KSR-01): positif = uang fisik kurang. Catatan wajib bila tidak nol. */
 export const selisihKas = (saldoAwal: number, penerimaan: number, saldoAkhir: number): number =>
   Math.round((saldoAwal + penerimaan - saldoAkhir) * 100) / 100;
+
+const KATA_ANGKA = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+
+function terbilangBulat(n: number): string {
+  if (n < 12) return KATA_ANGKA[n] ?? '';
+  if (n < 20) return `${terbilangBulat(n - 10)} belas`;
+  if (n < 100) return `${terbilangBulat(Math.floor(n / 10))} puluh${n % 10 ? ` ${terbilangBulat(n % 10)}` : ''}`;
+  if (n < 200) return `seratus${n % 100 ? ` ${terbilangBulat(n % 100)}` : ''}`;
+  if (n < 1000) return `${terbilangBulat(Math.floor(n / 100))} ratus${n % 100 ? ` ${terbilangBulat(n % 100)}` : ''}`;
+  if (n < 2000) return `seribu${n % 1000 ? ` ${terbilangBulat(n % 1000)}` : ''}`;
+  if (n < 1_000_000) return `${terbilangBulat(Math.floor(n / 1000))} ribu${n % 1000 ? ` ${terbilangBulat(n % 1000)}` : ''}`;
+  if (n < 1_000_000_000) return `${terbilangBulat(Math.floor(n / 1_000_000))} juta${n % 1_000_000 ? ` ${terbilangBulat(n % 1_000_000)}` : ''}`;
+  return `${terbilangBulat(Math.floor(n / 1_000_000_000))} miliar${n % 1_000_000_000 ? ` ${terbilangBulat(n % 1_000_000_000)}` : ''}`;
+}
+
+/** Ejaan nominal rupiah untuk kwitansi pembayaran (BUG-073). */
+export function terbilangRupiah(n: number): string {
+  const bulat = Math.max(0, Math.round(Number.isFinite(n) ? n : 0));
+  if (bulat === 0) return 'Nol rupiah';
+  const teks = terbilangBulat(bulat).replace(/\s+/g, ' ').trim();
+  return `${teks.charAt(0).toUpperCase()}${teks.slice(1)} rupiah`;
+}
+
+/**
+ * CSS cetak kwitansi 1 halaman (BUG-073): saat `window.print()`, seluruh chrome aplikasi, modal, dan elemen `.d-print-none`
+ * disembunyikan sehingga hanya `.kwitansi-cetak` yang tercetak rapi dalam satu halaman A4.
+ */
+export const CSS_KWITANSI = `
+.kwitansi-cetak { max-width: 186mm; margin: 0 auto; padding: 8mm 10mm; background: #fff; color: #000; border: 1px solid #000;
+  font-family: Calibri, Carlito, Arial, sans-serif; font-size: 10.5pt; line-height: 1.4; box-sizing: border-box;
+  break-inside: avoid; page-break-inside: avoid; }
+.kwitansi-cetak .kop { display: flex; align-items: center; gap: 4mm; border-bottom: 1.5px solid #000; padding-bottom: 3mm; margin-bottom: 4mm; }
+.kwitansi-cetak .kop img { height: 14mm; width: auto; flex: none; }
+.kwitansi-cetak .kop .nama-yayasan { font-size: 9pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; }
+.kwitansi-cetak .kop .nama-unit { font-size: 12pt; font-weight: 700; text-transform: uppercase; }
+.kwitansi-cetak .kop .alamat { font-size: 8.5pt; color: #333; }
+.kwitansi-cetak .judul-bar { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4mm; }
+.kwitansi-cetak .judul { font-size: 13pt; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; }
+.kwitansi-cetak .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5mm 6mm; margin-bottom: 4mm; font-size: 9.5pt; }
+.kwitansi-cetak table.rincian { width: 100%; border-collapse: collapse; margin-bottom: 4mm; font-size: 9.5pt; }
+.kwitansi-cetak table.rincian th, .kwitansi-cetak table.rincian td { border: 1px solid #000; padding: 1.8mm 2.5mm; }
+.kwitansi-cetak table.rincian th { background: #f2f2f2; text-align: left; }
+.kwitansi-cetak table.rincian td.angka, .kwitansi-cetak table.rincian th.angka { text-align: right; white-space: nowrap; }
+.kwitansi-cetak .terbilang { border: 1px dashed #333; padding: 2mm 3mm; margin-bottom: 5mm; font-size: 9.5pt; font-style: italic; }
+.kwitansi-cetak .tanda-tangan { display: flex; justify-content: space-between; gap: 8mm; margin-top: 6mm; font-size: 9.5pt; }
+.kwitansi-cetak .tanda-tangan .kolom { text-align: center; min-width: 52mm; }
+.kwitansi-cetak .tanda-tangan .ruang-ttd { height: 14mm; }
+.kwitansi-cetak .tanda-tangan .garis { border-top: 1px solid #000; padding-top: 1mm; font-weight: 700; }
+@page { size: A4; margin: 12mm; }
+@media print {
+  .sidebar, .sidebar-backdrop, .header-jenjang, .breadcrumb, .wrapper > div:has(> nav > .breadcrumb),
+  .footer, footer, .modal, .modal-backdrop, .d-print-none { display: none !important; }
+  .wrapper { padding-inline: 0 !important; min-height: 0 !important; }
+  main { padding: 0 !important; }
+  body { background: #fff !important; margin: 0 !important; }
+  .kwitansi-cetak { border: 1px solid #000 !important; max-width: none; width: 100%; margin: 0; }
+}
+`;

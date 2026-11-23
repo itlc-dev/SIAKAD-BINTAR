@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import type { BayarDto } from './keuangan.dto';
 import { galatBisnis, hashBadan, KasirService } from './kasir.service';
@@ -154,5 +154,58 @@ describe('KasirService shift', () => {
     await expect(new KasirService(tenantShift(true) as never).bukaShift({}, user('KASIR'), aktor)).rejects.toBeInstanceOf(ConflictException);
     const r = await new KasirService(tenantShift(false) as never).bukaShift({ saldo_awal: 50000 }, user('KASIR'), aktor);
     expect(r.data).toMatchObject({ id: 'sh-baru', saldo_awal: 50000, status_shift: 'BUKA' });
+  });
+});
+
+describe('KasirService.kwitansi (BUG-073)', () => {
+  const barisKwitansi = {
+    id: 'p-1', no_kwitansi: 'KW/SD/202611/0001', created_at: new Date('2026-11-23T04:00:00Z'), nominal_bayar: '150000',
+    metode_pembayaran: 'TUNAI', no_referensi: null, catatan: null,
+    id_siswa: 's-1', nama_siswa: 'Ani Lestari', nis: '2026001', nisn: '0012345678', nama_rombel: '1-A',
+    id_tagihan: 't-1', jenis_tagihan: 'SPP Bulanan', bulan: '2026-11', nama_semester: 'Ganjil 2026/2027',
+    nominal_tagihan: '150000', nominal_diskon: '0', total_tagihan: '150000', total_dibayar: '150000', sisa_tagihan: '0',
+    status_tagihan: 'LUNAS', nama_petugas: 'Kasir SD',
+  };
+
+  function tenantKwitansi(opsi: { ada?: boolean; idSiswaUser?: string; anakOrtu?: boolean } = {}) {
+    const db = {
+      $queryRaw: async () => (opsi.ada === false ? [] : [barisKwitansi]),
+      siswa: { findFirst: async () => (opsi.idSiswaUser ? { id: opsi.idSiswaUser } : null) },
+      siswaOrtu: { findFirst: async () => (opsi.anakOrtu ? { id: 'so-1' } : null) },
+    };
+    const yayasan = {
+      masterYayasan: { findFirst: async () => ({ nama_yayasan: 'Yaspend Bina Taruna Jaya', alamat: 'Jl. Marelan Raya III No. 100' }) },
+      unitJenjang: { findUnique: async () => ({ nama_jenjang: 'SD Swasta Bina Taruna', alamat: 'Jl. Marelan Raya III No. 100' }) },
+    };
+    return { jenjang: 'SD' as Jenjang, db, yayasan };
+  }
+
+  it('pembayaran tidak ditemukan = 404', async () => {
+    await expect(new KasirService(tenantKwitansi({ ada: false }) as never).kwitansi('p-hilang', user('KASIR')))
+      .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('kasir mendapat data kwitansi lengkap dengan sekolah dan petugas', async () => {
+    const r = await new KasirService(tenantKwitansi() as never).kwitansi('p-1', user('KASIR'));
+    expect(r.data).toMatchObject({
+      id: 'p-1',
+      no_kwitansi: 'KW/SD/202611/0001',
+      nominal_bayar: 150000,
+      siswa: { id: 's-1', nama_lengkap: 'Ani Lestari', nama_rombel: '1-A' },
+      tagihan: { jenis_tagihan: 'SPP Bulanan', bulan: '2026-11', total_tagihan: 150000, sisa_tagihan: 0, status_tagihan: 'LUNAS' },
+      petugas: { nama_lengkap: 'Kasir SD' },
+      sekolah: { jenjang: 'SD', nama_yayasan: 'Yaspend Bina Taruna Jaya', nama_unit: 'SD Swasta Bina Taruna' },
+    });
+  });
+
+  it('SISWA dan ORANG_TUA hanya boleh mengakses kwitansi miliknya/anaknya (selainnya 403)', async () => {
+    await expect(new KasirService(tenantKwitansi({ idSiswaUser: 's-lain' }) as never).kwitansi('p-1', user('SISWA', 'u-siswa')))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(new KasirService(tenantKwitansi({ idSiswaUser: 's-1' }) as never).kwitansi('p-1', user('SISWA', 'u-siswa')))
+      .resolves.toMatchObject({ data: { id: 'p-1' } });
+    await expect(new KasirService(tenantKwitansi({ anakOrtu: false }) as never).kwitansi('p-1', user('ORANG_TUA', 'u-ortu')))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(new KasirService(tenantKwitansi({ anakOrtu: true }) as never).kwitansi('p-1', user('ORANG_TUA', 'u-ortu')))
+      .resolves.toMatchObject({ data: { id: 'p-1' } });
   });
 });

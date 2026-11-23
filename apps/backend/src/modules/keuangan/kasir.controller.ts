@@ -66,4 +66,13 @@ export class KasirController {
       throw e;
     }
   }
+
+  @ApiOperation({
+    summary: 'GET /kasir/pembayaran/:id/kwitansi',
+    description: 'SQL: pembayaran, tagihan_spp, jenis_tagihan, semester, siswa, rombel, staf, schema_yayasan.master_yayasan/unit_jenjang. BUG-073: data kwitansi 1 halaman; SIS/ORT hanya miliknya (403).',
+  })
+  @Roles('KASIR', 'BENDAHARA', 'ADMIN_JENJANG', 'SISWA', 'ORANG_TUA') @Get('pembayaran/:id/kwitansi')
+  kwitansi(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.kasir.kwitansi(id, user);
+  }
 }

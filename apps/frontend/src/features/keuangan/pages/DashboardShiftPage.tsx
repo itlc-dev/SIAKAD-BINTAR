@@ -2,13 +2,15 @@ import {
   CAlert, CButton, CCard, CCardBody, CCardHeader, CCol, CFormInput, CFormLabel, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader,
   CModalTitle, CRow, CSpinner, CTable,
 } from '@coreui/react';
+import type { KwitansiPembayaran } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
-import { bukaShift, shiftAktif, tutupShift } from '../api';
+import { ambilKwitansi, bukaShift, shiftAktif, tutupShift } from '../api';
+import { ModalKwitansiCetak } from '../KwitansiCetak';
 import { namaBulan, rupiah, selisihKas } from '../keuangan';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -25,6 +27,19 @@ export function DashboardShiftPage() {
   const [tutup, setTutup] = useState(false);
   const [saldoAkhir, setSaldoAkhir] = useState('');
   const [catatan, setCatatan] = useState('');
+  const [kwitansi, setKwitansi] = useState<KwitansiPembayaran[] | null>(null);
+  const [muatKwitansi, setMuatKwitansi] = useState(false);
+
+  const bukaKwitansi = async (id: string) => {
+    setMuatKwitansi(true);
+    try {
+      setKwitansi([(await ambilKwitansi(id)).data]);
+    } catch (e) {
+      dialog.gagal(pesanGalat(e));
+    } finally {
+      setMuatKwitansi(false);
+    }
+  };
 
   const buka = useMutation({
     mutationFn: () => bukaShift({ saldo_awal: Number(saldoAwal) || 0 }),
@@ -41,6 +56,7 @@ export function DashboardShiftPage() {
 
   return (
     <>
+      <div className="d-print-none">
       <h4 className="mb-3">Dashboard Kasir</h4>
       {q.isLoading && <CSpinner size="sm" />}
       {q.isError && <CAlert color="danger">{pesanGalat(q.error)}</CAlert>}
@@ -74,11 +90,14 @@ export function DashboardShiftPage() {
             <CCardBody>
               {shift.pembayaran_terbaru.length === 0 ? <p className="text-body-secondary mb-0">Belum ada pembayaran.</p> : (
                 <CTable small responsive className="mb-0">
-                  <thead><tr><th>Waktu</th><th>No. kwitansi</th><th>Siswa</th><th>Bulan</th><th className="text-end">Nominal</th><th>Metode</th></tr></thead>
+                  <thead><tr><th>Waktu</th><th>No. kwitansi</th><th>Siswa</th><th>Bulan</th><th className="text-end">Nominal</th><th>Metode</th><th /></tr></thead>
                   <tbody>
                     {shift.pembayaran_terbaru.map((p) => (
-                      <tr key={p.id}><td>{jam(p.created_at)}</td><td>{p.no_kwitansi}</td><td>{p.nama_siswa}</td><td>{namaBulan(p.bulan)}</td>
-                        <td className="text-end">{rupiah(p.nominal_bayar)}</td><td>{p.metode_pembayaran}</td></tr>
+                      <tr key={p.id}>
+                        <td>{jam(p.created_at)}</td><td>{p.no_kwitansi}</td><td>{p.nama_siswa}</td><td>{namaBulan(p.bulan)}</td>
+                        <td className="text-end">{rupiah(p.nominal_bayar)}</td><td>{p.metode_pembayaran}</td>
+                        <td className="text-end"><CButton size="sm" color="secondary" variant="ghost" disabled={muatKwitansi} onClick={() => void bukaKwitansi(p.id)}>Cetak</CButton></td>
+                      </tr>
                     ))}
                   </tbody>
                 </CTable>
@@ -103,6 +122,8 @@ export function DashboardShiftPage() {
           </CModal>
         </>
       )}
+      </div>
+      <ModalKwitansiCetak items={kwitansi} onClose={() => setKwitansi(null)} />
     </>
   );
 }

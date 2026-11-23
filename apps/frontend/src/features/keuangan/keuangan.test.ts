@@ -1,6 +1,8 @@
 import type { TagihanBaris } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { labelStatusTagihan, namaBulan, rupiah, selisihKas, tagihanBisaDibayar, totalBayar, validasiBayar } from './keuangan';
+import {
+  CSS_KWITANSI, labelStatusTagihan, namaBulan, rupiah, selisihKas, tagihanBisaDibayar, terbilangRupiah, totalBayar, validasiBayar,
+} from './keuangan';
 
 const t = (id: string, status: TagihanBaris['status_tagihan'], jatuhTempo: string) => ({ id, status_tagihan: status, tgl_jatuh_tempo: jatuhTempo }) as TagihanBaris;
 
@@ -32,5 +34,17 @@ describe('keuangan', () => {
   it('selisih kas saat tutup shift', () => {
     expect(selisihKas(100000, 225000, 325000)).toBe(0);
     expect(selisihKas(100000, 225000, 320000)).toBe(5000);
+  });
+
+  it('BUG-073: terbilang nominal rupiah dan CSS cetak kwitansi 1 halaman menyembunyikan chrome serta modal', () => {
+    expect(terbilangRupiah(0)).toBe('Nol rupiah');
+    expect(terbilangRupiah(150000)).toBe('Seratus lima puluh ribu rupiah');
+    expect(terbilangRupiah(1250000)).toBe('Satu juta dua ratus lima puluh ribu rupiah');
+    expect(terbilangRupiah(11500)).toBe('Sebelas ribu lima ratus rupiah');
+    expect(CSS_KWITANSI).toContain('@page { size: A4; margin: 12mm; }');
+    expect(CSS_KWITANSI).toContain('.sidebar');
+    expect(CSS_KWITANSI).toContain('.modal-backdrop');
+    expect(CSS_KWITANSI).toContain('.d-print-none');
+    expect(CSS_KWITANSI).toContain('break-inside: avoid');
   });
 });

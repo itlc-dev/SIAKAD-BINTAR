@@ -134,6 +134,45 @@ export interface BayarHasil {
   pembayaran: PembayaranRingkas[];
 }
 
+// GET /kasir/pembayaran/:id/kwitansi (KSR, BND, AJ, SIS, ORT; BUG-073). SIS hanya miliknya; ORT hanya anaknya.
+export interface KwitansiPembayaran {
+  id: string;
+  no_kwitansi: string;
+  created_at: string;
+  nominal_bayar: number;
+  metode_pembayaran: string;
+  no_referensi: string | null;
+  catatan: string | null;
+  siswa: {
+    id: string;
+    nama_lengkap: string;
+    nis: string | null;
+    nisn: string | null;
+    nama_rombel: string | null;
+  };
+  tagihan: {
+    id: string;
+    jenis_tagihan: string;
+    bulan: string | null;
+    nama_semester: string;
+    nominal_tagihan: number;
+    nominal_diskon: number;
+    total_tagihan: number;
+    total_dibayar: number;
+    sisa_tagihan: number;
+    status_tagihan: StatusTagihan;
+  };
+  petugas: {
+    nama_lengkap: string;
+  };
+  sekolah: {
+    jenjang: string;
+    nama_yayasan: string;
+    nama_unit: string;
+    alamat: string | null;
+  };
+}
+
 // ── Jenis tagihan dan generate tagihan massal (F4-02, KSR-04, KSR-05) ──────────────────────────────────────────────
 
 /**

@@ -3,10 +3,12 @@ import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  IDEMPOTENCY_KEY_POLA, type BayarHasil, type PembayaranRingkas, type ShiftAktif, type ShiftKasir, type StatusShift,
+  IDEMPOTENCY_KEY_POLA, type BayarHasil, type KwitansiPembayaran, type PembayaranRingkas, type ShiftAktif, type ShiftKasir, type StatusShift,
+  type StatusTagihan,
 } from '@siakad/shared-types';
 import { ApiResult, ok } from '../../common/api-result';
 import type { AuthUser } from '../../common/guards/access';
+import { siswaMilikUser } from '../../common/siswa-milik';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type { BayarDto, BukaShiftDto, TutupShiftDto } from './keuangan.dto';
@@ -182,6 +184,75 @@ export class KasirService {
       if (g && STATUS_DISIMPAN.has(g.status)) await this.simpanGalat(user, kunci, hash, aktor, g);
       throw e;
     }
+  }
+
+  /**
+   * `GET /kasir/pembayaran/:id/kwitansi` (BUG-073). Mengembalikan data lengkap kwitansi untuk cetak 1 halaman dan cetak ulang.
+   * Peran staf (KASIR, BENDAHARA, ADMIN_JENJANG, SUPER_ADMIN) boleh membaca semua pembayaran jenjang ini; SISWA hanya miliknya;
+   * ORANG_TUA hanya anaknya (403 bila bukan).
+   */
+  async kwitansi(id: string, user: AuthUser) {
+    const db = this.tenant.db;
+    const [row] = await db.$queryRaw<{
+      id: string; no_kwitansi: string; created_at: Date; nominal_bayar: unknown; metode_pembayaran: string;
+      no_referensi: string | null; catatan: string | null;
+      id_siswa: string; nama_siswa: string; nis: string | null; nisn: string | null; nama_rombel: string | null;
+      id_tagihan: string; jenis_tagihan: string; bulan: string | null; nama_semester: string;
+      nominal_tagihan: unknown; nominal_diskon: unknown; total_tagihan: unknown; total_dibayar: unknown; sisa_tagihan: unknown;
+      status_tagihan: StatusTagihan; nama_petugas: string;
+    }[]>`
+      SELECT p.id, p.no_kwitansi, p.created_at, p.nominal_bayar, p.metode_pembayaran, p.no_referensi, p.catatan,
+             s.id AS id_siswa, s.nama_lengkap AS nama_siswa, s.nis, s.nisn,
+             (SELECT r.nama_rombel FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel
+              WHERE ps.id_siswa = s.id AND r.id_semester = t.id_semester
+              ORDER BY (ps.status = 'AKTIF') DESC, ps.created_at DESC LIMIT 1) AS nama_rombel,
+             t.id AS id_tagihan, j.nama AS jenis_tagihan, t.bulan, sm.nama AS nama_semester,
+             t.nominal_tagihan, t.nominal_diskon, t.total_tagihan, t.total_dibayar, t.sisa_tagihan, t.status_tagihan,
+             st.nama_lengkap AS nama_petugas
+      FROM pembayaran p
+      JOIN tagihan_spp t ON t.id = p.id_tagihan
+      JOIN jenis_tagihan j ON j.id = t.id_jenis_tagihan
+      JOIN semester sm ON sm.id = t.id_semester
+      JOIN siswa s ON s.id = t.id_siswa
+      JOIN shift_kasir sk ON sk.id = p.id_shift_kasir
+      JOIN staf st ON st.id = sk.id_petugas
+      WHERE p.id = ${id}::uuid`;
+    if (!row) throw new NotFoundException('Pembayaran tidak ditemukan');
+    await siswaMilikUser(db, row.id_siswa, user, this.tenant.jenjang, ['KASIR', 'BENDAHARA', 'ADMIN_JENJANG']);
+    const [yayasan, unit] = await Promise.all([
+      this.tenant.yayasan.masterYayasan.findFirst({ select: { nama_yayasan: true, alamat: true } }),
+      this.tenant.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: this.tenant.jenjang }, select: { nama_jenjang: true, alamat: true } }),
+    ]);
+    const data: KwitansiPembayaran = {
+      id: row.id,
+      no_kwitansi: row.no_kwitansi,
+      created_at: row.created_at.toISOString(),
+      nominal_bayar: num(row.nominal_bayar),
+      metode_pembayaran: row.metode_pembayaran,
+      no_referensi: row.no_referensi,
+      catatan: row.catatan,
+      siswa: { id: row.id_siswa, nama_lengkap: row.nama_siswa, nis: row.nis, nisn: row.nisn, nama_rombel: row.nama_rombel },
+      tagihan: {
+        id: row.id_tagihan,
+        jenis_tagihan: row.jenis_tagihan,
+        bulan: row.bulan,
+        nama_semester: row.nama_semester,
+        nominal_tagihan: num(row.nominal_tagihan),
+        nominal_diskon: num(row.nominal_diskon),
+        total_tagihan: num(row.total_tagihan),
+        total_dibayar: num(row.total_dibayar),
+        sisa_tagihan: num(row.sisa_tagihan),
+        status_tagihan: row.status_tagihan,
+      },
+      petugas: { nama_lengkap: row.nama_petugas },
+      sekolah: {
+        jenjang: this.tenant.jenjang,
+        nama_yayasan: yayasan?.nama_yayasan ?? 'Yayasan Pendidikan Bina Taruna Jaya',
+        nama_unit: unit?.nama_jenjang ?? `${this.tenant.jenjang} Swasta Bina Taruna Medan`,
+        alamat: unit?.alamat?.trim() || yayasan?.alamat?.trim() || null,
+      },
+    };
+    return ok(data);
   }
 
   // ─── Pembantu ────────────────────────────────────────────────────────────────────────────────────────────
