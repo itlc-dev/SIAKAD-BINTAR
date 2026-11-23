@@ -1,13 +1,16 @@
-import { CBadge, CButton, CFormSelect, CListGroup, CListGroupItem, CSpinner } from '@coreui/react';
+import { CBadge, CButton, CCol, CFormSelect, CListGroup, CListGroupItem, CRow, CSpinner } from '@coreui/react';
+import { cilBook, cilCalendarCheck, cilClock, cilSpreadsheet } from '@coreui/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
 import { daftarSemester } from '../../kelas/api';
 import { jadwalSaya } from '../api';
 import { daftarHari, namaHari, rentangJam, sedangBerlangsung, sekarangWib, susunGrid } from '../grid';
+import { ringkasanMengajar, tampilanJamBerikutnya } from '../ringkasan-guru';
 import { GridJadwal } from './GridJadwal';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -29,6 +32,8 @@ export function JadwalSayaGuruPage() {
   const data = sayaQ.data?.data;
   const grid = useMemo(() => susunGrid(data?.slot ?? []), [data]);
   const hariIni = data ? daftarHari(data.slot, data.jadwal, kini.hari) : [];
+  const ringkas = ringkasanMengajar(data?.jadwal ?? [], kini);
+  const berikut = tampilanJamBerikutnya(ringkas.berikutnya);
 
   return (
     <>
@@ -47,6 +52,38 @@ export function JadwalSayaGuruPage() {
         </PanelCard>
       ) : data ? (
         <>
+          <CRow className="g-3 mb-3">
+            <CCol sm={6} lg={3}>
+              <StatCard label={berikut.label} nilai={berikut.nilai} satuan={berikut.satuan} warna={berikut.warna} ikon={cilClock} />
+            </CCol>
+            <CCol sm={6} lg={3}>
+              <StatCard
+                label="Jam hari ini"
+                nilai={ringkas.jamHariIni}
+                satuan={ringkas.jamHariIni > 0 ? `JP · ${ringkas.menitHariIni} menit` : 'Tidak ada jadwal'}
+                warna="info"
+                ikon={cilCalendarCheck}
+              />
+            </CCol>
+            <CCol sm={6} lg={3}>
+              <StatCard
+                label="Beban per minggu"
+                nilai={ringkas.jamMinggu}
+                satuan={`JP · ${ringkas.menitMinggu} menit`}
+                warna="warning"
+                ikon={cilSpreadsheet}
+              />
+            </CCol>
+            <CCol sm={6} lg={3}>
+              <StatCard
+                label="Mapel & rombel"
+                nilai={`${ringkas.jumlahMapel} / ${ringkas.jumlahRombel}`}
+                satuan="mapel · rombel"
+                warna="success"
+                ikon={cilBook}
+              />
+            </CCol>
+          </CRow>
           <PanelCard
             judul={`Hari ini · ${namaHari(kini.hari)}`}
             aksi={data.rombel_wali.length > 0 ? (
