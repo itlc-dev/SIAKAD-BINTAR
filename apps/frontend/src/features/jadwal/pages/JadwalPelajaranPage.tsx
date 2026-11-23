@@ -15,10 +15,10 @@ import { daftarSemester } from '../../kelas/api';
 import type { Rombel, Ruangan, Semester } from '../../master/tipe';
 import { buatJadwal, daftarJadwal, daftarSlot, hapusJadwal, ubahJadwal } from '../api';
 import { bebanPengampu, namaHari, petaSel, rentangJam, susunGrid } from '../grid';
+import { judulPanelJadwal, sedangEditJadwal, type ModeTampilanJadwal as Mode } from '../mode-edit';
 import { GridJadwal } from './GridJadwal';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
-type Mode = 'rombel' | 'guru' | 'ruang';
 type Dialog = { jenis: 'isi'; slot: SlotJam } | { jenis: 'ubah'; sel: JadwalPelajaran };
 
 /**
@@ -34,7 +34,9 @@ export function JadwalPelajaranPage() {
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'], host.jenjang);
   const [pilihSemester, setPilihSemester] = useState('');
   const [mode, setMode] = useState<Mode>('rombel');
+  const [modeEdit, setModeEdit] = useState(false);
   const [pilihan, setPilihan] = useState('');
+  const sedangEdit = sedangEditJadwal(bolehUbah, mode, modeEdit);
   const [aktif, setAktif] = useState<Dialog | null>(null);
   const [galatDialog, setGalatDialog] = useState<string | null>(null);
   const [formPengampu, setFormPengampu] = useState('');
@@ -126,7 +128,7 @@ export function JadwalPelajaranPage() {
   });
 
   const bukaSel = (s: SlotJam, sel: JadwalPelajaran | undefined) => {
-    if (!bolehUbah || mode !== 'rombel') return;
+    if (!sedangEdit) return;
     setGalatDialog(null);
     if (sel) {
       setFormPengampu(sel.id_pengampu);
@@ -154,7 +156,7 @@ export function JadwalPelajaranPage() {
         </label>
         <label className="d-flex align-items-center gap-2">
           Tampilan:
-          <CFormSelect size="sm" value={mode} onChange={(e) => { setMode(e.target.value as Mode); setPilihan(''); }} style={{ width: 'auto' }}>
+          <CFormSelect size="sm" value={mode} onChange={(e) => { const m = e.target.value as Mode; setMode(m); setPilihan(''); if (m !== 'rombel') { setModeEdit(false); tutup(); } }} style={{ width: 'auto' }}>
             <option value="rombel">Per rombel</option>
             <option value="guru">Per guru</option>
             <option value="ruang">Per ruang</option>
@@ -166,16 +168,31 @@ export function JadwalPelajaranPage() {
         </CFormSelect>
       </div>
       {semesterTerpilih && !semesterTerpilih.is_active && <CAlert color="warning">Anda sedang melihat {semesterTerpilih.nama}, bukan semester aktif.</CAlert>}
+      {sedangEdit && (
+        <CAlert color="info" className="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 d-print-none">
+          <span>Mode edit jadwal aktif. Klik sel kosong untuk mengisi atau sel terisi untuk memindahkan/menghapus.</span>
+          <CButton size="sm" color="primary" variant="outline" onClick={() => { setModeEdit(false); tutup(); }}>Selesai</CButton>
+        </CAlert>
+      )}
 
       <CRow>
         <CCol lg={mode === 'rombel' ? 9 : 12}>
-          <PanelCard judul={mode === 'rombel' ? 'Grid per rombel' : mode === 'guru' ? 'Grid per guru (hanya lihat)' : 'Grid per ruang (hanya lihat)'}>
+          <PanelCard
+            judul={judulPanelJadwal(mode, sedangEdit)}
+            aksi={bolehUbah && mode === 'rombel' ? (
+              sedangEdit ? (
+                <CButton size="sm" color="success" className="d-print-none" onClick={() => { setModeEdit(false); tutup(); }}>Selesai</CButton>
+              ) : (
+                <CButton size="sm" color="primary" className="d-print-none" onClick={() => setModeEdit(true)}>Edit Jadwal</CButton>
+              )
+            ) : undefined}
+          >
             {slotQ.isLoading || jadwalQ.isLoading ? <CSpinner size="sm" /> : jadwalQ.isError ? (
               <p className="text-danger">{pesanGalat(jadwalQ.error)}</p>
             ) : grid.hari.length === 0 ? (
               <p className="text-body-secondary">Belum ada jam pelajaran. Atur dulu di menu Jam Pelajaran.</p>
             ) : (
-              <GridJadwal grid={grid} jadwal={jadwal} sudut={mode} bisaKlik={bolehUbah && mode === 'rombel'} onKlik={bukaSel} />
+              <GridJadwal grid={grid} jadwal={jadwal} sudut={mode} bisaKlik={sedangEdit} onKlik={bukaSel} />
             )}
           </PanelCard>
         </CCol>
