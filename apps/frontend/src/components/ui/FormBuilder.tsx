@@ -21,6 +21,8 @@ export interface FieldDef {
   /** Hanya digit 0-9 (mis. rupiah): karakter lain disaring saat diketik atau ditempel, papan ketik seluler numerik (BUG-039). */
   angkaBulat?: boolean;
   pilihan?: { nilai: string; label: string }[];
+  /** Teks pilihan kosong pada `select` (bawaan "Pilih…"), untuk kolom yang kosongnya bermakna, mis. "Semua tingkat". */
+  kosong?: string;
   /** Tidak bisa diubah (mis. `tingkat` kelas setelah dibuat). */
   dikunci?: boolean;
 }
@@ -95,7 +97,7 @@ export function FormBuilder({ fields, nilai, onUbah, errors, bacaSaja }: FormBui
             <CCol sm={9}>
               {f.tipe === 'select' ? (
                 <CFormSelect {...umum} value={teks} onChange={(e) => onUbah(f.nama, e.target.value)}>
-                  <option value="">Pilih…</option>
+                  <option value="">{f.kosong ?? 'Pilih…'}</option>
                   {f.pilihan?.map((p) => (
                     <option key={p.nilai} value={p.nilai}>{p.label}</option>
                   ))}

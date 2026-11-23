@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { adalahSmk, type KelompokMapel, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
+import { adalahSmk, faseUntukTingkat, TINGKAT_JENJANG, type KelompokMapel, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
@@ -28,6 +28,9 @@ export const kePengampu = (p: BarisPengampu): Pengampu => ({
   nama_rombel: p.rombel.nama_rombel, created_at: p.created_at.toISOString(),
 });
 
+/** Fase mapel mengikuti tingkat; tingkat kosong (semua tingkat) = tanpa fase. */
+const faseMapel = (tingkat: string | null) => (tingkat ? faseUntukTingkat(tingkat) : null);
+
 /** Role yang boleh mengatur kurikulum (API_AND_DB_LOGIC.md §1: AJ, WK). */
 export const ROLE_KURIKULUM = ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'] as const;
 
@@ -41,9 +44,13 @@ export class KurikulumService {
   async listMapel(q: ListMapelQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
+    // Pencarian teks dan filter tingkat sama-sama OR, jadi digabung lewat AND supaya tidak saling menimpa.
+    const syarat: Prisma.MataPelajaranWhereInput[] = [];
+    if (q.q) syarat.push({ OR: [{ kode_mapel: { contains: q.q, mode: 'insensitive' } }, { nama_mapel: { contains: q.q, mode: 'insensitive' } }] });
+    // Mapel tanpa tingkat berlaku untuk semua tingkat, jadi ikut tampil pada filter tingkat mana pun (BUG-109).
+    if (q.tingkat) syarat.push({ OR: [{ tingkat: q.tingkat }, { tingkat: null }] });
     const where: Prisma.MataPelajaranWhereInput = {
-      ...(q.q ? { OR: [{ kode_mapel: { contains: q.q, mode: 'insensitive' } }, { nama_mapel: { contains: q.q, mode: 'insensitive' } }] } : {}),
-      ...(q.tingkat ? { tingkat: q.tingkat } : {}),
+      ...(syarat.length ? { AND: syarat } : {}),
       ...(q.kelompok_mapel ? { kelompok_mapel: q.kelompok_mapel } : {}),
       ...(q.is_active !== undefined ? { is_active: q.is_active } : {}),
     };
@@ -55,28 +62,60 @@ export class KurikulumService {
     return paged(rows.map(keMapel), page, limit, total);
   }
 
+  /**
+   * `fase` dari klien diabaikan: selalu diturunkan dari `tingkat` (BUG-108), sama dengan kelas. Tingkat kosong berarti mapel berlaku
+   * untuk semua tingkat, jadi fasenya kosong (mengikuti kelas tempat mapel dipasang).
+   */
   async buatMapel(dto: CreateMapelDto, aktor: Aktor) {
     this.periksaProgram(dto.program_keahlian);
+    this.periksaTingkat(dto.tingkat);
+    const tingkat = dto.tingkat || null;
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       if (await tx.mataPelajaran.findFirst({ where: { kode_mapel: dto.kode_mapel }, select: { id: true } })) {
         throw new ConflictException(`Kode mapel ${dto.kode_mapel} sudah dipakai`);
       }
-      return tx.mataPelajaran.create({ data: { ...dto } });
+      return tx.mataPelajaran.create({ data: { ...dto, tingkat, fase: faseMapel(tingkat) } });
     });
     return ok(keMapel(row), 'Mata pelajaran ditambahkan');
   }
 
   async ubahMapel(id: string, dto: UpdateMapelDto, aktor: Aktor) {
     this.periksaProgram(dto.program_keahlian);
+    this.periksaTingkat(dto.tingkat);
     const row = await this.tenant.transaksi(aktor, async (tx) => {
-      if (!(await tx.mataPelajaran.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Mata pelajaran tidak ditemukan');
-      return tx.mataPelajaran.update({ where: { id }, data: { ...dto } });
+      const lama = await tx.mataPelajaran.findUnique({ where: { id }, select: { tingkat: true, program_keahlian: true } });
+      if (!lama) throw new NotFoundException('Mata pelajaran tidak ditemukan');
+      // undefined = tidak diubah; null atau kosong = dikosongkan. Fase selalu mengikuti tingkat akhir, jadi menyimpan ulang juga memperbaiki data lama.
+      const tingkat = dto.tingkat === undefined ? lama.tingkat : dto.tingkat || null;
+      const program = dto.program_keahlian === undefined ? lama.program_keahlian : dto.program_keahlian || null;
+      if (dto.tingkat !== undefined || dto.program_keahlian !== undefined) await this.periksaPengampuAktif(tx, id, tingkat, program);
+      return tx.mataPelajaran.update({ where: { id }, data: { ...dto, ...(dto.tingkat !== undefined ? { tingkat } : {}), fase: faseMapel(tingkat) } });
     });
     return ok(keMapel(row), 'Mata pelajaran diperbarui');
   }
 
   private periksaProgram(program: string | undefined) {
     if (program && !adalahSmk(this.tenant.jenjang)) throw new UnprocessableEntityException('program_keahlian hanya untuk SMK');
+  }
+
+  /** Tingkat harus sah untuk jenjang aktif (BUG-107). Kosong = semua tingkat. */
+  private periksaTingkat(tingkat: string | null | undefined) {
+    if (!tingkat) return;
+    const sah = TINGKAT_JENJANG[this.tenant.jenjang];
+    if (!sah.includes(tingkat)) throw new UnprocessableEntityException(`Tingkat ${tingkat} tidak berlaku untuk ${this.tenant.jenjang} (${sah.join(', ')})`);
+  }
+
+  /**
+   * Tingkat atau peminatan mapel tidak boleh diganti bila mapel itu sudah dipasang (pengampu aktif) di rombel yang kelasnya berbeda:
+   * jalan memutar ini akan membuat rapor rombel tersebut mewajibkan mapel yang bukan untuknya (BUG-107).
+   */
+  private async periksaPengampuAktif(tx: Prisma.TransactionClient, idMapel: string, tingkat: string | null, program: string | null) {
+    const tidakCocok: Prisma.KelasWhereInput[] = [];
+    if (tingkat) tidakCocok.push({ tingkat: { not: tingkat } });
+    if (program) tidakCocok.push({ OR: [{ program_keahlian: null }, { program_keahlian: { not: program } }] });
+    if (!tidakCocok.length) return;
+    const n = await tx.pengampuMapel.count({ where: { id_mata_pelajaran: idMapel, is_active: true, rombel: { kelas: { OR: tidakCocok } } } });
+    if (n) throw new ConflictException(`Mapel ini masih dipasang sebagai pengampu aktif di ${n} rombel yang tingkat atau peminatannya berbeda; hapus pengampu itu lebih dulu`);
   }
 
   // ─── Pengampu ─────────────────────────────────────────────────────────────────────────────────
@@ -106,19 +145,37 @@ export class KurikulumService {
 
   async buatPengampu(dto: CreatePengampuDto, aktor: Aktor) {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
+      // Rombel dikunci dulu: dua admin yang memasang pengampu mapel yang sama tidak boleh sama-sama lolos pemeriksaan di bawah (BUG-080).
+      await tx.$queryRaw`SELECT id FROM rombel WHERE id = ${dto.id_rombel}::uuid FOR UPDATE`;
       // Berurutan, bukan Promise.all: satu transaksi = satu koneksi (CLAUDE.md §3.2).
       const guru = await tx.guru.findFirst({ where: { id: dto.id_guru, deleted_at: null }, select: { is_active: true } });
-      const mapel = await tx.mataPelajaran.findUnique({ where: { id: dto.id_mata_pelajaran }, select: { is_active: true } });
-      const rombel = await tx.rombel.findUnique({ where: { id: dto.id_rombel }, select: { id_semester: true } });
+      const mapel = await tx.mataPelajaran.findUnique({ where: { id: dto.id_mata_pelajaran }, select: { is_active: true, tingkat: true, program_keahlian: true } });
+      const rombel = await tx.rombel.findUnique({
+        where: { id: dto.id_rombel }, select: { id_semester: true, kelas: { select: { tingkat: true, program_keahlian: true } } },
+      });
       if (!guru) throw new UnprocessableEntityException('Guru tidak ditemukan');
       if (!guru.is_active) throw new ConflictException('Guru sudah nonaktif');
       if (!mapel) throw new UnprocessableEntityException('Mata pelajaran tidak ditemukan');
       if (!mapel.is_active) throw new ConflictException('Mata pelajaran sudah nonaktif');
       if (!rombel) throw new UnprocessableEntityException('Rombel tidak ditemukan');
       if (rombel.id_semester !== dto.id_semester) throw new UnprocessableEntityException('Rombel bukan milik semester itu');
+      // Mapel tanpa tingkat atau tanpa peminatan berlaku untuk semua; selain itu harus cocok dengan kelas rombel (BUG-107).
+      if (mapel.tingkat && mapel.tingkat !== rombel.kelas.tingkat) {
+        throw new UnprocessableEntityException(`Mapel ini untuk tingkat ${mapel.tingkat}, sedangkan rombel ini tingkat ${rombel.kelas.tingkat}`);
+      }
+      if (mapel.program_keahlian && mapel.program_keahlian !== rombel.kelas.program_keahlian) {
+        throw new UnprocessableEntityException(`Mapel ini untuk peminatan ${mapel.program_keahlian}, sedangkan rombel ini peminatan ${rombel.kelas.program_keahlian ?? 'umum'}`);
+      }
       if (await tx.pengampuMapel.findFirst({ where: { ...dto }, select: { id: true } })) {
         throw new ConflictException('Guru sudah mengampu mapel ini di rombel tersebut');
       }
+      // Satu mapel satu pengampu aktif per rombel dan semester: rapor menyimpan satu nilai akhir per siswa, mapel, dan semester,
+      // jadi pengampu kedua akan menimpa nilai pengampu pertama dengan kosong saat dihitung (BUG-080).
+      const lain = await tx.pengampuMapel.findFirst({
+        where: { id_mata_pelajaran: dto.id_mata_pelajaran, id_rombel: dto.id_rombel, id_semester: dto.id_semester, is_active: true },
+        select: { guru: { select: { nama_lengkap: true } } },
+      });
+      if (lain) throw new ConflictException(`Mapel ini sudah diampu ${lain.guru.nama_lengkap} di rombel dan semester ini; hapus pengampu lama lebih dulu`);
       return tx.pengampuMapel.create({ data: { ...dto }, include: sertakanPengampu });
     });
     return ok(kePengampu(row), 'Pengampu ditambahkan');
