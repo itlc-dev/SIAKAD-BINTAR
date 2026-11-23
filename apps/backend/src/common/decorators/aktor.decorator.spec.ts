@@ -3,11 +3,11 @@ import { bangunAktor } from './aktor.decorator';
 describe('bangunAktor', () => {
   const user = {
     sub: 'u-1',
-    jenjang: ['SD' as const, 'SMK' as const],
+    jenjang: ['SD' as const, 'SMKTR' as const],
     roles: [
       { role: 'SUPER_ADMIN' as const, jenjang: null },
       { role: 'GURU' as const, jenjang: 'SD' as const },
-      { role: 'KASIR' as const, jenjang: 'SMK' as const },
+      { role: 'KASIR' as const, jenjang: 'SMKTR' as const },
     ],
   };
 

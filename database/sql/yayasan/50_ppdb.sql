@@ -1,7 +1,7 @@
 -- database/sql/yayasan/50_ppdb.sql (F3-05, Yosua). Dijalankan pada schema_yayasan (nama objek tanpa prefiks; search_path dari ?schema=). IDEMPOTEN.
 -- Pelengkap tabel ppdb_* di migrasi awal dan 05_constraints.sql. Rancangan: API_AND_DB_LOGIC.md §1 (PPDB), USL-015.
 
--- Nomor pendaftaran: PPDB-<tahun ajaran 4 digit>-<jenjang>-<urutan 5 digit>, mis. PPDB-2627-SMK-00012. Urutan dari sequence supaya
+-- Nomor pendaftaran: PPDB-<tahun ajaran 4 digit>-<jenjang>-<urutan 5 digit>, mis. PPDB-2627-SMKTR-00012. Urutan dari sequence supaya
 -- dua pendaftar bersamaan tidak pernah mendapat nomor sama (tanpa MAX()+1). Sequence tidak mundur saat transaksi dibatalkan,
 -- jadi nomor boleh berlubang. Hak USAGE diberikan 95_grants.sql (ALL SEQUENCES).
 CREATE SEQUENCE IF NOT EXISTS seq_ppdb_pendaftaran;

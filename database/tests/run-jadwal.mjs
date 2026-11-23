@@ -3,13 +3,13 @@
 // diuji (fixture pengampu, rombel, ruangan, siswa), menjalankan 15_jadwal.sql sebagai siakad_owner pada tiap jenjang, lalu menghapus
 // database sementara. Database dev tidak disentuh.
 // Syarat: `docker compose -f docker-compose.dev.yml up -d` dan bootstrap role sudah dijalankan sekali (sama dengan run-keamanan.mjs).
-// Pakai: node database/tests/run-jadwal.mjs [--jenjang sd,smk] [--simpan]   (--simpan menahan database sementara)
+// Pakai: node database/tests/run-jadwal.mjs [--jenjang sd,smktr] [--simpan]   (--simpan menahan database sementara)
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values: opsi } = parseArgs({ options: { jenjang: { type: 'string', default: 'sd,smk' }, simpan: { type: 'boolean', default: false } } });
+const { values: opsi } = parseArgs({ options: { jenjang: { type: 'string', default: 'sd,smktr' }, simpan: { type: 'boolean', default: false } } });
 const jenjang = opsi.jenjang.split(',').map((j) => j.trim()).filter(Boolean);
 const container = process.env.PG_CONTAINER ?? 'siakad-dev-postgres-1';
 const port = process.env.POSTGRES_PORT ?? '5432';

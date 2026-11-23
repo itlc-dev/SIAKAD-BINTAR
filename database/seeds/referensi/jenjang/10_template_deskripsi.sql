@@ -1,4 +1,4 @@
--- database/seeds/referensi/jenjang/10_template_deskripsi.sql (F1-08, Bayu). Dijalankan pada tiap schema_{sd|smp|mts|sma|smk}.
+-- database/seeds/referensi/jenjang/10_template_deskripsi.sql (F1-08, Bayu). Dijalankan pada tiap schema_{sd|smp|mts|sma|smktr|smkbm}.
 -- IDEMPOTEN. Template default jenjang (id_mata_pelajaran NULL) untuk deskripsi rapor otomatis (erd.md §8.4 D20).
 -- Frasa per mapel diatur sekolah lewat PUT /kurikulum/template-deskripsi; baris ini hanya titik awal.
 -- Sumber frasa: docs/02_arsitektur/spesifikasi-msbd/01-TEMUAN-REFERENSI.md §2 (sheet DESKRIPSI) dan §3.3 (kokurikuler 2025).

@@ -2,7 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested,
 } from 'class-validator';
-import { PROGRAM_KEAHLIAN_LIST, STATUS_PENEMPATAN_SISWA_LIST, type StatusPenempatanSiswa } from '@siakad/shared-types';
+import { POLA_PEMINATAN, STATUS_PENEMPATAN_SISWA_LIST, type StatusPenempatanSiswa } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -51,8 +51,8 @@ export class ListKelasQueryDto extends PaginasiQueryDto {
 export class CreateKelasDto {
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama_kelas!: string;
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(10) tingkat!: string;
-  /** Wajib di SMK, harus kosong di jenjang lain. Aturannya diperiksa di service (bergantung jenjang aktif). */
-  @IsOptional() @IsIn(PROGRAM_KEAHLIAN_LIST) program_keahlian?: string;
+  /** Peminatan (kompetensi keahlian): wajib di unit SMK, harus kosong di jenjang lain. Aturannya diperiksa di service (bergantung jenjang aktif). */
+  @IsOptional() @Transform(trim) @Matches(POLA_PEMINATAN, { message: 'Peminatan: 2-20 karakter huruf besar atau angka (mis. TKR, TSM)' }) program_keahlian?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) kapasitas?: number;
   @IsOptional() @IsUUID() id_ruangan?: string;
 }

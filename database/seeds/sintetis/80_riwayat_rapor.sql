@@ -1,4 +1,4 @@
--- database/seeds/sintetis/80_riwayat_rapor.sql (Bayu). Dijalankan pada tiap schema_{sd|smp|mts|sma|smk}, SETELAH seed sintetis
+-- database/seeds/sintetis/80_riwayat_rapor.sql (Bayu). Dijalankan pada tiap schema_{sd|smp|mts|sma|smktr|smkbm}, SETELAH seed sintetis
 -- utama (10_akademik s.d. 75_ujian) dan db:deploy. IDEMPOTEN & DETERMINISTIK.
 --
 -- Tujuan: menambahkan riwayat rapor untuk 2 tahun ajaran sebelumnya (2024/2025 & 2025/2026 — hingga 4 semester lampau, sesuai

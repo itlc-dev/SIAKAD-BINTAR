@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { KelompokMapel, MataPelajaran, Pengampu } from '@siakad/shared-types';
+import { adalahSmk, type KelompokMapel, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
@@ -76,7 +76,7 @@ export class KurikulumService {
   }
 
   private periksaProgram(program: string | undefined) {
-    if (program && this.tenant.jenjang !== 'SMK') throw new UnprocessableEntityException('program_keahlian hanya untuk SMK');
+    if (program && !adalahSmk(this.tenant.jenjang)) throw new UnprocessableEntityException('program_keahlian hanya untuk SMK');
   }
 
   // ─── Pengampu ─────────────────────────────────────────────────────────────────────────────────

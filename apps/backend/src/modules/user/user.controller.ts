@@ -104,7 +104,7 @@ export class RoleController {
 export class UnitJenjangController {
   constructor(private readonly users: UserService) {}
 
-  @ApiOperation({ summary: 'Daftar unit jenjang', description: 'SQL: unit_jenjang. Sumber id_unit_jenjang untuk PUT /users/:id/roles, urut SD, SMP, MTS, SMA, SMK.' })
+  @ApiOperation({ summary: 'Daftar unit jenjang', description: 'SQL: unit_jenjang. Sumber id_unit_jenjang untuk PUT /users/:id/roles, urut SD, SMP, MTS, SMA, SMKTR, SMKBM.' })
   @ApiEnvelope({ data: [UnitJenjangRingkasDoc] })
   @Roles('SUPER_ADMIN') @Get()
   list() {

@@ -2,7 +2,7 @@
 //
 //   pnpm db:seed                                    seed referensi saja (aman di mana pun)
 //   pnpm db:seed:sintetis --skala 1                 referensi + data sintetis 5 jenjang (hanya dev dan uji)
-//   node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smk --lingkungan uji
+//   node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smktr --lingkungan uji
 //   node --env-file=.env database/seeds/seed.mjs --riwayat-rapor --pdf-sampel 0     tambah riwayat rapor 2 TA lalu saja
 //   node --env-file=.env database/seeds/seed.mjs --sintetis --riwayat-rapor         seed penuh + riwayat rapor 2 TA lalu
 //
@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smk'];
+const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
 const SKALA_MAKS = 30; // sama dengan pemeriksaan di database/seeds/sintetis/*.sql
 const PDF_SAMPEL_MAKS = 500; // sama dengan pemeriksaan di database/seeds/sintetis/80_riwayat_rapor.sql
 const root = dirname(fileURLToPath(import.meta.url));

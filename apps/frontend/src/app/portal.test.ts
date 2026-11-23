@@ -33,7 +33,7 @@ describe('urlJenjang: tombol "Buka SIAKAD <jenjang>" pada halaman "Akun Anda tid
 
   it('produksi: mengganti subdomain, mempertahankan protokol dan port', () => {
     expect(urlJenjang('SMP', lokasi('https:', 'admin.ypbinatarunajaya.sch.id'))).toBe('https://smp.ypbinatarunajaya.sch.id/login');
-    expect(urlJenjang('SMK', lokasi('https:', 'sd.ypbinatarunajaya.sch.id', '8443'))).toBe('https://smk.ypbinatarunajaya.sch.id:8443/login');
+    expect(urlJenjang('SMKTR', lokasi('https:', 'sd.ypbinatarunajaya.sch.id', '8443'))).toBe('https://smktr.ypbinatarunajaya.sch.id:8443/login');
     expect(urlJenjang('admin', lokasi('https:', 'smp.ypbinatarunajaya.sch.id'))).toBe('https://admin.ypbinatarunajaya.sch.id/login');
   });
 

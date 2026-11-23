@@ -22,7 +22,7 @@ function daftarJenjang(nilai: string | null | undefined): Jenjang | null {
 
 function bacaDev(): string | null {
   try {
-    // ?jenjang=SMK hanya di dev, untuk tangkapan layar dan uji tema.
+    // ?jenjang=SMKTR hanya di dev, untuk tangkapan layar dan uji tema.
     const dariUrl = new URLSearchParams(location.search).get('jenjang');
     if (dariUrl) localStorage.setItem(KUNCI_DEV, dariUrl.toUpperCase());
     return localStorage.getItem(KUNCI_DEV);

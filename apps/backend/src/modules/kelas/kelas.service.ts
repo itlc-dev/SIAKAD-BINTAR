@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { faseUntukTingkat, TINGKAT_JENJANG, type Kelas } from '@siakad/shared-types';
+import { adalahSmk, faseUntukTingkat, TINGKAT_JENJANG, type Kelas } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
@@ -41,16 +41,16 @@ export class KelasService {
   }
 
   /**
-   * Aturan yang tidak dijaga database: tingkat sah per jenjang, `program_keahlian` (TR atau BM) wajib di SMK dan harus
-   * kosong di jenjang lain (`API_AND_DB_LOGIC.md` §1, Kelas/Rombel).
+   * Aturan yang tidak dijaga database: tingkat sah per jenjang, `program_keahlian` (peminatan, mis. TKR) wajib di unit SMK
+   * (SMKTR, SMKBM) dan harus kosong di jenjang lain (`API_AND_DB_LOGIC.md` §1, Kelas/Rombel).
    */
   async buat(dto: CreateKelasDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     if (!TINGKAT_JENJANG[jenjang].includes(dto.tingkat)) {
       throw new UnprocessableEntityException(`Tingkat ${dto.tingkat} tidak berlaku untuk ${jenjang} (${TINGKAT_JENJANG[jenjang].join(', ')})`);
     }
-    if (jenjang === 'SMK' && !dto.program_keahlian) throw new UnprocessableEntityException('program_keahlian (TR atau BM) wajib untuk SMK');
-    if (jenjang !== 'SMK' && dto.program_keahlian) throw new UnprocessableEntityException('program_keahlian hanya untuk SMK');
+    if (adalahSmk(jenjang) && !dto.program_keahlian) throw new UnprocessableEntityException('program_keahlian (peminatan, mis. TKR) wajib untuk SMK');
+    if (!adalahSmk(jenjang) && dto.program_keahlian) throw new UnprocessableEntityException('program_keahlian hanya untuk SMK');
 
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const program = dto.program_keahlian ?? null;

@@ -19,7 +19,7 @@ export interface RouteDef {
   portal: Portal;
   /** Kosong pada halaman publik. Pada halaman lain, kosong = ditolak (fail-closed, sama dengan RolesGuard). */
   roles?: Role[];
-  /** Meniru `@JenjangScope('SMK')`: menu disembunyikan di jenjang lain, URL langsung menampilkan 403. */
+  /** Meniru `@JenjangScope('SMKTR', 'SMKBM')`: menu disembunyikan di jenjang lain, URL langsung menampilkan 403. */
   hanyaJenjang?: Jenjang[];
   menu?: { grup: string; label: string; ikon: string | string[] };
   /** Judul breadcrumb untuk route tanpa menu (BUG-019). Route bermenu memakai `menu.label`. */
@@ -66,6 +66,14 @@ export function jejakRoute(def: RouteDef, semua: RouteDef[] = ROUTES): string[] 
 export const ROUTES: RouteDef[] = [
   { kode: 'PUB-01', path: '/login', portal: 'publik' },
   { kode: 'PUB-05', path: '/verifikasi/:token', portal: 'publik' }, // tanpa login (F5-07, BUG-041)
+  // ADM-01: halaman awal portal admin bagi AJ dan KS (urutan ROUTES menentukan `halamanAwalPortal`, jadi harus paling depan di portal itu).
+  {
+    kode: 'ADM-01',
+    path: '/admin',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Beranda', label: 'Dashboard', ikon: cilSpeedometer },
+  },
   {
     kode: 'ADM-05',
     path: '/admin/siswa',

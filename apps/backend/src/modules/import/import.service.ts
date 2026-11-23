@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import {
-  KOLOM_IMPOR_SISWA, KOLOM_WAJIB_IMPOR_SISWA,
+  adalahSmk, FORMAT_IMPOR, KOLOM_IMPOR_SISWA, KOLOM_WAJIB_IMPOR_SISWA,
   type DetailImpor, type ImportBatch, type ImportBarisGagal, type JenisImpor, type StatusImpor, type TerapkanImporResult,
   type UnggahImporResult,
 } from '@siakad/shared-types';
@@ -10,6 +10,8 @@ import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { CsvError, CsvStreamParser } from './csv-parser';
+import { petakanDapodik, type BarisDapodik } from './dapodik';
+import { bacaXlsx, XlsxError } from './xlsx-reader';
 
 /** SEMENTARA: batas dipilih sendiri (belum ada aturan di dokumen). Impor satu angkatan ±300 baris; 20.000 sudah lebih dari seluruh yayasan. */
 export const MAKS_BYTE = 10 * 1024 * 1024;
@@ -17,7 +19,8 @@ export const MAKS_BARIS = 20_000;
 /** Baris per transaksi saat menulis staging (spesifikasi-msbd/11 §5: per 1.000 baris). */
 export const UKURAN_POTONG = 1_000;
 
-const KOLOM: Record<JenisImpor, { semua: readonly string[]; wajib: readonly string[] }> = {
+/** Jenis CSV bertemplat baku. Jenis xlsx (SISWA_DAPODIK) memetakan kolomnya sendiri (`dapodik.ts`). */
+const KOLOM: Partial<Record<JenisImpor, { semua: readonly string[]; wajib: readonly string[] }>> = {
   SISWA: { semua: KOLOM_IMPOR_SISWA, wajib: KOLOM_WAJIB_IMPOR_SISWA },
 };
 
@@ -48,7 +51,8 @@ export class ImportService {
    * baris dalam transaksi pendek (tidak ada transaksi terbuka selama menunggu klien), lalu menjalankan validasi.
    */
   async unggah(aliran: AsyncIterable<Buffer | string>, jenis: JenisImpor, namaBerkas: string | undefined, user: AuthUser, aktor: Aktor) {
-    const { semua, wajib } = KOLOM[jenis];
+    if (FORMAT_IMPOR[jenis] === 'xlsx') return this.unggahXlsx(aliran, jenis, namaBerkas, user, aktor);
+    const { semua, wajib } = KOLOM[jenis]!;
     const batch = await this.tenant.transaksi(aktor, (tx) =>
       tx.importBatch.create({ data: { jenis, nama_berkas: namaBerkas || 'tanpa-nama.csv', id_pengunggah: user.sub } }));
     try {
@@ -62,6 +66,44 @@ export class ImportService {
       if (e instanceof CsvError) throw new BadRequestException(e.message);
       throw e;
     }
+  }
+
+  /**
+   * Jalur xlsx (Dapodik). ZIP tidak bisa dibaca bertahap (daftar isinya di ujung berkas), jadi berkas ditampung dulu sampai
+   * `MAKS_BYTE`, lalu dibaca, dipetakan, dan ditulis ke staging per 1.000 baris seperti jalur CSV. Tidak ada yang ditulis ke disk.
+   */
+  private async unggahXlsx(aliran: AsyncIterable<Buffer | string>, jenis: JenisImpor, namaBerkas: string | undefined, user: AuthUser, aktor: Aktor) {
+    const batch = await this.tenant.transaksi(aktor, (tx) =>
+      tx.importBatch.create({ data: { jenis, nama_berkas: namaBerkas || 'dapodik.xlsx', id_pengunggah: user.sub } }));
+    try {
+      const buf = await this.tampung(aliran);
+      const { baris, kolom_diabaikan } = petakanDapodik(bacaXlsx(buf), { smk: adalahSmk(this.tenant.jenjang) });
+      if (baris.length > MAKS_BARIS) throw new PayloadTooLargeException(`Berkas melebihi ${MAKS_BARIS.toLocaleString('id-ID')} baris`);
+      for (let i = 0; i < baris.length; i += UKURAN_POTONG) {
+        const potong: BarisDapodik[] = baris.slice(i, i + UKURAN_POTONG);
+        await this.tenant.transaksi(aktor, (tx) => tx.importBaris.createMany({ data: potong.map((p) => ({ id_batch: batch.id, ...p })) }));
+      }
+      await this.tenant.transaksi(aktor, (tx) => tx.$queryRaw`SELECT sp_validasi_import(${batch.id}::uuid) AS hasil`);
+      const akhir = await this.tenant.db.importBatch.findFirstOrThrow({ where: { id: batch.id } });
+      const hasil: UnggahImporResult = { batch: keBatch(akhir), kolom_diabaikan };
+      return ok(hasil, 'Berkas diunggah dan divalidasi');
+    } catch (e) {
+      await this.tandaiGagal(batch.id, aktor);
+      if (e instanceof XlsxError) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
+
+  private async tampung(aliran: AsyncIterable<Buffer | string>): Promise<Buffer> {
+    const potongan: Buffer[] = [];
+    let byte = 0;
+    for await (const p of aliran) {
+      const buf = typeof p === 'string' ? Buffer.from(p) : p;
+      byte += buf.length;
+      if (byte > MAKS_BYTE) throw new PayloadTooLargeException(`Berkas melebihi ${MAKS_BYTE / 1024 / 1024} MB`);
+      potongan.push(buf);
+    }
+    return Buffer.concat(potongan);
   }
 
   private async baca(aliran: AsyncIterable<Buffer | string>, idBatch: string, semua: readonly string[], wajib: readonly string[], aktor: Aktor) {

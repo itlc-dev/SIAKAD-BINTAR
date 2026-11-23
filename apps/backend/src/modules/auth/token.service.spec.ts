@@ -2,7 +2,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import jwt from 'jsonwebtoken';
 import { TokenService } from './token.service';
 
-const payload = { sub: 'u-1', jenjang: ['SMK' as const], roles: [{ role: 'KASIR' as const, jenjang: 'SMK' as const }] };
+const payload = { sub: 'u-1', jenjang: ['SMKTR' as const], roles: [{ role: 'KASIR' as const, jenjang: 'SMKTR' as const }] };
 
 describe('TokenService', () => {
   const svc = new TokenService();

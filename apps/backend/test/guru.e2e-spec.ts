@@ -43,7 +43,7 @@ describe('/guru, /staf, /pegawai: gerbang akses (tanpa database)', () => {
   });
 
   it.each(['/api/v1/guru', '/api/v1/staf'])('%s jenjang yang bukan hak user: 403', async (url) => {
-    await request(server()).get(url).set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SMK').expect(403);
+    await request(server()).get(url).set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SMKTR').expect(403);
   });
 
   it.each(['/api/v1/guru', '/api/v1/staf'])('%s role GURU, SISWA, dan KASIR ditolak 403 (GET dan POST)', async (url) => {

@@ -51,7 +51,7 @@ function buat(o: Opsi = {}, bidang: Record<string, string> = { judul: 'SK Kepala
   const tenant = {
     get jenjang() {
       if (o.jenjangError) throw new Error('Route ini belum memakai @JenjangScope()');
-      return 'SMK';
+      return 'SMKTR';
     },
     db: { arsipDokumen },
     transaksi: async (a: unknown, fn: (t: Baris) => Promise<unknown>) => {
@@ -112,7 +112,7 @@ describe('ArsipService.create', () => {
   it('unggah dulu, lalu satu transaksi menautkan berkas dan menulis arsip; uploader dari aktor, bukan payload', async () => {
     const { svc, dipakai, panggilan } = buat();
     const r = await svc.create(req, aktor);
-    expect(panggilan.upload).toEqual({ jenjang: 'SMK', modul: 'arsip' });
+    expect(panggilan.upload).toEqual({ jenjang: 'SMKTR', modul: 'arsip' });
     expect(panggilan.urutan).toEqual(['upload', 'attach', 'create']);
     expect(dipakai).toEqual([aktor]);
     expect(panggilan.create.data).toMatchObject({

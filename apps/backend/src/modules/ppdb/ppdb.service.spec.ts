@@ -54,7 +54,7 @@ const periodeBuka = (o: Record<string, unknown> = {}) => ({
   tgl_buka: parseTanggal('2026-11-01')!,
   tgl_tutup: parseTanggal('2026-11-30')!,
   persyaratan: [{ jenis_berkas: 'KK', nama: 'Kartu Keluarga', wajib: true }],
-  unit_jenjang: { kode_jenjang: 'SMK' },
+  unit_jenjang: { kode_jenjang: 'SMKTR' },
   ...o,
 });
 
@@ -136,11 +136,11 @@ describe('PeriodeService', () => {
       let where: Record<string, unknown> = {};
       const findMany = async (a: { where: Record<string, unknown> }) => { where = a.where; return [periodeBuka({ nama_periode: 'Gelombang 1' })]; };
       const svc = new PeriodeService(prismaDengan(tx(), { ppdbPeriode: { findMany } }), tenant());
-      const r = await svc.publik({ jenjang: 'SMK' });
-      expect(where).toMatchObject({ status: 'DIBUKA', unit_jenjang: { kode_jenjang: 'SMK' } });
+      const r = await svc.publik({ jenjang: 'SMKTR' });
+      expect(where).toMatchObject({ status: 'DIBUKA', unit_jenjang: { kode_jenjang: 'SMKTR' } });
       expect(where.tgl_buka).toHaveProperty('lte');
       expect(where.tgl_tutup).toHaveProperty('gte');
-      expect(r.data).toEqual([expect.objectContaining({ id: ID, jenjang: 'SMK', tgl_buka: '2026-11-01', tgl_tutup: '2026-11-30' })]);
+      expect(r.data).toEqual([expect.objectContaining({ id: ID, jenjang: 'SMKTR', tgl_buka: '2026-11-01', tgl_tutup: '2026-11-30' })]);
       expect(r.data[0]).not.toHaveProperty('kuota');
     });
   });
@@ -148,7 +148,7 @@ describe('PeriodeService', () => {
   describe('buat', () => {
     const dto = { tahun_ajaran: '2026/2027', nama_periode: 'G1', tgl_buka: '2026-11-01', tgl_tutup: '2026-11-30', kuota: 100 };
     const svc = (unit: unknown = { id: 'u-1' }, create = async (a: { data: Record<string, unknown> }) => ({ ...periodeBuka(), ...a.data, created_at: new Date(), updated_at: new Date() })) =>
-      new PeriodeService(prismaDengan(tx([], { ppdbPeriode: { create } }), { unitJenjang: { findUnique: async () => unit } }), tenant('SMK'));
+      new PeriodeService(prismaDengan(tx([], { ppdbPeriode: { create } }), { unitJenjang: { findUnique: async () => unit } }), tenant('SMKTR'));
 
     it('tgl_tutup sebelum tgl_buka: 422', async () => {
       await expect(svc().buat({ ...dto, tgl_tutup: '2026-10-31' }, AKTOR)).rejects.toThrow(UnprocessableEntityException);
@@ -182,14 +182,14 @@ describe('PeriodeService', () => {
         ppdbPeriode: { findUniqueOrThrow: async () => lama(o.lama), update: async (a: { data: Record<string, unknown> }) => (o.update ? o.update(a) : { ...lama(o.lama), ...a.data }) },
         ppdbPendaftar: { count: async () => o.dipakai ?? 0, groupBy: async () => [] },
       });
-      return { svc: new PeriodeService(prismaDengan(t, { ppdbPendaftar: { groupBy: async () => [] } }), tenant('SMK')), t };
+      return { svc: new PeriodeService(prismaDengan(t, { ppdbPendaftar: { groupBy: async () => [] } }), tenant('SMKTR')), t };
     }
 
     it('periode jenjang lain atau tidak ada: 404 (dikunci dengan filter jenjang)', async () => {
       const { svc: s, t } = svc({ kunci: [] });
       await expect(s.ubah(ID, { nama_periode: 'x' }, AKTOR)).rejects.toThrow(NotFoundException);
       expect(t.sql[0]!.teks).toContain('FOR UPDATE OF per');
-      expect(t.sql[0]!.nilai).toContain('SMK');
+      expect(t.sql[0]!.nilai).toContain('SMKTR');
     });
     it('identitas aktor dipasang di awal transaksi (untuk trigger audit dan fungsi SQL)', async () => {
       const { svc, t } = svc_();
@@ -235,31 +235,31 @@ describe('PendaftarService', () => {
   afterEach(() => { process.env = lama; });
 
   function buat(o: { periode?: unknown; insert?: unknown[]; captcha?: Partial<CaptchaService>; limiter?: PpdbRateLimiter; t?: ReturnType<typeof tx>; model?: Record<string, unknown>; tenantT?: ReturnType<typeof tx> } = {}) {
-    const t = o.t ?? tx([o.insert ?? [{ id: ID, no_pendaftaran: 'PPDB-2627-SMK-00001' }]]);
+    const t = o.t ?? tx([o.insert ?? [{ id: ID, no_pendaftaran: 'PPDB-2627-SMKTR-00001' }]]);
     const captcha = Object.assign(new CaptchaService(), { kunci: () => undefined }, o.captcha);
     const limiter = o.limiter ?? new PpdbRateLimiter();
     const periode = o.periode === undefined ? periodeBuka() : o.periode;
     const prisma = prismaDengan(t, { ppdbPeriode: { findUnique: async () => periode }, ...o.model });
-    return { svc: new PendaftarService(prisma, tenant('SMK', o.tenantT), captcha, limiter), t };
+    return { svc: new PendaftarService(prisma, tenant('SMKTR', o.tenantT), captcha, limiter), t };
   }
 
   describe('daftar', () => {
     it('berhasil: nomor dari database, NIK hanya lewat pgp_sym_encrypt dan HMAC (kunci terikat, tidak ada NIK polos di teks SQL)', async () => {
       const { svc, t } = buat();
       const r = await svc.daftar(dto, '1.2.3.4');
-      expect(r.data).toMatchObject({ id: ID, no_pendaftaran: 'PPDB-2627-SMK-00001', status_pendaftaran: 'DAFTAR' });
+      expect(r.data).toMatchObject({ id: ID, no_pendaftaran: 'PPDB-2627-SMKTR-00001', status_pendaftaran: 'DAFTAR' });
       expect(r.data.persyaratan).toHaveLength(1);
       const q = t.sql[0]!;
       expect(q.teks).toContain('ext.pgp_sym_encrypt(?::text, ?::text)');
       expect(q.teks).toContain("ext.hmac(?::text, ?::text, 'sha256')");
       expect(q.teks).toContain("nextval('schema_yayasan.seq_ppdb_pendaftaran')");
       expect(q.teks).not.toContain(dto.nik);
-      expect(q.nilai).toEqual(expect.arrayContaining([dto.nik, kunci.NIK_ENCRYPTION_KEY, kunci.NIK_HMAC_KEY, 'PPDB-2627-SMK-']));
+      expect(q.nilai).toEqual(expect.arrayContaining([dto.nik, kunci.NIK_ENCRYPTION_KEY, kunci.NIK_HMAC_KEY, 'PPDB-2627-SMKTR-']));
     });
     it('dibatasi laju per IP: lewat batas = 429, sebelum menyentuh database', async () => {
       const limiter = new PpdbRateLimiter();
       limiter.maks = 1;
-      const baris = { id: ID, no_pendaftaran: 'PPDB-2627-SMK-00001' };
+      const baris = { id: ID, no_pendaftaran: 'PPDB-2627-SMKTR-00001' };
       const { svc, t } = buat({ limiter, t: tx([[baris], [baris]]) });
       await svc.daftar(dto, '9.9.9.9');
       const e = await svc.daftar(dto, '9.9.9.9').catch((x: unknown) => x);
@@ -310,7 +310,7 @@ describe('PendaftarService', () => {
   });
 
   describe('lacak', () => {
-    const q = { no_pendaftaran: 'PPDB-2627-SMK-00001', tanggal_lahir: '2012-05-17' };
+    const q = { no_pendaftaran: 'PPDB-2627-SMKTR-00001', tanggal_lahir: '2012-05-17' };
     const lacak = (hasil: unknown, limiter?: PpdbRateLimiter) => {
       let where: Record<string, unknown> = {};
       const model = { ppdbPendaftar: { findFirst: async (a: { where: Record<string, unknown> }) => { where = a.where; return hasil; } } };
@@ -355,7 +355,7 @@ describe('PendaftarService', () => {
       const { svc, t } = seleksi({ p: [] });
       await expect(svc.seleksi(ID, { hasil: 'DITERIMA' }, AKTOR)).rejects.toThrow(NotFoundException);
       expect(t.sql[0]!.teks).toContain('FOR UPDATE OF pd');
-      expect(t.sql[0]!.nilai).toContain('SMK');
+      expect(t.sql[0]!.nilai).toContain('SMKTR');
     });
     it('periode dikunci setelah pendaftar (kuota tidak bisa terlampaui oleh dua seleksi bersamaan)', async () => {
       const { svc, t } = seleksi();
@@ -419,7 +419,7 @@ describe('PendaftarService', () => {
 
   describe('detail dan NIK', () => {
     const baris = {
-      id: ID, id_ppdb_periode: 'per-1', no_pendaftaran: 'PPDB-2627-SMK-00001', nama_lengkap: 'Budi', nisn: null, tempat_lahir: 'Medan',
+      id: ID, id_ppdb_periode: 'per-1', no_pendaftaran: 'PPDB-2627-SMKTR-00001', nama_lengkap: 'Budi', nisn: null, tempat_lahir: 'Medan',
       tanggal_lahir: parseTanggal('2012-05-17'), jenis_kelamin: 'L', agama: 'Islam', alamat: 'x', no_hp_ortu: '0812', nama_ayah: null, nama_ibu: null,
       pekerjaan_ayah: null, pekerjaan_ibu: null, asal_sekolah: null, status_pendaftaran: 'DAFTAR', created_at: new Date(), updated_at: new Date(),
       periode: { persyaratan: [{ jenis_berkas: 'KK', nama: 'KK', wajib: true }] },
@@ -434,7 +434,7 @@ describe('PendaftarService', () => {
       const r = await svc.detail(ID);
       expect(r.data.nik_tersamar).toBe('1271********0001');
       expect(JSON.stringify(r.data)).not.toMatch(/nik_enc|nik_hash|1271010101010001/);
-      expect(where).toMatchObject({ id: ID, periode: { unit_jenjang: { kode_jenjang: 'SMK' } } });
+      expect(where).toMatchObject({ id: ID, periode: { unit_jenjang: { kode_jenjang: 'SMKTR' } } });
       expect(r.data.berkas[0]).toMatchObject({ nama_file: 'kk.pdf', status_verifikasi: 'PENDING' });
     });
     it('detail tetap tampil tanpa kunci NIK (nik_tersamar null)', async () => {
@@ -480,7 +480,7 @@ describe('BerkasService', () => {
   const pendaftarRow = (o: Record<string, unknown> = {}) => ({
     status_pendaftaran: 'DAFTAR',
     berkas: [],
-    periode: { status: 'DIBUKA', persyaratan: [{ jenis_berkas: 'KK', nama: 'KK', wajib: true }], unit_jenjang: { kode_jenjang: 'SMK' } },
+    periode: { status: 'DIBUKA', persyaratan: [{ jenis_berkas: 'KK', nama: 'KK', wajib: true }], unit_jenjang: { kode_jenjang: 'SMKTR' } },
     ...o,
   });
 
@@ -506,7 +506,7 @@ describe('BerkasService', () => {
       attachStorage: async (...a: unknown[]) => { if (o.attachGagal) throw new BadRequestException('Berkas tidak valid atau sudah dipakai'); attach.push(a.slice(1)); },
     };
     const prisma = prismaDengan(t, { ppdbPendaftar: { findUnique: async () => (o.p === undefined ? pendaftarRow() : o.p) } });
-    return { svc: new BerkasService(prisma, tenant('SMK'), storage as never, o.limiter ?? new PpdbRateLimiter()), t, dibuat, diperbarui, uploads: () => upload, attach };
+    return { svc: new BerkasService(prisma, tenant('SMKTR'), storage as never, o.limiter ?? new PpdbRateLimiter()), t, dibuat, diperbarui, uploads: () => upload, attach };
   }
 
   describe('unggah', () => {
@@ -514,7 +514,7 @@ describe('BerkasService', () => {
       const { svc, dibuat, attach } = unggah();
       const r = await svc.unggah(req, ID, '1.1.1.1');
       expect(r.data).toEqual({ id: 'b-1', jenis_berkas: 'KK', status_verifikasi: 'PENDING' });
-      expect(attach[0]).toEqual(['SMK', 'ppdb']);
+      expect(attach[0]).toEqual(['SMKTR', 'ppdb']);
       expect(attach[1]).toEqual([OBJ, 'ppdb', ID]);
       expect(dibuat[0]).toEqual({ id_ppdb_pendaftar: ID, id_storage_object: OBJ, jenis_berkas: 'KK' });
     });
@@ -593,7 +593,7 @@ describe('BerkasService', () => {
         ppdbBerkas: { update: async (a: { data: Record<string, unknown> }) => { diubah.push(a.data); return { id: 'b-1', status_verifikasi: a.data.status_verifikasi, catatan_verifikasi: a.data.catatan_verifikasi }; } },
         ppdbPendaftar: { update: async (a: { data: Record<string, unknown> }) => { statusPendaftar.push(a.data); return {}; } },
       });
-      return { svc: new BerkasService(prismaDengan(t), tenant('SMK'), {} as never, new PpdbRateLimiter()), t, diubah, statusPendaftar };
+      return { svc: new BerkasService(prismaDengan(t), tenant('SMKTR'), {} as never, new PpdbRateLimiter()), t, diubah, statusPendaftar };
     }
 
     it('VALID: verifikator dari JWT, waktu terisi; verifikasi pertama menggeser pendaftar DAFTAR -> VERIFIKASI', async () => {
@@ -628,7 +628,7 @@ describe('BerkasService', () => {
       const { svc, t } = verif({ b: [] });
       await expect(svc.verifikasi(ID, { status_verifikasi: 'VALID' }, AKTOR)).rejects.toThrow(NotFoundException);
       expect(t.sql[0]!.teks).toContain('FOR UPDATE OF pd');
-      expect(t.sql[0]!.nilai).toContain('SMK');
+      expect(t.sql[0]!.nilai).toContain('SMKTR');
     });
     it.each(['DITERIMA', 'DITOLAK', 'DAFTAR_ULANG', 'MUNDUR'])('pendaftar %s: berkas tidak bisa diverifikasi lagi', async (st) => {
       const { svc } = verif({ b: [{ id_ppdb_pendaftar: ID, status_pendaftaran: st }] });

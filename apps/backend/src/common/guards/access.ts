@@ -26,7 +26,7 @@ export const BOLEH_SANDI_BELUM_DIGANTI = 'boleh_sandi_belum_diganti';
 /** Route yang tetap boleh dipanggil token terbatas (T2-04): hanya `/auth/me`, `/auth/logout`, `/auth/ganti-sandi`. */
 export const BolehSandiBelumDiganti = () => SetMetadata(BOLEH_SANDI_BELUM_DIGANTI, true);
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
-/** Tanpa argumen: wajib X-Jenjang + punya akses. Dengan argumen: hanya jenjang tersebut, mis. @JenjangScope('SMK'). */
+/** Tanpa argumen: wajib X-Jenjang + punya akses. Dengan argumen: hanya jenjang tersebut, mis. @JenjangScope('SMKTR', 'SMKBM'). */
 export const JenjangScope = (...allowed: Jenjang[]) => SetMetadata(JENJANG_SCOPE, allowed);
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser =>
   ctx.switchToHttp().getRequest().user);

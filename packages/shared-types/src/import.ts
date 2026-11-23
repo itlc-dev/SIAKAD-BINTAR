@@ -1,9 +1,29 @@
 // Modul import (Bayu): /import/batch (F2-07). Alur ETL: unggah CSV → staging → validasi → pratinjau → terapkan (MERGE).
 // Tabel `import_batch` dan `import_baris` per jenjang (`erd.md` §8.4 D32). Rancangan: spesifikasi-msbd/11 §5.
 
-/** Jenis impor yang sudah didukung. GURU, nilai, dan rapor historis menyusul dengan fungsi SQL per jenis (70_import.sql). */
-export const JENIS_IMPOR_LIST = ['SISWA'] as const;
+/**
+ * Jenis impor yang sudah didukung. GURU, nilai, dan rapor historis menyusul dengan fungsi SQL per jenis (70_import.sql).
+ * SISWA = CSV templat baku. SISWA_DAPODIK = unduhan "Daftar Peserta Didik" Dapodik (.xlsx), berlaku di semua unit jenjang (71_import_dapodik.sql).
+ */
+export const JENIS_IMPOR_LIST = ['SISWA', 'SISWA_DAPODIK'] as const;
 export type JenisImpor = (typeof JENIS_IMPOR_LIST)[number];
+
+/** Format berkas yang diterima per jenis: badan permintaan mentah (`Content-Type` csv atau xlsx), bukan multipart. */
+export const FORMAT_IMPOR: Record<JenisImpor, 'csv' | 'xlsx'> = { SISWA: 'csv', SISWA_DAPODIK: 'xlsx' };
+export const CONTENT_TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * Kunci baku staging untuk SISWA_DAPODIK (hasil pemetaan kolom Dapodik di backend, `import/dapodik.ts`). `kelas` adalah teks asli;
+ * `tingkat`, `peminatan`, dan `nama_rombel` diturunkan darinya. NIK (siswa dan orang tua) sengaja tidak termasuk.
+ */
+export const KOLOM_IMPOR_SISWA_DAPODIK = [
+  'nisn', 'nipd', 'nama', 'jk', 'tempat_lahir', 'tanggal_lahir', 'agama', 'alamat', 'no_hp', 'email', 'jenis_tinggal', 'sekolah_asal',
+  'anak_ke', 'kelas', 'tingkat', 'peminatan', 'nama_rombel',
+  'ayah_nama', 'ayah_tahun_lahir', 'ayah_jenjang_pendidikan', 'ayah_pekerjaan', 'ayah_penghasilan',
+  'ibu_nama', 'ibu_tahun_lahir', 'ibu_jenjang_pendidikan', 'ibu_pekerjaan', 'ibu_penghasilan',
+  'wali_nama', 'wali_tahun_lahir', 'wali_jenjang_pendidikan', 'wali_pekerjaan', 'wali_penghasilan',
+] as const;
+export const KOLOM_WAJIB_IMPOR_SISWA_DAPODIK = ['nisn', 'nama', 'jk', 'tanggal_lahir'] as const;
 
 export const STATUS_IMPOR_LIST = ['DIUNGGAH', 'DIVALIDASI', 'DITERAPKAN', 'GAGAL'] as const;
 export type StatusImpor = (typeof STATUS_IMPOR_LIST)[number];
@@ -64,4 +84,17 @@ export interface TerapkanImporResult {
   ditambah: number;
   diperbarui: number;
   dilewati: number;
+  /** Hanya SISWA_DAPODIK: ringkasan orang tua dan penempatan. */
+  ortu_ditambah?: number;
+  ortu_diperbarui?: number;
+  kelas_baru?: number;
+  rombel_baru?: number;
+  /** Siswa yang ditempatkan ke rombel semester aktif pada impor ini. */
+  ditempatkan?: number;
+  /** Siswa yang sudah aktif di rombel lain pada semester itu: tidak dipindahkan. */
+  penempatan_dilewati?: number;
+  /** Baris valid yang kolom kelasnya kosong (masuk tanpa rombel). */
+  tanpa_kelas?: number;
+  /** Baris valid berkelas, tetapi belum ada semester aktif sehingga tidak ditempatkan. */
+  tanpa_semester_aktif?: number;
 }

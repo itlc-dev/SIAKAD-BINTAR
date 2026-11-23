@@ -1,8 +1,8 @@
 -- database/tests/24_kenaikan.sql (KEP-21 kenaikan otomatis, sprint MVP). Uji untuk database/sql/jenjang/24_kenaikan.sql.
 -- Dijalankan sebagai superuser `siakad`: fixture memakai tabel dan fungsi pg_temp, padahal siakad_app tidak punya hak TEMP (BUG-024).
 -- Hak aplikasi diuji di bagian D dengan SET LOCAL ROLE siakad_app (D1 hak EXECUTE, D2 alur trigger). Satu transaksi, ROLLBACK.
--- Prasyarat: db:deploy + seed sintetis (schema_smk punya rombel tingkat 10-12 di semester ganjil dan genap 2026/2027).
---   docker exec -i -e PGOPTIONS="-c search_path=schema_smk" siakad-dev-postgres-1 \
+-- Prasyarat: db:deploy + seed sintetis (schema_smktr punya rombel tingkat 10-12 di semester ganjil dan genap 2026/2027).
+--   docker exec -i -e PGOPTIONS="-c search_path=schema_smktr" siakad-dev-postgres-1 \
 --     psql -U siakad -d siakad_dev -v ON_ERROR_STOP=1 -f - < database/tests/24_kenaikan.sql
 BEGIN;
 

@@ -3,8 +3,8 @@
 -- Dijalankan sebagai pemilik objek (siakad_owner) atau superuser, karena butuh hak TEMP. Hak siakad_app diperiksa lewat
 -- has_table_privilege, bukan SET ROLE, supaya bisa dijalankan tanpa keanggotaan role.
 -- Prasyarat: db:deploy + seed sintetis (schema jenjang punya semester aktif, jadwal pelajaran, dan penempatan siswa).
---   PGOPTIONS="-c search_path=schema_smk" psql "$DATABASE_URL_DEPLOY" -v ON_ERROR_STOP=1 -f database/tests/27_absensi_mapel.sql
---   docker exec -i -e PGOPTIONS="-c search_path=schema_smk" siakad-dev-postgres-1 \
+--   PGOPTIONS="-c search_path=schema_smktr" psql "$DATABASE_URL_DEPLOY" -v ON_ERROR_STOP=1 -f database/tests/27_absensi_mapel.sql
+--   docker exec -i -e PGOPTIONS="-c search_path=schema_smktr" siakad-dev-postgres-1 \
 --     psql -U siakad -d siakad_dev -v ON_ERROR_STOP=1 -f - < database/tests/27_absensi_mapel.sql
 BEGIN;
 

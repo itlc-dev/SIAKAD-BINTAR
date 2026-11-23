@@ -1,4 +1,4 @@
--- database/seeds/sintetis/10_akademik.sql (F1-08, Bayu). Dijalankan pada tiap schema_{sd|smp|mts|sma|smk}. IDEMPOTEN.
+-- database/seeds/sintetis/10_akademik.sql (F1-08, Bayu). Dijalankan pada tiap schema_{sd|smp|mts|sma|smktr|smkbm}. IDEMPOTEN.
 -- Struktur akademik sintetis: tahun ajaran + 2 semester, kurikulum berlaku, ruangan, kelas, rombel (per semester),
 -- mata pelajaran, konfigurasi bobot nilai. Urutan: 10 → 20 → 30 → 40 → 50 → 60 → 70 (lihat database/seeds/README.md).
 -- Prasyarat: db:deploy, seeds/referensi/yayasan/10_kurikulum.sql (rombel.id_kurikulum diisi trigger dari kurikulum_berlaku).
@@ -25,7 +25,7 @@ SELECT upper(replace(current_schema(), 'schema_', '')) AS jenjang,
        lower(replace(current_schema(), 'schema_', '')) AS kode,
        greatest(1, coalesce(nullif(current_setting('seed.skala', true), ''), '1')::int) AS skala;
 ALTER TABLE _p ADD COLUMN n_siswa int;
-UPDATE _p SET n_siswa = 280 * skala;   -- 5 jenjang × 280 = 1.400 siswa pada skala 1, 14.000 pada skala 10
+UPDATE _p SET n_siswa = 280 * skala;   -- 6 unit × 280 = 1.680 siswa pada skala 1, 16.800 pada skala 10
 CREATE FUNCTION pg_temp.sid(tag text, n bigint) RETURNS uuid LANGUAGE sql STABLE AS
 $$ SELECT pg_temp.uid('siakad-sintetis:' || (SELECT jenjang FROM pg_temp._p) || ':' || tag || ':' || n) $$;
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -66,15 +66,17 @@ JOIN schema_yayasan.kurikulum k ON k.kode = t.kode_kurikulum
 ON CONFLICT (id) DO NOTHING;
 
 -- ─── Kelas dan rombel ────────────────────────────────────────────────────────────────────────────────────────
--- Satu kelas per tingkat (SMK: per tingkat × program TR/BM). Rombel: ceil(n_siswa / (jumlah kelas × 24)) per kelas.
+-- Satu kelas per tingkat (SMKTR dan SMKBM: per tingkat × peminatan). Rombel: ceil(n_siswa / (jumlah kelas × 24)) per kelas.
+-- SEMENTARA: kode peminatan SMKTR (TKR, TSM) diambil dari nama kelas Dapodik; peminatan SMKBM (AKL, PM) hanya contoh sampai sekolah
+-- menyerahkan daftarnya.
 CREATE TEMP TABLE _kelas AS
 SELECT row_number() OVER (ORDER BY t.tingkat, pr.program) AS no, t.tingkat, t.fase, pr.program,
        CASE WHEN pr.program IS NULL THEN 'Kelas ' || t.tingkat ELSE 'Kelas ' || t.tingkat || ' ' || pr.program END AS nama_kelas
 FROM _tingkat t
 CROSS JOIN LATERAL (
-  SELECT 'TR'::text AS program FROM _p WHERE jenjang = 'SMK'
-  UNION ALL SELECT 'BM'::text FROM _p WHERE jenjang = 'SMK'
-  UNION ALL SELECT NULL::text FROM _p WHERE jenjang <> 'SMK') pr;
+  SELECT v.program FROM _p, (VALUES ('SMKTR', 'TKR'), ('SMKTR', 'TSM'), ('SMKBM', 'AKL'), ('SMKBM', 'PM')) AS v(unit, program)
+   WHERE _p.jenjang = v.unit
+  UNION ALL SELECT NULL::text FROM _p WHERE jenjang NOT LIKE 'SMK%') pr;
 
 CREATE TEMP TABLE _rombel AS
 SELECT row_number() OVER (ORDER BY k.no, r.n) AS no, k.no AS no_kelas, r.n, k.tingkat, k.program,
@@ -109,7 +111,7 @@ FROM _rombel r, (VALUES (1), (2)) AS s(ke)
 ON CONFLICT (id) DO NOTHING;
 
 -- ─── Mata pelajaran ──────────────────────────────────────────────────────────────────────────────────────────
--- 14 mapel bersama (12 umum, 1 muatan lokal, 1 pilihan); SMK menambah 2 mapel kejuruan per program (TR, BM).
+-- 14 mapel bersama (12 umum, 1 muatan lokal, 1 pilihan); unit SMK menambah 1 mapel kejuruan per peminatan.
 -- SEMENTARA: daftar mapel generik untuk uji beban, bukan struktur kurikulum resmi tiap jenjang.
 INSERT INTO mata_pelajaran (id, kode_mapel, nama_mapel, nama_rapor, kelompok_mapel, program_keahlian, urutan_rapor, is_muatan_lokal)
 SELECT pg_temp.sid('mapel', v.no), v.kode, v.nama, v.nama, v.kelompok, v.program, v.no, v.kode = 'MUL'
@@ -128,10 +130,13 @@ FROM _p p, (VALUES
   (12, 'SEJ', 'Sejarah',                           'UMUM',     NULL),
   (13, 'MUL', 'Bahasa Daerah',                     'MULOK',    NULL),
   (14, 'PIL', 'Mata Pelajaran Pilihan',            'PILIHAN',  NULL),
-  (15, 'KJR-TR', 'Dasar Program Keahlian TR',      'KEJURUAN', 'TR'),
-  (16, 'KJR-BM', 'Dasar Program Keahlian BM',      'KEJURUAN', 'BM')
+  (15, 'KJR-TKR', 'Dasar Kompetensi Keahlian TKR', 'KEJURUAN', 'TKR'),
+  (16, 'KJR-TSM', 'Dasar Kompetensi Keahlian TSM', 'KEJURUAN', 'TSM'),
+  (17, 'KJR-AKL', 'Dasar Kompetensi Keahlian AKL', 'KEJURUAN', 'AKL'),
+  (18, 'KJR-PM',  'Dasar Kompetensi Keahlian PM',  'KEJURUAN', 'PM')
 ) AS v(no, kode, nama, kelompok, program)
-WHERE v.program IS NULL OR p.jenjang = 'SMK'
+-- Mapel kejuruan hanya untuk unit yang punya peminatan itu (kode_mapel unik per schema, jadi tidak bentrok antar unit).
+WHERE v.program IS NULL OR (p.jenjang = 'SMKTR' AND v.program IN ('TKR', 'TSM')) OR (p.jenjang = 'SMKBM' AND v.program IN ('AKL', 'PM'))
 ON CONFLICT (kode_mapel) DO NOTHING;
 
 -- ─── Konfigurasi bobot nilai default (semua cakupan NULL) ────────────────────────────────────────────────────

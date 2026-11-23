@@ -1,7 +1,7 @@
 -- database/sql/jenjang/70_import.sql (F2-07, Bayu). Rancangan: docs/02_arsitektur/spesifikasi-msbd/11-INTEGRASI-WEB.md §5, erd.md §8.4 D32.
 -- Dijalankan `pnpm db:deploy` untuk tiap schema jenjang (nama objek tanpa prefiks; search_path dari ?schema=). IDEMPOTEN.
 -- Alur ETL: unggah CSV -> import_baris (data jsonb) -> sp_validasi_import (set-based, galat per baris) -> sp_terapkan_import (MERGE).
--- Jenis yang didukung sekarang: SISWA. Jenis lain (GURU, nilai, rapor historis) menambah pasangan fungsi sp_validasi_import_<jenis>
+-- Jenis yang didukung sekarang: SISWA (CSV) dan SISWA_DAPODIK (xlsx Dapodik, 71_import_dapodik.sql). Jenis lain (GURU, nilai, rapor historis) menambah pasangan fungsi sp_validasi_import_<jenis>
 -- dan sp_terapkan_import_<jenis> lalu satu cabang di dua pemilih di bawah; tanpa itu pemilih menjawab BT422.
 --
 -- Semua fungsi SECURITY INVOKER dan memakai SET search_path FROM CURRENT: berjalan dengan hak siakad_app (DML tabel biasa dan
@@ -167,6 +167,7 @@ BEGIN
   END IF;
   CASE v_jenis
     WHEN 'SISWA' THEN v_hasil := sp_validasi_import_siswa(p_id_batch);
+    WHEN 'SISWA_DAPODIK' THEN v_hasil := sp_validasi_import_siswa_dapodik(p_id_batch);  -- 71_import_dapodik.sql
     ELSE RAISE EXCEPTION 'Jenis impor % belum didukung', v_jenis USING ERRCODE = 'BT422';
   END CASE;
   UPDATE import_batch SET status = 'DIVALIDASI', total_baris = (v_hasil ->> 'total')::int,
@@ -192,6 +193,7 @@ BEGIN
   BEGIN
     CASE v_jenis
       WHEN 'SISWA' THEN v_hasil := sp_terapkan_import_siswa(p_id_batch);
+      WHEN 'SISWA_DAPODIK' THEN v_hasil := sp_terapkan_import_siswa_dapodik(p_id_batch);  -- 71_import_dapodik.sql
       ELSE RAISE EXCEPTION 'Jenis impor % belum didukung', v_jenis USING ERRCODE = 'BT422';
     END CASE;
   EXCEPTION WHEN unique_violation THEN

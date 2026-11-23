@@ -1,26 +1,21 @@
 import { CBadge } from '@coreui/react';
-import { FASE_LIST, KELOMPOK_MAPEL_LIST, type Jenjang, type MataPelajaran } from '@siakad/shared-types';
+import { adalahSmk, FASE_LIST, KELOMPOK_MAPEL_LIST, TINGKAT_JENJANG, type MataPelajaran } from '@siakad/shared-types';
 import { useMemo } from 'react';
 import { host } from '../../../app/host';
 import type { FieldDef } from '../../../components/ui/FormBuilder';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import { angkaNullable, angkaOpsional, keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
 
-const TINGKAT_JENJANG: Record<Jenjang, readonly string[]> = {
-  SD: ['1', '2', '3', '4', '5', '6'],
-  SMP: ['7', '8', '9'],
-  MTS: ['7', '8', '9'],
-  SMA: ['10', '11', '12'],
-  SMK: ['10', '11', '12'],
-};
+/** Kode peminatan selalu huruf besar (server menolak huruf kecil). null/undefined dibiarkan: null = hapus, undefined = tidak dikirim. */
+const kodePeminatan = (v: string | null | undefined) => (typeof v === 'string' ? v.toUpperCase() : v);
 
 /**
  * ADM-14 Mata Pelajaran (F3-02 MVP). Lihat: AJ, WK, GM. Tambah/ubah: AJ, WK. Kontrak tidak punya hapus mapel:
- * nonaktifkan lewat `is_active`. Kolom program keahlian hanya di SMK.
+ * nonaktifkan lewat `is_active`. Kolom peminatan (kompetensi keahlian) hanya di unit SMK.
  */
 export function MapelPage() {
   const jenjang = host.jenjang;
-  const adaProgram = jenjang === 'SMK';
+  const adaProgram = adalahSmk(jenjang);
   const tingkatSah = jenjang ? TINGKAT_JENJANG[jenjang] : [];
 
   const konfig = useMemo<MasterConfig<MataPelajaran>>(() => ({
@@ -40,7 +35,7 @@ export function MapelPage() {
       { judul: 'Tingkat', rata: 'tengah', sel: (m) => m.tingkat ?? 'Semua' },
       { judul: 'Fase', rata: 'tengah', sel: (m) => m.fase ?? '-' },
       { judul: 'Jam/Minggu', rata: 'kanan', sel: (m) => m.jam_per_minggu ?? '-' },
-      ...(adaProgram ? [{ judul: 'Program', rata: 'tengah' as const, sel: (m: MataPelajaran) => m.program_keahlian ?? 'Umum' }] : []),
+      ...(adaProgram ? [{ judul: 'Peminatan', rata: 'tengah' as const, sel: (m: MataPelajaran) => m.program_keahlian ?? 'Umum' }] : []),
       { judul: 'Mulok', rata: 'tengah', sel: (m) => (m.is_muatan_lokal ? 'Ya' : '-') },
       { judul: 'Aktif', rata: 'tengah', sel: (m) => <CBadge color={m.is_active ? 'success' : 'secondary'}>{m.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
     ],
@@ -53,8 +48,7 @@ export function MapelPage() {
       { nama: 'fase', label: 'Fase', tipe: 'select', pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
       { nama: 'jam_per_minggu', label: 'Jam per Minggu', tipe: 'number', min: 0, max: 40 },
       ...(adaProgram
-        ? [{ nama: 'program_keahlian', label: 'Program Keahlian (kosong = umum)', tipe: 'select' as const,
-            pilihan: [{ nilai: 'TR', label: 'TR (Teknik/Rekayasa)' }, { nilai: 'BM', label: 'BM (Bisnis/Manajemen)' }] }]
+        ? [{ nama: 'program_keahlian', label: 'Peminatan (kompetensi keahlian, kosong = umum)', maxLength: 20 }]
         : []),
       { nama: 'urutan_rapor', label: 'Urutan di Rapor', tipe: 'number', min: 0, max: 999 },
       { nama: 'is_muatan_lokal', label: 'Muatan Lokal', tipe: 'switch' },
@@ -76,7 +70,7 @@ export function MapelPage() {
       tingkat: t(n.tingkat),
       fase: t(n.fase),
       jam_per_minggu: a(n.jam_per_minggu),
-      program_keahlian: adaProgram ? t(n.program_keahlian) : undefined,
+      program_keahlian: adaProgram ? kodePeminatan(t(n.program_keahlian)) : undefined,
       urutan_rapor: angkaOpsional(n.urutan_rapor), // NOT NULL: kosong = tidak berubah
       is_muatan_lokal: n.is_muatan_lokal === true,
       };

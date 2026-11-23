@@ -12,7 +12,10 @@ afterAll(() => vi.unstubAllGlobals());
 
 describe('resolveHost', () => {
   it('subdomain jenjang → mode jenjang dengan X-Jenjang dari subdomain', () => {
-    expect(resolveHost('smk.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'SMK' });
+    expect(resolveHost('smktr.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'SMKTR' });
+    expect(resolveHost('smkbm.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'SMKBM' });
+    // Kode lama `smk` tidak lagi dikenal: SMK sudah dipecah menjadi dua sekolah.
+    expect(resolveHost('smk.sekolah.test', false, null)).toEqual({ mode: 'invalid', jenjang: null });
     expect(resolveHost('MTS.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'MTS' });
   });
 

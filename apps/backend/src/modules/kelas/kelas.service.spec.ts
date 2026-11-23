@@ -27,9 +27,12 @@ describe('KelasService.buat', () => {
     await expect(svc.buat({ nama_kelas: 'X', tingkat: '10' }, aktor)).rejects.toThrow(/tidak berlaku untuk SD/);
   });
 
-  it('SMK wajib program_keahlian; jenjang lain menolaknya', async () => {
-    const smk = new KelasService(tenant('SMK', { kelas: kelasKosong }) as never);
-    await expect(smk.buat({ nama_kelas: 'X TR', tingkat: '10' }, aktor)).rejects.toThrow(/wajib untuk SMK/);
+  it('SMK wajib program_keahlian (peminatan); jenjang lain menolaknya', async () => {
+    // Kedua sekolah SMK (SMKTR dan SMKBM) tunduk pada aturan yang sama.
+    for (const unit of ['SMKTR', 'SMKBM'] as const) {
+      const smk = new KelasService(tenant(unit, { kelas: kelasKosong }) as never);
+      await expect(smk.buat({ nama_kelas: 'X', tingkat: '10' }, aktor)).rejects.toThrow(/wajib untuk SMK/);
+    }
     const sma = new KelasService(tenant('SMA', { kelas: kelasKosong }) as never);
     await expect(sma.buat({ nama_kelas: 'X', tingkat: '10', program_keahlian: 'TR' }, aktor)).rejects.toThrow(/hanya untuk SMK/);
   });

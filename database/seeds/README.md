@@ -25,7 +25,7 @@ Sama seperti `pnpm db:deploy`: pakai `DATABASE_URL_DEPLOY` (role `siakad_owner`)
 ```bash
 pnpm db:seed                                   # referensi saja: kurikulum, dimensi, wilayah, template deskripsi (aman di mana pun)
 pnpm db:seed:sintetis --skala 1                # + data sintetis 5 jenjang (hanya dev dan uji)
-node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smk --lingkungan uji
+node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smktr --lingkungan uji
 node --env-file=.env database/seeds/seed.mjs --riwayat-rapor                # tambah riwayat rapor 2 TA sebelumnya ke DB dev (tanpa reset)
 node --env-file=.env database/seeds/seed.mjs --riwayat-rapor --pdf-sampel 0 # sama, murni data DB tanpa antrean render PDF
 node --env-file=.env database/seeds/seed.mjs --sintetis --riwayat-rapor     # seed penuh + riwayat rapor 2 TA sebelumnya
@@ -38,7 +38,7 @@ node database/seeds/seed.mjs --sintetis --dry-run     # hanya menampilkan urutan
 | `--riwayat-rapor` | Menjalankan `sintetis/80_riwayat_rapor.sql` (2 TA sebelumnya: `2024/2025` & `2025/2026`, hingga 4 semester lampau). Bila tanpa `--sintetis`, hanya menambal DB dev yang sudah berisi seed utama |
 | `--pdf-sampel N` | Jumlah siswa sampel pertama per jenjang yang disiapkan `storage_objects` `PENDING` untuk render PDF ber-QR otomatis oleh backend + `pdf-worker` (0..500, bawaan 15; `0` = murni data rapor DB saja) |
 | `--skala N` | 1 sampai 30 (bawaan 1) |
-| `--jenjang sd,smk` | Hanya jenjang tertentu (bawaan semua) |
+| `--jenjang sd,smktr` | Hanya jenjang tertentu (bawaan semua) |
 | `--lingkungan dev\|uji` | Wajib eksplisit bila host bukan localhost; bawaan `dev` di laptop. Ditolak bila `NODE_ENV=production` |
 | `--dry-run` | Cetak urutan tanpa menyentuh database |
 
@@ -52,7 +52,7 @@ Semua berkas idempoten (aman diulang). Jalankan setelah `pnpm db:deploy` di data
 |---|--------|--------|
 | 1 | `referensi/yayasan/10_kurikulum`, `20_dimensi_profil`, `30_wilayah` | `schema_yayasan` |
 | 2 | `sintetis/05_superadmin` | `schema_yayasan` |
-| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smk`), berurutan: `referensi/jenjang/10_template_deskripsi`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `66_absensi_dua_buku`, `67_jadwal_sabtu`, `70_keuangan`, `75_ujian` | tiap jenjang |
+| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smktr`, `schema_smkbm`), berurutan: `referensi/jenjang/10_template_deskripsi`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `66_absensi_dua_buku`, `67_jadwal_sabtu`, `70_keuangan`, `75_ujian` | tiap jenjang |
 
 `referensi/jenjang/20_interval_predikat` butuh semester, jadi dijalankan setelah `sintetis/10_akademik`. Di produksi, jalankan ulang setiap semester baru dibuat.
 Berkas `referensi/` memakai nama tabel tanpa prefiks schema: arahkan koneksi ke schema yang dituju (`search_path` atau `?schema=`, sama seperti `deploy.mjs`). Berkas `sintetis/` menulis ke `schema_yayasan.*` dengan nama lengkap.
@@ -63,7 +63,7 @@ Berkas `sintetis/` menolak jalan tanpa `seed.lingkungan` bernilai `dev` atau `uj
 
 ```bash
 export PGHOST=localhost PGUSER=siakad_owner PGPASSWORD=siakad_owner_dev PGDATABASE=siakad_dev
-for j in sd smp mts sma smk; do
+for j in sd smp mts sma smktr smkbm; do
   PGOPTIONS="-c search_path=schema_$j -c seed.lingkungan=dev -c seed.skala=1" \
     psql -v ON_ERROR_STOP=1 -q -f database/seeds/sintetis/10_akademik.sql      # dan seterusnya sesuai urutan di atas
 done
@@ -83,7 +83,7 @@ Setelah seed, jumlah id yang bukan UUID RFC 4122 harus **0**. Jalankan di tiap s
 SELECT count(*) FROM siswa WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
 -- schema_yayasan
 SELECT count(*) FROM schema_yayasan.users WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-  AND (username = 'superadmin' OR username ~ '^(sd|smp|mts|sma|smk)\.');
+  AND (username = 'superadmin' OR username ~ '^(sd|smp|mts|sma|smktr|smkbm)\.');
 ```
 
 Seed dari database kosong. Menjalankan versi ini di database yang sudah berisi seed lama tidak mengganti id lama (`ON CONFLICT DO NOTHING`), jadi buat ulang database dev.
@@ -105,7 +105,7 @@ Waktu: skala 1 untuk 5 jenjang ±1 menit. Skala 10 untuk satu jenjang ±2 menit 
 
 ## Akun demo (sintetis)
 
-Kata sandi semua akun: **`Siakad#Dev2026`** (bcrypt cost 10, nilai tetap). `<j>` = `sd`, `smp`, `mts`, `sma`, `smk`.
+Kata sandi semua akun: **`Siakad#Dev2026`** (bcrypt cost 10, nilai tetap). `<j>` = `sd`, `smp`, `mts`, `sma`, `smktr`, `smkbm`.
 
 | Username | Role |
 |----------|------|
@@ -126,7 +126,7 @@ Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_ap
 - **Deterministik.** Nama, tanggal, nilai, status, dan nominal diturunkan dari `setseed(0.42)` atau md5 kunci baris. Dua database kosong yang diseed menghasilkan isi yang identik (checksum per tabel sama), dan menjalankan ulang tidak mengubah apa pun. Id baris juga deterministik: `pg_temp.uid(kunci)` = md5 kunci dengan bit versi 4 dan varian RFC 4122 dipasang, sehingga lolos `@IsUUID()` dan `ParseUUIDPipe` di API (md5 mentah hanya sah ±7%, temuan review #115).
 - **Tidak ada data asli.** Nama fiktif, NISN/NIS berawalan `99`, NIP/NUPTK berawalan `9999`, alamat jalan umum, nomor telepon acak. Desa/kelurahan memakai data wilayah publik Kota Medan (`12.71`). NIK tidak diisi.
 - **Satu tahun ajaran** `2026/2027`, 2 semester. Siswa hanya ditempatkan di rombel semester berjalan (ganjil); rombel genap disiapkan kosong dan terisi lewat kenaikan otomatis (KEP-21). Nilai dan absensi mengikuti penempatan, jadi hanya ada untuk semester ganjil (BUG-023). Absensi mengisi 100 hari sekolah pertama (13-07 s.d. 27-11-2026).
-- Tingkat ditulis angka (`'1'` … `'12'`), fase `A`-`F`. SMK punya program `TR` dan `BM`; mapel kejuruan hanya diajar di program yang sama.
+- Tingkat ditulis angka (`'1'` … `'12'`), fase `A`-`F`. SMKTR dan SMKBM punya peminatan (`program_keahlian`: SMKTR = TKR, TSM; SMKBM = AKL, PM, kode SEMENTARA); mapel kejuruan hanya diajar di peminatan yang sama.
 - **Jadwal pelajaran** (`sintetis/65_jadwal.sql`, sprint Putaran 2): `slot_jam` Senin-Jumat (Senin-Kamis jam ke-1..4 dan 6..9 pelajaran 40 menit 07.00-12.40, jam ke-5 istirahat 09.40-10.00; Jumat sampai jam ke-7, 11.20; 38 slot pelajaran per minggu) dan `jadwal_pelajaran` semester aktif untuk semua rombel, disusun lewat `sp_simpan_jadwal` (aturan bentrok ikut teruji). Skala 1: 336 jadwal per jenjang (SMK 360), tiap pengampu 2 jam di 2 hari berbeda, beban guru maks 24 jam, 0 pengampu tanpa slot. Idempoten per semester: semester aktif yang sudah punya jadwal dilewati. Id jadwal dibuat `sp_simpan_jadwal` (acak), id slot deterministik.
 - **Absensi dua buku** (`sintetis/66_absensi_dua_buku.sql`, KEP-25): akun `<j>.sekretaris1` (role `SEKRETARIS_KELAS`) ditautkan ke rombel pertama (urut nama) semester aktif yang belum punya sekretaris, dan contoh presensi mapel pada hari sekolah terakhir sampai hari ini (jam pelajaran pertama rombel itu, 6 siswa yang absensi hariannya `HADIR`): 1 `IZIN` ("Dipanggil guru BK") dan 1 `ALPHA` ("Tidak ada kabar") sengaja bertentangan dengan buku harian, jadi panel "Perlu Ditinjau" ADM-25 wali kelas punya 2 contoh konflik; 4 lainnya `HADIR`. Idempoten (diuji dua kali berturut-turut); langkah dilewati bila rombel, jadwal, atau absensi harian yang cocok tidak ada.
 - **Jadwal Sabtu** (`sintetis/67_jadwal_sabtu.sql`, revisi sekolah): `slot_jam` hari ke-6 jam ke-1..4 (07.00-09.40, semua pelajaran) dan sampai 4 jam pelajaran tiap rombel semester aktif **dipindahkan** dari Senin-Jumat ke Sabtu lewat `sp_simpan_jadwal` (mode ubah), jadi jumlah jam tiap pengampu dan beban guru tidak berubah. Skala 1: 48 jadwal Sabtu per jenjang (12 rombel × 4). Jam yang bentrok (guru mengajar di rombel lain pada slot itu) dan jam yang sudah punya catatan absensi mapel dilewati. Idempoten: rombel yang sudah punya jadwal Sabtu dilewati. `SEMENTARA:` pola jam Sabtu menunggu bel resmi sekolah.

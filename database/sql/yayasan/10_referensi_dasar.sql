@@ -27,7 +27,8 @@ INSERT INTO unit_jenjang (kode_jenjang, nama_jenjang) VALUES
   ('SMP', 'Sekolah Menengah Pertama'),
   ('MTS', 'Madrasah Tsanawiyah'),
   ('SMA', 'Sekolah Menengah Atas'),
-  ('SMK', 'Sekolah Menengah Kejuruan')
+  ('SMKTR', 'SMK Teknik Rekayasa (TR)'),
+  ('SMKBM', 'SMK Bisnis Manajemen (BM)')
 ON CONFLICT (kode_jenjang) DO NOTHING;
 
 -- Dispensasi kartu ujian (KSR-03): maksimum 7 hari (keputusan tim 2026-11-19; kasir memilih 1 sampai 7 hari, sesudah itu diperpanjang
