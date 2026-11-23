@@ -78,3 +78,116 @@ body { background: var(--warna-kanvas); }
   border-color: var(--warna-aksen);
   box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--warna-aksen) 25%, transparent);
 }
+
+/* Aturan cetak global (BUG-072): hilangkan scroll horizontal tabel dan chrome navigasi; jadwal pelajaran memakai A4 landscape. */
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@page cetak-lanskap {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  html:has(.cetak-lanskap),
+  body:has(.cetak-lanskap),
+  .cetak-lanskap {
+    page: cetak-lanskap;
+  }
+
+  body {
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .sidebar,
+  .sidebar-backdrop,
+  .header-jenjang,
+  .breadcrumb,
+  .wrapper > div:has(> nav > .breadcrumb),
+  .footer,
+  footer,
+  .pagination,
+  .btn,
+  .nav-tabs,
+  .d-print-none {
+    display: none !important;
+  }
+
+  .wrapper {
+    padding-inline: 0 !important;
+    min-height: 0 !important;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  .card {
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .card-header,
+  .card-body {
+    padding-inline: 0 !important;
+  }
+
+  .form-select {
+    appearance: none;
+    background-image: none !important;
+    border-color: transparent !important;
+    padding-inline: 0.25rem !important;
+    font-weight: 600;
+  }
+
+  .table-responsive {
+    overflow: visible !important;
+  }
+
+  table {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  [class*='col-']:has(.grid-jadwal) {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  .grid-jadwal {
+    min-width: 0 !important;
+    width: 100% !important;
+    font-size: 0.75rem;
+  }
+
+  .grid-jadwal th,
+  .grid-jadwal td {
+    padding: 0.25rem 0.35rem !important;
+    height: auto !important;
+    word-break: break-word;
+  }
+
+  .grid-jadwal .grid-jadwal-jam {
+    width: 56px !important;
+  }
+
+  .grid-jadwal .text-truncate {
+    overflow: visible !important;
+    white-space: normal !important;
+    text-overflow: clip !important;
+  }
+}
