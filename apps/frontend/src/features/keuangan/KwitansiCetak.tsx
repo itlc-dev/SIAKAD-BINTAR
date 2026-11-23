@@ -94,6 +94,12 @@ export function KwitansiCetak({ items }: { items: KwitansiPembayaran[] }) {
           <div className="ruang-ttd" />
           <div className="garis">( ................................ )</div>
         </div>
+        {pertama.verifikasi?.qr_data_url && (
+          <div className="qr-verifikasi">
+            <img src={pertama.verifikasi.qr_data_url} alt="QR Verifikasi Kwitansi" />
+            <div>Pindai untuk verifikasi</div>
+          </div>
+        )}
         <div className="kolom">
           <div>Medan, {tanggalWib(pertama.created_at)}</div>
           <div>Petugas Kasir,</div>

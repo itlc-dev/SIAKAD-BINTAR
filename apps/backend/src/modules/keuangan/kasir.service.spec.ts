@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
+import { uraiTokenKwitansi } from '../../common/ttd.util';
 import type { BayarDto } from './keuangan.dto';
 import { galatBisnis, hashBadan, KasirService } from './kasir.service';
 
@@ -157,9 +158,9 @@ describe('KasirService shift', () => {
   });
 });
 
-describe('KasirService.kwitansi (BUG-073)', () => {
+describe('KasirService.kwitansi (BUG-073, PRM-04)', () => {
   const barisKwitansi = {
-    id: 'p-1', no_kwitansi: 'KW/SD/202611/0001', created_at: new Date('2026-11-23T04:00:00Z'), nominal_bayar: '150000',
+    id: A, no_kwitansi: 'KW/SD/202611/0001', created_at: new Date('2026-11-23T04:00:00Z'), nominal_bayar: '150000',
     metode_pembayaran: 'TUNAI', no_referensi: null, catatan: null,
     id_siswa: 's-1', nama_siswa: 'Ani Lestari', nis: '2026001', nisn: '0012345678', nama_rombel: '1-A',
     id_tagihan: 't-1', jenis_tagihan: 'SPP Bulanan', bulan: '2026-11', nama_semester: 'Ganjil 2026/2027',
@@ -185,27 +186,37 @@ describe('KasirService.kwitansi (BUG-073)', () => {
       .rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('kasir mendapat data kwitansi lengkap dengan sekolah dan petugas', async () => {
-    const r = await new KasirService(tenantKwitansi() as never).kwitansi('p-1', user('KASIR'));
-    expect(r.data).toMatchObject({
-      id: 'p-1',
-      no_kwitansi: 'KW/SD/202611/0001',
-      nominal_bayar: 150000,
-      siswa: { id: 's-1', nama_lengkap: 'Ani Lestari', nama_rombel: '1-A' },
-      tagihan: { jenis_tagihan: 'SPP Bulanan', bulan: '2026-11', total_tagihan: 150000, sisa_tagihan: 0, status_tagihan: 'LUNAS' },
-      petugas: { nama_lengkap: 'Kasir SD' },
-      sekolah: { jenjang: 'SD', nama_yayasan: 'Yaspend Bina Taruna Jaya', nama_unit: 'SD Swasta Bina Taruna' },
-    });
+  it('kasir mendapat data kwitansi lengkap dengan sekolah, petugas, dan QR verifikasi bertanda HMAC', async () => {
+    const lamaSecret = process.env.HMAC_SIGNATURE_SECRET;
+    process.env.HMAC_SIGNATURE_SECRET = 'rahasia-uji-kwitansi';
+    try {
+      const r = await new KasirService(tenantKwitansi() as never).kwitansi(A, user('KASIR'));
+      expect(r.data).toMatchObject({
+        id: A,
+        no_kwitansi: 'KW/SD/202611/0001',
+        nominal_bayar: 150000,
+        siswa: { id: 's-1', nama_lengkap: 'Ani Lestari', nama_rombel: '1-A' },
+        tagihan: { jenis_tagihan: 'SPP Bulanan', bulan: '2026-11', total_tagihan: 150000, sisa_tagihan: 0, status_tagihan: 'LUNAS' },
+        petugas: { nama_lengkap: 'Kasir SD' },
+        sekolah: { jenjang: 'SD', nama_yayasan: 'Yaspend Bina Taruna Jaya', nama_unit: 'SD Swasta Bina Taruna' },
+      });
+      expect(r.data.verifikasi?.qr_data_url).toMatch(/^data:image\/png;base64,/);
+      expect(r.data.verifikasi?.url).toContain('/verifikasi/');
+      expect(uraiTokenKwitansi(r.data.verifikasi?.token ?? '')).toMatchObject({ jenjang: 'SD', idPembayaran: A });
+    } finally {
+      if (lamaSecret === undefined) delete process.env.HMAC_SIGNATURE_SECRET;
+      else process.env.HMAC_SIGNATURE_SECRET = lamaSecret;
+    }
   });
 
   it('SISWA dan ORANG_TUA hanya boleh mengakses kwitansi miliknya/anaknya (selainnya 403)', async () => {
-    await expect(new KasirService(tenantKwitansi({ idSiswaUser: 's-lain' }) as never).kwitansi('p-1', user('SISWA', 'u-siswa')))
+    await expect(new KasirService(tenantKwitansi({ idSiswaUser: 's-lain' }) as never).kwitansi(A, user('SISWA', 'u-siswa')))
       .rejects.toBeInstanceOf(ForbiddenException);
-    await expect(new KasirService(tenantKwitansi({ idSiswaUser: 's-1' }) as never).kwitansi('p-1', user('SISWA', 'u-siswa')))
-      .resolves.toMatchObject({ data: { id: 'p-1' } });
-    await expect(new KasirService(tenantKwitansi({ anakOrtu: false }) as never).kwitansi('p-1', user('ORANG_TUA', 'u-ortu')))
+    await expect(new KasirService(tenantKwitansi({ idSiswaUser: 's-1' }) as never).kwitansi(A, user('SISWA', 'u-siswa')))
+      .resolves.toMatchObject({ data: { id: A } });
+    await expect(new KasirService(tenantKwitansi({ anakOrtu: false }) as never).kwitansi(A, user('ORANG_TUA', 'u-ortu')))
       .rejects.toBeInstanceOf(ForbiddenException);
-    await expect(new KasirService(tenantKwitansi({ anakOrtu: true }) as never).kwitansi('p-1', user('ORANG_TUA', 'u-ortu')))
-      .resolves.toMatchObject({ data: { id: 'p-1' } });
+    await expect(new KasirService(tenantKwitansi({ anakOrtu: true }) as never).kwitansi(A, user('ORANG_TUA', 'u-ortu')))
+      .resolves.toMatchObject({ data: { id: A } });
   });
 });
