@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ROLE_STAF_LIST, type Jenjang, type RoleStaf, type Staf } from '@siakad/shared-types';
+import { ROLE_STAF_LIST, type Jenjang, type Role, type RoleStaf, type Staf } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
@@ -141,10 +141,15 @@ export class StafService {
     }
   }
 
+  /**
+   * BUG-101: `is_active` true menjadi false mencabut role dan sesi login staf di jenjang ini (akun tetap ada), dan false menjadi true
+   * memulihkannya dari jejak audit. KASIR dan BENDAHARA hanya dipulihkan bila pelakunya admin (USL-009, review #118); selain itu staf
+   * kembali sebagai STAF_TU, dan admin memberi role keuangan lewat `role`. Role di permintaan yang sama didahulukan.
+   */
   async update(id: string, dto: UpdateStafDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     try {
-      const { s, id_user } = await this.tenant.transaksi(aktor, async (tx) => {
+      const { s, id_user, pesan } = await this.tenant.transaksi(aktor, async (tx) => {
         const lama = await tx.staf.findFirst({ where: { id, deleted_at: null } });
         if (!lama) throw new NotFoundException('Staf tidak ditemukan');
         const sekarang = await this.peranStaf(tx, lama.id_user, jenjang);
@@ -172,9 +177,29 @@ export class StafService {
             status_kepegawaian: dto.status_kepegawaian, no_hp: dto.no_hp, is_active: dto.is_active,
           },
         });
-        return { s: baru, id_user: lama.id_user };
+        let pesan = 'Staf diperbarui';
+        if (lama.is_active && dto.is_active === false) {
+          await this.akun.hentikan(tx, { aktorId: aktor.id, tabel: 'staf', idProfil: id, idUser: lama.id_user, roles: ROLE_STAF_LIST, jenjang });
+          pesan = 'Staf dinonaktifkan: role dan sesi login di jenjang ini dicabut';
+        } else if (!lama.is_active && dto.is_active === true) {
+          pesan = 'Staf diaktifkan kembali';
+          const jejak = await this.akun.jejakNonaktif(tx, 'staf', id, ROLE_STAF_LIST);
+          let pulih: Role[] = [];
+          // Sudah punya role (dinonaktifkan lewat jalur lama) atau role baru diberikan di permintaan ini: tidak ada role yang dipulihkan.
+          if (!sekarang && !dto.role) {
+            const boleh = adalahAdmin(aktor) ? jejak.roles : jejak.roles.filter((r) => !ROLE_KEUANGAN.includes(r as RoleStaf));
+            const ditahan = jejak.roles.filter((r) => !boleh.includes(r));
+            pulih = boleh.length ? boleh : ['STAF_TU'];
+            pesan = ditahan.length
+              ? `Staf diaktifkan kembali sebagai STAF_TU: role ${ditahan.join(', ')} tidak dipulihkan otomatis, hanya admin jenjang yang boleh memberikannya`
+              : 'Staf diaktifkan kembali: role di jenjang ini dipulihkan';
+          }
+          // Akun yang ikut dinonaktifkan saat penonaktifan harus aktif lagi walau role diberikan lewat permintaan ini.
+          await this.akun.pulihkan(tx, lama.id_user, pulih, jenjang, jejak.akunDinonaktifkan);
+        }
+        return { s: baru, id_user: lama.id_user, pesan };
       });
-      return ok(keStaf(s, (await this.akunDari([id_user])).get(id_user) ?? AKUN_KOSONG), 'Staf diperbarui');
+      return ok(keStaf(s, (await this.akunDari([id_user])).get(id_user) ?? AKUN_KOSONG), pesan);
     } catch (e) {
       if (bentrokUnik(e)) throw new ConflictException(PESAN_AKUN_BENTROK);
       throw e;

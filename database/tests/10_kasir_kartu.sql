@@ -105,6 +105,23 @@ SELECT pg_temp.aktor((SELECT user_kasir FROM f), 'KASIR');
 SELECT pg_temp.cek('P2 kasir memakai id staf kasir lain ditolak BT403',
   pg_temp.galat(format($q$SELECT sp_bayar_tagihan(%L, %L, %L, 1000, 'TUNAI')$q$,
     (SELECT id FROM tg LIMIT 1), (SELECT id FROM sh), (SELECT staf_kasir2 FROM f))) = 'BT403');
+-- BUG-101: staf yang dinonaktifkan tidak boleh menerima uang walau role KASIR dan tokennya masih beredar. Fungsi bersama
+-- fn_petugas_milik_aktor juga dipakai sp_override_kartu (dispensasi), jadi satu pemeriksaan menutup keduanya.
+RESET ROLE;
+UPDATE staf SET is_active = false WHERE id = (SELECT staf_kasir FROM f);
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kasir FROM f), 'KASIR');
+SELECT pg_temp.cek('P2b petugas nonaktif ditolak BT403 saat menerima pembayaran (BUG-101)',
+  pg_temp.galat(format($q$SELECT sp_bayar_tagihan(%L, %L, %L, 1000, 'TUNAI')$q$,
+    (SELECT id FROM tg LIMIT 1), (SELECT id FROM sh), (SELECT staf_kasir FROM f))) = 'BT403');
+RESET ROLE;
+SELECT pg_temp.cek('P2c fn_petugas_milik_aktor: nonaktif = false (juga untuk dispensasi)',
+  NOT fn_petugas_milik_aktor((SELECT staf_kasir FROM f)));
+UPDATE staf SET is_active = true WHERE id = (SELECT staf_kasir FROM f);
+SELECT pg_temp.cek('P2d fn_petugas_milik_aktor: aktif kembali = true',
+  fn_petugas_milik_aktor((SELECT staf_kasir FROM f)));
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kasir FROM f), 'KASIR');
 SELECT pg_temp.cek('P3 nominal 0 ditolak BT422',
   pg_temp.galat(format($q$SELECT sp_bayar_tagihan(%L, %L, %L, 0, 'TUNAI')$q$,
     (SELECT id FROM tg LIMIT 1), (SELECT id FROM sh), (SELECT staf_kasir FROM f))) = 'BT422');

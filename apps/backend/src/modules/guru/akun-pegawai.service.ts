@@ -129,6 +129,66 @@ export class AkunPegawaiService {
         AND NOT EXISTS (SELECT 1 FROM schema_yayasan.user_roles WHERE id_user = ${idUser}::uuid)`;
   }
 
+  /**
+   * Menghentikan pegawai tanpa menghapus akunnya (BUG-101): role dari modul ini di jenjang itu dan semua sesi login dicabut.
+   * Bila akun tidak punya role lain dan tidak terdaftar di jenjang lain, akunnya ikut dinonaktifkan (`users.is_active`) supaya
+   * tidak bisa login dan token akses yang beredar ditolak penjaga request dalam hitungan detik; akun yang masih dipakai di tempat
+   * lain hanya kehilangan role di sini. Akun, akses jenjang, dan username tetap ada agar bisa dipulihkan. Yang dilakukan dicatat di
+   * audit_log (aksi NONAKTIFKAN_PEGAWAI, tidak bisa diubah aplikasi) sebagai sumber pemulihan, tanpa kolom baru.
+   */
+  async hentikan(tx: Tx, p: { aktorId: string; tabel: 'guru' | 'staf'; idProfil: string; idUser: string; roles: readonly Role[]; jenjang: Jenjang }): Promise<{ roles: Role[]; akunDinonaktifkan: boolean }> {
+    const roles = [...p.roles];
+    const ada = await tx.$queryRaw<{ nama_role: string }[]>`
+      SELECT r.nama_role FROM schema_yayasan.user_roles ur
+      JOIN schema_yayasan.roles r ON r.id = ur.id_role
+      JOIN schema_yayasan.unit_jenjang un ON un.id = ur.id_unit_jenjang
+      WHERE ur.id_user = ${p.idUser}::uuid AND un.kode_jenjang = ${p.jenjang} AND r.nama_role = ANY(${roles}::text[])`;
+    const dicabut = ada.map((r) => r.nama_role as Role);
+    await this.cabutRole(tx, p.idUser, roles, p.jenjang);
+    await this.cabutSesi(tx, p.idUser);
+    // Hanya akun yang aktif dan tidak punya hak lain: pemblokiran akun oleh admin (user management) tidak pernah kita ubah.
+    const diblokir = await tx.$executeRaw`
+      UPDATE schema_yayasan.users u SET is_active = false, updated_at = now()
+      WHERE u.id = ${p.idUser}::uuid AND u.is_active AND u.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM schema_yayasan.user_roles ur WHERE ur.id_user = u.id)
+        AND NOT EXISTS (SELECT 1 FROM schema_yayasan.user_jenjang_access a JOIN schema_yayasan.unit_jenjang un ON un.id = a.id_unit_jenjang
+                        WHERE a.id_user = u.id AND un.kode_jenjang <> ${p.jenjang})`;
+    const akunDinonaktifkan = diblokir === 1;
+    await tx.$executeRaw`
+      INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sebelum, ip_address)
+      VALUES (${p.aktorId}::uuid, 'NONAKTIFKAN_PEGAWAI', current_schema(), ${p.tabel}, ${p.idProfil}::uuid,
+              ${JSON.stringify({ id_user: p.idUser, roles: dicabut, akun_dinonaktifkan: akunDinonaktifkan })}::jsonb, NULLIF(current_setting('app.actor_ip', true), ''))`;
+    return { roles: dicabut, akunDinonaktifkan };
+  }
+
+  /**
+   * Jejak penonaktifan terakhir profil itu (dari audit_log): role yang dicabut, terbatas pada `boleh`, dan apakah akunnya ikut
+   * dinonaktifkan. Tanpa jejak: tidak ada role dan akun tidak diubah (pemanggil memakai role cadangan).
+   */
+  async jejakNonaktif(tx: Tx, tabel: 'guru' | 'staf', idProfil: string, boleh: readonly Role[]): Promise<{ roles: Role[]; akunDinonaktifkan: boolean }> {
+    const [baris] = await tx.$queryRaw<{ data: unknown }[]>`
+      SELECT data_sebelum AS data FROM schema_yayasan.audit_log
+      WHERE aksi = 'NONAKTIFKAN_PEGAWAI' AND modul = current_schema() AND tabel_target = ${tabel} AND id_record_target = ${idProfil}::uuid
+      ORDER BY created_at DESC LIMIT 1`;
+    const data = baris?.data as { roles?: unknown; akun_dinonaktifkan?: unknown } | null | undefined;
+    const roles = Array.isArray(data?.roles)
+      ? data.roles.filter((r): r is Role => typeof r === 'string' && (boleh as readonly string[]).includes(r))
+      : [];
+    return { roles, akunDinonaktifkan: data?.akun_dinonaktifkan === true };
+  }
+
+  /**
+   * Memberi kembali role di satu jenjang (idempoten) dan, bila penonaktifan tadi ikut menonaktifkan akunnya, mengaktifkan akunnya.
+   * Pemanggil menentukan role mana yang boleh dipulihkan.
+   */
+  async pulihkan(tx: Tx, idUser: string, roles: readonly Role[], jenjang: Jenjang, aktifkanAkun = false): Promise<void> {
+    for (const role of roles) await this.beriRole(tx, idUser, role, jenjang);
+    if (aktifkanAkun) {
+      await tx.$executeRaw`
+        UPDATE schema_yayasan.users SET is_active = true, updated_at = now() WHERE id = ${idUser}::uuid AND deleted_at IS NULL AND NOT is_active`;
+    }
+  }
+
   private async cabutRole(tx: Tx, idUser: string, roles: Role[], jenjang: Jenjang): Promise<void> {
     await tx.$executeRaw`
       DELETE FROM schema_yayasan.user_roles ur

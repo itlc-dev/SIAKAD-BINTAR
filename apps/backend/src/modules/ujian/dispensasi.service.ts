@@ -52,8 +52,8 @@ export class DispensasiService implements OnModuleInit {
 
   async beri(dto: DispensasiDto, user: AuthUser, aktor: Aktor) {
     const data = await this.tenant.transaksi(aktor, async (tx) => {
-      const staf = await tx.staf.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
-      if (!staf) throw new ForbiddenException('Akun Anda tidak terdaftar sebagai staf kasir di jenjang ini');
+      const staf = await tx.staf.findFirst({ where: { id_user: user.sub, deleted_at: null, is_active: true }, select: { id: true } });
+      if (!staf) throw new ForbiddenException('Akun Anda tidak terdaftar sebagai staf kasir yang aktif di jenjang ini');
       const shift = await tx.shiftKasir.findFirst({ where: { id_petugas: staf.id, status_shift: 'BUKA' }, orderBy: { waktu_buka: 'desc' }, select: { id: true } });
       if (!shift) throw new ConflictException('Buka shift kasir dulu: dispensasi dicatat ke shift yang sedang berjalan');
 

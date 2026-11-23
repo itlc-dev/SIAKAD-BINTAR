@@ -119,9 +119,15 @@ export class GuruService {
     }
   }
 
+  /**
+   * BUG-101: `is_active` true menjadi false mencabut role dan sesi login guru di jenjang ini (akun tetap ada), dan false menjadi true
+   * memulihkannya. Penonaktifan tidak ditolak karena masih bertugas (beda dengan hapus): admin diperingatkan lewat pesan, supaya guru
+   * yang berhenti mendadak tidak tertahan di aplikasi.
+   */
   async update(id: string, dto: UpdateGuruDto, aktor: Aktor) {
+    const jenjang: Jenjang = this.tenant.jenjang;
     try {
-      const { g, username } = await this.tenant.transaksi(aktor, async (tx) => {
+      const { g, username, pesan } = await this.tenant.transaksi(aktor, async (tx) => {
         const lama = await tx.guru.findFirst({ where: { id, deleted_at: null } });
         if (!lama) throw new NotFoundException('Guru tidak ditemukan');
         if (dto.nip && dto.nip !== lama.nip
@@ -139,14 +145,36 @@ export class GuruService {
             no_hp: dto.no_hp, email: dto.email === null ? null : dto.email?.toLowerCase(), is_active: dto.is_active,
           },
         });
+        let pesan = 'Guru diperbarui';
+        if (lama.is_active && dto.is_active === false) {
+          await this.akun.hentikan(tx, { aktorId: aktor.id, tabel: 'guru', idProfil: id, idUser: lama.id_user, roles: ROLE_TURUNAN_GURU, jenjang });
+          pesan = `Guru dinonaktifkan: role dan sesi login di jenjang ini dicabut.${await this.peringatanPenugasan(tx, id)}`;
+        } else if (!lama.is_active && dto.is_active === true) {
+          const jejak = await this.akun.jejakNonaktif(tx, 'guru', id, ROLE_TURUNAN_GURU);
+          // Tanpa jejak (dinonaktifkan sebelum perbaikan ini) guru kembali sebagai GURU; WALI_KELAS diturunkan dari penugasan.
+          await this.akun.pulihkan(tx, lama.id_user, jejak.roles.length ? jejak.roles : ['GURU'], jenjang, jejak.akunDinonaktifkan);
+          pesan = 'Guru diaktifkan kembali: role di jenjang ini dipulihkan';
+        }
         const [u] = await tx.$queryRaw<{ username: string }[]>`SELECT username FROM schema_yayasan.users WHERE id = ${lama.id_user}::uuid`;
-        return { g: baru, username: u?.username ?? null };
+        return { g: baru, username: u?.username ?? null, pesan };
       });
-      return ok(keGuru(g, username), 'Guru diperbarui');
+      return ok(keGuru(g, username), pesan);
     } catch (e) {
       if (bentrokUnik(e)) throw new ConflictException(PESAN_AKUN_BENTROK);
       throw e;
     }
+  }
+
+  /** Kalimat peringatan bila guru yang dinonaktifkan masih wali kelas atau pengampu aktif pada semester aktif; kosong bila tidak. */
+  private async peringatanPenugasan(tx: Prisma.TransactionClient, id: string): Promise<string> {
+    const wali = await tx.rombel.findMany({
+      where: { id_wali_kelas: id, semester: { is_active: true } }, select: { nama_rombel: true }, orderBy: { nama_rombel: 'asc' },
+    });
+    const ampu = await tx.pengampuMapel.count({ where: { id_guru: id, is_active: true, semester: { is_active: true } } });
+    const bagian: string[] = [];
+    if (wali.length) bagian.push(`masih wali kelas ${wali.map((r) => r.nama_rombel).join(', ')}`);
+    if (ampu) bagian.push(`masih mengampu ${ampu} mata pelajaran`);
+    return bagian.length ? ` Peringatan: ${bagian.join(' dan ')} pada semester aktif. Ganti penugasannya.` : '';
   }
 
   /**

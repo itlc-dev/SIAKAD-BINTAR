@@ -19,6 +19,7 @@ interface Kunci { hash_body: string; status_http: number; respons: unknown }
 
 function tenant(opsi: { lama?: Kunci | null; galatBayar?: Error; staf?: string | null } = {}) {
   const sql: string[] = [];
+  const stafWhere: unknown[] = [];
   const disimpan: unknown[] = [];
   let lama = opsi.lama ?? null;
   const tx = {
@@ -39,10 +40,10 @@ function tenant(opsi: { lama?: Kunci | null; galatBayar?: Error; staf?: string |
       findUnique: async () => lama,
       create: async ({ data }: { data: Kunci }) => { disimpan.push(data); lama = data; return data; },
     },
-    staf: { findFirst: async () => (opsi.staf === null ? null : { id: opsi.staf ?? 'st-1' }) },
+    staf: { findFirst: async (a: { where: unknown }) => { stafWhere.push(a.where); return opsi.staf === null ? null : { id: opsi.staf ?? 'st-1' }; } },
   };
   const t = { jenjang: 'SD' as Jenjang, transaksi: async (_a: unknown, fn: (x: typeof tx) => Promise<unknown>) => fn(tx) };
-  return { t, sql, disimpan };
+  return { t, sql, disimpan, stafWhere };
 }
 
 describe('KasirService.bayar: Idempotency-Key (USL-023)', () => {
@@ -115,6 +116,12 @@ describe('KasirService.bayar: Idempotency-Key (USL-023)', () => {
   it('akun tanpa baris staf = 403', async () => {
     const { t } = tenant({ staf: null });
     await expect(new KasirService(t as never).bayar(dto(), KUNCI, user('KASIR'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('hanya staf aktif yang dianggap kasir: staf nonaktif tidak bisa menerima uang walau token dan role-nya masih beredar (BUG-101)', async () => {
+    const { t, stafWhere } = tenant({ staf: null });
+    await expect(new KasirService(t as never).bayar(dto(), KUNCI, user('KASIR'), aktor)).rejects.toThrow(/staf kasir yang aktif/);
+    expect(stafWhere[0]).toEqual({ id_user: 'u-kasir', deleted_at: null, is_active: true });
   });
 });
 

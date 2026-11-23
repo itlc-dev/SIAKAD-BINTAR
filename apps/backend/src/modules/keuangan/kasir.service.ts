@@ -220,8 +220,9 @@ export class KasirService {
   }
 
   private async stafDari(db: Pick<Db, 'staf'>, user: AuthUser): Promise<string> {
-    const staf = await db.staf.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
-    if (!staf) throw new ForbiddenException('Akun Anda tidak terdaftar sebagai staf kasir di jenjang ini');
+    // is_active: staf yang dinonaktifkan tidak boleh menerima uang walau token dan role-nya belum kedaluwarsa (BUG-101).
+    const staf = await db.staf.findFirst({ where: { id_user: user.sub, deleted_at: null, is_active: true }, select: { id: true } });
+    if (!staf) throw new ForbiddenException('Akun Anda tidak terdaftar sebagai staf kasir yang aktif di jenjang ini');
     return staf.id;
   }
 
