@@ -171,6 +171,12 @@ export interface KwitansiPembayaran {
     nama_unit: string;
     alamat: string | null;
   };
+  /** QR verifikasi keaslian kwitansi bertanda HMAC menuju PUB-05 `/verifikasi/:token` (PRM-04); null bila secret belum diatur. */
+  verifikasi?: {
+    token: string;
+    url: string;
+    qr_data_url: string;
+  } | null;
 }
 
 // ── Jenis tagihan dan generate tagihan massal (F4-02, KSR-04, KSR-05) ──────────────────────────────────────────────
