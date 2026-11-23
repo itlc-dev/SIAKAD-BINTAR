@@ -5,7 +5,7 @@ import { SKEMA_BEARER } from '../../common/swagger';
 import { ListAuditLogQueryDto } from './audit.dto';
 import { AuditService } from './audit.service';
 
-/** Route yayasan (tanpa @JenjangScope): baca audit_log berpaginasi, hanya SUPER_ADMIN (API_AND_DB_LOGIC.md §1.2, BUG-075). */
+/** Route yayasan (tanpa @JenjangScope): baca audit_log berpaginasi, DEVELOPER dan SUPER_ADMIN (API_AND_DB_LOGIC.md §1.2, BUG-075, PRM-01 / K-02). */
 @ApiTags('audit-log')
 @ApiBearerAuth(SKEMA_BEARER)
 @Controller('audit-log')
@@ -14,9 +14,9 @@ export class AuditController {
 
   @ApiOperation({
     summary: 'Daftar audit log (paginasi)',
-    description: 'SQL: schema_yayasan.audit_log (+ users). Hanya SUPER_ADMIN, baca saja, urut terbaru dulu. Filter: modul, aksi, tabel_target, id_user, dari, sampai.',
+    description: 'SQL: schema_yayasan.audit_log (+ users). DEVELOPER dan SUPER_ADMIN, baca saja, urut terbaru dulu. Filter: modul, aksi, tabel_target, id_user, dari, sampai.',
   })
-  @Roles('SUPER_ADMIN')
+  @Roles('DEVELOPER', 'SUPER_ADMIN')
   @Get()
   daftar(@Query() q: ListAuditLogQueryDto) {
     return this.audit.daftar(q);

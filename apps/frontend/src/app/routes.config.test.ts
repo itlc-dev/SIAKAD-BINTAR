@@ -88,4 +88,14 @@ describe('konfigurasi route', () => {
       expect(ROUTES.find((r) => r.kode === kode)?.roles, `${kode} tidak boleh memuat STAF_TU`).not.toContain('STAF_TU');
     }
   });
+
+  it('PRM-01 / K-02 & PRM-09 / K-03: Audit Log untuk DEVELOPER+SA, Bulk Generate hanya DEVELOPER', () => {
+    expect(ROUTES.find((r) => r.kode === 'YAY-06')?.roles).toEqual(['DEVELOPER', 'SUPER_ADMIN']);
+    expect(ROUTES.find((r) => r.kode === 'ADM-56')?.roles).toEqual(['DEVELOPER', 'SUPER_ADMIN']);
+    expect(ROUTES.find((r) => r.kode === 'YAY-07')?.roles).toEqual(['DEVELOPER']);
+    expect(ROUTES.find((r) => r.kode === 'ADM-57')?.roles).toEqual(['DEVELOPER']);
+    for (const kode of ['YAY-06', 'YAY-07', 'ADM-56', 'ADM-57']) {
+      expect(HALAMAN[kode], `${kode} wajib terdaftar di HALAMAN`).toBeDefined();
+    }
+  });
 });

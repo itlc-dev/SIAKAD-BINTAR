@@ -13,7 +13,11 @@ export type JenjangSmk = (typeof JENJANG_SMK)[number];
 export const adalahSmk = (jenjang: string | null | undefined): jenjang is JenjangSmk =>
   (JENJANG_SMK as readonly string[]).includes(jenjang ?? '');
 
-/** SEKRETARIS_KELAS (KEP-25): akun khusus pengisi absensi harian satu rombel, ditautkan lewat `rombel.id_user_sekretaris`. */
-export const ROLE_LIST = ['SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
+/**
+ * Daftar role sistem.
+ * - DEVELOPER (PRM-01 / K-02): level 110 (di atas SUPER_ADMIN), baca semua audit log, bulk generate, rollback; tanpa hak tulis uang/nilai.
+ * - SEKRETARIS_KELAS (KEP-25): akun khusus pengisi absensi harian satu rombel, ditautkan lewat `rombel.id_user_sekretaris`.
+ */
+export const ROLE_LIST = ['DEVELOPER', 'SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
   'GURU_BK', 'STAF_TU', 'KASIR', 'BENDAHARA', 'SISWA', 'ORANG_TUA', 'SEKRETARIS_KELAS'] as const;
 export type Role = (typeof ROLE_LIST)[number];

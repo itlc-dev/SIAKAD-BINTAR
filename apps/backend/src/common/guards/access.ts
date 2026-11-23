@@ -48,7 +48,7 @@ export class JenjangScopeGuard implements CanActivate {
     const { jenjang } = store;
     if (allowed.length && !allowed.includes(jenjang)) throw new ForbiddenException(`Fitur ini tidak tersedia untuk ${jenjang}`);
     const user: AuthUser = ctx.switchToHttp().getRequest().user;
-    if (!hasRole(user, ['SUPER_ADMIN']) && !user.jenjang.includes(jenjang)) {
+    if (!hasRole(user, ['SUPER_ADMIN', 'DEVELOPER']) && !user.jenjang.includes(jenjang)) {
       throw new ForbiddenException('Anda tidak memiliki akses ke jenjang ini');
     }
     store.verified = true;
@@ -56,7 +56,12 @@ export class JenjangScopeGuard implements CanActivate {
   }
 }
 
-/** Fail-closed: route tanpa @Roles() dan tanpa @Public() ditolak. */
+/**
+ * Fail-closed: route tanpa @Roles() dan tanpa @Public() ditolak.
+ * PRM-01 / K-02 & PRM-09 / K-03:
+ * - DEVELOPER tidak otomatis melompati @Roles(...) lain (tanpa hak tulis uang dan nilai).
+ * - Route khusus `@Roles('DEVELOPER')` (mis. bulk-generate, rollback) tidak boleh dilompati SUPER_ADMIN.
+ */
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
@@ -69,7 +74,9 @@ export class RolesGuard implements CanActivate {
     const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES, targets);
     if (!roles?.length) throw new ForbiddenException('Route belum mendeklarasikan @Roles()');
     const user: AuthUser = ctx.switchToHttp().getRequest().user;
-    if (!hasRole(user, ['SUPER_ADMIN', ...roles], tenantStorage.getStore()?.jenjang)) {
+    const khususDeveloper = roles.length === 1 && roles[0] === 'DEVELOPER';
+    const diizinkan: Role[] = khususDeveloper ? [...roles] : ['SUPER_ADMIN', ...roles];
+    if (!hasRole(user, diizinkan, tenantStorage.getStore()?.jenjang)) {
       throw new ForbiddenException('Role Anda tidak diizinkan');
     }
     return true;

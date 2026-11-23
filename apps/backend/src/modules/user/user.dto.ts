@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
-import { ALASAN_RESET_SANDI_LIST, JENJANG_LIST, PESAN_NO_HP, POLA_NO_HP, ROLE_LIST, type AlasanResetSandi, type Jenjang, type Role } from '@siakad/shared-types';
+import { ALASAN_RESET_SANDI_LIST, BULK_SUMBER_LIST, JENJANG_LIST, PESAN_NO_HP, POLA_NO_HP, ROLE_LIST, SANDI_MIN_PANJANG, type AlasanResetSandi, type BulkSumber, type Jenjang, type Role } from '@siakad/shared-types';
 import { POLA_USERNAME } from './username';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
@@ -47,4 +47,13 @@ export class SetUserRolesDto {
   @ApiProperty({ type: () => [UserRoleInputDto], description: 'Mengganti seluruh daftar role user' })
   @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => UserRoleInputDto)
   roles!: UserRoleInputDto[];
+}
+
+/** POST /users/bulk-generate (khusus DEVELOPER — PRM-09 / K-03). */
+export class BulkGenerateUsersDto {
+  @ApiProperty({ enum: BULK_SUMBER_LIST }) @IsIn(BULK_SUMBER_LIST) sumber!: BulkSumber;
+  @ApiPropertyOptional({ enum: JENJANG_LIST, description: 'Opsional bila header X-Jenjang sudah dikirim' })
+  @IsOptional() @IsIn(JENJANG_LIST) jenjang?: Jenjang;
+  @ApiPropertyOptional({ minLength: SANDI_MIN_PANJANG, maxLength: 72, format: 'password', description: 'Wajib untuk sumber ORTU' })
+  @IsOptional() @IsString() @MinLength(SANDI_MIN_PANJANG) @MaxLength(72) sandi_bersama?: string;
 }

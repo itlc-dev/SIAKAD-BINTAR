@@ -29,6 +29,8 @@ export function UserPage() {
   const [roleUser, setRoleUser] = useState<UserBaris | null>(null);
   const [resetUser, setResetUser] = useState<UserBaris | null>(null);
   const bolehRole = me !== null && hasRole(me, ['SUPER_ADMIN'], null);
+  const adalahDev = me !== null && hasRole(me, ['DEVELOPER'], null);
+  const targetDev = (u: UserBaris) => u.roles.some((r) => r.role === 'DEVELOPER');
 
   const konfig: MasterConfig<UserBaris> = {
     judul: 'Data User',
@@ -72,14 +74,15 @@ export function UserPage() {
         `Akun ${u.nama_lengkap} akan DIHAPUS, bukan dinonaktifkan: tidak bisa login lagi, hilang dari daftar ini, dan username-nya bisa dipakai akun baru. Untuk menonaktifkan sementara, pakai tombol Nonaktifkan.`,
     },
     roleUbah: ['ADMIN_JENJANG'],
+    bolehKelolaBaris: (u) => !targetDev(u) || adalahDev,
     catatanForm: 'Kata sandi awal diserahkan langsung ke pemilik akun. Username tidak bisa diubah setelah dibuat.',
-    aksiBaris: (u) => (
+    aksiBaris: (u) => (targetDev(u) && !adalahDev ? null : (
       <>
         <TombolAktif user={u} />
         {u.id !== me?.id && <CButton size="sm" color="danger" variant="outline" onClick={() => setResetUser(u)}>Reset sandi</CButton>}
-        {bolehRole && <CButton size="sm" color="secondary" variant="outline" onClick={() => setRoleUser(u)}>Kelola role</CButton>}
+        {bolehRole && !targetDev(u) && <CButton size="sm" color="secondary" variant="outline" onClick={() => setRoleUser(u)}>Kelola role</CButton>}
       </>
-    ),
+    )),
   };
 
   return (
@@ -247,7 +250,7 @@ function FormRole(p: { user: UserBaris; daftarRole: RoleRef[]; daftarUnit: UnitJ
           <div key={i} className="d-flex gap-2 mb-2">
             <CFormSelect aria-label={`Role ${i + 1}`} value={b.id_role} onChange={(e) => ubahBaris(i, { id_role: e.target.value })}>
               <option value="">Pilih role…</option>
-              {p.daftarRole.map((r) => <option key={r.id} value={r.id}>{NAMA_ROLE[r.nama_role] ?? r.nama_role}</option>)}
+              {p.daftarRole.filter((r) => r.nama_role !== 'DEVELOPER').map((r) => <option key={r.id} value={r.id}>{NAMA_ROLE[r.nama_role] ?? r.nama_role}</option>)}
             </CFormSelect>
             <CFormSelect aria-label={`Jenjang ${i + 1}`} value={b.id_unit_jenjang} onChange={(e) => ubahBaris(i, { id_unit_jenjang: e.target.value })}>
               <option value="">Semua jenjang</option>
