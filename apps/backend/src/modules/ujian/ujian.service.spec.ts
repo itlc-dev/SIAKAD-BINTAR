@@ -81,3 +81,51 @@ describe('UjianService.status', () => {
     expect(rusak.data).toMatchObject({ maks_hari_dispensasi: null });
   });
 });
+
+describe('UjianService.cetakMassal (PRM-05)', () => {
+  it('penempatan belum DIUMUMKAN = 409', async () => {
+    const { t } = tenant({ desain: 'KARTU_REGULER', penempatan: 'DRAFT' });
+    await expect(new UjianService(t as never).cetakMassal({ id_siswa: ['s-1'] }, aktor)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('memisahkan siswa yang bisa dicetak dan melaporkan siswa terblokir/tanpa peserta per siswa, sekaligus deduplikasi', async () => {
+    const tx = {
+      periodeUjian: { findFirst: async () => periode('DIUMUMKAN') },
+      siswa: {
+        findUnique: async ({ where }: { where: { id: string } }) => {
+          const map: Record<string, { id: string; nama_lengkap: string; nis: string; nisn: string }> = {
+            's-ok': { id: 's-ok', nama_lengkap: 'Ani', nis: '101', nisn: '001' },
+            's-tunggak': { id: 's-tunggak', nama_lengkap: 'Budi', nis: '102', nisn: '002' },
+            's-tanpa-no': { id: 's-tanpa-no', nama_lengkap: 'Citra', nis: '103', nisn: '003' },
+          };
+          return map[where.id] ?? null;
+        },
+      },
+      $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => {
+        const q = s.join('?');
+        if (q.includes('fn_evaluasi_kartu')) {
+          const id = String(v[0]);
+          if (id === 's-tunggak') return [{ status_akses: 'BLOCKED', jenis_desain_kartu: 'NONE', batas_waktu_sementara: null, kali_pengajuan_override: 0 }];
+          return [{ status_akses: 'REGULAR_UNLOCKED', jenis_desain_kartu: 'KARTU_REGULER', batas_waktu_sementara: null, kali_pengajuan_override: 0 }];
+        }
+        if (q.includes('fn_tunggakan_spp')) return [{ tunggakan: 200000 }];
+        if (q.includes('peserta_ujian')) {
+          const id = String(v[1]);
+          return id === 's-ok' ? [{ no_peserta: 'SD-2026-1-PTS-0001', no_kursi: 1, kode_ruangan: 'R01', nama_ruangan: 'Ruang 1', lantai: '1' }] : [];
+        }
+        if (q.includes('penempatan_siswa')) return [{ nama_rombel: '1-A', tingkat: '1', program_keahlian: null }];
+        if (q.includes('jadwal_ujian')) return [];
+        return [];
+      },
+    };
+    const t = { jenjang: 'SD' as Jenjang, transaksi: async (_a: unknown, fn: (x: typeof tx) => Promise<unknown>) => fn(tx) };
+    const r = await new UjianService(t as never).cetakMassal({ id_siswa: ['s-ok', 's-ok', 's-tunggak', 's-tanpa-no', 's-hilang'] }, aktor);
+    expect(r.data.berhasil).toHaveLength(1);
+    expect(r.data.berhasil[0].siswa.id).toBe('s-ok');
+    expect(r.data.gagal).toEqual([
+      expect.objectContaining({ id_siswa: 's-tunggak', nama_lengkap: 'Budi', status: 403, alasan: expect.stringContaining('Rp 200.000') }),
+      expect.objectContaining({ id_siswa: 's-tanpa-no', nama_lengkap: 'Citra', status: 409 }),
+      expect.objectContaining({ id_siswa: 's-hilang', status: 404 }),
+    ]);
+  });
+});

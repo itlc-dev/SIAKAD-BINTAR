@@ -1,8 +1,9 @@
 import type {
-  BuatJadwalUjianRequest, BuatPengawasUjianRequest, BuatRuangUjianRequest, BuatSesiUjianRequest, DaftarHadirRuang, DispensasiHasil,
-  DispensasiRequest, GeneratePenempatanHasil, GeneratePenempatanRequest, JadwalUjianBaris, KartuUjian, PengawasUjianBaris, PeriodeUjianBaris,
-  PeriodeUjianHasil, PeriodeUjianPatch, PeriodeUjianRequest, PeriodeUjianRingkas, PesertaUjianBaris, PindahPesertaRequest, RiwayatDispensasiHasil,
-  RuangUjianBaris, SesiUjianBaris, StatusKartu, UbahJadwalUjianRequest, UbahRuangUjianRequest, UbahSesiUjianRequest,
+  BuatJadwalUjianRequest, BuatPengawasUjianRequest, BuatRuangUjianRequest, BuatSesiUjianRequest, CetakKartuMassalHasil, CetakKartuMassalRequest,
+  DaftarHadirRuang, DispensasiHasil, DispensasiRequest, GeneratePenempatanHasil, GeneratePenempatanRequest, JadwalUjianBaris, KartuUjian,
+  PengawasUjianBaris, PeriodeUjianBaris, PeriodeUjianHasil, PeriodeUjianPatch, PeriodeUjianRequest, PeriodeUjianRingkas, PesertaUjianBaris,
+  PindahPesertaRequest, RiwayatDispensasiHasil, RuangUjianBaris, SesiUjianBaris, StatusKartu, UbahJadwalUjianRequest, UbahRuangUjianRequest,
+  UbahSesiUjianRequest,
 } from '@siakad/shared-types';
 import { ambil, hapus, kirim, taruh, ubah } from '../../lib/api-client';
 import { ambilSemua } from '../master/semua';
@@ -12,6 +13,8 @@ export const statusKartu = (id_siswa?: string, id_periode_ujian?: string) =>
   ambil<StatusKartu>('/ujian/kartu/status', { params: { ...(id_siswa ? { id_siswa } : {}), ...(id_periode_ujian ? { id_periode_ujian } : {}) } });
 export const cetakKartu = (id_siswa?: string, id_periode_ujian?: string) =>
   ambil<KartuUjian>('/ujian/kartu/cetak', { params: { ...(id_siswa ? { id_siswa } : {}), ...(id_periode_ujian ? { id_periode_ujian } : {}) } });
+export const cetakKartuMassal = (body: CetakKartuMassalRequest) => kirim<CetakKartuMassalHasil>('/ujian/kartu/cetak-massal', body);
+export const semuaPenempatanUjian = (id_periode_ujian: string) => ambilSemua<PesertaUjianBaris>('/ujian/penempatan', { id_periode_ujian });
 
 /** ADM-38: TU mencari siswa lewat `GET /siswa?q=` (sudah terbuka untuk STAF_TU dan ADMIN_JENJANG). */
 export interface SiswaCari { id: string; nama_lengkap: string; nis: string | null; nisn: string | null }
