@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   absensiBerubah, adaLmKurang, adaNilaiBasi, BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, kurangKeputusan,
   labelRaporSiswa, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanAjukan, peringatanKeputusan,
-  peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel,
+  peringatanKkmAjukan, periksaIsianCatatan, labelKeputusan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel,
 } from './rapor';
 
 const baris = (o: Partial<RaporCatatanSiswa> = {}): RaporCatatanSiswa => ({
   id_siswa: 's1', nomor_urut: 1, nama_lengkap: 'Ani', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null,
-  status_rapor: 'DRAFT', is_locked: false, mapel_total: 14, mapel_lengkap: 14, mapel_di_bawah_kkm: 0, pdf: 'BELUM', ...o,
+  tingkat: 10, pilihan_keputusan: ['NAIK', 'TINGGAL'], hari_semester: 150, status_rapor: 'DRAFT', is_locked: false, mapel_total: 14, mapel_lengkap: 14, mapel_di_bawah_kkm: 0, pdf: 'BELUM', ...o,
 });
 
 describe('status dan kelengkapan', () => {
@@ -141,5 +141,28 @@ describe('peringatan keputusan dan buka persetujuan', () => {
     expect(absensiBerubah(baris({ sakit: 1, rekap_sakit: 2, rekap_izin: 0, rekap_alpha: 0 }))).toBe(true);
     expect(absensiBerubah(baris({ sakit: 2, rekap_sakit: 2, rekap_izin: 0, rekap_alpha: 0 }))).toBe(false);
     expect(absensiBerubah(baris({ status_rapor: 'DIAJUKAN', sakit: 1, rekap_sakit: 2 }))).toBe(false);
+  });
+});
+
+describe('keputusan dan kehadiran (ACC-2)', () => {
+  it('label keputusan sama dengan kalimat PDF', () => {
+    expect(labelKeputusan('NAIK', 10)).toBe('Naik ke kelas 11');
+    expect(labelKeputusan('TINGGAL', 10)).toBe('Tinggal di kelas 10');
+    expect(labelKeputusan('LULUS', 12)).toBe('Lulus');
+  });
+  it('keputusan di luar pilihan sah ditolak; kosong selalu boleh', () => {
+    const b = baris();
+    expect(periksaIsianCatatan(b, { sakit: 0, izin: 0, alpha: 0, keputusan: 'NAIK' })).toEqual([]);
+    expect(periksaIsianCatatan(b, { sakit: 0, izin: 0, alpha: 0, keputusan: '' })).toEqual([]);
+    expect(periksaIsianCatatan(b, { sakit: 0, izin: 0, alpha: 0, keputusan: 'LULUS' })[0]).toContain('Naik ke kelas 11 atau Tinggal di kelas 10');
+    const akhir = baris({ tingkat: 12, pilihan_keputusan: ['LULUS', 'TINGGAL'] });
+    expect(periksaIsianCatatan(akhir, { sakit: 0, izin: 0, alpha: 0, keputusan: 'NAIK' })[0]).toContain('Lulus atau Tinggal di kelas 12');
+    const ganjil = baris({ pilihan_keputusan: [] });
+    expect(periksaIsianCatatan(ganjil, { sakit: 0, izin: 0, alpha: 0, keputusan: 'NAIK' })[0]).toContain('hanya diisi pada semester Genap');
+  });
+  it('jumlah ketidakhadiran tidak melebihi hari semester', () => {
+    const b = baris({ hari_semester: 100 });
+    expect(periksaIsianCatatan(b, { sakit: 40, izin: 30, alpha: 30, keputusan: '' })).toEqual([]);
+    expect(periksaIsianCatatan(b, { sakit: 40, izin: 30, alpha: 31, keputusan: '' })[0]).toContain('melebihi jumlah hari semester (100 hari)');
   });
 });
