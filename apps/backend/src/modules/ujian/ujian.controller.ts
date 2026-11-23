@@ -8,10 +8,10 @@ import { DispensasiService } from './dispensasi.service';
 import { PenempatanUjianService } from './penempatan.service';
 import { PeriodeUjianService } from './periode.service';
 import {
-  BuatJadwalUjianDto, BuatPengawasUjianDto, BuatPeriodeUjianDto, BuatRuangUjianDto, BuatSesiUjianDto, DaftarJadwalUjianQueryDto,
-  DaftarPenempatanQueryDto, DaftarPengawasQueryDto, DaftarPeriodeUjianQueryDto, DispensasiDto, GeneratePenempatanDto,
-  JadwalUjianSayaQueryDto, KartuQueryDto, PeriodeWajibQueryDto, PindahPesertaDto, RiwayatDispensasiQueryDto, UbahJadwalUjianDto,
-  UbahPeriodeUjianDto, UbahRuangUjianDto, UbahSesiUjianDto, UmumkanPenempatanDto,
+  BuatJadwalUjianDto, BuatPengawasUjianDto, BuatPeriodeUjianDto, BuatRuangUjianDto, BuatSesiUjianDto, CetakKartuMassalDto,
+  DaftarJadwalUjianQueryDto, DaftarPenempatanQueryDto, DaftarPengawasQueryDto, DaftarPeriodeUjianQueryDto, DispensasiDto,
+  GeneratePenempatanDto, JadwalUjianSayaQueryDto, KartuQueryDto, PeriodeWajibQueryDto, PindahPesertaDto, RiwayatDispensasiQueryDto,
+  UbahJadwalUjianDto, UbahPeriodeUjianDto, UbahRuangUjianDto, UbahSesiUjianDto, UmumkanPenempatanDto,
 } from './ujian.dto';
 import { UjianService } from './ujian.service';
 
@@ -45,6 +45,15 @@ export class UjianController {
   @Roles('SISWA', 'ORANG_TUA', 'STAF_TU', 'ADMIN_JENJANG') @Get('kartu/cetak')
   cetak(@Query() q: KartuQueryDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.cetak(q, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /ujian/kartu/cetak-massal',
+    description: 'SQL: fn_evaluasi_kartu, fn_tunggakan_spp, peserta_ujian, jadwal_ujian. PRM-05: cetak kartu jamak (maks 100 siswa); siswa yang terblokir atau belum punya nomor peserta dilaporkan per siswa di gagal[].',
+  })
+  @Roles('STAF_TU', 'ADMIN_JENJANG') @Post('kartu/cetak-massal') @HttpCode(200)
+  cetakMassal(@Body() dto: CetakKartuMassalDto, @Aktor() aktor: AktorDb) {
+    return this.svc.cetakMassal(dto, aktor);
   }
 
   @ApiOperation({

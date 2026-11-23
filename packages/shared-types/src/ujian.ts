@@ -122,6 +122,27 @@ export interface KartuUjian {
   jadwal: JadwalUjianKartu[];
 }
 
+// POST /ujian/kartu/cetak-massal (TU, AJ; PRM-05). Evaluasi per siswa: yang terblokir dilaporkan di `gagal[]`.
+export interface CetakKartuMassalRequest {
+  id_periode_ujian?: string;
+  id_siswa: string[];
+}
+
+export interface CetakKartuMassalGagal {
+  id_siswa: string;
+  nama_lengkap: string;
+  nis: string | null;
+  alasan: string;
+  /** 403 tunggakan/dispensasi habis, 409 belum punya nomor peserta, 404 tidak ditemukan. */
+  status: number;
+}
+
+export interface CetakKartuMassalHasil {
+  periode: PeriodeUjianRingkas;
+  berhasil: KartuUjian[];
+  gagal: CetakKartuMassalGagal[];
+}
+
 // ── ADM-37 Periode Ujian: `GET,POST /ujian/periode`, `PATCH /ujian/periode/:id` (AJ) ──
 
 /** Jenis ujian bebas 2-15 karakter huruf besar, angka, `_` atau `-` (GAP-07); dipakai pada format nomor peserta. Saran: PTS, PAS. */

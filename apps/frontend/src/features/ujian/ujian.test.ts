@@ -1,5 +1,9 @@
+import type { PesertaUjianBaris } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { CSS_KARTU_UJIAN, labelStatusKartu, namaJenisUjian } from './ujian';
+import {
+  bagiLembarKartu, CSS_KARTU_UJIAN, ekstrakRombelPeserta, ekstrakRuangPeserta, hapusDariKeranjang, KARTU_PER_HALAMAN_A4,
+  labelStatusKartu, namaJenisUjian, tambahKeKeranjang,
+} from './ujian';
 
 describe('ujian', () => {
   it('hanya kartu reguler dan sementara yang bisa dicetak', () => {
@@ -20,5 +24,35 @@ describe('ujian', () => {
     expect(CSS_KARTU_UJIAN).toContain('break-inside: avoid');
     expect(CSS_KARTU_UJIAN).not.toContain('border: 0');
     expect(CSS_KARTU_UJIAN).not.toContain('position: fixed');
+  });
+
+  it('PRM-05: cetak jamak 6 kartu 90 × 80 mm per A4, keranjang tanpa duplikat, dan ekstrak rombel/ruang', () => {
+    expect(KARTU_PER_HALAMAN_A4).toBe(6);
+    expect(bagiLembarKartu([1, 2, 3, 4, 5, 6, 7])).toEqual([[1, 2, 3, 4, 5, 6], [7]]);
+    expect(CSS_KARTU_UJIAN).toContain('.kartu-ujian.kartu-ujian-jamak { width: 90mm; height: 80mm; }');
+    expect(CSS_KARTU_UJIAN).toContain('grid-template-columns: repeat(2, 90mm)');
+    expect(CSS_KARTU_UJIAN).toContain('break-after: page');
+
+    const k1 = tambahKeKeranjang([], [
+      { id_siswa: 's1', nama_lengkap: 'Ani', nis: '1', nama_rombel: '7-A' },
+      { id_siswa: 's2', nama_lengkap: 'Budi', nis: '2', nama_rombel: '7-A' },
+    ]);
+    const k2 = tambahKeKeranjang(k1, [{ id_siswa: 's1', nama_lengkap: 'Ani', nis: '1', nama_rombel: '7-A' }]);
+    expect(k2).toHaveLength(2);
+    expect(hapusDariKeranjang(k2, 's1').map((x) => x.id_siswa)).toEqual(['s2']);
+
+    const peserta = [
+      { id_rombel: 'r2', nama_rombel: '7-B', id_ruang_ujian: 'ru1', nama_ruangan: 'Ruang 1' },
+      { id_rombel: 'r1', nama_rombel: '7-A', id_ruang_ujian: 'ru1', nama_ruangan: 'Ruang 1' },
+      { id_rombel: 'r1', nama_rombel: '7-A', id_ruang_ujian: 'ru2', nama_ruangan: 'Ruang 2' },
+    ] as PesertaUjianBaris[];
+    expect(ekstrakRombelPeserta(peserta)).toEqual([
+      { id: 'r1', nama: '7-A', jumlah: 2 },
+      { id: 'r2', nama: '7-B', jumlah: 1 },
+    ]);
+    expect(ekstrakRuangPeserta(peserta)).toEqual([
+      { id: 'ru1', nama: 'Ruang 1', jumlah: 2 },
+      { id: 'ru2', nama: 'Ruang 2', jumlah: 1 },
+    ]);
   });
 });

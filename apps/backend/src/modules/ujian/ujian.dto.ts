@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import {
   HARI_DISPENSASI_LIST, POLA_JENIS_UJIAN, POLA_PEMINATAN, STRATEGI_PENEMPATAN_LIST, type HariDispensasi, type StrategiPenempatan,
 } from '@siakad/shared-types';
@@ -10,6 +10,12 @@ export class KartuQueryDto {
   @IsOptional() @IsUUID() id_siswa?: string;
   /** Bawaan: periode ujian aktif. */
   @IsOptional() @IsUUID() id_periode_ujian?: string;
+}
+
+/** POST /ujian/kartu/cetak-massal (TU, AJ; PRM-05). Maks 100 siswa per permintaan. */
+export class CetakKartuMassalDto {
+  @IsOptional() @IsUUID() id_periode_ujian?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('4', { each: true }) id_siswa!: string[];
 }
 
 export class DispensasiDto {

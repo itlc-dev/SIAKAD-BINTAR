@@ -1,7 +1,7 @@
 import type { KartuUjian } from '@siakad/shared-types';
 import { host } from '../../app/host';
 import { NAMA_UNIT } from '../../lib/enums';
-import { CSS_KARTU_UJIAN, namaJenisUjian } from './ujian';
+import { bagiLembarKartu, CSS_KARTU_UJIAN, namaJenisUjian } from './ujian';
 
 const LOGO = `${import.meta.env.BASE_URL}logo-bintar.png`;
 
@@ -13,11 +13,7 @@ function tahunPelajaran(iso: string): string | null {
   return Number(m[2]) >= 7 ? `${tahun}/${tahun + 1}` : `${tahun - 1}/${tahun}`;
 }
 
-/**
- * Isi kartu ujian siap cetak (ADM-38, SO-04), 10 cm × 8 cm mengikuti contoh kartu sekolah: judul dan logo di kop, lalu nomor peserta,
- * nama, kelas/ruang, tanda tangan kepala sekolah. Dicetak lewat `window.print()` pada kertas A4 dengan margin aman dan border tetap utuh (BUG-071).
- */
-export function KartuUjianCetak({ data }: { data: KartuUjian }) {
+function IsiKartuUjian({ data, jamak = false }: { data: KartuUjian; jamak?: boolean }) {
   const unit = host.jenjang ? NAMA_UNIT[host.jenjang] : 'Yayasan';
   const sementara = data.kartu.jenis_desain_kartu === 'KARTU_SEMENTARA';
   const tp = tahunPelajaran(data.periode.tgl_mulai);
@@ -25,8 +21,7 @@ export function KartuUjianCetak({ data }: { data: KartuUjian }) {
   const kelasRuang = [data.siswa.nama_rombel, ruang].filter(Boolean).join(' / ') || '-';
   const tanggal = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
   return (
-    <div className="kartu-ujian">
-      <style>{CSS_KARTU_UJIAN}</style>
+    <div className={jamak ? 'kartu-ujian kartu-ujian-jamak' : 'kartu-ujian'}>
       <div className="kop">
         <div className="judul">
           <div className="utama">KARTU PESERTA</div>
@@ -61,6 +56,35 @@ export function KartuUjianCetak({ data }: { data: KartuUjian }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Isi kartu ujian tunggal siap cetak (ADM-38, SO-04), 10 cm × 8 cm (BUG-071).
+ */
+export function KartuUjianCetak({ data }: { data: KartuUjian }) {
+  return (
+    <>
+      <style>{CSS_KARTU_UJIAN}</style>
+      <IsiKartuUjian data={data} />
+    </>
+  );
+}
+
+/**
+ * Cetak jamak kartu ujian 6 kartu (90 × 80 mm, 2 kolom × 3 baris) per halaman A4 (PRM-05).
+ */
+export function KartuUjianLembarJamak({ daftar }: { daftar: KartuUjian[] }) {
+  const lembar = bagiLembarKartu(daftar);
+  return (
+    <div>
+      <style>{CSS_KARTU_UJIAN}</style>
+      {lembar.map((halaman, idx) => (
+        <div key={halaman.map((k) => k.siswa.id).join(',') || idx} className="lembar-kartu-jamak">
+          {halaman.map((k) => <IsiKartuUjian key={k.siswa.id} data={k} jamak />)}
+        </div>
+      ))}
     </div>
   );
 }
