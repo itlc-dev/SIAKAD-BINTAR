@@ -50,6 +50,8 @@ FOR EACH ROW EXECUTE FUNCTION trg_jadwal_sinkron();
 CREATE OR REPLACE FUNCTION trg_slot_tumpang_tindih() RETURNS trigger
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
+  -- Serialisasi penulisan slot per schema dan hari agar dua simpan serentak yang beririsan tidak saling lolos (BUG-099).
+  PERFORM pg_advisory_xact_lock(hashtext('slot_jam:' || current_schema()), NEW.hari);
   IF EXISTS (SELECT 1 FROM slot_jam s
              WHERE s.hari = NEW.hari AND s.id <> NEW.id
                AND s.jam_mulai < NEW.jam_selesai AND s.jam_selesai > NEW.jam_mulai) THEN

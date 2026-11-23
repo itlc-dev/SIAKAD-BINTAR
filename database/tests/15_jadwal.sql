@@ -152,6 +152,11 @@ SELECT pg_temp.uji('C4 hari di luar 1-6 ditolak CHECK', 'INSERT INTO slot_jam (h
 SELECT pg_temp.uji('C5 jenis di luar PELAJARAN/ISTIRAHAT ditolak CHECK', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai, jenis) VALUES (6, 98, ''05:00'', ''05:30'', ''LAIN'')', '23514', 'ck_slot_jenis');
 SELECT pg_temp.uji('C6 hapus slot yang dipakai jadwal ditolak', format('DELETE FROM slot_jam WHERE id = %L', pg_temp.f('SLOT4')), 'BT409', 'masih dipakai');
 SELECT pg_temp.uji('C7 hapus slot yang tidak dipakai berhasil', format('DELETE FROM slot_jam WHERE id = %L', pg_temp.f('SLOT3')));
+SELECT pg_temp.cek('C8 trigger mengambil advisory xact lock per schema dan hari (BUG-099)',
+  EXISTS (SELECT 1 FROM pg_locks
+          WHERE pid = pg_backend_pid() AND locktype = 'advisory' AND objsubid = 2 AND granted
+            AND classid = (hashtext('slot_jam:' || current_schema())::bit(32)::bigint)::oid
+            AND objid = 6::oid));
 
 -- ─── D. Beban jam ────────────────────────────────────────────────────────────────────────────────────────────────
 SELECT pg_temp.cek('D1 v_jadwal_beban menghitung jam terpasang per pengampu',
