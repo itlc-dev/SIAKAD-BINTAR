@@ -71,4 +71,13 @@ describe('konfigurasi route', () => {
     expect(routeDikunci('/admin/surat')?.kode).toBe('ADM-28');
     expect(routeDikunci('/admin/mapel')).toBeUndefined();
   });
+
+  it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {
+    const ksr = ROUTES.find((r) => r.kode === 'KSR-10')!;
+    const adm = ROUTES.find((r) => r.kode === 'KSR-10A')!;
+    expect(ksr.roles).toEqual(['BENDAHARA']);
+    expect(adm.roles).toEqual(['BENDAHARA']);
+    expect(HALAMAN['KSR-10']).toBeDefined();
+    expect(HALAMAN['KSR-10A']).toBeDefined();
+  });
 });

@@ -19,6 +19,8 @@ function spy<T>(hasil: T) {
 
 const TU = { id: 'u-tu', roles: ['STAF_TU'] };
 const ADMIN = { id: 'u-admin', roles: ['ADMIN_JENJANG'] };
+const BENDAHARA = { id: 'u-bendahara', roles: ['BENDAHARA'] };
+const SUPER = { id: 'u-sa', roles: ['SUPER_ADMIN'] };
 
 /** `roleSekarang` = role staf yang tercatat di schema_yayasan untuk record target (null = tidak ada). */
 function buat(roleSekarang: string | null, lama: Baris = baris(), tercatat: string[] = [], akunNonaktif = false) {
@@ -48,55 +50,99 @@ function buat(roleSekarang: string | null, lama: Baris = baris(), tercatat: stri
   return { svc: new StafService(tenant as never, akun as never), akun, staf };
 }
 
-describe('pastikanBolehMemberiRole', () => {
-  it('STAF_TU hanya boleh memberi STAF_TU; admin jenjang dan super admin boleh semuanya', () => {
+describe('pastikanBolehMemberiRole (BUG-074 / K-05)', () => {
+  it('AJ dan STAF_TU hanya STAF_TU; BENDAHARA hanya KASIR; SUPER_ADMIN semua', () => {
     expect(() => pastikanBolehMemberiRole(TU, 'STAF_TU')).not.toThrow();
     expect(() => pastikanBolehMemberiRole(TU, 'KASIR')).toThrow(ForbiddenException);
     expect(() => pastikanBolehMemberiRole(TU, 'BENDAHARA')).toThrow(ForbiddenException);
-    expect(() => pastikanBolehMemberiRole(ADMIN, 'KASIR')).not.toThrow();
-    expect(() => pastikanBolehMemberiRole({ id: 'u-sa', roles: ['SUPER_ADMIN'] }, 'BENDAHARA')).not.toThrow();
+
+    expect(() => pastikanBolehMemberiRole(ADMIN, 'STAF_TU')).not.toThrow();
+    expect(() => pastikanBolehMemberiRole(ADMIN, 'KASIR')).toThrow(ForbiddenException);
+    expect(() => pastikanBolehMemberiRole(ADMIN, 'BENDAHARA')).toThrow(ForbiddenException);
+
+    expect(() => pastikanBolehMemberiRole(BENDAHARA, 'KASIR')).not.toThrow();
+    expect(() => pastikanBolehMemberiRole(BENDAHARA, 'STAF_TU')).toThrow(ForbiddenException);
+    expect(() => pastikanBolehMemberiRole(BENDAHARA, 'BENDAHARA')).toThrow(ForbiddenException);
+
+    expect(() => pastikanBolehMemberiRole(SUPER, 'STAF_TU')).not.toThrow();
+    expect(() => pastikanBolehMemberiRole(SUPER, 'KASIR')).not.toThrow();
+    expect(() => pastikanBolehMemberiRole(SUPER, 'BENDAHARA')).not.toThrow();
   });
 });
 
-describe('pastikanBolehMengelola', () => {
-  it('STAF_TU tidak boleh mengelola staf berperan KASIR atau BENDAHARA', () => {
+describe('pastikanBolehMengelola (BUG-074 / K-05)', () => {
+  it('AJ/TU hanya kelola STAF_TU; BENDAHARA hanya kelola KASIR; SUPER_ADMIN semua', () => {
     expect(() => pastikanBolehMengelola(TU, 'KASIR')).toThrow(ForbiddenException);
     expect(() => pastikanBolehMengelola(TU, 'BENDAHARA')).toThrow(ForbiddenException);
     expect(() => pastikanBolehMengelola(TU, 'STAF_TU')).not.toThrow();
     expect(() => pastikanBolehMengelola(TU, null)).not.toThrow();
-    expect(() => pastikanBolehMengelola(ADMIN, 'KASIR')).not.toThrow();
+
+    expect(() => pastikanBolehMengelola(ADMIN, 'STAF_TU')).not.toThrow();
+    expect(() => pastikanBolehMengelola(ADMIN, 'KASIR')).toThrow(ForbiddenException);
+    expect(() => pastikanBolehMengelola(ADMIN, 'BENDAHARA')).toThrow(ForbiddenException);
+
+    expect(() => pastikanBolehMengelola(BENDAHARA, 'KASIR')).not.toThrow();
+    expect(() => pastikanBolehMengelola(BENDAHARA, null)).not.toThrow();
+    expect(() => pastikanBolehMengelola(BENDAHARA, 'STAF_TU')).toThrow(ForbiddenException);
+    expect(() => pastikanBolehMengelola(BENDAHARA, 'BENDAHARA')).toThrow(ForbiddenException);
+
+    expect(() => pastikanBolehMengelola(SUPER, 'KASIR')).not.toThrow();
+    expect(() => pastikanBolehMengelola(SUPER, 'BENDAHARA')).not.toThrow();
   });
 });
 
-describe('StafService.create: eskalasi role', () => {
+describe('StafService.create: pemisahan wewenang kasir (BUG-074 / K-05)', () => {
   const dto = { password: 'rahasia123', nama_lengkap: 'Sari', email: 'sari@sekolah.id' };
 
-  it('STAF_TU membuat akun KASIR atau BENDAHARA: 403, akun tidak dibuat', async () => {
+  it('STAF_TU dan ADMIN_JENJANG membuat KASIR atau BENDAHARA: 403, akun tidak dibuat', async () => {
     const { svc, akun } = buat(null);
     await expect(svc.create({ ...dto, role: 'KASIR' } as never, TU)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(svc.create({ ...dto, role: 'BENDAHARA' } as never, TU)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.create({ ...dto, role: 'KASIR' } as never, ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.create({ ...dto, role: 'BENDAHARA' } as never, ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
     expect(akun.buat.calls).toHaveLength(0);
   });
 
-  it('STAF_TU tanpa role (bawaan STAF_TU) berhasil', async () => {
+  it('STAF_TU dan ADMIN_JENJANG tanpa role (bawaan STAF_TU) berhasil', async () => {
     const { svc, akun } = buat(null);
     const r = await svc.create(dto as never, TU);
     expect(akun.buat.calls[0]?.[1]).toEqual(expect.objectContaining({ role: 'STAF_TU', jenjang: 'SD' }));
     expect(r.data.role).toBe('STAF_TU');
+    const r2 = await svc.create(dto as never, ADMIN);
+    expect(r2.data.role).toBe('STAF_TU');
   });
 
-  it('ADMIN_JENJANG boleh membuat KASIR', async () => {
+  it('BENDAHARA boleh membuat KASIR (eksplisit atau bawaan) dan ditolak membuat STAF_TU atau BENDAHARA', async () => {
+    const a = buat(null);
+    const r1 = await a.svc.create({ ...dto, role: 'KASIR' } as never, BENDAHARA);
+    expect(a.akun.buat.calls[0]?.[1]).toEqual(expect.objectContaining({ role: 'KASIR' }));
+    expect(r1.data.role).toBe('KASIR');
+
+    const b = buat(null);
+    const r2 = await b.svc.create(dto as never, BENDAHARA);
+    expect(b.akun.buat.calls[0]?.[1]).toEqual(expect.objectContaining({ role: 'KASIR' }));
+    expect(r2.data.role).toBe('KASIR');
+
+    const c = buat(null);
+    await expect(c.svc.create({ ...dto, role: 'STAF_TU' } as never, BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(c.svc.create({ ...dto, role: 'BENDAHARA' } as never, BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(c.akun.buat.calls).toHaveLength(0);
+  });
+
+  it('SUPER_ADMIN boleh membuat KASIR dan BENDAHARA', async () => {
     const { svc, akun } = buat(null);
-    const r = await svc.create({ ...dto, role: 'KASIR' } as never, ADMIN);
-    expect(akun.buat.calls[0]?.[1]).toEqual(expect.objectContaining({ role: 'KASIR' }));
-    expect(r.data.role).toBe('KASIR');
+    const r = await svc.create({ ...dto, role: 'BENDAHARA' } as never, SUPER);
+    expect(akun.buat.calls[0]?.[1]).toEqual(expect.objectContaining({ role: 'BENDAHARA' }));
+    expect(r.data.role).toBe('BENDAHARA');
   });
 });
 
-describe('StafService.update: eskalasi role', () => {
-  it('STAF_TU menaikkan staf lain menjadi KASIR: 403 dan tidak ada yang ditulis', async () => {
+describe('StafService.update: eskalasi dan pemisahan role', () => {
+  it('STAF_TU dan ADMIN_JENJANG menaikkan staf menjadi KASIR: 403 dan tidak ada yang ditulis', async () => {
     const { svc, akun, staf } = buat('STAF_TU');
     await expect(svc.update('s-1', { role: 'KASIR' } as never, TU)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.update('s-1', { role: 'KASIR' } as never, ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.update('s-1', { role: 'BENDAHARA' } as never, ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
     expect(akun.ubahProfil.calls).toHaveLength(0);
     expect(akun.gantiRole.calls).toHaveLength(0);
     expect(akun.beriRole.calls).toHaveLength(0);
@@ -109,29 +155,40 @@ describe('StafService.update: eskalasi role', () => {
     expect(akun.gantiRole.calls).toHaveLength(0);
   });
 
-  it('admin pun tidak boleh mengganti role record miliknya sendiri, tetapi boleh mengirim role yang sama', async () => {
-    const sendiri = baris({ id_user: ADMIN.id });
+  it('SUPER_ADMIN pun tidak boleh mengganti role record miliknya sendiri, tetapi boleh mengirim role yang sama', async () => {
+    const sendiri = baris({ id_user: SUPER.id });
     const { svc, akun } = buat('STAF_TU', sendiri);
-    await expect(svc.update('s-1', { role: 'KASIR' } as never, ADMIN)).rejects.toThrow('role akun Anda sendiri');
+    await expect(svc.update('s-1', { role: 'KASIR' } as never, SUPER)).rejects.toThrow('role akun Anda sendiri');
     expect(akun.gantiRole.calls).toHaveLength(0);
-    await expect(svc.update('s-1', { role: 'STAF_TU', nama_lengkap: 'Admin' } as never, ADMIN)).resolves.toBeDefined();
+    await expect(svc.update('s-1', { role: 'STAF_TU', nama_lengkap: 'Super' } as never, SUPER)).resolves.toBeDefined();
   });
 
-  it('STAF_TU mengubah staf yang sudah KASIR (tanpa mengganti role): 403', async () => {
+  it('STAF_TU dan ADMIN_JENJANG mengubah staf yang sudah KASIR (tanpa mengganti role): 403', async () => {
     const { svc, akun } = buat('KASIR');
     await expect(svc.update('s-1', { nama_lengkap: 'Baru' } as never, TU)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.update('s-1', { nama_lengkap: 'Baru' } as never, ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
     expect(akun.ubahProfil.calls).toHaveLength(0);
   });
 
-  it('STAF_TU menurunkan KASIR menjadi STAF_TU: 403 (hanya admin yang mengubah staf keuangan)', async () => {
+  it('STAF_TU menurunkan KASIR menjadi STAF_TU: 403', async () => {
     const { svc, akun } = buat('KASIR');
     await expect(svc.update('s-1', { role: 'STAF_TU' } as never, TU)).rejects.toBeInstanceOf(ForbiddenException);
     expect(akun.gantiRole.calls).toHaveLength(0);
   });
 
-  it('ADMIN_JENJANG mengganti STAF_TU lain menjadi KASIR: berhasil lewat gantiRole', async () => {
+  it('BENDAHARA mengubah profil KASIR: berhasil; mengubah STAF_TU atau BENDAHARA: 403', async () => {
+    const a = buat('KASIR');
+    await a.svc.update('s-1', { nama_lengkap: 'Kasir Baru' } as never, BENDAHARA);
+    expect(a.akun.ubahProfil.calls).toHaveLength(1);
+    const b = buat('STAF_TU');
+    await expect(b.svc.update('s-1', { nama_lengkap: 'X' } as never, BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
+    const c = buat('BENDAHARA');
+    await expect(c.svc.update('s-1', { nama_lengkap: 'X' } as never, BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('SUPER_ADMIN mengganti STAF_TU lain menjadi KASIR: berhasil lewat gantiRole', async () => {
     const { svc, akun } = buat('STAF_TU');
-    await svc.update('s-1', { role: 'KASIR' } as never, ADMIN);
+    await svc.update('s-1', { role: 'KASIR' } as never, SUPER);
     expect(akun.gantiRole.calls[0]?.slice(1)).toEqual(['u-staf', 'STAF_TU', 'KASIR', 'SD']);
   });
 
@@ -143,54 +200,73 @@ describe('StafService.update: eskalasi role', () => {
   });
 });
 
-describe('StafService.update: nonaktif dan aktif kembali (BUG-101)', () => {
+describe('StafService.update: nonaktif dan aktif kembali (BUG-101 & BUG-074)', () => {
   const nonaktif = baris({ is_active: false });
 
-  it('menonaktifkan kasir: role STAF_TU, KASIR, BENDAHARA dicabut beserta sesinya, dengan jejak atas nama aktor', async () => {
+  it('BENDAHARA menonaktifkan kasir: role STAF_TU, KASIR, BENDAHARA dicabut beserta sesinya, dengan jejak atas nama aktor', async () => {
     const { svc, akun } = buat('KASIR');
-    const r = await svc.update('s-1', { is_active: false }, ADMIN);
+    const r = await svc.update('s-1', { is_active: false }, BENDAHARA);
     expect(akun.hentikan.calls).toHaveLength(1);
     expect(akun.hentikan.calls[0]?.[1]).toMatchObject({
-      aktorId: 'u-admin', tabel: 'staf', idProfil: 's-1', idUser: 'u-staf', roles: ['STAF_TU', 'KASIR', 'BENDAHARA'], jenjang: 'SD',
+      aktorId: 'u-bendahara', tabel: 'staf', idProfil: 's-1', idUser: 'u-staf', roles: ['STAF_TU', 'KASIR', 'BENDAHARA'], jenjang: 'SD',
     });
     expect(r.message).toMatch(/^Staf dinonaktifkan/);
   });
 
-  it('STAF_TU tidak boleh menonaktifkan KASIR: 403 dan tidak ada yang dicabut (aturan lama tetap berlaku)', async () => {
+  it('STAF_TU dan ADMIN_JENJANG tidak boleh menonaktifkan KASIR: 403 dan tidak ada yang dicabut', async () => {
     const { svc, akun } = buat('KASIR');
     await expect(svc.update('s-1', { is_active: false }, TU)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svc.update('s-1', { is_active: false }, ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
     expect(akun.hentikan.calls).toHaveLength(0);
   });
 
   it('staf yang sudah nonaktif dikirimi is_active false lagi: tidak mencabut apa pun lagi', async () => {
     const { svc, akun } = buat(null, nonaktif);
-    await svc.update('s-1', { is_active: false }, ADMIN);
+    await svc.update('s-1', { is_active: false }, BENDAHARA);
     expect(akun.hentikan.calls).toHaveLength(0);
   });
 
-  it('admin mengaktifkan kembali kasir: role KASIR yang tercatat dipulihkan', async () => {
+  it('BENDAHARA mengaktifkan kembali kasir: role KASIR yang tercatat dipulihkan', async () => {
     const { svc, akun } = buat(null, nonaktif, ['KASIR']);
-    const r = await svc.update('s-1', { is_active: true }, ADMIN);
+    const r = await svc.update('s-1', { is_active: true }, BENDAHARA);
     expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['KASIR'], 'SD', false]);
     expect(r.message).toMatch(/^Staf diaktifkan kembali/);
   });
 
-  it('STAF_TU mengaktifkan kembali mantan kasir: hanya STAF_TU yang dipulihkan, KASIR tidak (bukan jalan eskalasi)', async () => {
-    const { svc, akun } = buat(null, nonaktif, ['KASIR']);
-    const r = await svc.update('s-1', { is_active: true }, TU);
-    expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['STAF_TU'], 'SD', false]);
-    expect(r.message).toContain('KASIR tidak dipulihkan');
+  it('BENDAHARA mencoba mengaktifkan mantan STAF_TU atau BENDAHARA: 403 (tidak mengonversi menjadi KASIR)', async () => {
+    const a = buat(null, nonaktif, ['STAF_TU']);
+    await expect(a.svc.update('s-1', { is_active: true }, BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(a.akun.pulihkan.calls).toHaveLength(0);
+    const b = buat(null, nonaktif, ['BENDAHARA']);
+    await expect(b.svc.update('s-1', { is_active: true }, BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(b.akun.pulihkan.calls).toHaveLength(0);
   });
 
-  it('tanpa jejak (dinonaktifkan sebelum perbaikan ini): STAF_TU sebagai cadangan, role lain diberikan admin lewat role', async () => {
-    const { svc, akun } = buat(null, nonaktif, []);
-    await svc.update('s-1', { is_active: true }, ADMIN);
-    expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['STAF_TU'], 'SD', false]);
+  it('STAF_TU dan ADMIN_JENJANG mengaktifkan kembali mantan kasir: hanya STAF_TU yang dipulihkan, KASIR tidak (bukan jalan eskalasi)', async () => {
+    const a = buat(null, nonaktif, ['KASIR']);
+    const r1 = await a.svc.update('s-1', { is_active: true }, TU);
+    expect(a.akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['STAF_TU'], 'SD', false]);
+    expect(r1.message).toContain('KASIR tidak dipulihkan');
+
+    const b = buat(null, nonaktif, ['KASIR']);
+    const r2 = await b.svc.update('s-1', { is_active: true }, ADMIN);
+    expect(b.akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['STAF_TU'], 'SD', false]);
+    expect(r2.message).toContain('KASIR tidak dipulihkan');
+  });
+
+  it('tanpa jejak (dinonaktifkan sebelum perbaikan ini): STAF_TU untuk AJ/TU dan KASIR untuk BENDAHARA', async () => {
+    const a = buat(null, nonaktif, []);
+    await a.svc.update('s-1', { is_active: true }, ADMIN);
+    expect(a.akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['STAF_TU'], 'SD', false]);
+
+    const b = buat(null, nonaktif, []);
+    await b.svc.update('s-1', { is_active: true }, BENDAHARA);
+    expect(b.akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['KASIR'], 'SD', false]);
   });
 
   it('role eksplisit di permintaan yang sama didahulukan: tidak ada pemulihan otomatis', async () => {
     const { svc, akun } = buat(null, nonaktif, ['KASIR']);
-    await svc.update('s-1', { is_active: true, role: 'BENDAHARA' } as never, ADMIN);
+    await svc.update('s-1', { is_active: true, role: 'BENDAHARA' } as never, SUPER);
     expect(akun.pulihkan.calls.every((c) => (c[2] as string[]).length === 0)).toBe(true);
     expect(akun.beriRole.calls[0]?.slice(1)).toEqual(['u-staf', 'BENDAHARA', 'SD']);
   });
@@ -203,13 +279,13 @@ describe('StafService.update: nonaktif dan aktif kembali (BUG-101)', () => {
 
   it('akun yang ikut dinonaktifkan diaktifkan kembali walau role diberikan lewat permintaan yang sama', async () => {
     const { svc, akun } = buat(null, nonaktif, ['KASIR'], true);
-    await svc.update('s-1', { is_active: true, role: 'BENDAHARA' } as never, ADMIN);
+    await svc.update('s-1', { is_active: true, role: 'BENDAHARA' } as never, SUPER);
     expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', [], 'SD', true]);
   });
 
-  it('admin mengaktifkan kembali kasir yang akunnya ikut dinonaktifkan: role dan akun dipulihkan sekaligus', async () => {
+  it('BENDAHARA mengaktifkan kembali kasir yang akunnya ikut dinonaktifkan: role dan akun dipulihkan sekaligus', async () => {
     const { svc, akun } = buat(null, nonaktif, ['KASIR'], true);
-    await svc.update('s-1', { is_active: true }, ADMIN);
+    await svc.update('s-1', { is_active: true }, BENDAHARA);
     expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['KASIR'], 'SD', true]);
   });
 
@@ -221,20 +297,35 @@ describe('StafService.update: nonaktif dan aktif kembali (BUG-101)', () => {
   });
 });
 
-describe('StafService.remove: staf keuangan', () => {
-  it('STAF_TU menghapus KASIR: 403, akun tidak dicabut', async () => {
-    const { svc, akun, staf } = buat('KASIR');
-    await expect(svc.remove('s-1', TU)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(staf.update.calls).toHaveLength(0);
+describe('StafService.remove: staf keuangan (BUG-074 / K-05)', () => {
+  it('STAF_TU dan ADMIN_JENJANG menghapus KASIR atau BENDAHARA: 403, akun tidak dicabut', async () => {
+    const a = buat('KASIR');
+    await expect(a.svc.remove('s-1', TU)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(a.svc.remove('s-1', ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(a.staf.update.calls).toHaveLength(0);
+    expect(a.akun.cabut.calls).toHaveLength(0);
+
+    const b = buat('BENDAHARA');
+    await expect(b.svc.remove('s-1', ADMIN)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(b.svc.remove('s-1', BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(b.akun.cabut.calls).toHaveLength(0);
+  });
+
+  it('BENDAHARA tidak boleh menghapus STAF_TU: 403', async () => {
+    const { svc, akun } = buat('STAF_TU');
+    await expect(svc.remove('s-1', BENDAHARA)).rejects.toBeInstanceOf(ForbiddenException);
     expect(akun.cabut.calls).toHaveLength(0);
   });
 
-  it('STAF_TU menghapus STAF_TU dan admin menghapus KASIR: berhasil', async () => {
+  it('STAF_TU menghapus STAF_TU, BENDAHARA menghapus KASIR, dan SUPER_ADMIN menghapus BENDAHARA: berhasil', async () => {
     const a = buat('STAF_TU');
     await a.svc.remove('s-1', TU);
     expect(a.akun.cabut.calls).toHaveLength(1);
     const b = buat('KASIR');
-    await b.svc.remove('s-1', ADMIN);
+    await b.svc.remove('s-1', BENDAHARA);
     expect(b.akun.cabut.calls).toHaveLength(1);
+    const c = buat('BENDAHARA');
+    await c.svc.remove('s-1', SUPER);
+    expect(c.akun.cabut.calls).toHaveLength(1);
   });
 });
