@@ -32,6 +32,7 @@ export function UserPage() {
 
   const konfig: MasterConfig<UserBaris> = {
     judul: 'Data User',
+    placeholderCari: 'Nama, username, email, NIS, atau NISN',
     item: 'User',
     kunci: 'users',
     path: '/users',

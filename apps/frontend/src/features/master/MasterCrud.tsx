@@ -54,6 +54,8 @@ export interface MasterConfig<T extends { id: string }> {
   paramTetap?: Record<string, string | undefined>;
   /** Endpoint tanpa pencarian: kolom cari disembunyikan. */
   tanpaCari?: boolean;
+  /** Petunjuk di kotak cari, mis. "Nama, username, email, NIS, atau NISN". */
+  placeholderCari?: string;
   /** Keterangan kecil di atas form, mis. "Perubahan hanya berlaku untuk jenjang ini." */
   catatanForm?: string;
   /** Tombol tambahan di header kartu (mis. Import). */
@@ -187,6 +189,7 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
               cari={cari}
               loading={query.isFetching}
               tanpaCari={c.tanpaCari}
+              placeholderCari={c.placeholderCari}
               kunci={(b) => b.id}
               onHalaman={setHalaman}
               onBatas={(n) => { setBatas(n); setHalaman(1); }}
