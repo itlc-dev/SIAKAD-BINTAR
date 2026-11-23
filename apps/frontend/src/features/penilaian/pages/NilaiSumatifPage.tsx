@@ -6,11 +6,15 @@ import { useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
-import { gridSumatif, hitungRapor, simpanSumatif } from '../api';
+import { useSesi } from '../../auth/sesi';
+import { daftarPeriodeInput, gridSumatif, hitungRapor, simpanSumatif } from '../api';
 import { BannerPeriodeInput } from '../BannerPeriodeInput';
 import { GridNilai } from '../GridNilai';
+import { ModalAlasanOverride } from '../ModalAlasanOverride';
 import { adaGalat, buangDraf, keItem, kelengkapan, kelompokLm, kunciSel, kunciTersimpan, ringkasHitung, selBerubah, selKonflik, type PetaDraf } from '../nilai';
+import { jenisPeriodeSumatif, periodeTertutup } from '../periode';
 import { usePilihanPengampu } from '../pilihan-pengampu';
 import { useJagaPerubahan } from '../jaga-perubahan';
 
@@ -26,6 +30,8 @@ export function NilaiSumatifPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
   const dialog = useDialog();
   const qc = useQueryClient();
+  const me = useSesi((s) => s.me);
+  const adalahAdmin = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const [params, setParams] = useSearchParams();
   const pilihan = usePilihanPengampu();
   const idPengampu = params.get('id_pengampu') || pilihan.daftar[0]?.id || '';
@@ -33,6 +39,7 @@ export function NilaiSumatifPage() {
   const [konflik, setKonflik] = useState<Set<string>>(new Set());
   const [jenisRapor, setJenisRapor] = useState<JenisRapor>('SAS');
   const [hasilHitung, setHasilHitung] = useState<HitungRaporHasil | null>(null);
+  const [overrideAksi, setOverrideAksi] = useState<'simpan' | 'hitung' | null>(null);
 
   const q = useQuery({
     queryKey: [jenjang, 'penilaian', 'sumatif', idPengampu],
@@ -41,6 +48,13 @@ export function NilaiSumatifPage() {
     retry: false,
   });
   const grid = q.data?.data;
+  const periodeQ = useQuery({
+    queryKey: [jenjang, 'penilaian', 'periode-input', grid?.pengampu.id_semester ?? ''],
+    queryFn: () => daftarPeriodeInput(grid!.pengampu.id_semester),
+    enabled: Boolean(grid?.pengampu.id_semester),
+    retry: false,
+  });
+  const daftarPeriode = periodeQ.data?.data ?? [];
   const server = useMemo(() => {
     const peta = new Map<string, SelNilai>();
     for (const b of grid?.baris ?? []) for (const [kol, s] of Object.entries(b.sel)) peta.set(kunciSel(b.id_siswa, kol), s);
@@ -55,13 +69,13 @@ export function NilaiSumatifPage() {
   useJagaPerubahan(berubah.length > 0);
 
   const simpan = useMutation({
-    mutationFn: () => simpanSumatif(idPengampu, keItem(draf, berubah).map((i) => {
+    mutationFn: (alasan?: string) => simpanSumatif(idPengampu, keItem(draf, berubah).map((i) => {
       const c = kolomPer.get(i.kolom);
       return {
         id_siswa: i.id_siswa, jenis_sumatif: (c?.jenis_sumatif ?? i.kolom) as JenisSumatif,
         id_tujuan_pembelajaran: c?.id_tujuan_pembelajaran ?? null, nilai: i.nilai, versi: i.versi,
       };
-    })),
+    }), alasan),
     onSuccess: async (r) => {
       setDraf((d) => buangDraf(d, kunciTersimpan(r.data.sel)));
       setKonflik(new Set());
@@ -82,10 +96,30 @@ export function NilaiSumatifPage() {
   });
 
   const hitung = useMutation({
-    mutationFn: () => hitungRapor(idPengampu, jenisRapor),
+    mutationFn: (alasan?: string) => hitungRapor(idPengampu, jenisRapor, alasan),
     onSuccess: (r) => setHasilHitung(r.data),
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
+
+  const klikSimpan = () => {
+    if (grid && adalahAdmin) {
+      const tutup = berubah.some((k) => {
+        const kol = k.slice(k.indexOf('|') + 1);
+        const jenis = (kolomPer.get(kol)?.jenis_sumatif ?? kol) as JenisSumatif;
+        return periodeTertutup(daftarPeriode, jenisPeriodeSumatif(jenis), grid.pengampu.id_semester, grid.pengampu.id_rombel);
+      });
+      if (tutup) { setOverrideAksi('simpan'); return; }
+    }
+    simpan.mutate(undefined);
+  };
+
+  const klikHitung = () => {
+    if (grid && adalahAdmin && periodeTertutup(daftarPeriode, jenisRapor, grid.pengampu.id_semester, grid.pengampu.id_rombel)) {
+      setOverrideAksi('hitung');
+      return;
+    }
+    hitung.mutate(undefined);
+  };
 
   const gantiPengampu = async (id: string) => {
     if (berubah.length && !(await dialog.konfirmasi({ pesan: `${berubah.length} nilai belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return;
@@ -159,7 +193,7 @@ export function NilaiSumatifPage() {
                 </span>
                 <div className="d-flex gap-2">
                   <CButton color="secondary" variant="outline" disabled={berubah.length === 0 || simpan.isPending} onClick={() => setDraf({})}>Batalkan</CButton>
-                  <CButton color="primary" disabled={berubah.length === 0 || galat || simpan.isPending} onClick={() => simpan.mutate()}>
+                  <CButton color="primary" disabled={berubah.length === 0 || galat || simpan.isPending} onClick={klikSimpan}>
                     Simpan{berubah.length ? ` (${berubah.length} berubah)` : ''}
                   </CButton>
                 </div>
@@ -171,7 +205,7 @@ export function NilaiSumatifPage() {
                 <CFormSelect size="sm" value={jenisRapor} onChange={(e) => setJenisRapor(e.target.value as JenisRapor)} style={{ width: 'auto' }} aria-label="Jenis rapor">
                   {JENIS_RAPOR_LIST.map((j) => <option key={j} value={j}>{j === 'SAS' ? 'Rapor akhir semester (SAS)' : 'Rapor tengah semester (STS)'}</option>)}
                 </CFormSelect>
-                <CButton color="success" disabled={hitung.isPending || berubah.length > 0} onClick={() => hitung.mutate()}>
+                <CButton color="success" disabled={hitung.isPending || berubah.length > 0} onClick={klikHitung}>
                   {hitung.isPending ? <CSpinner size="sm" /> : 'Hitung nilai rapor'}
                 </CButton>
                 {berubah.length > 0 && <span className="small text-body-secondary">Simpan perubahan dulu sebelum menghitung.</span>}
@@ -187,6 +221,19 @@ export function NilaiSumatifPage() {
           </>
         )
       ))}
+
+      <ModalAlasanOverride
+        visible={overrideAksi !== null}
+        judul={overrideAksi === 'hitung' ? `Hitung rapor ${jenisRapor} di luar periode` : 'Simpan nilai di luar periode'}
+        memproses={simpan.isPending || hitung.isPending}
+        onTutup={() => setOverrideAksi(null)}
+        onKonfirmasi={(alasan) => {
+          const aksi = overrideAksi;
+          setOverrideAksi(null);
+          if (aksi === 'simpan') simpan.mutate(alasan);
+          else if (aksi === 'hitung') hitung.mutate(alasan);
+        }}
+      />
     </>
   );
 }

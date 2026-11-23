@@ -26,6 +26,14 @@ export function statusPeriode(
   return { status: 'DITUTUP', sejak: relevan.reduce((a, p) => (waktu(p.selesai) > waktu(a) ? p.selesai : a), relevan[0]!.selesai) };
 }
 
+/** True bila jenis periode ini sudah diatur untuk semester/rombel dan saat ini belum dibuka atau sudah ditutup (BUG-117). */
+export function periodeTertutup(
+  daftar: readonly PeriodeInputNilai[], jenis: JenisPeriodeInput, idSemester: string, idRombel: string | null, sekarang: Date = new Date(),
+): boolean {
+  const s = statusPeriode(daftar, jenis, idSemester, idRombel, sekarang).status;
+  return s === 'DITUTUP' || s === 'BELUM_DIBUKA';
+}
+
 /** Jenis periode untuk satu jenis sumatif: SLM, formatif, dan nilai harian memakai HARIAN; STS dan SAS memakai jenisnya sendiri. */
 export const jenisPeriodeSumatif = (j: JenisSumatif): JenisPeriodeInput => (j === 'STS' ? 'STS' : j === 'SAS' ? 'SAS' : 'HARIAN');
 
