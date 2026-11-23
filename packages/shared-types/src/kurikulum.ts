@@ -91,3 +91,74 @@ export interface CreatePengampuRequest {
   id_semester: string;
 }
 // DELETE /pengampu/:id (AJ, WK). Ditolak 409 bila sudah dipakai jadwal atau nilai: nonaktifkan lewat data baru, bukan hapus.
+
+// ─── Penyiapan tahun ajaran: kurikulum berlaku dan interval predikat (BUG-106; ADM-45, ADM-50) ───────────────────────────────
+
+/** Baris `GET /kurikulum/berlaku`: kurikulum default untuk rombel baru per tahun ajaran, tingkat, dan peminatan. */
+export interface KurikulumBerlaku {
+  id: string;
+  id_tahun_ajaran: string;
+  tingkat: string;
+  /** Kosong = berlaku untuk semua peminatan di tingkat itu. */
+  program_keahlian: ProgramKeahlian | null;
+  id_kurikulum: string;
+  kode_kurikulum: string | null;
+  nama_kurikulum: string | null;
+}
+
+/** Pilihan kurikulum (master yayasan) untuk form ADM-45: `GET /kurikulum/berlaku/pilihan`. */
+export interface PilihanKurikulum {
+  id: string;
+  kode: string;
+  nama: string;
+  jenis_penilaian: 'K13' | 'MERDEKA';
+}
+
+// GET /kurikulum/berlaku?id_tahun_ajaran= (AJ, KS, WK).
+export interface ListKurikulumBerlakuQuery {
+  id_tahun_ajaran?: string;
+}
+
+// POST /kurikulum/berlaku (AJ, WK). Kombinasi tahun ajaran + tingkat + peminatan unik (409). Rombel yang sudah ada tidak berubah.
+export interface CreateKurikulumBerlakuRequest {
+  id_tahun_ajaran: string;
+  tingkat: string;
+  /** Hanya SMK; kosong = semua peminatan. */
+  program_keahlian?: ProgramKeahlian;
+  id_kurikulum: string;
+}
+
+// PATCH /kurikulum/berlaku/:id (AJ, WK). Hanya kurikulumnya yang bisa diganti.
+export interface UpdateKurikulumBerlakuRequest {
+  id_kurikulum: string;
+}
+
+export const PREDIKAT_LIST = ['A', 'B', 'C', 'D'] as const;
+
+/** Baris `GET /kurikulum/interval-predikat`. */
+export interface IntervalPredikat {
+  id: string;
+  id_semester: string;
+  predikat: string;
+  nilai_min: number;
+  nilai_maks: number;
+  keterangan: string | null;
+}
+
+// GET /kurikulum/interval-predikat?id_semester= (AJ, WK, KS, GM). Rentang umum (semua mapel dan tingkat), urut nilai tertinggi.
+export interface ListIntervalPredikatQuery {
+  id_semester: string;
+}
+
+export interface ItemIntervalPredikat {
+  predikat: string;
+  nilai_min: number;
+  nilai_maks: number;
+  keterangan?: string | null;
+}
+
+// PUT /kurikulum/interval-predikat (AJ, WK). Mengganti SELURUH rentang umum semester itu. Rentang bertabrakan = 409.
+export interface ReplaceIntervalPredikatRequest {
+  id_semester: string;
+  items: ItemIntervalPredikat[];
+}
