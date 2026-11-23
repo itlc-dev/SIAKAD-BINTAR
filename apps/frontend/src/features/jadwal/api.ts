@@ -1,11 +1,15 @@
 import type {
   CreateJadwalPelajaranRequest, CreateSlotJamRequest, JadwalPelajaran, JadwalSaya, ListJadwalPelajaranQuery, SalinJadwalHasil, SalinJadwalRequest,
-  SlotJam, UpdateJadwalPelajaranRequest, UpdateSlotJamRequest,
+  SalinSlotJamHasil, SalinSlotJamRequest, SimpanSusunanHariRequest, SlotJam, TukarJadwalRequest, UpdateJadwalPelajaranRequest, UpdateSlotJamRequest,
 } from '@siakad/shared-types';
-import { ambil, hapus, kirim, ubah } from '../../lib/api-client';
+import { ambil, hapus, kirim, taruh, ubah } from '../../lib/api-client';
 
 /** Endpoint modul `jadwal` (F4-08). Semua route jenjang: X-Jenjang dari subdomain. */
-export const daftarSlot = () => ambil<SlotJam[]>('/jadwal/slot-jam');
+/** Jam bel satu semester (BUG-098); tanpa argumen = semester aktif. */
+export const daftarSlot = (id_semester?: string) => ambil<SlotJam[]>('/jadwal/slot-jam', { params: id_semester ? { id_semester } : {} });
+export const simpanSusunanHari = (b: SimpanSusunanHariRequest) => taruh<SlotJam[]>('/jadwal/slot-jam/susunan', b);
+export const salinSlot = (b: SalinSlotJamRequest) => kirim<SalinSlotJamHasil>('/jadwal/slot-jam/salin-semester', b);
+export const tukarJadwal = (b: TukarJadwalRequest) => kirim<JadwalPelajaran[]>('/jadwal/pelajaran/tukar', b);
 export const buatSlot = (b: CreateSlotJamRequest) => kirim<SlotJam>('/jadwal/slot-jam', b);
 export const ubahSlot = (id: string, b: UpdateSlotJamRequest) => ubah<SlotJam>(`/jadwal/slot-jam/${id}`, b);
 export const hapusSlot = (id: string) => hapus<null>(`/jadwal/slot-jam/${id}`);

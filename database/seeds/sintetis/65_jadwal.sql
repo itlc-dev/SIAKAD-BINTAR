@@ -34,11 +34,13 @@ CREATE FUNCTION pg_temp.acak(kunci text) RETURNS float8 LANGUAGE sql IMMUTABLE A
 $$ SELECT ('x' || substr(md5('siakad-sintetis:' || kunci), 1, 8))::bit(32)::bigint / 4294967296.0 $$;
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
--- 1. Slot jam. Dilewati per baris bila (hari, jam_ke) sudah ada atau rentangnya bertumpuk dengan slot buatan admin
---    (trg_slot_tumpang_tindih akan menolak), jadi aman dijalankan ulang di database yang slotnya sudah diubah lewat ADM-40.
-INSERT INTO slot_jam (id, hari, jam_ke, jam_mulai, jam_selesai, jenis)
-SELECT pg_temp.uid('slot:' || p.kode || ':' || h || ':' || t.jam_ke), h, t.jam_ke, t.mulai, t.selesai, t.jenis
+-- 1. Slot jam semester aktif (jam bel per semester, BUG-098); semester lain mendapat salinannya di akhir langkah ini. Dilewati per baris
+--    bila (hari, jam_ke) sudah ada atau rentangnya bertumpuk dengan slot buatan admin (trg_slot_tumpang_tindih akan menolak), jadi aman
+--    dijalankan ulang di database yang slotnya sudah diubah lewat ADM-40.
+INSERT INTO slot_jam (id, id_semester, hari, jam_ke, jam_mulai, jam_selesai, jenis)
+SELECT pg_temp.uid('slot:' || p.kode || ':' || sa.id || ':' || h || ':' || t.jam_ke), sa.id, h, t.jam_ke, t.mulai, t.selesai, t.jenis
 FROM _p p
+JOIN semester sa ON sa.is_active
 CROSS JOIN generate_series(1, 5) AS h
 CROSS JOIN (VALUES
   (1, time '07:00', time '07:40', 'PELAJARAN'), (2, time '07:40', time '08:20', 'PELAJARAN'),
@@ -49,8 +51,10 @@ CROSS JOIN (VALUES
 ) AS t(jam_ke, mulai, selesai, jenis)
 WHERE NOT (h = 5 AND t.jam_ke > 7)
   AND NOT EXISTS (SELECT 1 FROM slot_jam s
-                  WHERE s.hari = h AND (s.jam_ke = t.jam_ke OR (s.jam_mulai < t.selesai AND s.jam_selesai > t.mulai)))
+                  WHERE s.id_semester = sa.id AND s.hari = h AND (s.jam_ke = t.jam_ke OR (s.jam_mulai < t.selesai AND s.jam_selesai > t.mulai)))
 ORDER BY h, t.jam_ke;
+-- Semester lain (mis. Genap) memakai jam bel yang sama; sp_salin_slot_semester hanya menambah yang belum ada.
+SELECT sp_salin_slot_semester(a.id, s.id) FROM semester a, semester s WHERE a.is_active AND s.id <> a.id;
 
 -- 2. Jadwal pelajaran semester aktif.
 DO $$
@@ -87,7 +91,7 @@ BEGIN
     LOOP
       SELECT s.id INTO v_slot
       FROM slot_jam s
-      WHERE s.jenis = 'PELAJARAN'
+      WHERE s.jenis = 'PELAJARAN' AND s.id_semester = v_sem
         AND NOT EXISTS (SELECT 1 FROM jadwal_pelajaran j
                         WHERE j.id_semester = v_sem AND j.id_slot_jam = s.id AND (j.id_guru = r.id_guru OR j.id_rombel = r.id_rombel))
       ORDER BY (SELECT count(*) FROM jadwal_pelajaran j JOIN slot_jam s2 ON s2.id = j.id_slot_jam

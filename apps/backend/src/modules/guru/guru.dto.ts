@@ -54,6 +54,16 @@ export class CreateGuruDto extends ProfilPegawaiDto {
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) pendidikan_terakhir?: string;
 }
 
+/**
+ * `POST /guru/tautkan` (AJ; BUG-094): menautkan akun yang SUDAH ada (guru di jenjang lain) sebagai guru jenjang ini, tanpa membuat akun
+ * kedua. Akun dikenali dari `username` atau `email`. Nama diambil dari akun; kolom profil lain opsional.
+ */
+export class TautkanGuruDto extends ProfilPegawaiDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(3) @MaxLength(50) username?: string;
+  @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nuptk?: string;
+}
+
 export class UpdateGuruDto extends ProfilPegawaiDto {
   @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;

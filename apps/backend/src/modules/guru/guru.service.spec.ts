@@ -291,3 +291,35 @@ describe('DTO guru dan staf', () => {
     expect(await cek(ListPegawaiQueryDto, { is_active: 'mungkin' })).toContain('is_active');
   });
 });
+
+describe('GuruService.tautkan (BUG-094)', () => {
+  const aktor = { id: 'u-aj', roles: ['ADMIN_JENJANG'] };
+  const akunLain = { id_user: 'u-lain', username: 'budi', nama_lengkap: 'Budi Santoso', no_hp: '0812', email: 'budi@mail.test' };
+  function siap(o: { sudahGuru?: boolean; nipAda?: boolean } = {}) {
+    const dibuat: Baris[] = [];
+    const tautan: Baris[] = [];
+    const tx = {
+      guru: {
+        findFirst: async (a: Baris) => (a.where.nip ? (o.nipAda ? { id: 'g-9' } : null) : (o.sudahGuru ? { id: 'g-1' } : null)),
+        create: async (a: Baris) => { dibuat.push(a.data); return { ...baris(), ...a.data }; },
+      },
+    };
+    const akun = { tautkan: async (_tx: unknown, p: Baris) => { tautan.push(p); return akunLain; } };
+    const tenant = { jenjang: 'SMP', db: {}, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx), yayasan: {} };
+    return { svc: new GuruService(tenant as never, akun as never), dibuat, tautan };
+  }
+
+  it('menautkan akun yang ada: guru dibuat dengan id_user akun itu, nama dari akun, tanpa akun baru', async () => {
+    const { svc, dibuat, tautan } = siap();
+    const r = await svc.tautkan({ username: 'budi', nip: '1980', jabatan: 'Guru Mapel' }, aktor);
+    expect(tautan[0]).toMatchObject({ jenjang: 'SMP', role: 'GURU', username: 'budi' });
+    expect(dibuat[0]).toMatchObject({ id_user: 'u-lain', nama_lengkap: 'Budi Santoso', nip: '1980', jabatan: 'Guru Mapel', no_hp: '0812' });
+    expect(r.message).toBe('Akun guru ditautkan ke jenjang ini');
+    expect(r.data.username).toBe('budi');
+  });
+
+  it('akun yang sudah menjadi guru di jenjang ini atau NIP yang dipakai = 409', async () => {
+    await expect(siap({ sudahGuru: true }).svc.tautkan({ username: 'budi' }, aktor)).rejects.toThrow('Akun ini sudah menjadi guru di jenjang ini');
+    await expect(siap({ nipAda: true }).svc.tautkan({ username: 'budi', nip: '1980' }, aktor)).rejects.toThrow('NIP sudah dipakai');
+  });
+});

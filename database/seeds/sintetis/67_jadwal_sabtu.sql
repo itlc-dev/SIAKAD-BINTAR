@@ -21,14 +21,17 @@ CREATE FUNCTION pg_temp.acak(kunci text) RETURNS float8 LANGUAGE sql IMMUTABLE A
 $$ SELECT ('x' || substr(md5('siakad-sintetis:' || kunci), 1, 8))::bit(32)::bigint / 4294967296.0 $$;
 
 -- 1. Slot Sabtu. Dilewati per baris bila (hari, jam_ke) sudah ada atau rentangnya bertumpuk (mis. admin sudah membuatnya di ADM-40).
-INSERT INTO slot_jam (id, hari, jam_ke, jam_mulai, jam_selesai, jenis)
-SELECT pg_temp.uid('slot:' || lower(replace(current_schema(), 'schema_', '')) || ':6:' || t.jam_ke), 6, t.jam_ke, t.mulai, t.selesai, 'PELAJARAN'
-FROM (VALUES
+INSERT INTO slot_jam (id, id_semester, hari, jam_ke, jam_mulai, jam_selesai, jenis)
+SELECT pg_temp.uid('slot:' || lower(replace(current_schema(), 'schema_', '')) || ':' || sa.id || ':6:' || t.jam_ke), sa.id, 6, t.jam_ke, t.mulai, t.selesai, 'PELAJARAN'
+FROM semester sa, (VALUES
   (1, time '07:00', time '07:40'), (2, time '07:40', time '08:20'),
   (3, time '08:20', time '09:00'), (4, time '09:00', time '09:40')
 ) AS t(jam_ke, mulai, selesai)
-WHERE NOT EXISTS (SELECT 1 FROM slot_jam s
-                  WHERE s.hari = 6 AND (s.jam_ke = t.jam_ke OR (s.jam_mulai < t.selesai AND s.jam_selesai > t.mulai)));
+WHERE sa.is_active
+  AND NOT EXISTS (SELECT 1 FROM slot_jam s
+                  WHERE s.id_semester = sa.id AND s.hari = 6 AND (s.jam_ke = t.jam_ke OR (s.jam_mulai < t.selesai AND s.jam_selesai > t.mulai)));
+-- Semester lain ikut mendapat slot Sabtu (jam bel per semester, BUG-098).
+SELECT sp_salin_slot_semester(a.id, s.id) FROM semester a, semester s WHERE a.is_active AND s.id <> a.id;
 
 -- 2. Pindahkan sebagian jam ke Sabtu.
 DO $$
@@ -53,7 +56,7 @@ BEGIN
                       WHERE j.id_semester = v_sem AND j.id_rombel = rb.id AND s.hari = 6)
     ORDER BY rb.id
   LOOP
-    FOR v_sab IN SELECT id FROM slot_jam WHERE hari = 6 AND jenis = 'PELAJARAN' ORDER BY jam_ke LOOP
+    FOR v_sab IN SELECT id FROM slot_jam WHERE id_semester = v_sem AND hari = 6 AND jenis = 'PELAJARAN' ORDER BY jam_ke LOOP
       SELECT j.id INTO v_jadwal
       FROM jadwal_pelajaran j
       JOIN slot_jam s ON s.id = j.id_slot_jam

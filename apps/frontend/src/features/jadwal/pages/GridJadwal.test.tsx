@@ -12,7 +12,7 @@ describe('GridJadwal (BUG-072)', () => {
       jam_mulai: '07:00',
       jam_selesai: '07:40',
       jenis: 'PELAJARAN' as const,
-      dipakai: 0,
+      id_semester: 'sem', dipakai: 0,
     }));
     const html = renderToStaticMarkup(<GridJadwal grid={susunGrid(slot)} jadwal={[]} sudut="rombel" />);
     expect(html).toContain('class="cetak-lanskap"');

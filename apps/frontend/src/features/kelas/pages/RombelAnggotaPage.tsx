@@ -42,7 +42,7 @@ export function RombelAnggotaPage() {
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   // BUG-081: panel jadwal baca-saja. GET /jadwal/pelajaran terbuka untuk AJ, WK, KS, TU, dan wali kelas rombelnya sendiri.
   const bolehLihatJadwal = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH', 'STAF_TU', 'WALI_KELAS'], host.jenjang);
-  const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot'], queryFn: daftarSlot, enabled: bolehLihatJadwal, retry: false });
+  const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot', rombel?.id_semester], queryFn: () => daftarSlot(rombel?.id_semester), enabled: bolehLihatJadwal && !!rombel, retry: false });
   const jadwalQ = useQuery({
     queryKey: [jenjang, 'jadwal', 'rombel', id, rombel?.id_semester],
     queryFn: () => daftarJadwal({ id_semester: rombel?.id_semester, id_rombel: id }),
