@@ -267,6 +267,14 @@ BEGIN
     RAISE EXCEPTION 'Mapel % hanya untuk siswa beragama %', v_mapel.nama_mapel, v_mapel.untuk_agama USING ERRCODE = 'BT422';
   END IF;
 
+  -- BUG-055: rapor SAS yang sudah diajukan atau disetujui tidak boleh dihitung ulang sebelum dikembalikan ke DRAFT.
+  IF p_jenis_rapor = 'SAS' AND EXISTS (
+    SELECT 1 FROM rapor_catatan
+    WHERE id_siswa = p_id_siswa AND id_semester = v_pm.id_semester AND status_rapor <> 'DRAFT'
+  ) THEN
+    RAISE EXCEPTION 'Rapor siswa sedang diajukan atau sudah disetujui; kembalikan ke DRAFT sebelum menghitung ulang' USING ERRCODE = 'BT423';
+  END IF;
+
   SELECT k.jenis_penilaian INTO v_jenis FROM schema_yayasan.kurikulum k WHERE k.id = v_rombel.id_kurikulum;
   IF v_jenis IS NULL OR v_jenis NOT IN ('MERDEKA', 'K13') THEN
     RAISE EXCEPTION 'Kurikulum rombel % belum diatur', v_rombel.nama_rombel USING ERRCODE = 'BT422';
@@ -300,7 +308,10 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM rapor_intrakurikuler
                WHERE id_siswa = v_siswa.id_siswa AND id_mata_pelajaran = v_pm.id_mata_pelajaran
-                 AND id_semester = v_pm.id_semester AND jenis_rapor = p_jenis_rapor AND is_locked) THEN
+                 AND id_semester = v_pm.id_semester AND jenis_rapor = p_jenis_rapor AND is_locked)
+       OR (p_jenis_rapor = 'SAS' AND EXISTS (
+             SELECT 1 FROM rapor_catatan
+             WHERE id_siswa = v_siswa.id_siswa AND id_semester = v_pm.id_semester AND status_rapor <> 'DRAFT')) THEN
       v_terkunci := v_terkunci + 1; CONTINUE;
     END IF;
     v_r := sp_hitung_rapor_mapel(v_siswa.id_siswa, p_id_pengampu, p_jenis_rapor);

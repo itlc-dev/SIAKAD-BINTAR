@@ -1,9 +1,9 @@
 import type { HasilAksiRapor, RaporCatatanSiswa } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, kurangKeputusan, labelRaporSiswa, nilaiLengkap, pdfBelumSiapSetelahBatas,
-  perluMemuatUlang, pesanHasilAksi, peringatanAjukan, peringatanKeputusan, peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf,
-  teksKelengkapan,
+  absensiBerubah, adaLmKurang, adaNilaiBasi, BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, kurangKeputusan,
+  labelRaporSiswa, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanAjukan, peringatanKeputusan,
+  peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel,
 } from './rapor';
 
 const baris = (o: Partial<RaporCatatanSiswa> = {}): RaporCatatanSiswa => ({
@@ -126,5 +126,20 @@ describe('peringatan keputusan dan buka persetujuan', () => {
     expect(peringatanKkmAjukan([baris({ keputusan: 'NAIK', mapel_di_bawah_kkm: 2 }), baris({ keputusan: 'TINGGAL', mapel_di_bawah_kkm: 3 })]))
       .toBe('1 siswa berkeputusan NAIK/LULUS punya nilai di bawah KKM.');
     expect(peringatanKkmAjukan([baris({ keputusan: 'NAIK' })])).toBeNull();
+  });
+
+  it('BUG-052, BUG-056, BUG-057: deteksi nilai basi, LM belum penuh, dan perubahan rekap absensi', () => {
+    expect(adaNilaiBasi(baris())).toBe(false);
+    expect(adaNilaiBasi(baris({ mapel_basi: 2 }))).toBe(true);
+    expect(peringatanAjukan([baris({ mapel_basi: 1 })], false)).toContain('belum dihitung ulang');
+
+    expect(adaLmKurang(baris({ mapel_lm_kurang: 1 }))).toBe(true);
+    expect(teksLmMapel({ jenis_kurikulum: 'MERDEKA', jumlah_lm: 1, total_lm_terdaftar: 3 })).toEqual({ teks: '1/3 LM', kurang: true });
+    expect(teksLmMapel({ jenis_kurikulum: 'MERDEKA', jumlah_lm: 3, total_lm_terdaftar: 3 })).toEqual({ teks: '3/3 LM', kurang: false });
+    expect(teksLmMapel({ jenis_kurikulum: 'K13', jumlah_lm: null, total_lm_terdaftar: null })).toBeNull();
+
+    expect(absensiBerubah(baris({ sakit: 1, rekap_sakit: 2, rekap_izin: 0, rekap_alpha: 0 }))).toBe(true);
+    expect(absensiBerubah(baris({ sakit: 2, rekap_sakit: 2, rekap_izin: 0, rekap_alpha: 0 }))).toBe(false);
+    expect(absensiBerubah(baris({ status_rapor: 'DIAJUKAN', sakit: 1, rekap_sakit: 2 }))).toBe(false);
   });
 });

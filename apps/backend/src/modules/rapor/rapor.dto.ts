@@ -29,6 +29,12 @@ export class CatatanQueryDto {
   @IsUUID() id_semester!: string;
 }
 
+/** `POST /rapor/catatan/segarkan-absensi` (BUG-057). */
+export class SegarkanAbsensiDto {
+  @IsUUID() id_rombel!: string;
+  @IsUUID() id_semester!: string;
+}
+
 export class UbahDeskripsiDto {
   @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000)
   deskripsi_capaian_custom!: string | null; // null = kembali ke deskripsi otomatis

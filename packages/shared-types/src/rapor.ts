@@ -57,6 +57,9 @@ export interface RaporBarisIntrakurikuler {
   /** Deskripsi efektif: custom wali kelas bila ada, kalau tidak yang otomatis. */
   deskripsi_capaian: string | null;
   is_locked: boolean;
+  /** Kurikulum Merdeka (BUG-056): jumlah LM yang memiliki nilai sumatif dan total LM terdaftar untuk mapel+tingkat rombel itu. */
+  jumlah_lm?: number | null;
+  total_lm_terdaftar?: number | null;
 }
 
 /** `PATCH /rapor/intrakurikuler/:id/deskripsi`. `null` = kembali memakai deskripsi otomatis. 423 bila rapor terkunci. */
@@ -85,6 +88,27 @@ export interface RaporCatatanSiswa {
   /** Mapel SAS dengan nilai akhir di bawah KKM. KKM hanya ada pada rapor K13; Kurikulum Merdeka selalu 0. Dasar peringatan keputusan NAIK. */
   mapel_di_bawah_kkm: number;
   pdf: StatusPdfRapor;
+  /** Mapel yang nilai sumbernya berubah sesudah Hitung terakhir (BUG-052). > 0 akan ditolak saat ajukan/setujui sampai Hitung ulang. */
+  mapel_basi?: number;
+  /** Mapel Kurikulum Merdeka dengan jumlah LM bernilai kurang dari total LM terdaftar (BUG-056). */
+  mapel_lm_kurang?: number;
+  /** Jumlah kehadiran terbaru dari `rekap_absensi_bulanan` untuk mendeteksi kehadiran rapor yang tertinggal saat DRAFT (BUG-057). */
+  rekap_sakit?: number;
+  rekap_izin?: number;
+  rekap_alpha?: number;
+  /** Alasan pengembalian terakhir kepala sekolah dari `audit_log` (`KEMBALIKAN_RAPOR`) selama status masih DRAFT (BUG-058). */
+  catatan_pengembalian?: string | null;
+  dikembalikan_pada?: string | null;
+}
+
+/** `POST /rapor/catatan/segarkan-absensi` (WLK, AJ; BUG-057). Menyinkronkan kehadiran rapor DRAFT dari `rekap_absensi_bulanan`. */
+export interface SegarkanAbsensiRaporRequest {
+  id_rombel: string;
+  id_semester: string;
+}
+
+export interface SegarkanAbsensiRaporHasil {
+  diperbarui: number;
 }
 
 /** `PUT /rapor/catatan` (WLK rombel itu, AJ). Hanya kolom isian; status dan kunci berubah lewat ajukan/setujui. 423 bila terkunci. */

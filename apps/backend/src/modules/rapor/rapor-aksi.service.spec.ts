@@ -186,6 +186,35 @@ describe('RaporService.daftar dan catatan', () => {
     expect(r.data?.map((x) => x.pdf)).toEqual(['SIAP', 'DIPROSES', 'BELUM']);
     expect(r.data?.[0]).not.toHaveProperty('pdf_siap');
   });
+
+  it('catatan memuat mapel_basi (BUG-052), mapel_lm_kurang (BUG-056), rekap kehadiran (BUG-057), dan catatan_pengembalian (BUG-058)', async () => {
+    const tgl = new Date('2026-11-23T08:00:00Z');
+    const baris = [{
+      id_siswa: S1, nomor_urut: 1, nama_lengkap: 'Ani', catatan_wali_kelas: 'Baik', sakit: 1, izin: 0, alpha: 0,
+      rekap_sakit: 2, rekap_izin: 1, rekap_alpha: 0, keputusan: null, status_rapor: 'DRAFT', is_locked: false,
+      mapel_total: 10, mapel_lengkap: 10, mapel_di_bawah_kkm: 0, mapel_basi: 2, mapel_lm_kurang: 1,
+      catatan_pengembalian: 'Perbaiki deskripsi mapel IPA', dikembalikan_pada: tgl, pdf_siap: false,
+    }];
+    const r = await buat({ baris: [baris] }).svc.catatan(q, user('WALI_KELAS', 'u-wali'));
+    expect(r.data?.[0]).toMatchObject({
+      mapel_basi: 2,
+      mapel_lm_kurang: 1,
+      rekap_sakit: 2,
+      rekap_izin: 1,
+      rekap_alpha: 0,
+      catatan_pengembalian: 'Perbaiki deskripsi mapel IPA',
+      dikembalikan_pada: tgl.toISOString(),
+    });
+  });
+
+  it('segarkanAbsensi (BUG-057): hanya wali kelas rombel itu atau admin, memperbarui baris DRAFT dari rekap_absensi_bulanan', async () => {
+    await expect(buat().svc.segarkanAbsensi(q, user('WALI_KELAS', 'u-lain'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+    const { svc, sisipan } = buat();
+    const r = await svc.segarkanAbsensi(q, user('WALI_KELAS', 'u-wali'), aktor);
+    expect(r.data).toEqual({ diperbarui: 1 });
+    expect(sisipan[0]).toContain("c.status_rapor = 'DRAFT' AND NOT c.is_locked");
+    expect(sisipan[0]).toContain('rekap_absensi_bulanan');
+  });
 });
 
 describe('RaporService.hitungRombel', () => {
