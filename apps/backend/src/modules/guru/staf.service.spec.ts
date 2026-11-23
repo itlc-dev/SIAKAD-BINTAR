@@ -21,7 +21,7 @@ const TU = { id: 'u-tu', roles: ['STAF_TU'] };
 const ADMIN = { id: 'u-admin', roles: ['ADMIN_JENJANG'] };
 
 /** `roleSekarang` = role staf yang tercatat di schema_yayasan untuk record target (null = tidak ada). */
-function buat(roleSekarang: string | null, lama: Baris = baris()) {
+function buat(roleSekarang: string | null, lama: Baris = baris(), tercatat: string[] = [], akunNonaktif = false) {
   const akun = {
     hash: spy('hash'),
     buat: spy(({ id_user: 'u-baru', username: 'sari' })),
@@ -29,6 +29,9 @@ function buat(roleSekarang: string | null, lama: Baris = baris()) {
     gantiRole: spy(undefined),
     beriRole: spy(undefined),
     cabut: spy(undefined),
+    hentikan: spy({ roles: ['KASIR'], akunDinonaktifkan: true }),
+    jejakNonaktif: spy({ roles: tercatat, akunDinonaktifkan: akunNonaktif }),
+    pulihkan: spy(undefined),
   };
   const staf = {
     create: spy(baris({ id_user: 'u-baru' })),
@@ -137,6 +140,84 @@ describe('StafService.update: eskalasi role', () => {
     await svc.update('s-1', { nama_lengkap: 'Baru', no_hp: '0812' } as never, TU);
     expect(akun.ubahProfil.calls).toHaveLength(1);
     expect(akun.gantiRole.calls).toHaveLength(0);
+  });
+});
+
+describe('StafService.update: nonaktif dan aktif kembali (BUG-101)', () => {
+  const nonaktif = baris({ is_active: false });
+
+  it('menonaktifkan kasir: role STAF_TU, KASIR, BENDAHARA dicabut beserta sesinya, dengan jejak atas nama aktor', async () => {
+    const { svc, akun } = buat('KASIR');
+    const r = await svc.update('s-1', { is_active: false }, ADMIN);
+    expect(akun.hentikan.calls).toHaveLength(1);
+    expect(akun.hentikan.calls[0]?.[1]).toMatchObject({
+      aktorId: 'u-admin', tabel: 'staf', idProfil: 's-1', idUser: 'u-staf', roles: ['STAF_TU', 'KASIR', 'BENDAHARA'], jenjang: 'SD',
+    });
+    expect(r.message).toMatch(/^Staf dinonaktifkan/);
+  });
+
+  it('STAF_TU tidak boleh menonaktifkan KASIR: 403 dan tidak ada yang dicabut (aturan lama tetap berlaku)', async () => {
+    const { svc, akun } = buat('KASIR');
+    await expect(svc.update('s-1', { is_active: false }, TU)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(akun.hentikan.calls).toHaveLength(0);
+  });
+
+  it('staf yang sudah nonaktif dikirimi is_active false lagi: tidak mencabut apa pun lagi', async () => {
+    const { svc, akun } = buat(null, nonaktif);
+    await svc.update('s-1', { is_active: false }, ADMIN);
+    expect(akun.hentikan.calls).toHaveLength(0);
+  });
+
+  it('admin mengaktifkan kembali kasir: role KASIR yang tercatat dipulihkan', async () => {
+    const { svc, akun } = buat(null, nonaktif, ['KASIR']);
+    const r = await svc.update('s-1', { is_active: true }, ADMIN);
+    expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['KASIR'], 'SD', false]);
+    expect(r.message).toMatch(/^Staf diaktifkan kembali/);
+  });
+
+  it('STAF_TU mengaktifkan kembali mantan kasir: hanya STAF_TU yang dipulihkan, KASIR tidak (bukan jalan eskalasi)', async () => {
+    const { svc, akun } = buat(null, nonaktif, ['KASIR']);
+    const r = await svc.update('s-1', { is_active: true }, TU);
+    expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['STAF_TU'], 'SD', false]);
+    expect(r.message).toContain('KASIR tidak dipulihkan');
+  });
+
+  it('tanpa jejak (dinonaktifkan sebelum perbaikan ini): STAF_TU sebagai cadangan, role lain diberikan admin lewat role', async () => {
+    const { svc, akun } = buat(null, nonaktif, []);
+    await svc.update('s-1', { is_active: true }, ADMIN);
+    expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['STAF_TU'], 'SD', false]);
+  });
+
+  it('role eksplisit di permintaan yang sama didahulukan: tidak ada pemulihan otomatis', async () => {
+    const { svc, akun } = buat(null, nonaktif, ['KASIR']);
+    await svc.update('s-1', { is_active: true, role: 'BENDAHARA' } as never, ADMIN);
+    expect(akun.pulihkan.calls.every((c) => (c[2] as string[]).length === 0)).toBe(true);
+    expect(akun.beriRole.calls[0]?.slice(1)).toEqual(['u-staf', 'BENDAHARA', 'SD']);
+  });
+
+  it('staf yang masih punya role (dinonaktifkan lewat jalur lama) tidak diberi role ganda saat diaktifkan', async () => {
+    const { svc, akun } = buat('STAF_TU', nonaktif, ['KASIR']);
+    await svc.update('s-1', { is_active: true }, ADMIN);
+    expect(akun.pulihkan.calls.every((c) => (c[2] as string[]).length === 0)).toBe(true);
+  });
+
+  it('akun yang ikut dinonaktifkan diaktifkan kembali walau role diberikan lewat permintaan yang sama', async () => {
+    const { svc, akun } = buat(null, nonaktif, ['KASIR'], true);
+    await svc.update('s-1', { is_active: true, role: 'BENDAHARA' } as never, ADMIN);
+    expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', [], 'SD', true]);
+  });
+
+  it('admin mengaktifkan kembali kasir yang akunnya ikut dinonaktifkan: role dan akun dipulihkan sekaligus', async () => {
+    const { svc, akun } = buat(null, nonaktif, ['KASIR'], true);
+    await svc.update('s-1', { is_active: true }, ADMIN);
+    expect(akun.pulihkan.calls[0]).toEqual([expect.anything(), 'u-staf', ['KASIR'], 'SD', true]);
+  });
+
+  it('mengubah profil tanpa menyentuh is_active: tidak ada pencabutan maupun pemulihan', async () => {
+    const { svc, akun } = buat('STAF_TU');
+    await svc.update('s-1', { jabatan: 'Staf Tata Usaha' } as never, TU);
+    expect(akun.hentikan.calls).toHaveLength(0);
+    expect(akun.pulihkan.calls).toHaveLength(0);
   });
 });
 

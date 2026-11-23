@@ -107,7 +107,7 @@ CREATE OR REPLACE FUNCTION fn_petugas_milik_aktor(p_id_petugas uuid) RETURNS boo
 LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   SELECT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN')
       OR EXISTS (SELECT 1 FROM staf st WHERE st.id = p_id_petugas AND st.id_user = schema_yayasan.fn_actor_id()
-                 AND st.deleted_at IS NULL)
+                 AND st.deleted_at IS NULL AND st.is_active)  -- staf nonaktif tidak boleh menerima uang walau role dan tokennya masih beredar (BUG-101)
 $$;
 
 CREATE OR REPLACE FUNCTION sp_bayar_tagihan(

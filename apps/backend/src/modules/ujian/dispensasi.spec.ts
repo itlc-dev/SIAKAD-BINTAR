@@ -47,8 +47,9 @@ const dto = (o: Baris = {}) => ({ id_siswa: ID_SISWA, hari: 3 as const, alasan_d
 
 function siapkan(o: { staf?: Baris | null; shift?: Baris | null; periode?: Baris | null; siswa?: Baris | null; spGagal?: Error } = {}) {
   const sql: string[] = [];
+  const stafWhere: unknown[] = [];
   const db: Baris = {
-    staf: { findFirst: async () => (o.staf === undefined ? { id: 'staf-1' } : o.staf) },
+    staf: { findFirst: async (a: Baris) => { stafWhere.push(a.where); return o.staf === undefined ? { id: 'staf-1' } : o.staf; } },
     shiftKasir: { findFirst: async () => (o.shift === undefined ? { id: 'shift-1' } : o.shift) },
     periodeUjian: { findFirst: async () => (o.periode === undefined ? { id: 'per-1', tgl_selesai: new Date('2099-12-31T00:00:00.000Z') } : o.periode) },
     siswa: { findFirst: async () => (o.siswa === undefined ? { id: ID_SISWA } : o.siswa) },
@@ -60,7 +61,7 @@ function siapkan(o: { staf?: Baris | null; shift?: Baris | null; periode?: Baris
     },
   };
   const tenant = { db, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(db) };
-  return { svc: new DispensasiService(tenant as never, {} as never, {} as never), sql };
+  return { svc: new DispensasiService(tenant as never, {} as never, {} as never), sql, stafWhere };
 }
 
 describe('DispensasiService.beri', () => {
@@ -81,6 +82,12 @@ describe('DispensasiService.beri', () => {
     await expect(siapkan({ siswa: null }).svc.beri(dto(), user as never, aktor)).rejects.toBeInstanceOf(NotFoundException);
     await expect(siapkan({ periode: { id: 'p', tgl_selesai: new Date('2020-01-01T00:00:00.000Z') } }).svc.beri(dto(), user as never, aktor))
       .rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('hanya staf aktif yang boleh memberi dispensasi: staf nonaktif ditolak 403 (BUG-101)', async () => {
+    const t = siapkan({ staf: null });
+    await expect(t.svc.beri(dto(), user as never, { id: 'u-ksr', roles: ['KASIR'] })).rejects.toThrow(/staf kasir yang aktif/);
+    expect(t.stafWhere[0]).toEqual({ id_user: 'u-ksr', deleted_at: null, is_active: true });
   });
 
   it('penolakan dari fungsi SQL (mis. BT409 siswa sudah lunas) diteruskan apa adanya', async () => {

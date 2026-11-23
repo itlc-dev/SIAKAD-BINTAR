@@ -124,6 +124,85 @@ describe('GuruService.remove (USL-009 b, BUG-013)', () => {
   });
 });
 
+describe('GuruService.update: nonaktif dan aktif kembali (BUG-101)', () => {
+  const aktor = { id: 'u-9', roles: ['ADMIN_JENJANG'] };
+  const ubah = (o: { lama?: Baris; wali?: Baris[]; ampu?: number; tercatat?: string[]; akunNonaktif?: boolean } = {}) => {
+    const catatan: { hentikan: Baris[]; pulihkan: unknown[][]; dicari: unknown[][] } = { hentikan: [], pulihkan: [], dicari: [] };
+    const tx = {
+      guru: { findFirst: async () => o.lama ?? baris(), update: async (a: Baris) => baris({ is_active: a.data.is_active ?? true }) },
+      rombel: { findMany: async () => o.wali ?? [] },
+      pengampuMapel: { count: async () => o.ampu ?? 0 },
+      $queryRaw: async () => [{ username: 'budi' }],
+    };
+    const akun = {
+      ubahProfil: async () => undefined,
+      hentikan: async (_tx: unknown, p: Baris) => { catatan.hentikan.push(p); return { roles: ['GURU'], akunDinonaktifkan: true }; },
+      jejakNonaktif: async (...a: unknown[]) => { catatan.dicari.push(a); return { roles: o.tercatat ?? [], akunDinonaktifkan: o.akunNonaktif ?? false }; },
+      pulihkan: async (...a: unknown[]) => { catatan.pulihkan.push(a); },
+    };
+    const tenant = { jenjang: 'SD', transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx) };
+    return { svc: new GuruService(tenant as never, akun as never), catatan };
+  };
+
+  it('menonaktifkan guru aktif: role GURU dan WALI_KELAS dicabut beserta sesinya, dengan jejak atas nama aktor', async () => {
+    const { svc, catatan } = ubah();
+    const r = await svc.update('g-1', { is_active: false }, aktor);
+    expect(r.message).toMatch(/^Guru dinonaktifkan/);
+    expect(catatan.hentikan).toHaveLength(1);
+    expect(catatan.hentikan[0]).toMatchObject({ aktorId: 'u-9', tabel: 'guru', idProfil: 'g-1', idUser: 'u-1', roles: ['GURU', 'WALI_KELAS'], jenjang: 'SD' });
+    expect(catatan.pulihkan).toHaveLength(0);
+  });
+
+  it('masih wali kelas atau mengampu: tetap dinonaktifkan, tetapi pesannya memperingatkan (bukan 409 seperti hapus)', async () => {
+    const { svc, catatan } = ubah({ wali: [{ nama_rombel: '1-A' }], ampu: 24 });
+    const r = await svc.update('g-1', { is_active: false }, aktor);
+    expect(r.message).toContain('Peringatan');
+    expect(r.message).toContain('wali kelas 1-A');
+    expect(r.message).toContain('24 mata pelajaran');
+    expect(catatan.hentikan).toHaveLength(1);
+  });
+
+  it('tanpa penugasan: pesan tidak memuat peringatan', async () => {
+    const { svc } = ubah();
+    expect((await svc.update('g-1', { is_active: false }, aktor)).message).not.toContain('Peringatan');
+  });
+
+  it('guru yang sudah nonaktif dikirimi is_active false lagi: tidak mencabut apa pun lagi', async () => {
+    const { svc, catatan } = ubah({ lama: baris({ is_active: false }) });
+    const r = await svc.update('g-1', { is_active: false }, aktor);
+    expect(r.message).toBe('Guru diperbarui');
+    expect(catatan.hentikan).toHaveLength(0);
+    expect(catatan.pulihkan).toHaveLength(0);
+  });
+
+  it('mengaktifkan kembali: role yang tercatat dipulihkan', async () => {
+    const { svc, catatan } = ubah({ lama: baris({ is_active: false }), tercatat: ['GURU'] });
+    const r = await svc.update('g-1', { is_active: true }, aktor);
+    expect(r.message).toMatch(/^Guru diaktifkan kembali/);
+    expect(catatan.dicari[0]).toEqual([expect.anything(), 'guru', 'g-1', ['GURU', 'WALI_KELAS']]);
+    expect(catatan.pulihkan[0]).toEqual([expect.anything(), 'u-1', ['GURU'], 'SD', false]);
+  });
+
+  it('akun yang ikut dinonaktifkan saat penonaktifan diaktifkan kembali bersama gurunya', async () => {
+    const { svc, catatan } = ubah({ lama: baris({ is_active: false }), tercatat: ['GURU'], akunNonaktif: true });
+    await svc.update('g-1', { is_active: true }, aktor);
+    expect(catatan.pulihkan[0]).toEqual([expect.anything(), 'u-1', ['GURU'], 'SD', true]);
+  });
+
+  it('mengaktifkan kembali tanpa jejak (guru dinonaktifkan sebelum perbaikan ini): GURU dipulihkan sebagai cadangan', async () => {
+    const { svc, catatan } = ubah({ lama: baris({ is_active: false }), tercatat: [] });
+    await svc.update('g-1', { is_active: true }, aktor);
+    expect(catatan.pulihkan[0]).toEqual([expect.anything(), 'u-1', ['GURU'], 'SD', false]);
+  });
+
+  it('mengubah profil tanpa menyentuh is_active: tidak ada pencabutan maupun pemulihan', async () => {
+    const { svc, catatan } = ubah();
+    await svc.update('g-1', { jabatan: 'Guru Kelas' }, aktor);
+    expect(catatan.hentikan).toHaveLength(0);
+    expect(catatan.pulihkan).toHaveLength(0);
+  });
+});
+
 describe('bentrokUnik', () => {
   it('mengenali P2002 (model) dan P2010 + 23505 (raw SQL), bukan galat lain', () => {
     expect(bentrokUnik({ code: 'P2002' })).toBe(true);

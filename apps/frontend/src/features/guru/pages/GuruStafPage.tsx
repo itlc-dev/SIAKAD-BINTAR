@@ -12,7 +12,8 @@ import { STATUS_KEPEGAWAIAN, opsi, type Guru, type Staf } from '../../master/tip
 import { bodyGuru, bodyStaf, dariGuru, dariStaf, periksaAkunBaru } from '../payload';
 
 const CATATAN = 'Perubahan hanya berlaku untuk jenjang ini.';
-const CATATAN_AKUN = `${CATATAN} Akun login dibuat bersamaan: isi username atau email, dan kata sandi awal.`;
+const CATATAN_AKUN = `${CATATAN} Akun login dibuat bersamaan: isi username atau email, dan kata sandi awal. `
+  + 'Yang dinonaktifkan kehilangan role dan sesi login di jenjang ini sampai diaktifkan kembali, jadi alihkan dulu tugas wali kelas dan pengampunya.';
 const PESAN_HAPUS =
   'Data tidak akan tampil lagi. Guru yang menjadi wali kelas atau pengampu aktif sebaiknya dinonaktifkan, bukan dihapus.';
 
