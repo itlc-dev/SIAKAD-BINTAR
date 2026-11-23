@@ -153,6 +153,9 @@ BEGIN
   IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG', 'WALI_KELAS') THEN
     RAISE EXCEPTION 'Hanya wali kelas atau admin yang dapat mengajukan rapor' USING ERRCODE = 'BT403';
   END IF;
+  IF fn_semester_lampau(p_id_semester) THEN
+    RAISE EXCEPTION 'Semester ini sudah selesai dan terkunci baca saja; rapor tidak dapat diajukan' USING ERRCODE = 'BT423';
+  END IF;
   SELECT * INTO v_k FROM fn_kelengkapan_rapor(p_id_siswa, p_id_semester);
   IF v_k.id_rombel IS NULL THEN
     RAISE EXCEPTION 'Siswa tidak terdaftar di rombel pada semester ini' USING ERRCODE = 'BT404';
@@ -163,6 +166,8 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM guru g WHERE g.id = v_rombel.id_wali_kelas AND g.id_user = schema_yayasan.fn_actor_id()) THEN
     RAISE EXCEPTION 'Anda bukan wali kelas rombel siswa ini' USING ERRCODE = 'BT403';
   END IF;
+  -- BUG-117 (K-13): pengajuan rapor SAS mengikuti penutupan periode input SAS (admin wajib alasan koreksi).
+  PERFORM fn_cek_periode_input(p_id_semester, v_rombel.id, 'SAS', 'rapor_catatan', p_id_siswa);
 
   -- Kehadiran awal = jumlah rekap_absensi_bulanan semester itu (kontrak API_AND_DB_LOGIC §1.2). Tanpa ini wali kelas yang langsung mengajukan
   -- (tanpa membuka isian catatan) menghasilkan baris 0/0/0 (default kolom), dan PDF rapor menulis "0 hari" padahal rekap absensi punya data.
@@ -205,6 +210,9 @@ BEGIN
   IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'KEPALA_SEKOLAH') THEN
     RAISE EXCEPTION 'Hanya kepala sekolah yang dapat mengembalikan rapor' USING ERRCODE = 'BT403';
   END IF;
+  IF fn_semester_lampau(p_id_semester) THEN
+    RAISE EXCEPTION 'Semester ini sudah selesai dan terkunci baca saja; rapor tidak dapat dikembalikan' USING ERRCODE = 'BT423';
+  END IF;
   IF COALESCE(btrim(p_catatan), '') = '' THEN
     RAISE EXCEPTION 'Catatan pengembalian wajib diisi' USING ERRCODE = 'BT422';
   END IF;
@@ -236,6 +244,9 @@ BEGIN
   END IF;
   IF p_id_user IS DISTINCT FROM schema_yayasan.fn_actor_id() THEN
     RAISE EXCEPTION 'Penyetuju harus sama dengan pengguna yang sedang masuk' USING ERRCODE = 'BT403';
+  END IF;
+  IF fn_semester_lampau(p_id_semester) THEN
+    RAISE EXCEPTION 'Semester ini sudah selesai dan terkunci baca saja; rapor tidak dapat disetujui' USING ERRCODE = 'BT423';
   END IF;
 
   SELECT * INTO v_catatan FROM rapor_catatan
@@ -272,7 +283,7 @@ BEGIN
   UPDATE rapor_p5 SET is_locked = TRUE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
   UPDATE rapor_kokurikuler SET is_locked = TRUE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
   UPDATE rapor_sikap_k13 SET is_locked = TRUE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
-  -- UPDATE ini memicu trg_rapor_kenaikan_otomatis (KEP-21): siswa pindah rombel dalam transaksi yang sama.
+  -- K-14 Opsi 1 (BUG-053): rapor terkunci dan PDF terbit, siswa tetap AKTIF di rombel berjalan sampai Admin menaikkan semester (sp_naik_semester).
   UPDATE rapor_catatan SET status_rapor = 'DISETUJUI', is_locked = TRUE, updated_at = now() WHERE id = v_catatan.id;
   RETURN v_k.total;
 END $$;
@@ -330,6 +341,9 @@ BEGIN
   END IF;
   IF COALESCE(btrim(p_alasan), '') = '' THEN
     RAISE EXCEPTION 'Alasan membuka persetujuan wajib diisi' USING ERRCODE = 'BT422';
+  END IF;
+  IF fn_semester_lampau(p_id_semester) THEN
+    RAISE EXCEPTION 'Semester ini sudah selesai dan terkunci baca saja; persetujuan rapor tidak dapat dibuka' USING ERRCODE = 'BT423';
   END IF;
   SELECT * INTO v_catatan FROM rapor_catatan WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester FOR UPDATE;
   IF NOT FOUND THEN

@@ -51,6 +51,106 @@ DROP TRIGGER IF EXISTS ctrg_ta_nonaktif_tanpa_semester_aktif ON tahun_ajaran;
 CREATE CONSTRAINT TRIGGER ctrg_ta_nonaktif_tanpa_semester_aktif AFTER UPDATE OF is_active ON tahun_ajaran
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fn_cek_semester_aktif_milik_ta();
 
+-- K-14 (BUG-112, PR #280): perpindahan semester dan tahun ajaran bersifat satu arah ke semester tepat berikutnya setelah semua rapor selesai.
+-- Semester berikutnya: Ganjil -> Genap pada tahun ajaran sama; Genap -> Ganjil pada tahun ajaran berikutnya (urutan tgl_mulai).
+CREATE OR REPLACE FUNCTION fn_semester_berikutnya(p_id_semester uuid) RETURNS uuid
+LANGUAGE plpgsql STABLE SET search_path FROM CURRENT AS $$
+DECLARE v_sem semester; v_ta tahun_ajaran; v_next uuid;
+BEGIN
+  SELECT * INTO v_sem FROM semester WHERE id = p_id_semester;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF v_sem.semester_ke = 1 THEN
+    SELECT id INTO v_next FROM semester WHERE id_tahun_ajaran = v_sem.id_tahun_ajaran AND semester_ke = 2;
+  ELSE
+    SELECT * INTO v_ta FROM tahun_ajaran WHERE id = v_sem.id_tahun_ajaran;
+    SELECT s.id INTO v_next
+    FROM semester s JOIN tahun_ajaran ta ON ta.id = s.id_tahun_ajaran
+    WHERE s.semester_ke = 1 AND ta.tgl_mulai > v_ta.tgl_mulai
+    ORDER BY ta.tgl_mulai LIMIT 1;
+  END IF;
+  RETURN v_next;
+END $$;
+
+-- Penjaga level database untuk BUG-112: menolak mundur semester/tahun ajaran atau melompati semester di luar jalur resmi sp_naik_semester.
+CREATE OR REPLACE FUNCTION fn_guard_semester_satu_arah() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_lama_id uuid; v_lama_mulai date; v_lama_ke smallint; v_belum int;
+BEGIN
+  IF current_setting('app.naik_semester', true) = 'on' THEN RETURN NEW; END IF;
+  IF session_user <> 'siakad_app' AND current_setting('seed.lingkungan', true) IN ('dev', 'uji') THEN RETURN NEW; END IF;
+
+  -- Catat semester yang baru saja dinonaktifkan di transaksi ini agar pola 2 langkah (UPDATE false -> UPDATE true) tetap terjaga.
+  IF OLD.is_active AND NOT NEW.is_active THEN
+    PERFORM set_config('app.sem_nonaktif_id', OLD.id::text, true);
+    PERFORM set_config('app.sem_nonaktif_mulai', OLD.tgl_mulai::text, true);
+    PERFORM set_config('app.sem_nonaktif_ke', OLD.semester_ke::text, true);
+    RETURN NEW;
+  END IF;
+
+  IF NOT OLD.is_active AND NEW.is_active THEN
+    SELECT id, tgl_mulai, semester_ke INTO v_lama_id, v_lama_mulai, v_lama_ke
+    FROM semester WHERE is_active AND id <> NEW.id LIMIT 1;
+    IF v_lama_id IS NULL THEN
+      v_lama_id := NULLIF(current_setting('app.sem_nonaktif_id', true), '')::uuid;
+      v_lama_mulai := NULLIF(current_setting('app.sem_nonaktif_mulai', true), '')::date;
+      v_lama_ke := NULLIF(current_setting('app.sem_nonaktif_ke', true), '')::smallint;
+    END IF;
+    IF v_lama_id IS NOT NULL AND v_lama_id <> NEW.id THEN
+      IF NEW.tgl_mulai < v_lama_mulai THEN
+        RAISE EXCEPTION 'Tidak dapat mundur ke semester sebelumnya; perpindahan semester bersifat satu arah' USING ERRCODE = 'BT409';
+      END IF;
+      IF NEW.id IS DISTINCT FROM fn_semester_berikutnya(v_lama_id) THEN
+        RAISE EXCEPTION 'Hanya dapat naik ke semester tepat berikutnya secara berurutan' USING ERRCODE = 'BT409';
+      END IF;
+      SELECT count(*)::int INTO v_belum
+      FROM penempatan_siswa ps
+      JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = v_lama_id
+      JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL AND s.status_siswa = 'AKTIF'
+      LEFT JOIN rapor_catatan rc ON rc.id_siswa = ps.id_siswa AND rc.id_semester = v_lama_id
+      WHERE ps.status = 'AKTIF'
+        AND (rc.status_rapor IS DISTINCT FROM 'DISETUJUI' OR (v_lama_ke = 2 AND rc.keputusan IS NULL));
+      IF v_belum > 0 THEN
+        RAISE EXCEPTION 'Masih ada % siswa yang rapornya belum disetujui pada semester aktif; selesaikan seluruh rapor sebelum naik semester', v_belum
+          USING ERRCODE = 'BT422';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION fn_guard_semester_satu_arah() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER trg_semester_satu_arah BEFORE UPDATE OF is_active ON semester
+FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_satu_arah();
+
+CREATE OR REPLACE FUNCTION fn_guard_ta_satu_arah() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE v_lama_mulai date;
+BEGIN
+  IF current_setting('app.naik_semester', true) = 'on' THEN RETURN NEW; END IF;
+  IF session_user <> 'siakad_app' AND current_setting('seed.lingkungan', true) IN ('dev', 'uji') THEN RETURN NEW; END IF;
+
+  IF OLD.is_active AND NOT NEW.is_active THEN
+    PERFORM set_config('app.ta_nonaktif_mulai', OLD.tgl_mulai::text, true);
+    RETURN NEW;
+  END IF;
+
+  IF NOT OLD.is_active AND NEW.is_active THEN
+    SELECT tgl_mulai INTO v_lama_mulai FROM tahun_ajaran WHERE is_active AND id <> NEW.id LIMIT 1;
+    IF v_lama_mulai IS NULL THEN
+      v_lama_mulai := NULLIF(current_setting('app.ta_nonaktif_mulai', true), '')::date;
+    END IF;
+    IF v_lama_mulai IS NOT NULL AND NEW.tgl_mulai < v_lama_mulai THEN
+      RAISE EXCEPTION 'Tidak dapat mundur ke tahun ajaran sebelumnya; perpindahan tahun ajaran bersifat satu arah' USING ERRCODE = 'BT409';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION fn_guard_ta_satu_arah() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER trg_ta_satu_arah BEFORE UPDATE OF is_active ON tahun_ajaran
+FOR EACH ROW EXECUTE FUNCTION fn_guard_ta_satu_arah();
+
 -- ─── KEP-03: unik penilaian dengan NULLS NOT DISTINCT (PostgreSQL 15+) ────────────────────────────────────────────
 -- UNIQUE biasa menganggap NULL berbeda, sehingga nilai ganda untuk sel yang sama lolos diam-diam dan bulk upsert
 -- (ON CONFLICT) tidak mungkin dibuat. Kolom id_lingkup_materi, id_tujuan_pembelajaran, teknik_penilaian boleh NULL.

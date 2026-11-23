@@ -4,13 +4,14 @@
 -- Isi:
 --   a) sp_kenaikan_kelas, sp_salin_rombel_semester  : sesuai blueprint (POST /kelas/kenaikan, POST /kelas/salin-semester).
 --   b) Penjaga data penempatan                       : UNIQUE (id_rombel, nomor_urut); rombel.jumlah_siswa dijaga trigger.
---   c) KENAIKAN OTOMATIS (KEP-21, Yosua 2026-11-13): begitu rapor siswa DISETUJUI, siswa langsung dipindah tanpa langkah
---      manual:
---        semester ganjil -> rombel semester genap tahun ajaran yang sama (kelas sama, rombel dibuat bila belum ada);
+--   c) KENAIKAN SERENTAK SAAT NAIK SEMESTER (K-14 / BUG-053 Opsi 1, PR #280; menggantikan pemicu instan KEP-21):
+--      Saat rapor siswa DISETUJUI, rapor terkunci & PDF terbit tetapi siswa tetap AKTIF di rombel semester berjalan sehingga guru/wali
+--      masih dapat menyelesaikan nilai, absensi, dan tagihan semester berjalan. Begitu seluruh rapor selesai dan Admin menjalankan
+--      Naik Semester (sp_naik_semester / PRM-16 / BUG-112), seluruh siswa dipindahkan serentak dalam satu transaksi:
+--        semester ganjil -> rombel semester genap tahun ajaran yang sama (kelas sama, rombel & jadwal disalin bila belum ada);
 --        semester genap  -> NAIK: kelas tingkat+1 di semester ganjil tahun ajaran berikutnya; TINGGAL: kelas yang sama;
---                           LULUS (atau NAIK di tingkat akhir): siswa.status_siswa = 'LULUS'.
---      Kelas dan rombel tujuan dibuat otomatis bila belum ada. Bila semester tujuan belum dibuat admin, siswa tetap di
---      rombelnya (status MENUNGGU_SEMESTER) dan diproses otomatis saat semester itu dibuat (trigger pada tabel semester).
+--                           LULUS: siswa.status_siswa = 'LULUS'.
+--      Kelas dan rombel tujuan dibuat otomatis bila belum ada. Semester lama otomatis terkunci baca saja (30_lock_guard.sql, BUG-114).
 --      Fungsi manual blueprint (a) tetap ada untuk koreksi atau proses massal.
 -- Semua fungsi SECURITY INVOKER (tabel yang disentuh tidak termasuk kolom terlindungi, CLAUDE.md §7.3 no. 8). EXECUTE untuk
 -- siakad_app di 95_grants.sql (daftar sprint MVP), termasuk helper yang dipanggil dari trigger.
@@ -410,36 +411,162 @@ BEGIN
   RETURN v_rekap;
 END $$;
 
--- Pemicu 1: rapor siswa disetujui (atau keputusan diisi setelah disetujui) -> siswa langsung dipindah.
-CREATE OR REPLACE FUNCTION trg_rapor_kenaikan_otomatis() RETURNS trigger
-LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
-BEGIN
-  PERFORM sp_naikkan_siswa(NEW.id_siswa, NEW.id_semester);
-  RETURN NULL;
-END $$;
+-- K-14 Opsi 1 (BUG-053): pemicu instan pada rapor_catatan dan semester dicabut; siswa tetap AKTIF di rombel semester berjalan
+-- sampai Admin menjalankan sp_naik_semester. DROP IF EXISTS bersifat idempoten untuk database yang sudah ter-deploy sebelumnya.
+DROP TRIGGER IF EXISTS trg_rapor_kenaikan_otomatis ON rapor_catatan;
+DROP TRIGGER IF EXISTS trg_semester_kenaikan_otomatis ON semester;
 
-CREATE OR REPLACE TRIGGER trg_rapor_kenaikan_otomatis
-AFTER INSERT OR UPDATE OF status_rapor, keputusan ON rapor_catatan
-FOR EACH ROW WHEN (NEW.status_rapor = 'DISETUJUI')
-EXECUTE FUNCTION trg_rapor_kenaikan_otomatis();
+-- ═══ d) Kesiapan & Naik Semester Satu Arah (K-14: BUG-053, BUG-112, BUG-114, PRM-16) ═══════════════════════════════════
 
--- Pemicu 2: semester baru dibuat -> siswa yang MENUNGGU_SEMESTER dari semester sebelumnya langsung diproses.
-CREATE OR REPLACE FUNCTION trg_semester_kenaikan_otomatis() RETURNS trigger
-LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
-DECLARE v_sebelum uuid;
+-- Daftar periksa kesiapan naik semester untuk layar Tahun Ajaran (ADM-10 / PRM-16). SECURITY DEFINER agar hitungan lintas tabel lengkap.
+CREATE OR REPLACE FUNCTION fn_kesiapan_naik_semester() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_aktif record; v_next_id uuid; v_next record;
+  v_total int := 0; v_setuju int := 0; v_belum int := 0;
+  v_kur boolean := false; v_int boolean := false;
+  v_rombel_tujuan int := 0; v_jadwal_tujuan int := 0;
 BEGIN
-  IF NEW.semester_ke = 2 THEN
-    SELECT id INTO v_sebelum FROM semester WHERE id_tahun_ajaran = NEW.id_tahun_ajaran AND semester_ke = 1;
-  ELSE
-    SELECT s.id INTO v_sebelum
-    FROM semester s JOIN tahun_ajaran ta ON ta.id = s.id_tahun_ajaran
-    WHERE s.semester_ke = 2 AND ta.tgl_mulai < (SELECT tgl_mulai FROM tahun_ajaran WHERE id = NEW.id_tahun_ajaran)
-    ORDER BY ta.tgl_mulai DESC LIMIT 1;
+  SELECT s.id, s.id_tahun_ajaran, ta.kode AS kode_tahun_ajaran, s.semester_ke, s.nama, s.tgl_mulai, s.tgl_selesai, s.is_active, s.created_at
+  INTO v_aktif
+  FROM semester s JOIN tahun_ajaran ta ON ta.id = s.id_tahun_ajaran
+  WHERE s.is_active LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'semester_aktif', NULL, 'semester_berikutnya', NULL,
+      'siswa_aktif_berrombel', 0, 'rapor_disetujui', 0, 'rapor_belum_selesai', 0,
+      'kurikulum_siap', false, 'interval_predikat_siap', false, 'rombel_tujuan', 0, 'jadwal_tujuan', 0, 'siap', false);
   END IF;
-  IF v_sebelum IS NOT NULL THEN PERFORM sp_kenaikan_otomatis(v_sebelum); END IF;
-  RETURN NULL;
+
+  SELECT count(*)::int,
+         count(*) FILTER (WHERE rc.status_rapor = 'DISETUJUI' AND (v_aktif.semester_ke = 1 OR rc.keputusan IS NOT NULL))::int
+  INTO v_total, v_setuju
+  FROM penempatan_siswa ps
+  JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = v_aktif.id
+  JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL AND s.status_siswa = 'AKTIF'
+  LEFT JOIN rapor_catatan rc ON rc.id_siswa = ps.id_siswa AND rc.id_semester = v_aktif.id
+  WHERE ps.status = 'AKTIF';
+  v_belum := v_total - v_setuju;
+
+  v_next_id := fn_semester_berikutnya(v_aktif.id);
+  IF v_next_id IS NOT NULL THEN
+    SELECT s.id, s.id_tahun_ajaran, ta.kode AS kode_tahun_ajaran, s.semester_ke, s.nama, s.tgl_mulai, s.tgl_selesai, s.is_active, s.created_at
+    INTO v_next
+    FROM semester s JOIN tahun_ajaran ta ON ta.id = s.id_tahun_ajaran
+    WHERE s.id = v_next_id;
+
+    SELECT EXISTS (SELECT 1 FROM kurikulum_berlaku WHERE id_tahun_ajaran = v_next.id_tahun_ajaran) INTO v_kur;
+    SELECT EXISTS (SELECT 1 FROM interval_predikat WHERE id_semester = v_next.id) INTO v_int;
+    SELECT count(*)::int INTO v_rombel_tujuan FROM rombel WHERE id_semester = v_next.id AND is_active;
+    SELECT count(*)::int INTO v_jadwal_tujuan FROM jadwal_pelajaran WHERE id_semester = v_next.id;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'semester_aktif', jsonb_build_object(
+      'id', v_aktif.id, 'id_tahun_ajaran', v_aktif.id_tahun_ajaran, 'kode_tahun_ajaran', v_aktif.kode_tahun_ajaran,
+      'semester_ke', v_aktif.semester_ke, 'nama', v_aktif.nama, 'tgl_mulai', v_aktif.tgl_mulai, 'tgl_selesai', v_aktif.tgl_selesai,
+      'is_active', v_aktif.is_active, 'created_at', v_aktif.created_at),
+    'semester_berikutnya', CASE WHEN v_next_id IS NULL THEN NULL ELSE jsonb_build_object(
+      'id', v_next.id, 'id_tahun_ajaran', v_next.id_tahun_ajaran, 'kode_tahun_ajaran', v_next.kode_tahun_ajaran,
+      'semester_ke', v_next.semester_ke, 'nama', v_next.nama, 'tgl_mulai', v_next.tgl_mulai, 'tgl_selesai', v_next.tgl_selesai,
+      'is_active', v_next.is_active, 'created_at', v_next.created_at) END,
+    'siswa_aktif_berrombel', v_total,
+    'rapor_disetujui', v_setuju,
+    'rapor_belum_selesai', v_belum,
+    'kurikulum_siap', v_kur,
+    'interval_predikat_siap', v_int,
+    'rombel_tujuan', v_rombel_tujuan,
+    'jadwal_tujuan', v_jadwal_tujuan,
+    'siap', (v_next_id IS NOT NULL AND v_belum = 0));
 END $$;
 
-CREATE OR REPLACE TRIGGER trg_semester_kenaikan_otomatis
-AFTER INSERT ON semester
-FOR EACH ROW EXECUTE FUNCTION trg_semester_kenaikan_otomatis();
+REVOKE ALL ON FUNCTION fn_kesiapan_naik_semester() FROM PUBLIC;
+
+-- Satu transaksi atomik untuk Naik Semester (K-14: BUG-053 + BUG-112 + BUG-114 + PRM-16):
+--   1. Memastikan aktor ADMIN_JENJANG / SUPER_ADMIN dan mengunci aktivasi akademik per schema.
+--   2. Memastikan tujuan adalah semester tepat berikutnya (satu arah; tidak boleh mundur atau lompat).
+--   3. Memastikan seluruh siswa aktif di rombel semester berjalan rapornya sudah DISETUJUI (dan berkeputusan bila Genap).
+--   4. Memindahkan seluruh siswa serentak lewat sp_kenaikan_otomatis (Opsi 1 BUG-053) SEBELUM is_active dialihkan.
+--   5. Mengalihkan is_active semester (dan tahun_ajaran bila ganti TA), lalu mencatat audit NAIK_SEMESTER.
+--      Segera sesudahnya, semester lama berstatus lampau dan terkunci baca saja oleh 30_lock_guard.sql (BUG-114).
+CREATE OR REPLACE FUNCTION sp_naik_semester(p_id_semester_tujuan uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_tujuan semester; v_aktif semester; v_next uuid; v_belum int; v_kenaikan jsonb := '{}'::jsonb;
+  v_ta_lama varchar; v_ta_baru varchar;
+BEGIN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG') THEN
+    RAISE EXCEPTION 'Hanya admin jenjang atau super admin yang dapat menaikkan semester' USING ERRCODE = 'BT403';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('aktivasi-akademik:' || current_schema(), 0));
+
+  SELECT * INTO v_tujuan FROM semester WHERE id = p_id_semester_tujuan FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Semester tujuan tidak ditemukan' USING ERRCODE = 'BT404';
+  END IF;
+
+  SELECT * INTO v_aktif FROM semester WHERE is_active FOR UPDATE;
+  IF NOT FOUND THEN
+    -- Aktivasi awal bila belum ada semester aktif sama sekali (setup perdana).
+    PERFORM set_config('app.naik_semester', 'on', true);
+    UPDATE tahun_ajaran SET is_active = false WHERE is_active AND id <> v_tujuan.id_tahun_ajaran;
+    UPDATE tahun_ajaran SET is_active = true WHERE id = v_tujuan.id_tahun_ajaran;
+    UPDATE semester SET is_active = true WHERE id = v_tujuan.id;
+    PERFORM set_config('app.naik_semester', '', true);
+    SELECT kode INTO v_ta_baru FROM tahun_ajaran WHERE id = v_tujuan.id_tahun_ajaran;
+    INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sesudah, ip_address)
+    VALUES (schema_yayasan.fn_actor_id(), 'NAIK_SEMESTER', current_schema(), 'semester', v_tujuan.id,
+            jsonb_build_object('awal', true, 'id_semester_baru', v_tujuan.id, 'semester_baru', v_ta_baru || ' · ' || v_tujuan.nama),
+            NULLIF(current_setting('app.actor_ip', true), ''));
+    RETURN jsonb_build_object('id_semester_lama', NULL, 'id_semester_baru', v_tujuan.id, 'kenaikan', '{}'::jsonb);
+  END IF;
+
+  IF v_tujuan.id = v_aktif.id THEN
+    RAISE EXCEPTION 'Semester ini sudah aktif' USING ERRCODE = 'BT409';
+  END IF;
+  IF v_tujuan.tgl_mulai < v_aktif.tgl_mulai THEN
+    RAISE EXCEPTION 'Tidak dapat mundur ke semester sebelumnya; perpindahan semester bersifat satu arah' USING ERRCODE = 'BT409';
+  END IF;
+  v_next := fn_semester_berikutnya(v_aktif.id);
+  IF v_next IS NULL OR v_tujuan.id <> v_next THEN
+    RAISE EXCEPTION 'Hanya dapat naik ke semester tepat berikutnya secara berurutan' USING ERRCODE = 'BT409';
+  END IF;
+
+  SELECT count(*)::int INTO v_belum
+  FROM penempatan_siswa ps
+  JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = v_aktif.id
+  JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL AND s.status_siswa = 'AKTIF'
+  LEFT JOIN rapor_catatan rc ON rc.id_siswa = ps.id_siswa AND rc.id_semester = v_aktif.id
+  WHERE ps.status = 'AKTIF'
+    AND (rc.status_rapor IS DISTINCT FROM 'DISETUJUI' OR (v_aktif.semester_ke = 2 AND rc.keputusan IS NULL));
+  IF v_belum > 0 THEN
+    RAISE EXCEPTION 'Masih ada % siswa yang rapornya belum disetujui pada semester aktif; selesaikan seluruh rapor sebelum naik semester', v_belum
+      USING ERRCODE = 'BT422';
+  END IF;
+
+  -- K-14 Opsi 1 (BUG-053): pindahkan seluruh siswa serentak SEBELUM is_active berpindah agar semester lama belum terkunci.
+  v_kenaikan := sp_kenaikan_otomatis(v_aktif.id);
+
+  PERFORM set_config('app.naik_semester', 'on', true);
+  -- Nonaktifkan semester lama lebih dulu (memicu trg_semester_nonaktifkan_periode saat belum ada semester lebih baru yang aktif).
+  UPDATE semester SET is_active = false WHERE id = v_aktif.id;
+  IF v_tujuan.id_tahun_ajaran <> v_aktif.id_tahun_ajaran THEN
+    UPDATE tahun_ajaran SET is_active = false WHERE id = v_aktif.id_tahun_ajaran;
+    UPDATE tahun_ajaran SET is_active = true WHERE id = v_tujuan.id_tahun_ajaran;
+  END IF;
+  UPDATE semester SET is_active = true WHERE id = v_tujuan.id;
+  PERFORM set_config('app.naik_semester', '', true);
+
+  SELECT kode INTO v_ta_lama FROM tahun_ajaran WHERE id = v_aktif.id_tahun_ajaran;
+  SELECT kode INTO v_ta_baru FROM tahun_ajaran WHERE id = v_tujuan.id_tahun_ajaran;
+  INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sebelum, data_sesudah, ip_address)
+  VALUES (schema_yayasan.fn_actor_id(), 'NAIK_SEMESTER', current_schema(), 'semester', v_tujuan.id,
+          jsonb_build_object('id_semester_lama', v_aktif.id, 'semester_lama', v_ta_lama || ' · ' || v_aktif.nama),
+          jsonb_build_object('id_semester_baru', v_tujuan.id, 'semester_baru', v_ta_baru || ' · ' || v_tujuan.nama, 'kenaikan', v_kenaikan),
+          NULLIF(current_setting('app.actor_ip', true), ''));
+
+  RETURN jsonb_build_object('id_semester_lama', v_aktif.id, 'id_semester_baru', v_tujuan.id, 'kenaikan', v_kenaikan);
+END $$;
+
+REVOKE ALL ON FUNCTION sp_naik_semester(uuid) FROM PUBLIC;
