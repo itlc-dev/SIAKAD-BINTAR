@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { host } from '../../../app/host';
 import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
-import { ambil } from '../../../lib/api-client';
+import { ambilSemua } from '../../master/semua';
 import { daftarSemester } from '../../kelas/api';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { Guru, Rombel, Semester } from '../../master/tipe';
@@ -23,15 +23,15 @@ export function PengampuPage() {
   const daftarSemesterPengampu: Semester[] = useMemo(() => semester.data?.data ?? [], [semester.data]);
   const idSemester = pilihan || daftarSemesterPengampu.find((s) => s.is_active)?.id || daftarSemesterPengampu[0]?.id || '';
 
-  const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambil<Guru[]>('/guru', { params: { limit: 100 } }), retry: false });
+  const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
   const mapel = useQuery({
     queryKey: [jenjang, 'mapel', 'pilihan'],
-    queryFn: () => ambil<MataPelajaran[]>('/mapel', { params: { limit: 100, is_active: true } }),
+    queryFn: () => ambilSemua<MataPelajaran>('/mapel', { is_active: true }),
     retry: false,
   });
   const rombel = useQuery({
     queryKey: [jenjang, 'rombel', 'pilihan', idSemester],
-    queryFn: () => ambil<Rombel[]>('/rombel', { params: { limit: 100, id_semester: idSemester || undefined } }),
+    queryFn: () => ambilSemua<Rombel>('/rombel', { id_semester: idSemester || undefined }),
     retry: false,
   });
   const daftarGuru = guru.data?.data;

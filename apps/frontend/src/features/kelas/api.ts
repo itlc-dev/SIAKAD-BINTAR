@@ -1,10 +1,11 @@
 import { ambil, kirim, ubah } from '../../lib/api-client';
 import type { Rombel, Semester, TahunAjaran } from '../master/tipe';
+import { ambilSemua } from '../master/semua';
 
 // Endpoint PR #123 (cabang feat/kelas-modul). Tipe sementara di features/master/tipe.ts.
 
-export const daftarTahunAjaran = () => ambil<TahunAjaran[]>('/tahun-ajaran', { params: { limit: 100 } });
-export const daftarSemester = () => ambil<Semester[]>('/semester', { params: { limit: 100 } });
+export const daftarTahunAjaran = () => ambilSemua<TahunAjaran>('/tahun-ajaran');
+export const daftarSemester = () => ambilSemua<Semester>('/semester');
 
 export const buatTahunAjaran = (b: { kode: string; nama: string; tgl_mulai: string; tgl_selesai: string }) =>
   kirim<TahunAjaran>('/tahun-ajaran', b);

@@ -8,7 +8,8 @@ import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { hasRole } from '../../../lib/access';
-import { ambil, ApiError } from '../../../lib/api-client';
+import { ApiError } from '../../../lib/api-client';
+import { ambilSemua } from '../../master/semua';
 import { useSesi } from '../../auth/sesi';
 import { daftarSemester } from '../../kelas/api';
 import type { Rombel, Ruangan, Semester } from '../../master/tipe';
@@ -19,16 +20,6 @@ import { GridJadwal } from './GridJadwal';
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 type Mode = 'rombel' | 'guru' | 'ruang';
 type Dialog = { jenis: 'isi'; slot: SlotJam } | { jenis: 'ubah'; sel: JadwalPelajaran };
-
-/** Semua halaman `/pengampu` (batas 100 per halaman, 1 jenjang bisa > 100 pengampu). */
-async function semuaPengampu(idSemester: string): Promise<Pengampu[]> {
-  const hasil: Pengampu[] = [];
-  for (let page = 1; ; page++) {
-    const r = await ambil<Pengampu[]>('/pengampu', { params: { id_semester: idSemester, limit: 100, page } });
-    hasil.push(...r.data);
-    if (!r.meta || page >= r.meta.total_pages) return hasil;
-  }
-}
 
 /**
  * ADM-41 Jadwal Pelajaran. Kelola: AJ, WK. Lihat: KS. Grid hari × jam ke dalam tiga mode; menyusun hanya di mode per rombel.
@@ -56,13 +47,13 @@ export function JadwalPelajaranPage() {
   const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot'], queryFn: daftarSlot });
   const rombelQ = useQuery({
     queryKey: [jenjang, 'rombel', 'pilihan', idSemester],
-    queryFn: () => ambil<Rombel[]>('/rombel', { params: { limit: 100, id_semester: idSemester } }),
+    queryFn: () => ambilSemua<Rombel>('/rombel', { id_semester: idSemester }),
     enabled: idSemester !== '',
   });
-  const pengampuQ = useQuery({ queryKey: [jenjang, 'pengampu', 'semua', idSemester], queryFn: () => semuaPengampu(idSemester), enabled: idSemester !== '' });
-  const mapelQ = useQuery({ queryKey: [jenjang, 'mapel', 'pilihan'], queryFn: () => ambil<MataPelajaran[]>('/mapel', { params: { limit: 100 } }), retry: false });
+  const pengampuQ = useQuery({ queryKey: [jenjang, 'pengampu', 'semua', idSemester], queryFn: async () => (await ambilSemua<Pengampu>('/pengampu', { id_semester: idSemester })).data, enabled: idSemester !== '' });
+  const mapelQ = useQuery({ queryKey: [jenjang, 'mapel', 'pilihan'], queryFn: () => ambilSemua<MataPelajaran>('/mapel'), retry: false });
   // Hanya AJ/TU yang boleh membaca daftar ruangan; WK tetap bisa memakai ruang induk rombel.
-  const ruangQ = useQuery({ queryKey: [jenjang, 'ruangan', 'pilihan'], queryFn: () => ambil<Ruangan[]>('/inventaris/ruangan', { params: { limit: 100 } }), retry: false });
+  const ruangQ = useQuery({ queryKey: [jenjang, 'ruangan', 'pilihan'], queryFn: () => ambilSemua<Ruangan>('/inventaris/ruangan'), retry: false });
 
   const rombel = rombelQ.data?.data ?? [];
   const pengampu = useMemo(() => pengampuQ.data ?? [], [pengampuQ.data]);

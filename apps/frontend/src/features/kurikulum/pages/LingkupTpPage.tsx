@@ -7,7 +7,8 @@ import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { FormBuilder, validasi, type FieldDef, type NilaiForm } from '../../../components/ui/FormBuilder';
 import { PanelCard } from '../../../components/ui/PanelCard';
-import { ambil, ApiError } from '../../../lib/api-client';
+import { ApiError } from '../../../lib/api-client';
+import { ambilSemua } from '../../master/semua';
 import { daftarRombel, daftarSemester } from '../../kelas/api';
 import { buatLm, buatTp, daftarLm, daftarTp, hapusLm, hapusTp, ubahLm, ubahTp } from '../api';
 import { labelSebaranTp, peringatanTp, pratinjauKalimat } from '../lm-tp';
@@ -82,7 +83,7 @@ export function LingkupTpPage() {
   const [modal, setModal] = useState<Modal>(null);
 
   const namaDariState = (lokasi.state as { nama?: string } | null)?.nama;
-  const mapel = useQuery({ queryKey: [kunci, 'mapel', 'nama'], queryFn: () => ambil<MataPelajaran[]>('/mapel', { params: { limit: 100 } }), enabled: !namaDariState, retry: false });
+  const mapel = useQuery({ queryKey: [kunci, 'mapel', 'nama'], queryFn: () => ambilSemua<MataPelajaran>('/mapel'), enabled: !namaDariState, retry: false });
   const namaMapel = namaDariState ?? mapel.data?.data.find((m) => m.id === idMapel)?.nama_mapel ?? 'Mata Pelajaran';
 
   const lm = useQuery({ queryKey: [kunci, 'lm', idMapel], queryFn: () => daftarLm(idMapel), enabled: idMapel !== '' });
