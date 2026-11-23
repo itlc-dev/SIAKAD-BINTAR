@@ -73,15 +73,21 @@ export class TahunAjaranService {
     }
   }
 
-  /** Menjadikan satu tahun ajaran aktif. Yang lain nonaktif, begitu juga semester aktif milik tahun ajaran lain. */
+  /**
+   * Menjadikan satu tahun ajaran aktif. Yang lain nonaktif, begitu juga semester aktif milik tahun ajaran lain.
+   * Semester aktif tidak boleh hilang (BUG-113): tahun ajaran wajib punya semester Ganjil, dan bila belum ada semesternya yang aktif,
+   * semester Ganjil diaktifkan dalam transaksi yang sama. Semester yang sudah aktif (mis. Genap) tidak dikembalikan ke Ganjil.
+   */
   async aktifkanTahunAjaran(id: string, aktor: Aktor) {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       await this.kunciAktivasi(tx);
-      if (!(await tx.tahunAjaran.findUnique({ where: { id }, select: { id: true } }))) {
-        throw new NotFoundException('Tahun ajaran tidak ditemukan');
-      }
+      const ta = await tx.tahunAjaran.findUnique({ where: { id }, select: { id: true, semester: { select: { id: true, semester_ke: true, is_active: true } } } });
+      if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan');
+      const ganjil = ta.semester.find((s) => s.semester_ke === 1);
+      if (!ganjil) throw new ConflictException('Tahun ajaran belum punya semester Ganjil; buat semester terlebih dahulu agar ada semester aktif');
       await tx.tahunAjaran.updateMany({ where: { is_active: true, id: { not: id } }, data: { is_active: false } });
       await tx.semester.updateMany({ where: { is_active: true, id_tahun_ajaran: { not: id } }, data: { is_active: false } });
+      if (!ta.semester.some((s) => s.is_active)) await tx.semester.update({ where: { id: ganjil.id }, data: { is_active: true } });
       return tx.tahunAjaran.update({ where: { id }, data: { is_active: true } });
     });
     return ok(keTahunAjaran(row), 'Tahun ajaran diaktifkan');
