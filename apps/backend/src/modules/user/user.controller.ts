@@ -25,7 +25,7 @@ export class UserController {
 
   @ApiOperation({
     summary: 'Bulk generate akun dan sandi awal (khusus DEVELOPER)',
-    description: 'PRM-09 / K-03. Hanya DEVELOPER (SUPER_ADMIN ditolak 403). SISWA/GURU: sandi awal tanggal lahir ddMMyyyy (belum aktif); ORTU: username ortu.<NISN> dengan sandi_bersama (langsung aktif).',
+    description: 'SQL: users, user_roles, user_jenjang_access, siswa, guru, staf, orang_tua, audit_log. PRM-09 / K-03. Hanya DEVELOPER (SUPER_ADMIN ditolak 403). SISWA/GURU: sandi awal tanggal lahir ddMMyyyy (belum aktif); ORTU: username ortu.<NISN> dengan sandi_bersama (langsung aktif).',
   })
   @Roles('DEVELOPER') @Post('bulk-generate') @HttpCode(200)
   bulkGenerate(@Body() dto: BulkGenerateUsersDto, @CurrentUser() actor: AuthUser) {
