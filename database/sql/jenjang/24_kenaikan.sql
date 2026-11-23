@@ -213,6 +213,44 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   SELECT CASE current_schema() WHEN 'schema_sd' THEN 6 WHEN 'schema_smp' THEN 9 WHEN 'schema_mts' THEN 9 ELSE 12 END
 $$;
 
+-- ACC-2 (BUG-083, BUG-084): keputusan kenaikan menurut semester dan tingkat kelas.
+--   Semester Ganjil : tanpa keputusan (NULL).
+--   Genap, bukan kelas akhir : NAIK atau TINGGAL.
+--   Genap, kelas akhir (fn_tingkat_akhir()) : LULUS atau TINGGAL.
+-- NULL selalu boleh di sini (belum diisi); wajibnya keputusan di semester Genap dijaga sp_ajukan_rapor dan sp_setujui_rapor.
+CREATE OR REPLACE FUNCTION fn_cek_keputusan(p_id_rombel uuid, p_id_semester uuid, p_keputusan varchar) RETURNS void
+LANGUAGE plpgsql STABLE SET search_path FROM CURRENT AS $$
+DECLARE v_ke smallint; v_tingkat int;
+BEGIN
+  IF p_keputusan IS NULL THEN RETURN; END IF;
+  SELECT semester_ke INTO v_ke FROM semester WHERE id = p_id_semester;
+  IF v_ke = 1 THEN
+    RAISE EXCEPTION 'Keputusan kenaikan hanya diisi pada semester Genap. Kosongkan keputusan untuk semester Ganjil' USING ERRCODE = 'BT422';
+  END IF;
+  SELECT k.tingkat::int INTO v_tingkat FROM rombel r JOIN kelas k ON k.id = r.id_kelas WHERE r.id = p_id_rombel;
+  IF v_tingkat IS NULL THEN RETURN; END IF;
+  IF v_tingkat >= fn_tingkat_akhir() THEN
+    IF p_keputusan = 'NAIK' THEN
+      RAISE EXCEPTION 'Kelas % adalah kelas akhir: pilih LULUS atau TINGGAL, bukan NAIK', v_tingkat USING ERRCODE = 'BT422';
+    END IF;
+  ELSIF p_keputusan = 'LULUS' THEN
+    RAISE EXCEPTION 'LULUS hanya untuk kelas akhir (kelas %). Pilih NAIK atau TINGGAL', fn_tingkat_akhir() USING ERRCODE = 'BT422';
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION trg_rapor_catatan_keputusan() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+  IF NEW.keputusan IS NOT NULL AND (TG_OP = 'INSERT' OR NEW.keputusan IS DISTINCT FROM OLD.keputusan) THEN
+    PERFORM fn_cek_keputusan(NEW.id_rombel, NEW.id_semester, NEW.keputusan);
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_rapor_catatan_keputusan
+BEFORE INSERT OR UPDATE OF keputusan ON rapor_catatan
+FOR EACH ROW EXECUTE FUNCTION trg_rapor_catatan_keputusan();
+
 -- Fase Kurikulum Merdeka per tingkat (sama dengan aturan ADM-11).
 CREATE OR REPLACE FUNCTION fn_fase_tingkat(p_tingkat int) RETURNS varchar
 LANGUAGE sql IMMUTABLE AS $$
@@ -324,7 +362,8 @@ BEGIN
     IF v_keputusan IS NULL THEN
       RETURN jsonb_build_object('status', 'DILEWATI', 'alasan', 'Keputusan kenaikan belum diisi');
     END IF;
-    IF v_keputusan = 'NAIK' AND v_kelas.tingkat::int >= fn_tingkat_akhir() THEN v_keputusan := 'LULUS'; END IF;
+    -- BUG-083/084: NAIK di kelas akhir tidak lagi diubah diam-diam menjadi LULUS, dan LULUS di bukan kelas akhir tidak diproses.
+    PERFORM fn_cek_keputusan(v_rc.id_rombel, p_id_semester, v_keputusan);
     IF v_keputusan = 'LULUS' THEN
       UPDATE siswa SET status_siswa = 'LULUS', updated_at = now() WHERE id = p_id_siswa;
       UPDATE penempatan_siswa SET status = 'SELESAI', updated_at = now() WHERE id = v_ps.id;

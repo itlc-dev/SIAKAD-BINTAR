@@ -2,7 +2,7 @@ import {
   CAlert, CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner,
   CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
 } from '@coreui/react';
-import { KEPUTUSAN_RAPOR_LIST, type KeputusanRapor, type RaporCatatanSiswa, labelSemester } from '@siakad/shared-types';
+import { labelSemester, type KeputusanRapor, type RaporCatatanSiswa } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -16,7 +16,7 @@ import { useSesi } from '../../auth/sesi';
 import { daftarSemester } from '../../kelas/api';
 import { ajukanRapor, bukaPdfRapor, bukaPersetujuanRapor, catatanRapor, hitungRombelRapor, segarkanAbsensiRapor, simpanCatatanRapor } from '../api';
 import {
-  absensiBerubah, adaLmKurang, adaNilaiBasi, bisaDiajukan, bisaDibukaPersetujuan, bisaDiubah, kurangKeputusan, LABEL_STATUS, nilaiLengkap,
+  absensiBerubah, adaLmKurang, adaNilaiBasi, bisaDiajukan, bisaDibukaPersetujuan, bisaDiubah, kurangKeputusan, labelKeputusan, LABEL_STATUS, nilaiLengkap, periksaIsianCatatan,
   pesanHasilAksi, peringatanAjukan, peringatanKeputusan, peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan,
   WARNA_STATUS, type PesanAksi,
 } from '../rapor';
@@ -35,6 +35,8 @@ const keIsian = (b: RaporCatatanSiswa): Isian => ({
   catatan: b.catatan_wali_kelas ?? '', sakit: String(b.sakit), izin: String(b.izin), alpha: String(b.alpha), keputusan: b.keputusan ?? '',
 });
 const angka = (v: string): number => Math.max(0, Math.min(366, Number.parseInt(v, 10) || 0));
+const galatIsian = (b: RaporCatatanSiswa | null, i: Isian): string[] =>
+  b ? periksaIsianCatatan(b, { sakit: angka(i.sakit), izin: angka(i.izin), alpha: angka(i.alpha), keputusan: i.keputusan }) : [];
 
 /**
  * ADM-20 Rapor Kelas (F5-05, F5-06). Wali kelas melihat kesiapan rapor rombelnya, menghitung semua mapel, mengisi catatan, kehadiran, dan
@@ -358,7 +360,7 @@ export function RaporKelasPage() {
                           size="sm"
                           type="number"
                           min={0}
-                          max={366}
+                          max={edit?.hari_semester || 366}
                           value={isian[k]}
                           onChange={(e) => setIsian({ ...isian, [k]: e.target.value })}
                         />
@@ -373,10 +375,13 @@ export function RaporKelasPage() {
           <label className="mt-3 d-block">
             Keputusan{genap ? ' (wajib di semester genap)' : ''}
             <CFormSelect value={isian.keputusan} onChange={(e) => setIsian({ ...isian, keputusan: e.target.value as KeputusanRapor | '' })}>
-              <option value="">Belum diisi</option>
-              {KEPUTUSAN_RAPOR_LIST.map((k) => <option key={k} value={k}>{k}</option>)}
+              <option value="">{genap ? 'Belum diisi' : 'Tanpa keputusan (semester Ganjil)'}</option>
+              {/* Keputusan lama yang tidak lagi sah tetap tampil agar bisa diganti, bukan hilang diam-diam. */}
+              {edit && isian.keputusan !== '' && !edit.pilihan_keputusan.includes(isian.keputusan) && <option value={isian.keputusan}>{isian.keputusan} (tidak sah)</option>}
+              {(edit?.pilihan_keputusan ?? []).map((k) => <option key={k} value={k}>{labelKeputusan(k, edit?.tingkat ?? null)}</option>)}
             </CFormSelect>
           </label>
+          {galatIsian(edit, isian).map((g) => <CAlert key={g} color="danger" className="mt-2 mb-0 py-2 small">{g}</CAlert>)}
           {edit && peringatanKeputusan(edit, isian.keputusan) && (
             <CAlert color="warning" className="mt-2 mb-0 py-2 small">{peringatanKeputusan(edit, isian.keputusan)} Simpan tetap diperbolehkan.</CAlert>
           )}
@@ -384,7 +389,7 @@ export function RaporKelasPage() {
         </CModalBody>
         <CModalFooter>
           <CButton color="secondary" variant="outline" onClick={() => setEdit(null)}>Batal</CButton>
-          <CButton color="primary" disabled={simpan.isPending || edit === null} onClick={() => edit && simpan.mutate(edit)}>Simpan</CButton>
+          <CButton color="primary" disabled={simpan.isPending || edit === null || galatIsian(edit, isian).length > 0} onClick={() => edit && simpan.mutate(edit)}>Simpan</CButton>
         </CModalFooter>
       </CModal>
 

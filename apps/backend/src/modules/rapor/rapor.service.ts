@@ -1,8 +1,9 @@
-import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type {
   HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, RaporBarisIntrakurikuler, RaporCatatanSiswa, SegarkanAbsensiRaporHasil,
   StatusPdfRapor, StatusRapor,
 } from '@siakad/shared-types';
+import { hariSemester, kalimatKeputusan, pilihanKeputusan, tingkatAkhirJenjang } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
@@ -17,6 +18,8 @@ type Db = Prisma.TransactionClient;
 
 const ROLE_ADMIN = ['SUPER_ADMIN', 'ADMIN_JENJANG'] as const;
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+/** `kelas.tingkat` bertipe teks ("7", "10"); null bila bukan angka. */
+const tingkatAngka = (t: string | null): number | null => (t !== null && /^\d+$/.test(t) ? Number(t) : null);
 
 interface BarisCatatanSql {
   id_siswa: string;
@@ -27,6 +30,9 @@ interface BarisCatatanSql {
   izin: number;
   alpha: number;
   keputusan: KeputusanRapor | null;
+  tingkat: string | null;
+  semester_ke: number;
+  hari_semester: number;
   status_rapor: StatusRapor;
   is_locked: boolean;
   mapel_total: number;
@@ -178,7 +184,8 @@ export class RaporService {
              COALESCE(rk.sakit, 0)::int AS rekap_sakit,
              COALESCE(rk.izin, 0)::int AS rekap_izin,
              COALESCE(rk.alpha, 0)::int AS rekap_alpha,
-             c.keputusan, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor, COALESCE(c.is_locked, false) AS is_locked,
+             c.keputusan, kl.tingkat, sm.semester_ke, fn_hari_semester(sm.id) AS hari_semester,
+             COALESCE(c.status_rapor, 'DRAFT') AS status_rapor, COALESCE(c.is_locked, false) AS is_locked,
              k.total AS mapel_total, k.lengkap AS mapel_lengkap, COALESCE(kk.n, 0)::int AS mapel_di_bawah_kkm,
              COALESCE(bs.n, 0)::int AS mapel_basi,
              COALESCE(lmk.n, 0)::int AS mapel_lm_kurang,
@@ -189,6 +196,7 @@ export class RaporService {
       JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
       JOIN rombel ro ON ro.id = ps.id_rombel
       JOIN kelas kl ON kl.id = ro.id_kelas
+      JOIN semester sm ON sm.id = ${q.id_semester}::uuid
       LEFT JOIN rapor_catatan c ON c.id_siswa = ps.id_siswa AND c.id_semester = ${q.id_semester}::uuid
       LEFT JOIN LATERAL (SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
                          FROM rekap_absensi_bulanan r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid) rk ON true
@@ -230,6 +238,9 @@ export class RaporService {
       izin: b.izin,
       alpha: b.alpha,
       keputusan: b.keputusan,
+      tingkat: tingkatAngka(b.tingkat),
+      pilihan_keputusan: pilihanKeputusan(b.semester_ke, tingkatAngka(b.tingkat), tingkatAkhirJenjang(this.tenant.jenjang)),
+      hari_semester: b.hari_semester,
       status_rapor: b.status_rapor,
       is_locked: b.is_locked,
       mapel_total: b.mapel_total,
@@ -256,9 +267,10 @@ export class RaporService {
       const rombel = await this.bolehKelolaRombel(tx, k.id_rombel, user);
       const ada = await tx.raporCatatan.findUnique({
         where: { id_siswa_id_semester: { id_siswa: dto.id_siswa, id_semester: dto.id_semester } },
-        select: { status_rapor: true },
+        select: { status_rapor: true, sakit: true, izin: true, alpha: true },
       });
       if (ada?.status_rapor === 'DIAJUKAN') throw new ConflictException('Rapor sedang diajukan. Minta kepala sekolah mengembalikannya sebelum mengubah catatan');
+      await this.periksaCatatan(tx, dto, k.id_rombel, ada);
       const isian = {
         ...(dto.catatan_wali_kelas !== undefined ? { catatan_wali_kelas: dto.catatan_wali_kelas } : {}),
         ...(dto.sakit !== undefined ? { sakit: dto.sakit } : {}),
@@ -284,6 +296,40 @@ export class RaporService {
       });
     });
     return ok(hasil, 'Catatan rapor disimpan');
+  }
+
+  /**
+   * BUG-083/084: keputusan harus sesuai semester dan tingkat (Ganjil tanpa keputusan; Genap NAIK/TINGGAL, kelas akhir LULUS/TINGGAL).
+   * BUG-087: sakit + izin + alpha tidak melebihi jumlah hari semester. Database menjaga hal yang sama (fn_cek_keputusan, trg_rapor_catatan_absen);
+   * pemeriksaan ini memberi pesan per field lebih awal.
+   */
+  private async periksaCatatan(
+    tx: Db, dto: SimpanCatatanDto, idRombel: string, ada: { sakit: number; izin: number; alpha: number } | null,
+  ): Promise<void> {
+    const galat: { field: string; message: string }[] = [];
+    const [sem] = await tx.$queryRaw<{ semester_ke: number; tgl_mulai: Date; tgl_selesai: Date }[]>`
+      SELECT semester_ke, tgl_mulai, tgl_selesai FROM semester WHERE id = ${dto.id_semester}::uuid`;
+    if (!sem) throw new NotFoundException('Semester tidak ditemukan');
+    if (dto.keputusan) {
+      const [r] = await tx.$queryRaw<{ tingkat: string }[]>`
+        SELECT k.tingkat FROM rombel ro JOIN kelas k ON k.id = ro.id_kelas WHERE ro.id = ${idRombel}::uuid`;
+      const tingkat = tingkatAngka(r?.tingkat ?? null);
+      const boleh = pilihanKeputusan(sem.semester_ke, tingkat, tingkatAkhirJenjang(this.tenant.jenjang));
+      if (!boleh.includes(dto.keputusan)) {
+        galat.push({
+          field: 'keputusan',
+          message: boleh.length === 0
+            ? 'Keputusan kenaikan hanya diisi pada semester Genap'
+            : `Keputusan yang sah: ${boleh.map((x) => kalimatKeputusan(x, tingkat)).join(' atau ')}`,
+        });
+      }
+    }
+    if (dto.sakit !== undefined || dto.izin !== undefined || dto.alpha !== undefined) {
+      const total = (dto.sakit ?? ada?.sakit ?? 0) + (dto.izin ?? ada?.izin ?? 0) + (dto.alpha ?? ada?.alpha ?? 0);
+      const hari = hariSemester(sem.tgl_mulai.toISOString().slice(0, 10), sem.tgl_selesai.toISOString().slice(0, 10));
+      if (total > hari) galat.push({ field: 'sakit', message: `Jumlah sakit, izin, dan alpha (${total} hari) melebihi jumlah hari semester (${hari} hari)` });
+    }
+    if (galat.length) throw new UnprocessableEntityException(galat);
   }
 
   /**

@@ -119,8 +119,9 @@ SELECT pg_temp.cek('B1 UPDATE langsung status_rapor = DISETUJUI ditolak 42501 (p
   pg_temp.galat(format('UPDATE rapor_catatan SET status_rapor = ''DISETUJUI'' WHERE id_siswa = %L', (SELECT siswa[1] FROM f))) = '42501');
 SELECT pg_temp.cek('B2 UPDATE langsung is_locked ditolak 42501',
   pg_temp.galat(format('UPDATE rapor_catatan SET is_locked = true WHERE id_siswa = %L', (SELECT siswa[1] FROM f))) = '42501');
-SELECT pg_temp.cek('B3 wali kelas masih boleh mengisi catatan, kehadiran, dan keputusan (kolom isian)',
-  pg_temp.galat(format('UPDATE rapor_catatan SET catatan_wali_kelas = ''Rajin'', sakit = 1, izin = 2, alpha = 0, keputusan = ''NAIK'' WHERE id_siswa = %L', (SELECT siswa[1] FROM f))) = 'OK');
+SELECT pg_temp.cek('B3 wali kelas masih boleh mengisi catatan dan kehadiran (kolom isian); keputusan Ganjil ditolak BT422 (ACC-2)',
+  pg_temp.galat(format('UPDATE rapor_catatan SET catatan_wali_kelas = ''Rajin'', sakit = 1, izin = 2, alpha = 0 WHERE id_siswa = %L', (SELECT siswa[1] FROM f))) = 'OK'
+  AND pg_temp.galat(format('UPDATE rapor_catatan SET keputusan = ''NAIK'' WHERE id_siswa = %L', (SELECT siswa[1] FROM f))) = 'BT422');
 SELECT pg_temp.cek('B4 fn_siapkan_pdf_ttd tidak bisa dipanggil aplikasi (internal): 42501',
   pg_temp.galat(format('SELECT fn_siapkan_pdf_ttd(%L, ''b'', ''k'', ''x.pdf'', ''RAPOR'', %L)', gen_random_uuid(), gen_random_uuid())) = '42501');
 
