@@ -32,6 +32,44 @@ EXCEPTION WHEN others THEN
   RETURN NULL;
 END $$;
 
+-- Validasi usia masuk sekolah per jenjang terhadap 1 Juli tahun masuk (atau 1 Juli tahun berjalan bila kosong), BUG-076 / K-07.
+-- Parameter sama dengan BATAS_USIA_JENJANG di packages/shared-types/src/siswa.ts: SD 5,5-12, SMP/MTS 11-15, SMA/SMK 14-21 tahun.
+CREATE OR REPLACE FUNCTION fn_validasi_usia_siswa(p_tgl_lahir date, p_tahun_masuk text) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path FROM CURRENT AS $$
+DECLARE
+  v_schema text := current_schema();
+  v_jenjang text := upper(replace(v_schema, 'schema_', ''));
+  v_tm_teks text := btrim(COALESCE(p_tahun_masuk, ''));
+  v_pakai_tm boolean := v_tm_teks ~ '^[0-9]{4}$';
+  v_tahun_skrg int := extract(year FROM current_date)::int;
+  v_tahun int := CASE WHEN v_pakai_tm THEN v_tm_teks::int ELSE v_tahun_skrg END;
+  v_min_bulan int;
+  v_maks_tahun int;
+  v_label text;
+  v_acuan date;
+BEGIN
+  IF p_tgl_lahir IS NULL THEN RETURN NULL; END IF;
+  IF v_pakai_tm AND (v_tahun < 1990 OR v_tahun > v_tahun_skrg) THEN RETURN NULL; END IF;
+  IF v_pakai_tm AND v_tahun < extract(year FROM p_tgl_lahir)::int THEN
+    RETURN 'tanggal_lahir: tidak boleh sesudah tahun masuk (' || v_tahun || ')';
+  END IF;
+  IF v_schema = 'schema_sd' THEN
+    v_min_bulan := 66; v_maks_tahun := 12; v_label := '5,5-12 tahun';
+  ELSIF v_schema IN ('schema_smp', 'schema_mts') THEN
+    v_min_bulan := 132; v_maks_tahun := 15; v_label := '11-15 tahun';
+  ELSE
+    v_min_bulan := 168; v_maks_tahun := 21; v_label := '14-21 tahun';
+  END IF;
+  v_acuan := make_date(v_tahun, 7, 1);
+  IF p_tgl_lahir > (v_acuan - make_interval(months => v_min_bulan))::date THEN
+    RETURN 'tanggal_lahir: usia terlalu muda untuk jenjang ' || v_jenjang || ' pada 1 Juli ' || v_tahun || ' (wajar ' || v_label || ')';
+  END IF;
+  IF p_tgl_lahir < (v_acuan - make_interval(years => v_maks_tahun))::date THEN
+    RETURN 'tanggal_lahir: usia melampaui batas wajar jenjang ' || v_jenjang || ' pada 1 Juli ' || v_tahun || ' (wajar ' || v_label || ')';
+  END IF;
+  RETURN NULL;
+END $$;
+
 -- ─── SISWA: validasi set-based ──────────────────────────────────────────────────────────────────────────────────
 -- Template baku (header tetap): nisn, nis, nama_lengkap, nama_panggilan, jenis_kelamin, tempat_lahir, tanggal_lahir, agama, tahun_masuk.
 -- Wajib: nisn, nama_lengkap, jenis_kelamin, tanggal_lahir; nis wajib untuk siswa baru (kolom siswa.nis NOT NULL dan unik).
@@ -47,12 +85,16 @@ BEGIN
            WHEN length(btrim(b.data ->> 'nama_lengkap')) > 150 THEN 'nama_lengkap: maksimal 150 karakter' END,
       CASE WHEN upper(btrim(COALESCE(b.data ->> 'jenis_kelamin', ''))) NOT IN ('L', 'P') THEN 'jenis_kelamin: isi L atau P' END,
       CASE WHEN fn_coba_tanggal(b.data ->> 'tanggal_lahir') IS NULL THEN 'tanggal_lahir: format tidak dikenali'
-           WHEN fn_coba_tanggal(b.data ->> 'tanggal_lahir') > current_date THEN 'tanggal_lahir: tidak boleh di masa depan' END,
+           WHEN fn_coba_tanggal(b.data ->> 'tanggal_lahir') > current_date THEN 'tanggal_lahir: tidak boleh di masa depan'
+           ELSE fn_validasi_usia_siswa(fn_coba_tanggal(b.data ->> 'tanggal_lahir'), b.data ->> 'tahun_masuk') END,
       CASE WHEN length(btrim(COALESCE(b.data ->> 'nama_panggilan', ''))) > 30 THEN 'nama_panggilan: maksimal 30 karakter' END,
       CASE WHEN length(btrim(COALESCE(b.data ->> 'tempat_lahir', ''))) > 100 THEN 'tempat_lahir: maksimal 100 karakter' END,
       CASE WHEN length(btrim(COALESCE(b.data ->> 'agama', ''))) > 20 THEN 'agama: maksimal 20 karakter' END,
       CASE WHEN btrim(COALESCE(b.data ->> 'tahun_masuk', '')) <> '' AND btrim(b.data ->> 'tahun_masuk') !~ '^[0-9]{4}$'
-           THEN 'tahun_masuk: harus 4 digit angka' END,
+           THEN 'tahun_masuk: harus 4 digit angka'
+           WHEN btrim(COALESCE(b.data ->> 'tahun_masuk', '')) ~ '^[0-9]{4}$'
+                AND (btrim(b.data ->> 'tahun_masuk')::int < 1990 OR btrim(b.data ->> 'tahun_masuk')::int > extract(year FROM current_date)::int)
+           THEN 'tahun_masuk: harus antara 1990 s.d. tahun ini' END,
       CASE WHEN length(btrim(COALESCE(b.data ->> 'nis', ''))) > 20 THEN 'nis: maksimal 20 karakter' END,
       -- NIS wajib untuk siswa baru (NISN belum ada di tabel siswa).
       CASE WHEN btrim(COALESCE(b.data ->> 'nis', '')) = ''
@@ -210,7 +252,7 @@ DO $grant$
 DECLARE s text := current_schema();
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_app') THEN
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %1$I.fn_coba_tanggal(text), %1$I.sp_validasi_import(uuid), %1$I.sp_terapkan_import(uuid), '
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %1$I.fn_coba_tanggal(text), %1$I.fn_validasi_usia_siswa(date, text), %1$I.sp_validasi_import(uuid), %1$I.sp_terapkan_import(uuid), '
                    '%1$I.sp_validasi_import_siswa(uuid), %1$I.sp_terapkan_import_siswa(uuid), %1$I.fn_import_siswa_sumber(uuid) TO siakad_app', s);
   END IF;
 END

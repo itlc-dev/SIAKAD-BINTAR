@@ -1,4 +1,4 @@
-import { HUBUNGAN_ORTU_LIST, PESAN_NO_HP, POLA_NO_HP, type ApiFieldError, type HubunganOrtu, type SiswaDetail, type SiswaOrtuRingkas } from '@siakad/shared-types';
+import { HUBUNGAN_ORTU_LIST, PESAN_NO_HP, POLA_NO_HP, validasiUsiaSiswa, type ApiFieldError, type HubunganOrtu, type Jenjang, type SiswaDetail, type SiswaOrtuRingkas } from '@siakad/shared-types';
 import type { NilaiForm } from '../../components/ui/FormBuilder';
 import { hariIni } from '../../lib/format';
 import { keIsian, teks, teksNullable, teksOpsional } from '../master/util';
@@ -28,22 +28,38 @@ export const bodyUbahSiswa = (n: NilaiForm): UbahSiswa => ({
 /** Pola No HP: sumber tunggal di `@siakad/shared-types` (BUG-038), sama dengan DTO backend. */
 export { POLA_NO_HP };
 
-/** Validasi klien yang meniru DTO (server tetap penentu). Field opsional di DTO tidak diwajibkan di sini (BUG-017). */
-export function periksaSiswa(n: NilaiForm, hari: string = hariIni()): ApiFieldError[] {
+/** Validasi klien yang meniru DTO dan aturan usia jenjang (server tetap penentu). Field opsional di DTO tidak diwajibkan di sini (BUG-017, BUG-076). */
+export function periksaSiswa(n: NilaiForm, hari: string = hariIni(), jenjang?: Jenjang): ApiFieldError[] {
   const galat: ApiFieldError[] = [];
   const nisn = teks(n.nisn);
   if (nisn && !/^\d{10}$/.test(nisn)) galat.push({ field: 'nisn', message: 'NISN harus 10 digit angka' });
   const lahir = teks(n.tanggal_lahir);
-  if (lahir && lahir > hari) galat.push({ field: 'tanggal_lahir', message: 'Tanggal lahir tidak boleh di masa depan' });
+  const lahirMasaDepan = Boolean(lahir && lahir > hari);
+  if (lahirMasaDepan) galat.push({ field: 'tanggal_lahir', message: 'Tanggal lahir tidak boleh di masa depan' });
   const email = teks(n.email);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) galat.push({ field: 'email', message: 'Format email tidak valid' });
   const hp = teks(n.no_hp);
   if (hp && !POLA_NO_HP.test(hp)) galat.push({ field: 'no_hp', message: PESAN_NO_HP });
   const masuk = teks(n.tahun_masuk);
-  if (masuk && !/^\d{4}$/.test(masuk)) galat.push({ field: 'tahun_masuk', message: 'Tahun masuk harus 4 digit' });
-  // Tidak boleh melebihi tahun sekarang, sama dengan DTO backend (BUG-030). Tahun diambil dari `hari` agar mudah diuji.
-  else if (masuk && Number(masuk) > Number(hari.slice(0, 4))) galat.push({ field: 'tahun_masuk', message: 'Tahun masuk tidak boleh melebihi tahun ini' });
-  else if (masuk && Number(masuk) < 1990) galat.push({ field: 'tahun_masuk', message: 'Tahun masuk minimal 1990' });
+  let tahunMasukSah = true;
+  if (masuk && !/^\d{4}$/.test(masuk)) {
+    tahunMasukSah = false;
+    galat.push({ field: 'tahun_masuk', message: 'Tahun masuk harus 4 digit' });
+  } else if (masuk && Number(masuk) > Number(hari.slice(0, 4))) {
+    tahunMasukSah = false;
+    galat.push({ field: 'tahun_masuk', message: 'Tahun masuk tidak boleh melebihi tahun ini' });
+  } else if (masuk && Number(masuk) < 1990) {
+    tahunMasukSah = false;
+    galat.push({ field: 'tahun_masuk', message: 'Tahun masuk minimal 1990' });
+  }
+  if (lahir && !lahirMasaDepan && tahunMasukSah) {
+    if (jenjang) {
+      const pesanUsia = validasiUsiaSiswa(lahir, jenjang, masuk || null, hari);
+      if (pesanUsia) galat.push({ field: 'tanggal_lahir', message: pesanUsia });
+    } else if (masuk && Number(masuk) < Number(lahir.slice(0, 4))) {
+      galat.push({ field: 'tanggal_lahir', message: `Tanggal lahir tidak boleh sesudah tahun masuk (${masuk})` });
+    }
+  }
   return galat;
 }
 
