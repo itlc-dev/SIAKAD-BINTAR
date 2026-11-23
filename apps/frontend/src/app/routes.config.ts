@@ -151,6 +151,22 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS'],
     menu: { grup: 'Akademik', label: 'Pengampu Mapel', ikon: cilTask },
   },
+  // ── Penyiapan tahun ajaran baru (BUG-106) ──
+  {
+    kode: 'ADM-45',
+    path: '/admin/kurikulum',
+    portal: 'admin',
+    // GET /tahun-ajaran hanya untuk Admin Jenjang, jadi pemilih tahun ajaran halaman ini juga hanya untuk Admin Jenjang.
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Akademik', label: 'Kurikulum Berlaku', ikon: cilList },
+  },
+  {
+    kode: 'ADM-50',
+    path: '/admin/predikat',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Akademik', label: 'Rentang Predikat', ikon: cilStar },
+  },
   {
     kode: 'ADM-33',
     path: '/admin/inventaris/master',
