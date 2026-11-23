@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
-  HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, RaporBarisIntrakurikuler, RaporCatatanSiswa, StatusPdfRapor, StatusRapor,
+  HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, RaporBarisIntrakurikuler, RaporCatatanSiswa, SegarkanAbsensiRaporHasil,
+  StatusPdfRapor, StatusRapor,
 } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
@@ -8,7 +9,8 @@ import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { jalankanPerSiswa, petakanGalatDb } from './galat-db';
 import type {
-  AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, SimpanCatatanDto, UbahDeskripsiDto,
+  AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
+  SegarkanAbsensiDto, SimpanCatatanDto, UbahDeskripsiDto,
 } from './rapor.dto';
 
 type Db = Prisma.TransactionClient;
@@ -30,6 +32,13 @@ interface BarisCatatanSql {
   mapel_total: number;
   mapel_lengkap: number;
   mapel_di_bawah_kkm: number;
+  mapel_basi?: number;
+  mapel_lm_kurang?: number;
+  rekap_sakit?: number;
+  rekap_izin?: number;
+  rekap_alpha?: number;
+  catatan_pengembalian?: string | null;
+  dikembalikan_pada?: Date | null;
   pdf_siap: boolean;
 }
 
@@ -107,8 +116,17 @@ export class RaporService {
     const [baris, total] = await Promise.all([
       db.$queryRaw<(Omit<RaporBarisIntrakurikuler, 'nilai_akhir_angka'> & { nilai_akhir_angka: unknown })[]>`
         SELECT v.id, v.id_siswa, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor, v.jenis_rapor, v.jenis_kurikulum,
-               v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.is_locked
-        FROM v_rapor_intrakurikuler v JOIN siswa s ON s.id = v.id_siswa
+               v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.is_locked,
+               CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN m.jumlah_lm ELSE NULL END AS jumlah_lm,
+               CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN (
+                 SELECT count(*)::int FROM lingkup_materi lm
+                 WHERE lm.id_mata_pelajaran = v.id_mata_pelajaran AND (lm.tingkat IS NULL OR lm.tingkat = kl.tingkat)
+               ) ELSE NULL END AS total_lm_terdaftar
+        FROM v_rapor_intrakurikuler v
+        JOIN siswa s ON s.id = v.id_siswa
+        JOIN rombel ro ON ro.id = v.id_rombel
+        JOIN kelas kl ON kl.id = ro.id_kelas
+        LEFT JOIN rapor_detail_merdeka m ON m.id_rapor = v.id
         WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar
         ORDER BY s.nama_lengkap, s.id, v.urutan_rapor NULLS LAST, v.nama_mapel_rapor
         LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
@@ -157,16 +175,46 @@ export class RaporService {
              CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.sakit ELSE COALESCE(rk.sakit, 0)::int END AS sakit,
              CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.izin ELSE COALESCE(rk.izin, 0)::int END AS izin,
              CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.alpha ELSE COALESCE(rk.alpha, 0)::int END AS alpha,
+             COALESCE(rk.sakit, 0)::int AS rekap_sakit,
+             COALESCE(rk.izin, 0)::int AS rekap_izin,
+             COALESCE(rk.alpha, 0)::int AS rekap_alpha,
              c.keputusan, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor, COALESCE(c.is_locked, false) AS is_locked,
              k.total AS mapel_total, k.lengkap AS mapel_lengkap, COALESCE(kk.n, 0)::int AS mapel_di_bawah_kkm,
+             COALESCE(bs.n, 0)::int AS mapel_basi,
+             COALESCE(lmk.n, 0)::int AS mapel_lm_kurang,
+             kb.catatan AS catatan_pengembalian, kb.created_at AS dikembalikan_pada,
              EXISTS (SELECT 1 FROM rapor_intrakurikuler r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid
                      AND r.id_storage_object_pdf IS NOT NULL) AS pdf_siap
       FROM penempatan_siswa ps
       JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+      JOIN rombel ro ON ro.id = ps.id_rombel
+      JOIN kelas kl ON kl.id = ro.id_kelas
       LEFT JOIN rapor_catatan c ON c.id_siswa = ps.id_siswa AND c.id_semester = ${q.id_semester}::uuid
       LEFT JOIN LATERAL (SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
                          FROM rekap_absensi_bulanan r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid) rk ON true
       CROSS JOIN LATERAL fn_kelengkapan_rapor(ps.id_siswa, ${q.id_semester}::uuid) k
+      -- BUG-052: mapel yang nilai sumbernya berubah setelah Hitung terakhir.
+      LEFT JOIN LATERAL (SELECT count(*)::int AS n FROM fn_rapor_basi(ps.id_siswa, ${q.id_semester}::uuid)) bs ON true
+      -- BUG-056: mapel Merdeka yang jumlah LM bernilai kurang dari total LM terdaftar untuk tingkat rombel.
+      LEFT JOIN LATERAL (
+        SELECT count(*)::int AS n
+        FROM rapor_intrakurikuler ri
+        JOIN rapor_detail_merdeka dm ON dm.id_rapor = ri.id
+        WHERE ri.id_siswa = ps.id_siswa AND ri.id_semester = ${q.id_semester}::uuid AND ri.jenis_rapor = 'SAS'
+          AND ri.nilai_akhir_angka IS NOT NULL
+          AND COALESCE(dm.jumlah_lm, 0) < (
+            SELECT count(*)::int FROM lingkup_materi lm
+            WHERE lm.id_mata_pelajaran = ri.id_mata_pelajaran AND (lm.tingkat IS NULL OR lm.tingkat = kl.tingkat)
+          )
+      ) lmk ON true
+      -- BUG-058: catatan pengembalian terakhir kepala sekolah di audit_log selama status masih DRAFT.
+      LEFT JOIN LATERAL (
+        SELECT a.data_sesudah ->> 'catatan' AS catatan, a.created_at
+        FROM schema_yayasan.audit_log a
+        WHERE a.aksi = 'KEMBALIKAN_RAPOR' AND a.modul = current_schema()
+          AND a.tabel_target = 'rapor_catatan' AND a.id_record_target = c.id
+        ORDER BY a.created_at DESC LIMIT 1
+      ) kb ON c.id IS NOT NULL AND c.status_rapor = 'DRAFT'
       -- KKM hanya tersimpan per rapor K13 (rapor_detail_k13.kkm); Kurikulum Merdeka tidak punya KKM, jadi hitungannya 0.
       LEFT JOIN LATERAL (SELECT count(*)::int AS n FROM rapor_intrakurikuler ri JOIN rapor_detail_k13 d ON d.id_rapor = ri.id
                          WHERE ri.id_siswa = ps.id_siswa AND ri.id_semester = ${q.id_semester}::uuid AND ri.jenis_rapor = 'SAS'
@@ -188,6 +236,13 @@ export class RaporService {
       mapel_lengkap: b.mapel_lengkap,
       mapel_di_bawah_kkm: b.mapel_di_bawah_kkm,
       pdf: statusPdf(b.status_rapor, b.pdf_siap),
+      mapel_basi: b.mapel_basi ?? 0,
+      mapel_lm_kurang: b.mapel_lm_kurang ?? 0,
+      rekap_sakit: b.rekap_sakit ?? b.sakit,
+      rekap_izin: b.rekap_izin ?? b.izin,
+      rekap_alpha: b.rekap_alpha ?? b.alpha,
+      catatan_pengembalian: b.catatan_pengembalian ?? null,
+      dikembalikan_pada: b.dikembalikan_pada ? b.dikembalikan_pada.toISOString() : null,
     }));
     return ok(hasil);
   }
@@ -229,6 +284,38 @@ export class RaporService {
       });
     });
     return ok(hasil, 'Catatan rapor disimpan');
+  }
+
+  /**
+   * Menyegarkan `sakit`, `izin`, `alpha` seluruh baris `rapor_catatan` berstatus `DRAFT` pada satu rombel dari
+   * `rekap_absensi_bulanan` terbaru (BUG-057). Baris `DIAJUKAN` dan `DISETUJUI` tidak disentuh.
+   */
+  async segarkanAbsensi(dto: SegarkanAbsensiDto, user: AuthUser, aktor: Aktor) {
+    const diperbarui = await this.tenant.transaksi(aktor, async (tx) => {
+      await this.bolehKelolaRombel(tx, dto.id_rombel, user);
+      const n = await tx.$executeRaw`
+        UPDATE rapor_catatan c
+        SET sakit = COALESCE(rk.sakit, 0)::int,
+            izin = COALESCE(rk.izin, 0)::int,
+            alpha = COALESCE(rk.alpha, 0)::int,
+            updated_at = now()
+        FROM (
+          SELECT ps.id_siswa,
+                 COALESCE(sum(r.total_sakit), 0)::int AS sakit,
+                 COALESCE(sum(r.total_izin), 0)::int AS izin,
+                 COALESCE(sum(r.total_alpha), 0)::int AS alpha
+          FROM penempatan_siswa ps
+          LEFT JOIN rekap_absensi_bulanan r ON r.id_siswa = ps.id_siswa AND r.id_semester = ${dto.id_semester}::uuid
+          WHERE ps.id_rombel = ${dto.id_rombel}::uuid
+          GROUP BY ps.id_siswa
+        ) rk
+        WHERE c.id_siswa = rk.id_siswa AND c.id_semester = ${dto.id_semester}::uuid
+          AND c.status_rapor = 'DRAFT' AND NOT c.is_locked
+          AND (c.sakit IS DISTINCT FROM rk.sakit OR c.izin IS DISTINCT FROM rk.izin OR c.alpha IS DISTINCT FROM rk.alpha)`;
+      return Number(n ?? 0);
+    });
+    const data: SegarkanAbsensiRaporHasil = { diperbarui };
+    return ok(data, diperbarui > 0 ? `Kehadiran ${diperbarui} rapor disegarkan dari rekap absensi` : 'Semua kehadiran rapor DRAFT sudah sesuai rekap absensi');
   }
 
   // ─── Ajukan dan kembalikan ───────────────────────────────────────

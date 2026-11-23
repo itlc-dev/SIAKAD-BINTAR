@@ -1,12 +1,13 @@
 import type {
-  AjukanRaporRequest, BukaPersetujuanRaporRequest, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest, RaporBarisIntrakurikuler, RaporCatatanSiswa,
-  RaporSayaItem, SimpanCatatanRaporRequest,
+  AjukanRaporRequest, BukaPersetujuanRaporRequest, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest,
+  RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest, SimpanCatatanRaporRequest,
 } from '@siakad/shared-types';
 import { ambil, http, kirim, taruh } from '../../lib/api-client';
 
 /** Endpoint modul `rapor` (F5-05, F5-06). Semua route jenjang: X-Jenjang dipasang interceptor dari subdomain. */
 export const catatanRapor = (id_rombel: string, id_semester: string) => ambil<RaporCatatanSiswa[]>('/rapor/catatan', { params: { id_rombel, id_semester } });
 export const simpanCatatanRapor = (body: SimpanCatatanRaporRequest) => taruh<unknown>('/rapor/catatan', body);
+export const segarkanAbsensiRapor = (body: SegarkanAbsensiRaporRequest) => kirim<SegarkanAbsensiRaporHasil>('/rapor/catatan/segarkan-absensi', body);
 export const hitungRombelRapor = (body: HitungRaporRombelRequest) => kirim<HitungRaporRombelHasil>('/rapor/intrakurikuler/hitung-rombel', body);
 export const ajukanRapor = (body: AjukanRaporRequest) => kirim<HasilAksiRapor>('/rapor/ajukan', body);
 export const kembalikanRapor = (body: KembalikanRaporRequest) => kirim<HasilAksiRapor>('/rapor/kembalikan', body);

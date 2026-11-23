@@ -9,29 +9,33 @@ import type { Rombel } from '../master/tipe';
 import { rombelAbsensiSaya } from './api';
 
 /**
- * Rombel yang boleh dipilih di ADM-25 dan ADM-26, semester aktif. User dengan salah satu `roleBebas` (sama dengan
- * pemeriksaan service absensi) memilih dari semua rombel. Selain itu: rombel yang diwalikan user atau yang ditautkan ke akun
- * sekretaris kelas user (`GET /absensi/rombel-saya`, KEP-25), beserta `peran` user di rombel itu.
+ * Rombel yang boleh dipilih di ADM-25, ADM-26, ADM-20, dan ADM-22. Bawaan memakai semester aktif; bila `idSemesterDipilih`
+ * diberikan (pemilih semester di layar rapor, BUG-054), rombel dimuat untuk semester tersebut.
  */
-export function usePilihanRombel(roleBebas: Role[]) {
+export function usePilihanRombel(roleBebas: Role[], idSemesterDipilih?: string) {
   const jenjang = host.jenjang ?? 'YAYASAN';
   const me = useSesi((s) => s.me);
   const bebas = me !== null && hasRole(me, ['SUPER_ADMIN', ...roleBebas], host.jenjang);
-  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false, enabled: bebas });
-  const idSemester = semQ.data?.data.find((s) => s.is_active)?.id ?? '';
+  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false, enabled: bebas && !idSemesterDipilih });
+  const idSemester = idSemesterDipilih || semQ.data?.data.find((s) => s.is_active)?.id || '';
   const rombelQ = useQuery({
     queryKey: [jenjang, 'rombel', 'pilihan', idSemester],
     queryFn: () => ambilSemua<Rombel>('/rombel', { id_semester: idSemester }),
     enabled: bebas && idSemester !== '',
   });
-  const waliQ = useQuery({ queryKey: [jenjang, 'absensi', 'rombel-saya'], queryFn: rombelAbsensiSaya, enabled: !bebas, retry: false });
+  const waliQ = useQuery({
+    queryKey: [jenjang, 'absensi', 'rombel-saya', idSemesterDipilih ?? 'aktif'],
+    queryFn: () => rombelAbsensiSaya(idSemesterDipilih || undefined),
+    enabled: !bebas,
+    retry: false,
+  });
   const daftar: { id: string; nama_rombel: string; peran: PeranAbsensiHarian | null }[] = bebas
     ? (rombelQ.data?.data ?? []).map((r) => ({ id: r.id, nama_rombel: r.nama_rombel, peran: null }))
     : waliQ.data?.data ?? [];
   return {
     bebas,
     daftar,
-    memuat: bebas ? semQ.isLoading || rombelQ.isLoading : waliQ.isLoading,
+    memuat: bebas ? (!idSemesterDipilih && semQ.isLoading) || rombelQ.isLoading : waliQ.isLoading,
     galat: (bebas ? rombelQ.error : waliQ.error) ?? null,
   };
 }

@@ -1,4 +1,4 @@
-import type { HasilAksiRapor, HitungRaporRombelHasil, RaporCatatanSiswa, StatusRapor } from '@siakad/shared-types';
+import type { HasilAksiRapor, HitungRaporRombelHasil, RaporBarisIntrakurikuler, RaporCatatanSiswa, StatusRapor } from '@siakad/shared-types';
 
 /**
  * Logika murni layar rapor (ADM-20, ADM-22, SO-02; F5-05, F5-06). Dipisah dari komponen supaya bisa diuji Vitest tanpa DOM
@@ -26,6 +26,22 @@ export function ringkasStatus(baris: readonly Pick<RaporCatatanSiswa, 'status_ra
 /** Semua mapel wajib punya nilai akhir. Tanpa mapel wajib sama sekali dianggap belum lengkap. */
 export const nilaiLengkap = (b: Pick<RaporCatatanSiswa, 'mapel_total' | 'mapel_lengkap'>): boolean => b.mapel_total > 0 && b.mapel_lengkap >= b.mapel_total;
 export const teksKelengkapan = (b: Pick<RaporCatatanSiswa, 'mapel_total' | 'mapel_lengkap'>): string => `${b.mapel_lengkap}/${b.mapel_total}`;
+/** Nilai sumber berubah setelah Hitung terakhir (BUG-052). */
+export const adaNilaiBasi = (b: Pick<RaporCatatanSiswa, 'mapel_basi'>): boolean => (b.mapel_basi ?? 0) > 0;
+/** Mapel Merdeka dengan LM bernilai kurang dari LM terdaftar (BUG-056). */
+export const adaLmKurang = (b: Pick<RaporCatatanSiswa, 'mapel_lm_kurang'>): boolean => (b.mapel_lm_kurang ?? 0) > 0;
+/** Kehadiran tersimpan berbeda dengan rekap absensi terbaru saat status DRAFT (BUG-057). */
+export const absensiBerubah = (b: Pick<RaporCatatanSiswa, 'status_rapor' | 'sakit' | 'izin' | 'alpha' | 'rekap_sakit' | 'rekap_izin' | 'rekap_alpha'>): boolean =>
+  b.status_rapor === 'DRAFT'
+  && ((b.rekap_sakit !== undefined && b.sakit !== b.rekap_sakit)
+    || (b.rekap_izin !== undefined && b.izin !== b.rekap_izin)
+    || (b.rekap_alpha !== undefined && b.alpha !== b.rekap_alpha));
+/** Teks "n/m LM" pada pratinjau mapel Kurikulum Merdeka (BUG-056). */
+export function teksLmMapel(r: Pick<RaporBarisIntrakurikuler, 'jenis_kurikulum' | 'jumlah_lm' | 'total_lm_terdaftar'>): { teks: string; kurang: boolean } | null {
+  if (r.jenis_kurikulum !== 'MERDEKA' || r.total_lm_terdaftar === undefined || r.total_lm_terdaftar === null) return null;
+  const terisi = r.jumlah_lm ?? 0;
+  return { teks: `${terisi}/${r.total_lm_terdaftar} LM`, kurang: r.total_lm_terdaftar > 0 && terisi < r.total_lm_terdaftar };
+}
 
 export const bisaDiajukan = (b: Pick<RaporCatatanSiswa, 'status_rapor' | 'is_locked'>): boolean => b.status_rapor === 'DRAFT' && !b.is_locked;
 export const bisaDisetujui = (b: Pick<RaporCatatanSiswa, 'status_rapor'>): boolean => b.status_rapor === 'DIAJUKAN';
@@ -42,9 +58,11 @@ export const kurangKeputusan = (b: Pick<RaporCatatanSiswa, 'status_rapor' | 'is_
  */
 export function peringatanAjukan(terpilih: readonly RaporCatatanSiswa[], semesterGenap: boolean): string | null {
   const belumLengkap = terpilih.filter((b) => !nilaiLengkap(b)).length;
+  const basi = terpilih.filter(adaNilaiBasi).length;
   const tanpaKeputusan = terpilih.filter((b) => kurangKeputusan(b, semesterGenap)).length;
   const bagian: string[] = [];
   if (belumLengkap > 0) bagian.push(`${belumLengkap} siswa punya nilai akhir kosong`);
+  if (basi > 0) bagian.push(`${basi} siswa punya nilai rapor belum dihitung ulang`);
   if (tanpaKeputusan > 0) bagian.push(`${tanpaKeputusan} siswa belum punya keputusan (NAIK/TINGGAL/LULUS)`);
   return bagian.length > 0 ? `${bagian.join(' dan ')}; keduanya akan ditolak saat diajukan.` : null;
 }

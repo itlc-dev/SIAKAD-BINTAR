@@ -5,7 +5,8 @@ import type {
 import { ambil, http, kirim, taruh } from '../../lib/api-client';
 
 /** Endpoint modul `absensi` (F3-03; KEP-25 absensi dua buku: buku harian kelas dan buku mapel, independen). */
-export const rombelAbsensiSaya = () => ambil<RombelAbsensiSaya[]>('/absensi/rombel-saya');
+export const rombelAbsensiSaya = (id_semester?: string) =>
+  ambil<RombelAbsensiSaya[]>('/absensi/rombel-saya', { params: id_semester ? { id_semester } : {} });
 export const absensiHarian = (id_rombel: string, tanggal: string) => ambil<AbsensiHarian>('/absensi/harian', { params: { id_rombel, tanggal } });
 export const simpanAbsensi = (id_rombel: string, tanggal: string, items: SimpanAbsensiItem[]) =>
   taruh<SimpanAbsensiHasil>('/absensi/harian', { items }, { params: { id_rombel, tanggal } });

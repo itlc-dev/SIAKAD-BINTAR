@@ -107,6 +107,12 @@ SELECT pg_temp.cek('A6b kehadiran awal rapor = jumlah rekap absensi semester itu
   (SELECT format('catatan %s/%s/%s', c.sakit, c.izin, c.alpha) FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem));
 SELECT pg_temp.cek('A7 mengajukan lagi ditolak BT409 (bukan DRAFT)',
   pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT409');
+-- BUG-055: selama berstatus DIAJUKAN, Hitung satu siswa ditolak BT423 dan Hitung rombel melewatinya (terkunci >= 1).
+SELECT pg_temp.cek('A8 BUG-055: sp_hitung_rapor_mapel saat DIAJUKAN ditolak BT423',
+  pg_temp.galat(format('SELECT sp_hitung_rapor_mapel(%L, %L, ''SAS'')', (SELECT siswa[1] FROM f),
+    (SELECT p.id FROM pengampu_mapel p, f WHERE p.id_rombel = f.rombel AND p.id_semester = f.sem AND p.is_active ORDER BY p.id LIMIT 1))) = 'BT423');
+SELECT pg_temp.cek('A9 BUG-055: sp_hitung_rapor_rombel melewati siswa DIAJUKAN (terkunci >= 1)',
+  (SELECT (sp_hitung_rapor_rombel((SELECT p.id FROM pengampu_mapel p, f WHERE p.id_rombel = f.rombel AND p.id_semester = f.sem AND p.is_active ORDER BY p.id LIMIT 1), 'SAS') ->> 'terkunci')::int >= 1));
 
 -- ─── B. Hak tabel: status_rapor dan is_locked tidak bisa ditulis aplikasi ───────────────────────────────────────────
 SELECT pg_temp.cek('B1 UPDATE langsung status_rapor = DISETUJUI ditolak 42501 (privilese kolom)',
@@ -354,5 +360,37 @@ SELECT pg_temp.cek('I7 siswa 2: penempatan semester baru (tujuan langsung) terha
   AND (SELECT count(*) FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_b AND p.status = 'AKTIF') = 1
   AND EXISTS (SELECT 1 FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_b AND p.id_rombel = i.rombel_genap AND p.status = 'AKTIF')
   AND EXISTS (SELECT 1 FROM rapor_catatan c, i WHERE c.id_siswa = i.s_b AND c.id_semester = i.sem_genap AND c.status_rapor = 'DRAFT' AND NOT c.is_locked));
+
+-- ─── J. BUG-052: nilai rapor basi ditolak saat ajukan maupun setujui sampai Hitung ulang dijalankan ──────────────────
+-- Siswa 1 kembali DRAFT setelah H5 (di rombel ganjil, semester disamarkan genap di G sehingga punya keputusan).
+RESET ROLE;
+UPDATE rapor_catatan SET keputusan = 'NAIK' WHERE id_siswa = (SELECT siswa[1] FROM f) AND id_semester = (SELECT sem FROM f);
+CREATE TEMP TABLE j_pm AS
+SELECT p.id AS pm, p.id_mata_pelajaran AS mapel FROM pengampu_mapel p, f
+WHERE p.id_rombel = f.rombel AND p.id_semester = f.sem AND p.is_active
+  AND EXISTS (SELECT 1 FROM penilaian_sumatif ps WHERE ps.id_siswa = f.siswa[1] AND ps.id_pengampu = p.id AND ps.id_semester = f.sem AND ps.jenis_sumatif = 'SAS')
+ORDER BY p.id LIMIT 1;
+GRANT SELECT ON j_pm TO siakad_app;
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_wali FROM f), 'GURU,WALI_KELAS');
+-- Ubah nilai SAS siswa 1 tanpa menekan Hitung ulang: fn_rapor_basi mendeteksi, sp_ajukan_rapor menolak BT422.
+UPDATE penilaian_sumatif s SET nilai = CASE WHEN s.nilai >= 50 THEN 10 ELSE 90 END
+FROM f, j_pm WHERE s.id_siswa = f.siswa[1] AND s.id_pengampu = j_pm.pm AND s.id_semester = f.sem AND s.jenis_sumatif = 'SAS';
+SELECT pg_temp.cek('J1 BUG-052: fn_rapor_basi mendeteksi mapel yang nilai sumbernya diubah tanpa Hitung ulang',
+  EXISTS (SELECT 1 FROM fn_rapor_basi((SELECT siswa[1] FROM f), (SELECT sem FROM f)) b, j_pm WHERE b.id_mata_pelajaran = j_pm.mapel));
+SELECT pg_temp.cek('J2 BUG-052: sp_ajukan_rapor menolak BT422 bila ada nilai rapor basi',
+  pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT422');
+-- Setelah Hitung ulang, fn_rapor_basi kosong dan sp_ajukan_rapor berhasil.
+SELECT sp_hitung_rapor_rombel((SELECT pm FROM j_pm), 'SAS');
+SELECT pg_temp.cek('J3 BUG-052: setelah Hitung ulang, fn_rapor_basi kosong dan ajukan berhasil',
+  NOT EXISTS (SELECT 1 FROM fn_rapor_basi((SELECT siswa[1] FROM f), (SELECT sem FROM f)))
+  AND (SELECT sp_ajukan_rapor(siswa[1], sem) > 0 FROM f));
+-- Bila guru mengubah nilai sumber SETELAH diajukan (sebelum dikunci), sp_setujui_rapor juga menolak BT422.
+UPDATE penilaian_sumatif s SET nilai = CASE WHEN s.nilai >= 50 THEN 20 ELSE 85 END
+FROM f, j_pm WHERE s.id_siswa = f.siswa[1] AND s.id_pengampu = j_pm.pm AND s.id_semester = f.sem AND s.jenis_sumatif = 'SAS';
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
+SELECT pg_temp.cek('J4 BUG-052: sp_setujui_rapor menolak BT422 bila nilai sumber berubah saat DIAJUKAN',
+  pg_temp.galat(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/basi'')',
+    (SELECT siswa[1] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) = 'BT422');
 
 ROLLBACK;

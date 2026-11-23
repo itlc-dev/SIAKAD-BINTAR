@@ -74,11 +74,11 @@ export class AbsensiService {
 
   // ─── Buku harian ─────────────────────────────────────────────────────────────────────────────
 
-  /** Rombel semester aktif yang buku hariannya boleh diisi user: diwalikan (guru) atau ditautkan sebagai akun sekretaris. */
-  async rombelSaya(user: AuthUser): Promise<RombelAbsensiSaya[]> {
+  /** Rombel pada semester terpilih (bawaan aktif) yang buku hariannya boleh diisi user: diwalikan (guru) atau akun sekretaris. */
+  async rombelSaya(user: AuthUser, idSemester?: string): Promise<RombelAbsensiSaya[]> {
     const rows = await this.tenant.db.rombel.findMany({
       where: {
-        semester: { is_active: true },
+        ...(idSemester ? { id_semester: idSemester } : { semester: { is_active: true } }),
         OR: [{ wali_kelas: { id_user: user.sub } }, { id_user_sekretaris: user.sub }],
       },
       select: { id: true, nama_rombel: true, id_user_sekretaris: true, wali_kelas: { select: { id_user: true } } },

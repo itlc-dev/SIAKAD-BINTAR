@@ -14,10 +14,11 @@ import { ApiError } from '../../../lib/api-client';
 import { usePilihanRombel } from '../../absensi/pilihan-rombel';
 import { useSesi } from '../../auth/sesi';
 import { daftarSemester } from '../../kelas/api';
-import { ajukanRapor, bukaPdfRapor, bukaPersetujuanRapor, catatanRapor, hitungRombelRapor, simpanCatatanRapor } from '../api';
+import { ajukanRapor, bukaPdfRapor, bukaPersetujuanRapor, catatanRapor, hitungRombelRapor, segarkanAbsensiRapor, simpanCatatanRapor } from '../api';
 import {
-  bisaDiajukan, bisaDibukaPersetujuan, bisaDiubah, kurangKeputusan, LABEL_STATUS, nilaiLengkap, pesanHasilAksi, peringatanAjukan, peringatanKeputusan,
-  peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan, WARNA_STATUS, type PesanAksi,
+  absensiBerubah, adaLmKurang, adaNilaiBasi, bisaDiajukan, bisaDibukaPersetujuan, bisaDiubah, kurangKeputusan, LABEL_STATUS, nilaiLengkap,
+  pesanHasilAksi, peringatanAjukan, peringatanKeputusan, peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan,
+  WARNA_STATUS, type PesanAksi,
 } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -49,19 +50,22 @@ export function RaporKelasPage() {
   const bolehTulis = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WALI_KELAS'], host.jenjang);
   const bolehBukaPersetujuan = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const [params, setParams] = useSearchParams();
-  const pilihan = usePilihanRombel(['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH']);
-  const idRombel = params.get('id_rombel') || pilihan.daftar[0]?.id || '';
+  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
+  const daftarSem = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
+  const semester = daftarSem.find((s) => s.id === params.get('id_semester')) ?? daftarSem.find((s) => s.is_active) ?? daftarSem[0];
+  const idSemester = semester?.id ?? '';
+  const genap = semester?.semester_ke === 2;
+
+  const pilihan = usePilihanRombel(['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'], idSemester || undefined);
+  const idRombel = pilihan.daftar.some((r) => r.id === params.get('id_rombel'))
+    ? (params.get('id_rombel') ?? '')
+    : (pilihan.daftar[0]?.id ?? '');
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [pesan, setPesan] = useState<PesanAksi | null>(null);
   const [edit, setEdit] = useState<RaporCatatanSiswa | null>(null);
   const [isian, setIsian] = useState<Isian>({ catatan: '', sakit: '0', izin: '0', alpha: '0', keputusan: '' });
   const [bukaTarget, setBukaTarget] = useState<RaporCatatanSiswa | null>(null);
   const [alasanBuka, setAlasanBuka] = useState('');
-
-  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
-  const semester = semQ.data?.data.find((s) => s.is_active);
-  const idSemester = semester?.id ?? '';
-  const genap = semester?.semester_ke === 2;
 
   const kunciData = [jenjang, 'rapor', 'catatan', idRombel, idSemester];
   const q = useQuery({
@@ -73,9 +77,19 @@ export function RaporKelasPage() {
   const baris = useMemo(() => q.data?.data ?? [], [q.data]);
   const ringkas = ringkasStatus(baris);
   const dapatDiajukan = baris.filter(bisaDiajukan);
+  const jumlahAbsensiBerubah = baris.filter(absensiBerubah).length;
   const namaSiswa = (id: string) => baris.find((b) => b.id_siswa === id)?.nama_lengkap;
 
   const segarkan = () => qc.invalidateQueries({ queryKey: [jenjang, 'rapor'] });
+
+  const segarkanAbsensi = useMutation({
+    mutationFn: () => segarkanAbsensiRapor({ id_rombel: idRombel, id_semester: idSemester }),
+    onSuccess: async (r) => {
+      await segarkan();
+      dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
 
   const hitung = useMutation({
     mutationFn: () => hitungRombelRapor({ id_rombel: idRombel, id_semester: idSemester, jenis_rapor: 'SAS' }),
@@ -119,6 +133,15 @@ export function RaporKelasPage() {
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
+
+  const pilihSemester = (id: string) => {
+    const p = new URLSearchParams(params);
+    p.set('id_semester', id);
+    p.delete('id_rombel');
+    setParams(p, { replace: true });
+    setTerpilih(new Set());
+    setPesan(null);
+  };
 
   const pilihRombel = (id: string) => {
     const p = new URLSearchParams(params);
@@ -164,19 +187,26 @@ export function RaporKelasPage() {
       <h4 className="mb-3">Rapor Kelas</h4>
       <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
         <label className="d-flex align-items-center gap-2">
+          Semester:
+          <CFormSelect size="sm" value={idSemester} onChange={(e) => pilihSemester(e.target.value)} style={{ width: 'auto' }}>
+            {daftarSem.length === 0 && <option value="">Belum ada semester</option>}
+            {daftarSem.map((s) => <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' · Aktif' : ''}</option>)}
+          </CFormSelect>
+        </label>
+        <label className="d-flex align-items-center gap-2">
           Rombel:
           <CFormSelect size="sm" value={idRombel} onChange={(e) => pilihRombel(e.target.value)} style={{ width: 'auto' }}>
             {pilihan.daftar.length === 0 && <option value="">Tidak ada rombel</option>}
             {pilihan.daftar.map((r) => <option key={r.id} value={r.id}>{r.nama_rombel}</option>)}
           </CFormSelect>
         </label>
-        {semester && <span className="text-body-secondary">{semester.nama}{genap ? ' (genap: keputusan wajib)' : ''}</span>}
+        {genap && <span className="small text-body-secondary">(semester genap: keputusan wajib)</span>}
       </div>
       {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
       {!pilihan.memuat && !pilihan.galat && pilihan.daftar.length === 0 && (
-        <CAlert color="info">Anda belum tercatat sebagai wali kelas rombel mana pun pada semester aktif.</CAlert>
+        <CAlert color="info">Anda belum tercatat sebagai wali kelas rombel mana pun pada semester ini.</CAlert>
       )}
-      {semQ.isSuccess && !semester && <CAlert color="warning">Belum ada semester aktif.</CAlert>}
+      {semQ.isSuccess && !semester && <CAlert color="warning">Belum ada semester.</CAlert>}
       {pesan && (
         <CAlert color={pesan.warna} dismissible onClose={() => setPesan(null)}>
           {pesan.teks}
@@ -189,6 +219,11 @@ export function RaporKelasPage() {
           judul={`Draft ${ringkas.DRAFT} · Diajukan ${ringkas.DIAJUKAN} · Disetujui ${ringkas.DISETUJUI}`}
           aksi={bolehTulis ? (
             <>
+              {jumlahAbsensiBerubah > 0 && (
+                <CButton size="sm" color="info" variant="outline" disabled={segarkanAbsensi.isPending} onClick={() => segarkanAbsensi.mutate()}>
+                  {segarkanAbsensi.isPending ? 'Menyegarkan…' : `Segarkan kehadiran (${jumlahAbsensiBerubah})`}
+                </CButton>
+              )}
               <CButton size="sm" color="secondary" variant="outline" disabled={hitung.isPending} onClick={() => hitung.mutate()}>
                 {hitung.isPending ? 'Menghitung…' : 'Hitung semua'}
               </CButton>
@@ -230,8 +265,19 @@ export function RaporKelasPage() {
                       </CTableDataCell>
                     )}
                     <CTableDataCell>{b.nomor_urut ?? i + 1}</CTableDataCell>
-                    <CTableDataCell>{b.nama_lengkap}</CTableDataCell>
-                    <CTableDataCell className={nilaiLengkap(b) ? '' : 'text-danger fw-semibold'}>{teksKelengkapan(b)}</CTableDataCell>
+                    <CTableDataCell>
+                      <div>{b.nama_lengkap}</div>
+                      {absensiBerubah(b) && (
+                        <div className="small text-info-emphasis">
+                          Absensi terbaru: S {b.rekap_sakit} · I {b.rekap_izin} · A {b.rekap_alpha} (tersimpan {b.sakit}/{b.izin}/{b.alpha})
+                        </div>
+                      )}
+                    </CTableDataCell>
+                    <CTableDataCell className={nilaiLengkap(b) && !adaNilaiBasi(b) ? '' : 'text-danger fw-semibold'}>
+                      <div>{teksKelengkapan(b)}</div>
+                      {adaNilaiBasi(b) && <div className="small text-danger">{b.mapel_basi} mapel berubah sejak dihitung</div>}
+                      {adaLmKurang(b) && <div className="small text-warning-emphasis fw-normal">{b.mapel_lm_kurang} mapel LM belum penuh</div>}
+                    </CTableDataCell>
                     <CTableDataCell>{b.catatan_wali_kelas?.trim() ? '✓' : <span className="text-body-secondary">-</span>}</CTableDataCell>
                     <CTableDataCell className={kurangKeputusan(b, genap) ? 'text-danger' : ''}>
                       {b.keputusan ?? (genap ? 'belum diisi' : '-')}
@@ -239,7 +285,12 @@ export function RaporKelasPage() {
                         <div className="small text-warning-emphasis">{peringatanKeputusan(b, b.keputusan)}</div>
                       )}
                     </CTableDataCell>
-                    <CTableDataCell><CBadge color={WARNA_STATUS[b.status_rapor]}>{LABEL_STATUS[b.status_rapor]}</CBadge></CTableDataCell>
+                    <CTableDataCell>
+                      <CBadge color={WARNA_STATUS[b.status_rapor]}>{LABEL_STATUS[b.status_rapor]}</CBadge>
+                      {b.status_rapor === 'DRAFT' && b.catatan_pengembalian && (
+                        <div className="small text-warning-emphasis mt-1">Dikembalikan KS: {b.catatan_pengembalian}</div>
+                      )}
+                    </CTableDataCell>
                     <CTableDataCell>
                       {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">{pdf.teks}</span>}
                     </CTableDataCell>
@@ -261,10 +312,30 @@ export function RaporKelasPage() {
       <CModal visible={edit !== null} onClose={() => setEdit(null)} alignment="center">
         <CModalHeader><CModalTitle>Catatan rapor · {edit?.nama_lengkap}</CModalTitle></CModalHeader>
         <CModalBody>
+          {edit?.catatan_pengembalian && (
+            <CAlert color="warning" className="py-2 small">
+              <strong>Catatan pengembalian Kepala Sekolah:</strong> {edit.catatan_pengembalian}
+            </CAlert>
+          )}
           <label className="form-label" htmlFor="catatan-wali">Catatan wali kelas</label>
           <CFormTextarea id="catatan-wali" rows={4} maxLength={2000} value={isian.catatan} onChange={(e) => setIsian({ ...isian, catatan: e.target.value })} />
           <div className="mt-3">
-            <div className="form-label mb-1">Ketidakhadiran</div>
+            <div className="d-flex justify-content-between align-items-center mb-1">
+              <div className="form-label mb-0">Ketidakhadiran</div>
+              {edit && absensiBerubah(edit) && (
+                <CButton
+                  size="sm" color="info" variant="outline"
+                  onClick={() => setIsian((prev) => ({
+                    ...prev,
+                    sakit: String(edit.rekap_sakit ?? edit.sakit),
+                    izin: String(edit.rekap_izin ?? edit.izin),
+                    alpha: String(edit.rekap_alpha ?? edit.alpha),
+                  }))}
+                >
+                  Ambil dari absensi ({edit.rekap_sakit}/{edit.rekap_izin}/{edit.rekap_alpha})
+                </CButton>
+              )}
+            </div>
             <CTable small bordered className="mb-0 align-middle">
               <CTableHead>
                 <CTableRow>

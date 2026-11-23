@@ -6,7 +6,8 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, SesiAbsensiMapelQueryDto, SimpanAbsensiDto, SimpanAbsensiMapelDto,
+  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, RombelSayaQueryDto, SesiAbsensiMapelQueryDto,
+  SimpanAbsensiDto, SimpanAbsensiMapelDto,
 } from './absensi.dto';
 import { AbsensiService } from './absensi.service';
 
@@ -25,11 +26,11 @@ export class AbsensiController {
 
   @ApiOperation({
     summary: 'GET /absensi/rombel-saya',
-    description: 'SQL: rombel, semester, guru. Rombel semester aktif yang buku hariannya boleh diisi user: diwalikan atau ditautkan sebagai akun sekretaris (KEP-25).',
+    description: 'SQL: rombel, semester, guru. Rombel semester terpilih (bawaan aktif) yang buku hariannya boleh diisi user: diwalikan atau ditautkan sebagai akun sekretaris (KEP-25, BUG-054).',
   })
   @Roles('WALI_KELAS', 'GURU', 'SEKRETARIS_KELAS') @Get('rombel-saya')
-  rombelSaya(@CurrentUser() user: AuthUser) {
-    return this.svc.rombelSaya(user);
+  rombelSaya(@Query() q: RombelSayaQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.rombelSaya(user, q.id_semester);
   }
 
   @ApiOperation({

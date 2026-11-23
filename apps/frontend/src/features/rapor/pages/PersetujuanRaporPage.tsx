@@ -14,8 +14,8 @@ import { usePilihanRombel } from '../../absensi/pilihan-rombel';
 import { daftarSemester } from '../../kelas/api';
 import { bukaPdfRapor, catatanRapor, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
 import {
-  bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanKeputusan,
-  ringkasStatus, tampilanPdf, teksKelengkapan, WARNA_STATUS, type PesanAksi,
+  adaLmKurang, adaNilaiBasi, bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang,
+  pesanHasilAksi, peringatanKeputusan, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel, WARNA_STATUS, type PesanAksi,
 } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -30,8 +30,15 @@ export function PersetujuanRaporPage() {
   const dialog = useDialog();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const pilihan = usePilihanRombel(['KEPALA_SEKOLAH']);
-  const idRombel = params.get('id_rombel') || pilihan.daftar[0]?.id || '';
+  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
+  const daftarSem = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
+  const semester = daftarSem.find((s) => s.id === params.get('id_semester')) ?? daftarSem.find((s) => s.is_active) ?? daftarSem[0];
+  const idSemester = semester?.id ?? '';
+
+  const pilihan = usePilihanRombel(['KEPALA_SEKOLAH'], idSemester || undefined);
+  const idRombel = pilihan.daftar.some((r) => r.id === params.get('id_rombel'))
+    ? (params.get('id_rombel') ?? '')
+    : (pilihan.daftar[0]?.id ?? '');
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [pesan, setPesan] = useState<PesanAksi | null>(null);
   const [mulaiPolling, setMulaiPolling] = useState<number | null>(null);
@@ -41,10 +48,6 @@ export function PersetujuanRaporPage() {
   const [catatanKembali, setCatatanKembali] = useState('');
   const [pratinjau, setPratinjau] = useState<RaporCatatanSiswa | null>(null);
   const [sekarang, setSekarang] = useState(() => Date.now());
-
-  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
-  const semester = semQ.data?.data.find((s) => s.is_active);
-  const idSemester = semester?.id ?? '';
 
   const q = useQuery({
     queryKey: [jenjang, 'rapor', 'catatan', idRombel, idSemester],
@@ -104,6 +107,16 @@ export function PersetujuanRaporPage() {
   });
   const isiSiswa = (isiQ.data?.data ?? []).filter((r) => r.id_siswa === pratinjau?.id_siswa);
 
+  const pilihSemester = (id: string) => {
+    const p = new URLSearchParams(params);
+    p.set('id_semester', id);
+    p.delete('id_rombel');
+    setParams(p, { replace: true });
+    setTerpilih(new Set());
+    setPesan(null);
+    setMulaiPolling(null);
+  };
+
   const pilihRombel = (id: string) => {
     const p = new URLSearchParams(params);
     p.set('id_rombel', id);
@@ -132,16 +145,22 @@ export function PersetujuanRaporPage() {
       <h4 className="mb-3">Persetujuan Rapor</h4>
       <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
         <label className="d-flex align-items-center gap-2">
+          Semester:
+          <CFormSelect size="sm" value={idSemester} onChange={(e) => pilihSemester(e.target.value)} style={{ width: 'auto' }}>
+            {daftarSem.length === 0 && <option value="">Belum ada semester</option>}
+            {daftarSem.map((s) => <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' · Aktif' : ''}</option>)}
+          </CFormSelect>
+        </label>
+        <label className="d-flex align-items-center gap-2">
           Rombel:
           <CFormSelect size="sm" value={idRombel} onChange={(e) => pilihRombel(e.target.value)} style={{ width: 'auto' }}>
             {pilihan.daftar.length === 0 && <option value="">Tidak ada rombel</option>}
             {pilihan.daftar.map((r) => <option key={r.id} value={r.id}>{r.nama_rombel}</option>)}
           </CFormSelect>
         </label>
-        {semester && <span className="text-body-secondary">{semester.nama}</span>}
       </div>
       {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
-      {semQ.isSuccess && !semester && <CAlert color="warning">Belum ada semester aktif.</CAlert>}
+      {semQ.isSuccess && !semester && <CAlert color="warning">Belum ada semester.</CAlert>}
       {pesan && (
         <CAlert color={pesan.warna} dismissible onClose={() => setPesan(null)}>
           {pesan.teks}
@@ -184,7 +203,11 @@ export function PersetujuanRaporPage() {
                   <CTableRow key={b.id_siswa}>
                     <CTableDataCell><CFormCheck aria-label={`Pilih ${b.nama_lengkap}`} checked={terpilih.has(b.id_siswa)} disabled={!bisaDisetujui(b)} onChange={(e) => ubah(b.id_siswa, e.target.checked)} /></CTableDataCell>
                     <CTableDataCell>{b.nama_lengkap}</CTableDataCell>
-                    <CTableDataCell className={nilaiLengkap(b) ? '' : 'text-danger fw-semibold'}>{teksKelengkapan(b)}</CTableDataCell>
+                    <CTableDataCell className={nilaiLengkap(b) && !adaNilaiBasi(b) ? '' : 'text-danger fw-semibold'}>
+                      <div>{teksKelengkapan(b)}</div>
+                      {adaNilaiBasi(b) && <div className="small text-danger">{b.mapel_basi} mapel berubah sejak dihitung</div>}
+                      {adaLmKurang(b) && <div className="small text-warning-emphasis fw-normal">{b.mapel_lm_kurang} mapel LM belum penuh</div>}
+                    </CTableDataCell>
                     <CTableDataCell>
                       {b.keputusan ?? '-'}
                       {peringatanKeputusan(b, b.keputusan) && (
@@ -239,17 +262,21 @@ export function PersetujuanRaporPage() {
         <CModalBody>
           {isiQ.isLoading ? <CSpinner size="sm" /> : isiQ.isError ? <CAlert color="danger">{pesanGalat(isiQ.error)}</CAlert> : (
             <CTable small bordered>
-              <CTableHead><CTableRow><CTableHeaderCell>Mata pelajaran</CTableHeaderCell><CTableHeaderCell>Nilai</CTableHeaderCell><CTableHeaderCell>Pred.</CTableHeaderCell><CTableHeaderCell>Capaian</CTableHeaderCell></CTableRow></CTableHead>
+              <CTableHead><CTableRow><CTableHeaderCell>Mata pelajaran</CTableHeaderCell><CTableHeaderCell>Nilai</CTableHeaderCell><CTableHeaderCell>Pred.</CTableHeaderCell><CTableHeaderCell>LM terisi</CTableHeaderCell><CTableHeaderCell>Capaian</CTableHeaderCell></CTableRow></CTableHead>
               <CTableBody>
-                {isiSiswa.map((r) => (
-                  <CTableRow key={r.id}>
-                    <CTableDataCell>{r.nama_mapel_rapor}</CTableDataCell>
-                    <CTableDataCell>{r.nilai_akhir_angka === null ? <span className="text-danger">kosong</span> : r.nilai_akhir_angka.toFixed(2)}</CTableDataCell>
-                    <CTableDataCell>{r.predikat ?? '-'}</CTableDataCell>
-                    <CTableDataCell style={{ whiteSpace: 'pre-line' }}>{r.deskripsi_capaian ?? '-'}</CTableDataCell>
-                  </CTableRow>
-                ))}
-                {isiSiswa.length === 0 && <CTableRow><CTableDataCell colSpan={4} className="text-center text-body-secondary">Belum ada nilai.</CTableDataCell></CTableRow>}
+                {isiSiswa.map((r) => {
+                  const lm = teksLmMapel(r);
+                  return (
+                    <CTableRow key={r.id}>
+                      <CTableDataCell>{r.nama_mapel_rapor}</CTableDataCell>
+                      <CTableDataCell>{r.nilai_akhir_angka === null ? <span className="text-danger">kosong</span> : r.nilai_akhir_angka.toFixed(2)}</CTableDataCell>
+                      <CTableDataCell>{r.predikat ?? '-'}</CTableDataCell>
+                      <CTableDataCell className={lm?.kurang ? 'text-warning-emphasis fw-semibold' : ''}>{lm ? lm.teks : '-'}</CTableDataCell>
+                      <CTableDataCell style={{ whiteSpace: 'pre-line' }}>{r.deskripsi_capaian ?? '-'}</CTableDataCell>
+                    </CTableRow>
+                  );
+                })}
+                {isiSiswa.length === 0 && <CTableRow><CTableDataCell colSpan={5} className="text-center text-body-secondary">Belum ada nilai.</CTableDataCell></CTableRow>}
               </CTableBody>
             </CTable>
           )}

@@ -5,7 +5,8 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto, RaporPdfQueryDto, RaporSayaQueryDto, SimpanCatatanDto, UbahDeskripsiDto,
+  AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
+  RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SimpanCatatanDto, UbahDeskripsiDto,
 } from './rapor.dto';
 import { RaporPdfService } from './rapor-pdf.service';
 import { RaporService } from './rapor.service';
@@ -62,6 +63,12 @@ export class RaporController {
   @Roles('WALI_KELAS', 'ADMIN_JENJANG') @Put('catatan')
   simpanCatatan(@Body() dto: SimpanCatatanDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.simpanCatatan(dto, user, aktor);
+  }
+
+  @ApiOperation({ summary: 'POST /rapor/catatan/segarkan-absensi', description: 'SQL: rapor_catatan, rekap_absensi_bulanan. BUG-057: menyegarkan kehadiran rapor DRAFT satu rombel dari rekap absensi terbaru.' })
+  @Roles('WALI_KELAS', 'ADMIN_JENJANG') @Post('catatan/segarkan-absensi') @HttpCode(200)
+  segarkanAbsensi(@Body() dto: SegarkanAbsensiDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.segarkanAbsensi(dto, user, aktor);
   }
 
   @ApiOperation({ summary: 'POST /rapor/ajukan', description: 'SQL: sp_ajukan_rapor per siswa (satu transaksi per siswa). Nilai belum lengkap = 422 pada siswa itu; semester genap wajib keputusan.' })

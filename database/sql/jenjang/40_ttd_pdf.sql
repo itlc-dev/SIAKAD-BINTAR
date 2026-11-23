@@ -45,6 +45,94 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
          (SELECT id FROM ro)
 $$;
 
+-- ─── 0b. Deteksi nilai rapor basi: nilai sumber (sumatif/K13) berubah setelah Hitung terakhir (BUG-052) ─────────────
+-- Membandingkan nilai akhir hasil hitung terkini dengan rapor_intrakurikuler.nilai_akhir_angka tanpa mengubah data.
+CREATE OR REPLACE FUNCTION fn_rapor_basi(p_id_siswa uuid, p_id_semester uuid)
+RETURNS TABLE (id_mata_pelajaran uuid, nama_mapel varchar)
+LANGUAGE plpgsql STABLE SET search_path FROM CURRENT AS $$
+DECLARE
+  v_id_rombel uuid;
+  v_kelas kelas;
+  v_rec record;
+  v_cfg konfigurasi_bobot_nilai;
+  v_jumlah_lm numeric; v_n_lm int; v_rata_lm numeric; v_akhir_sem numeric;
+  v_p numeric; v_k numeric;
+  v_akhir numeric;
+BEGIN
+  SELECT r.id INTO v_id_rombel
+  FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel
+  WHERE ps.id_siswa = p_id_siswa AND r.id_semester = p_id_semester
+  ORDER BY (ps.status = 'AKTIF') DESC, ps.created_at DESC LIMIT 1;
+  IF v_id_rombel IS NULL THEN RETURN; END IF;
+
+  SELECT k.* INTO v_kelas FROM rombel ro JOIN kelas k ON k.id = ro.id_kelas WHERE ro.id = v_id_rombel;
+
+  FOR v_rec IN
+    SELECT r.id_mata_pelajaran, COALESCE(mp.nama_rapor, mp.nama_mapel)::varchar AS nama,
+           r.jenis_kurikulum, r.nilai_akhir_angka, COALESCE(r.id_pengampu, pm.id) AS id_pengampu
+    FROM rapor_intrakurikuler r
+    JOIN mata_pelajaran mp ON mp.id = r.id_mata_pelajaran
+    JOIN siswa s ON s.id = p_id_siswa
+    JOIN pengampu_mapel pm ON pm.id_rombel = v_id_rombel AND pm.id_semester = p_id_semester
+      AND pm.id_mata_pelajaran = r.id_mata_pelajaran AND pm.is_active
+    WHERE r.id_siswa = p_id_siswa AND r.id_semester = p_id_semester AND r.jenis_rapor = 'SAS'
+      AND r.nilai_akhir_angka IS NOT NULL
+      AND (mp.untuk_agama IS NULL OR mp.untuk_agama IS NOT DISTINCT FROM s.agama)
+  LOOP
+    SELECT b.* INTO v_cfg FROM konfigurasi_bobot_nilai b
+    WHERE (b.id_mata_pelajaran = v_rec.id_mata_pelajaran OR b.id_mata_pelajaran IS NULL)
+      AND (b.tingkat = v_kelas.tingkat OR b.tingkat IS NULL)
+      AND (b.fase = v_kelas.fase OR b.fase IS NULL)
+      AND (b.program_keahlian = v_kelas.program_keahlian OR b.program_keahlian IS NULL)
+      AND (b.id_semester = p_id_semester OR b.id_semester IS NULL)
+    ORDER BY (b.id_mata_pelajaran IS NOT NULL) DESC, (b.tingkat IS NOT NULL) DESC, (b.fase IS NOT NULL) DESC,
+             (b.program_keahlian IS NOT NULL) DESC, (b.id_semester IS NOT NULL) DESC
+    LIMIT 1;
+    IF NOT FOUND THEN CONTINUE; END IF;
+
+    v_akhir := NULL;
+    IF v_rec.jenis_kurikulum = 'MERDEKA' THEN
+      SELECT SUM(lm.nilai_lm), COUNT(*), AVG(lm.nilai_lm) INTO v_jumlah_lm, v_n_lm, v_rata_lm
+      FROM (
+        SELECT AVG(ps.nilai) AS nilai_lm
+        FROM penilaian_sumatif ps
+        WHERE ps.id_siswa = p_id_siswa AND ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
+          AND ps.jenis_sumatif = 'SLM'
+        GROUP BY ps.id_lingkup_materi
+      ) lm;
+      SELECT AVG(ps.nilai) INTO v_akhir_sem
+      FROM penilaian_sumatif ps
+      WHERE ps.id_siswa = p_id_siswa AND ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
+        AND ps.jenis_sumatif = 'SAS';
+      v_akhir := CASE
+        WHEN v_akhir_sem IS NULL OR COALESCE(v_n_lm, 0) = 0 THEN NULL
+        WHEN v_cfg.metode_nilai_akhir = 'RATA_LM_SAS' THEN (v_jumlah_lm + v_akhir_sem) / (v_n_lm + 1)
+        ELSE (v_rata_lm * v_cfg.bobot_sumatif_lm + v_akhir_sem * v_cfg.bobot_sumatif_akhir)
+             / (v_cfg.bobot_sumatif_lm + v_cfg.bobot_sumatif_akhir)
+      END;
+    ELSIF v_rec.jenis_kurikulum = 'K13' THEN
+      WITH per_jenis AS (
+        SELECT n.aspek, n.jenis, AVG(n.nilai) AS rata,
+               COALESCE((v_cfg.bobot_tambahan ->> n.jenis)::numeric, 1) AS bobot
+        FROM penilaian_k13 n
+        WHERE n.id_siswa = p_id_siswa AND n.id_pengampu = v_rec.id_pengampu AND n.id_semester = p_id_semester
+        GROUP BY n.aspek, n.jenis
+      )
+      SELECT SUM(rata * bobot) FILTER (WHERE aspek = 'PENGETAHUAN') / NULLIF(SUM(bobot) FILTER (WHERE aspek = 'PENGETAHUAN'), 0),
+             SUM(rata * bobot) FILTER (WHERE aspek = 'KETERAMPILAN') / NULLIF(SUM(bobot) FILTER (WHERE aspek = 'KETERAMPILAN'), 0)
+      INTO v_p, v_k
+      FROM per_jenis;
+      v_akhir := CASE WHEN v_p IS NULL OR v_k IS NULL THEN NULL ELSE (v_p + v_k) / 2 END;
+    END IF;
+
+    IF ROUND(v_akhir, 2) IS DISTINCT FROM v_rec.nilai_akhir_angka THEN
+      id_mata_pelajaran := v_rec.id_mata_pelajaran;
+      nama_mapel := v_rec.nama;
+      RETURN NEXT;
+    END IF;
+  END LOOP;
+END $$;
+
 -- ─── 1. Penyiapan objek PDF bertanda tangan (PENDING + immutable) ──────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION fn_siapkan_pdf_ttd(p_id_storage uuid, p_bucket varchar, p_key varchar,
                                               p_filename varchar, p_modul varchar, p_id_record uuid) RETURNS void
@@ -60,6 +148,7 @@ CREATE OR REPLACE FUNCTION sp_ajukan_rapor(p_id_siswa uuid, p_id_semester uuid) 
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   v_catatan rapor_catatan; v_k record; v_rombel rombel; v_genap boolean;
+  v_basi_n integer; v_basi_mapel text;
 BEGIN
   IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG', 'WALI_KELAS') THEN
     RAISE EXCEPTION 'Hanya wali kelas atau admin yang dapat mengajukan rapor' USING ERRCODE = 'BT403';
@@ -90,6 +179,12 @@ BEGIN
 
   IF v_k.total = 0 OR v_k.lengkap < v_k.total THEN
     RAISE EXCEPTION 'Nilai rapor belum lengkap (% dari % mapel kosong)', v_k.total - v_k.lengkap, v_k.total USING ERRCODE = 'BT422';
+  END IF;
+  SELECT count(*)::integer, string_agg(b.nama_mapel, ', ' ORDER BY b.nama_mapel)
+  INTO v_basi_n, v_basi_mapel
+  FROM fn_rapor_basi(p_id_siswa, p_id_semester) b;
+  IF v_basi_n > 0 THEN
+    RAISE EXCEPTION 'Nilai rapor berubah sejak terakhir dihitung (% mapel: %); tekan Hitung ulang dulu', v_basi_n, v_basi_mapel USING ERRCODE = 'BT422';
   END IF;
   SELECT s.semester_ke = 2 INTO v_genap FROM semester s WHERE s.id = p_id_semester;
   IF v_genap AND v_catatan.keputusan IS NULL THEN
@@ -132,6 +227,7 @@ CREATE OR REPLACE FUNCTION sp_setujui_rapor(p_id_siswa uuid, p_id_semester uuid,
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   v_catatan rapor_catatan; v_k record; v_genap boolean;
+  v_basi_n integer; v_basi_mapel text;
 BEGIN
   IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'KEPALA_SEKOLAH') THEN
     RAISE EXCEPTION 'Hanya kepala sekolah yang dapat menyetujui rapor' USING ERRCODE = 'BT403';
@@ -153,6 +249,12 @@ BEGIN
   SELECT * INTO v_k FROM fn_kelengkapan_rapor(p_id_siswa, p_id_semester);
   IF v_k.total = 0 OR v_k.lengkap < v_k.total THEN
     RAISE EXCEPTION 'Nilai rapor belum lengkap (% dari % mapel kosong)', v_k.total - v_k.lengkap, v_k.total USING ERRCODE = 'BT422';
+  END IF;
+  SELECT count(*)::integer, string_agg(b.nama_mapel, ', ' ORDER BY b.nama_mapel)
+  INTO v_basi_n, v_basi_mapel
+  FROM fn_rapor_basi(p_id_siswa, p_id_semester) b;
+  IF v_basi_n > 0 THEN
+    RAISE EXCEPTION 'Nilai rapor berubah sejak terakhir dihitung (% mapel: %); tekan Hitung ulang dulu', v_basi_n, v_basi_mapel USING ERRCODE = 'BT422';
   END IF;
   SELECT s.semester_ke = 2 INTO v_genap FROM semester s WHERE s.id = p_id_semester;
   IF v_genap AND v_catatan.keputusan IS NULL THEN

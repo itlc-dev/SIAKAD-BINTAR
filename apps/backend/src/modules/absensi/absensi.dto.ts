@@ -6,6 +6,11 @@ import { STATUS_KEHADIRAN_LIST, type StatusKehadiran } from '@siakad/shared-type
 
 const POLA_TANGGAL = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
+/** `GET /absensi/rombel-saya`: opsional `id_semester` (bawaan semester aktif; dipakai ADM-20 untuk BUG-054). */
+export class RombelSayaQueryDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+}
+
 export class AbsensiHarianQueryDto {
   @IsUUID() id_rombel!: string;
   @Matches(POLA_TANGGAL, { message: 'tanggal harus berformat YYYY-MM-DD' }) tanggal!: string;
