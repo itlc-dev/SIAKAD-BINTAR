@@ -8,6 +8,7 @@ import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { gridFormatif, simpanFormatif } from '../api';
+import { BannerPeriodeInput } from '../BannerPeriodeInput';
 import { GridNilai } from '../GridNilai';
 import { useJagaPerubahan } from '../jaga-perubahan';
 import { adaGalat, buangDraf, keItem, kelompokTp, kunciSel, kunciTersimpan, selBerubah, selKonflik, TEKNIK_FORMATIF, type PetaDraf } from '../nilai';
@@ -121,6 +122,8 @@ export function NilaiFormatifPage() {
         tp.length === 0 ? (
           <CAlert color="warning">Mapel ini belum punya tujuan pembelajaran untuk tingkat {grid.pengampu.tingkat}.</CAlert>
         ) : (
+          <>
+          <BannerPeriodeInput idSemester={grid.pengampu.id_semester} idRombel={grid.pengampu.id_rombel} jenis={['HARIAN']} />
           <PanelCard
             judul={`${grid.pengampu.nama_mapel} · ${grid.pengampu.nama_rombel}${tpAktif ? ` · ${tpAktif.kode_tp}` : ''}`}
             aksi={<CBadge color={terisi === grid.baris.length ? 'success' : 'secondary'}>Terisi {terisi}/{grid.baris.length}</CBadge>}
@@ -141,6 +144,7 @@ export function NilaiFormatifPage() {
               </div>
             </div>
           </PanelCard>
+          </>
         )
       ))}
     </>

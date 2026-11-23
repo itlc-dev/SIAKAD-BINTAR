@@ -8,6 +8,7 @@ import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { gridSumatif, hitungRapor, simpanSumatif } from '../api';
+import { BannerPeriodeInput } from '../BannerPeriodeInput';
 import { GridNilai } from '../GridNilai';
 import { adaGalat, buangDraf, keItem, kelengkapan, kelompokLm, kunciSel, kunciTersimpan, ringkasHitung, selBerubah, selKonflik, type PetaDraf } from '../nilai';
 import { usePilihanPengampu } from '../pilihan-pengampu';
@@ -123,6 +124,7 @@ export function NilaiSumatifPage() {
           <CAlert color="warning">Kurikulum rombel {grid.pengampu.nama_rombel} belum diatur. Hubungi admin jenjang.</CAlert>
         ) : (
           <>
+            <BannerPeriodeInput idSemester={grid.pengampu.id_semester} idRombel={grid.pengampu.id_rombel} jenis={['HARIAN', 'STS', 'SAS']} />
             <PanelCard
               judul={`${grid.pengampu.nama_mapel} · ${grid.pengampu.nama_rombel}`}
               aksi={<CBadge color={jumlahLengkap === grid.baris.length ? 'success' : 'warning'}>Lengkap {jumlahLengkap}/{grid.baris.length}</CBadge>}
