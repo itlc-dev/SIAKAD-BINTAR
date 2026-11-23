@@ -263,13 +263,41 @@ export function RaporKelasPage() {
         <CModalBody>
           <label className="form-label" htmlFor="catatan-wali">Catatan wali kelas</label>
           <CFormTextarea id="catatan-wali" rows={4} maxLength={2000} value={isian.catatan} onChange={(e) => setIsian({ ...isian, catatan: e.target.value })} />
-          <div className="d-flex gap-3 mt-3">
-            {(['sakit', 'izin', 'alpha'] as const).map((k) => (
-              <label key={k} className="flex-fill">
-                {k === 'alpha' ? 'Tanpa keterangan' : k === 'sakit' ? 'Sakit' : 'Izin'} (hari)
-                <CFormInput type="number" min={0} max={366} value={isian[k]} onChange={(e) => setIsian({ ...isian, [k]: e.target.value })} />
-              </label>
-            ))}
+          <div className="mt-3">
+            <div className="form-label mb-1">Ketidakhadiran</div>
+            <CTable small bordered className="mb-0 align-middle">
+              <CTableHead>
+                <CTableRow>
+                  <CTableHeaderCell>Keterangan</CTableHeaderCell>
+                  <CTableHeaderCell style={{ width: '42%' }}>Jumlah</CTableHeaderCell>
+                </CTableRow>
+              </CTableHead>
+              <CTableBody>
+                {([
+                  ['sakit', 'Sakit'],
+                  ['izin', 'Izin'],
+                  ['alpha', 'Tanpa Keterangan'],
+                ] as const).map(([k, label]) => (
+                  <CTableRow key={k}>
+                    <CTableDataCell><label className="mb-0" htmlFor={`absen-${k}`}>{label}</label></CTableDataCell>
+                    <CTableDataCell>
+                      <div className="d-flex align-items-center gap-2">
+                        <CFormInput
+                          id={`absen-${k}`}
+                          size="sm"
+                          type="number"
+                          min={0}
+                          max={366}
+                          value={isian[k]}
+                          onChange={(e) => setIsian({ ...isian, [k]: e.target.value })}
+                        />
+                        <span className="small text-body-secondary text-nowrap">hari</span>
+                      </div>
+                    </CTableDataCell>
+                  </CTableRow>
+                ))}
+              </CTableBody>
+            </CTable>
           </div>
           <label className="mt-3 d-block">
             Keputusan{genap ? ' (wajib di semester genap)' : ''}

@@ -181,7 +181,9 @@ export function bangunHtmlRapor(d: DataRaporPdf): string {
   .kotak { border: 1px solid #555; padding: 5px 7px; min-height: 26px; }
   .blok { break-inside: avoid; }
   .absen { width: 42%; }
-  .absen td { padding-left: 8px; }
+  .absen td { padding: 3px 8px; }
+  .absen td:first-child { width: 65%; }
+  .absen td:last-child { width: 35%; text-align: right; white-space: nowrap; }
   .ttd { margin-top: 22px; break-inside: avoid; font-size: 9.5px; }
   .ttd .baris { display: flex; justify-content: space-between; }
   .ttd .kol { width: 40%; text-align: center; }
@@ -206,7 +208,7 @@ ${watermark}
 <tbody>${ekstra}</tbody></table>
 <div class="blok">
 <h2>C. Ketidakhadiran</h2>
-<table class="nilai absen"><tr><td>Sakit : ${d.catatan.sakit} hari</td></tr><tr><td>Izin : ${d.catatan.izin} hari</td></tr><tr><td>Tanpa Keterangan : ${d.catatan.alpha} hari</td></tr></table>
+<table class="nilai absen"><tbody><tr><td>Sakit</td><td>${d.catatan.sakit} hari</td></tr><tr><td>Izin</td><td>${d.catatan.izin} hari</td></tr><tr><td>Tanpa Keterangan</td><td>${d.catatan.alpha} hari</td></tr></tbody></table>
 </div>
 <div class="blok">
 <h2>D. Catatan Wali Kelas</h2>
