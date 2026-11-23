@@ -9,7 +9,7 @@ import { NAMA_ROLE } from '../../../lib/enums';
 import { useSesi } from '../../auth/sesi';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import { STATUS_KEPEGAWAIAN, opsi, type Guru, type Staf } from '../../master/tipe';
-import { bodyGuru, bodyStaf, dariGuru, dariStaf, periksaAkunBaru } from '../payload';
+import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, dariStaf, periksaAkunBaru } from '../payload';
 
 const CATATAN = 'Perubahan hanya berlaku untuk jenjang ini.';
 const CATATAN_AKUN = `${CATATAN} Akun login dibuat bersamaan: isi username atau email, dan kata sandi awal. `
@@ -39,9 +39,9 @@ const GURU: MasterConfig<Guru> = {
     { judul: 'Nama', sel: (g) => g.nama_lengkap },
     { judul: 'Username', sel: (g) => g.username ?? '-' },
     { judul: 'Jabatan', sel: (g) => g.jabatan ?? '-' },
-    { judul: 'Status', sel: (g) => g.status_kepegawaian ?? '-' },
+    { judul: 'Status Kepegawaian', sel: (g) => g.status_kepegawaian ?? '-' },
     { judul: 'No HP', sel: (g) => g.no_hp ?? '-' },
-    { judul: 'Aktif', rata: 'tengah', sel: (g) => <CBadge color={g.is_active ? 'success' : 'secondary'}>{g.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
+    { judul: 'Akun Aktif', rata: 'tengah', sel: (g) => <CBadge color={g.is_active ? 'success' : 'secondary'}>{g.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
   ],
   fields: (_nilai, mode) => [
     { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
@@ -51,7 +51,7 @@ const GURU: MasterConfig<Guru> = {
     { nama: 'jabatan', label: 'Jabatan', maxLength: 100 },
     { nama: 'status_kepegawaian', label: 'Status Kepegawaian', tipe: 'select', pilihan: opsi(STATUS_KEPEGAWAIAN) },
     { nama: 'no_hp', label: 'No HP', maxLength: 20 },
-    ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
+    ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Akun Aktif', tipe: 'switch' as const }] : []),
   ],
   awal: { nama_lengkap: '', username: '', email: '', password: '', nip: '', nuptk: '', jabatan: '', status_kepegawaian: '', no_hp: '', is_active: true },
   periksa: periksaAkunBaru,
@@ -76,9 +76,9 @@ function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
       { judul: 'Peran', sel: (s) => (s.role ? NAMA_ROLE[s.role] : '-') },
       { judul: 'Jabatan', sel: (s) => s.jabatan ?? '-' },
       { judul: 'Bagian', sel: (s) => s.bagian ?? '-' },
-      { judul: 'Status', sel: (s) => s.status_kepegawaian ?? '-' },
+      { judul: 'Status Kepegawaian', sel: (s) => s.status_kepegawaian ?? '-' },
       { judul: 'No HP', sel: (s) => s.no_hp ?? '-' },
-      { judul: 'Aktif', rata: 'tengah', sel: (s) => <CBadge color={s.is_active ? 'success' : 'secondary'}>{s.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
+      { judul: 'Akun Aktif', rata: 'tengah', sel: (s) => <CBadge color={s.is_active ? 'success' : 'secondary'}>{s.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
     ],
     fields: (_nilai, mode) => [
       { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
@@ -89,7 +89,7 @@ function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
       { nama: 'bagian', label: 'Bagian', maxLength: 100 },
       { nama: 'status_kepegawaian', label: 'Status Kepegawaian', tipe: 'select', pilihan: opsi(STATUS_KEPEGAWAIAN) },
       { nama: 'no_hp', label: 'No HP', maxLength: 20 },
-      ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
+      ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Akun Aktif', tipe: 'switch' as const }] : []),
     ],
     awal: { nama_lengkap: '', username: '', email: '', password: '', role: '', nip: '', jabatan: '', bagian: '', status_kepegawaian: '', no_hp: '', is_active: true },
     periksa: periksaAkunBaru,
@@ -101,6 +101,7 @@ function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
     },
     dariBaris: dariStaf,
     hapus: { pesan: () => 'Data staf tidak akan tampil lagi. Jika ia masih dirujuk data lain, sebaiknya dinonaktifkan.' },
+    bolehKelolaBaris: (s) => bolehKelolaStaf(bolehPeran, s.role),
     roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],
     catatanForm: CATATAN_AKUN,
   };

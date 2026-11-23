@@ -1,6 +1,7 @@
 import type { Guru } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { bodyGuru, bodyStaf, dariGuru, periksaAkunBaru } from './payload';
+import { STATUS_KEPEGAWAIAN } from '../master/tipe';
+import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, periksaAkunBaru } from './payload';
 
 // Field yang diterima DTO backend (`guru.dto.ts`, `staf.dto.ts`). Field lain ditolak 400 karena `forbidNonWhitelisted`.
 const PROFIL = ['nip', 'jabatan', 'status_kepegawaian', 'no_hp'];
@@ -11,7 +12,7 @@ const STAF_UBAH = [...PROFIL, 'nama_lengkap', 'email', 'role', 'bagian', 'is_act
 
 const FORM = {
   nama_lengkap: ' Budi Hartono ', username: 'budi.h', email: '', password: 'rahasia123', nip: '', nuptk: '1234', jabatan: 'Guru Mapel',
-  status_kepegawaian: 'PNS', no_hp: '081234567890', role: 'KASIR', bagian: 'Keuangan', is_active: false,
+  status_kepegawaian: 'GTY', no_hp: '081234567890', role: 'KASIR', bagian: 'Keuangan', is_active: false,
 };
 
 const keys = (o: object) => Object.keys(o).filter((k) => (o as Record<string, unknown>)[k] !== undefined);
@@ -107,5 +108,22 @@ describe('No HP pegawai minimal 6 digit (BUG-038)', () => {
   it.each(['------', 'abc123', '12345'])('%s ditolak di mode tambah dan ubah', (hp) => {
     expect(periksaAkunBaru({ ...FORM, no_hp: hp }, 'ubah').map((g) => g.field)).toEqual(['no_hp']);
     expect(periksaAkunBaru({ ...FORM, no_hp: hp }, 'tambah').map((g) => g.field)).toContain('no_hp');
+  });
+});
+
+describe('bolehKelolaStaf (BUG-102) dan STATUS_KEPEGAWAIAN (BUG-103)', () => {
+  it('TU hanya boleh mengelola STAF_TU atau baris tanpa peran, bukan KASIR/BENDAHARA; admin boleh semua', () => {
+    expect(bolehKelolaStaf(false, 'STAF_TU')).toBe(true);
+    expect(bolehKelolaStaf(false, null)).toBe(true);
+    expect(bolehKelolaStaf(false, 'KASIR')).toBe(false);
+    expect(bolehKelolaStaf(false, 'BENDAHARA')).toBe(false);
+    expect(bolehKelolaStaf(true, 'KASIR')).toBe(true);
+    expect(bolehKelolaStaf(true, 'BENDAHARA')).toBe(true);
+  });
+
+  it('pilihan status kepegawaian tidak memuat PNS dan PPPK', () => {
+    expect(STATUS_KEPEGAWAIAN).not.toContain('PNS');
+    expect(STATUS_KEPEGAWAIAN).not.toContain('PPPK');
+    expect(STATUS_KEPEGAWAIAN).toEqual(['GTY', 'GTT', 'HONORER']);
   });
 });

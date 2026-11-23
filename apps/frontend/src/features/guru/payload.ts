@@ -112,3 +112,13 @@ export const dariStaf = (s: Staf): NilaiForm => ({
   nama_lengkap: s.nama_lengkap, email: keIsian(s.email), role: keIsian(s.role), nip: keIsian(s.nip), jabatan: keIsian(s.jabatan),
   bagian: keIsian(s.bagian), status_kepegawaian: keIsian(s.status_kepegawaian), no_hp: keIsian(s.no_hp), is_active: s.is_active,
 });
+
+const ROLE_KEUANGAN: readonly RoleStaf[] = ['KASIR', 'BENDAHARA'];
+
+/**
+ * Apakah pengguna boleh mengubah atau menghapus baris staf ini (BUG-102). Sama dengan `pastikanBolehMengelola` di backend:
+ * STAF_TU tidak boleh mengelola staf berperan KASIR atau BENDAHARA, jadi tombol Ubah/Hapus disembunyikan pada baris itu.
+ */
+export function bolehKelolaStaf(bolehPeran: boolean, role: RoleStaf | null): boolean {
+  return bolehPeran || !role || !ROLE_KEUANGAN.includes(role);
+}
