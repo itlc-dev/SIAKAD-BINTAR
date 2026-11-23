@@ -1,0 +1,851 @@
+/* Font Plus Jakarta Sans (SIL OFL 1.1 — lihat src/assets/fonts/plus-jakarta-sans/OFL.txt) */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('../../../assets/fonts/plus-jakarta-sans/plus-jakarta-sans-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('../../../assets/fonts/plus-jakarta-sans/plus-jakarta-sans-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('../../../assets/fonts/plus-jakarta-sans/plus-jakarta-sans-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('../../../assets/fonts/plus-jakarta-sans/plus-jakarta-sans-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@keyframes login-bintar-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes login-bintar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.login-bintar {
+  --login-accent: #2d4b9a;
+  --login-navy: #0d1438;
+  --login-panel-bg: #ddecff;
+  --login-tint: #ecf0f9;
+  --login-ink: #1b2433;
+  --login-muted: #4b5563;
+  --login-error: #b91c1c;
+
+  display: flex;
+  flex-direction: row;
+  flex: 1 0 auto;
+  min-height: 100vh;
+  width: 100%;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--login-ink);
+  background: var(--login-panel-bg);
+}
+
+.login-bintar-panel {
+  flex: 1 1 520px;
+  max-width: 640px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 0 40px;
+  background-color: var(--login-panel-bg);
+  position: relative;
+  overflow-x: hidden;
+}
+
+.login-bintar-deco {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+}
+
+.login-bintar-deco-top {
+  top: 0;
+}
+
+.login-bintar-deco-bottom {
+  bottom: 0;
+}
+
+.login-bintar-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 0 20px;
+}
+
+.login-bintar-form {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Header merek */
+.login-bintar-brand {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.login-bintar-logo {
+  flex: none;
+  width: 70px;
+  height: 86px;
+  object-fit: contain;
+}
+
+.login-bintar-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.login-bintar-title {
+  margin: 0;
+  font-size: 31px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--login-ink);
+}
+
+.login-bintar-subtitle {
+  margin: 0;
+  font-size: 17px;
+  color: var(--login-muted);
+}
+
+/* Pemilih Jenjang */
+.login-bintar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+
+.login-bintar-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--login-ink);
+  margin: 0;
+}
+
+.login-bintar-trigger {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 72px;
+  box-sizing: border-box;
+  padding: 0 14px 0 20px;
+  border: 1.5px solid var(--login-navy);
+  border-radius: 14px;
+  background-color: var(--login-accent);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.25s ease, filter 0.15s ease;
+}
+
+.login-bintar-trigger:hover {
+  filter: brightness(1.06);
+}
+
+.login-bintar-trigger:focus-visible {
+  outline: 3px solid var(--login-accent);
+  outline-offset: 2px;
+}
+
+.login-bintar-trigger-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.login-bintar-trigger-abbr {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.login-bintar-trigger-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: 0.92;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-bintar-trigger-chip {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 10px 0 14px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.login-bintar-chev {
+  transition: transform 0.2s ease;
+}
+
+.login-bintar-chev.is-open {
+  transform: rotate(180deg);
+}
+
+.login-bintar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.login-bintar-popover {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: calc(100% + 8px);
+  box-sizing: border-box;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid #dde1ea;
+  border-radius: 18px;
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
+  animation: login-bintar-pop 0.16s ease-out;
+  transform-origin: top center;
+}
+
+.login-bintar-popover-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 4px 14px;
+}
+
+.login-bintar-popover-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--login-muted);
+}
+
+.login-bintar-popover-sub {
+  font-size: 13.5px;
+  color: var(--login-muted);
+}
+
+.login-bintar-opt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.login-bintar-opt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 92px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 2px solid #e3e7ef;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--login-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.login-bintar-opt.is-active {
+  border-color: var(--login-accent);
+  background-color: var(--login-tint);
+}
+
+.login-bintar-opt:hover,
+.login-bintar-opt:focus-visible {
+  border-color: var(--login-accent);
+  background-color: var(--login-accent);
+  color: #fff;
+}
+
+.login-bintar-opt:focus-visible {
+  outline: 3px solid var(--login-accent);
+  outline-offset: 2px;
+}
+
+.login-bintar-opt-abbr {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: inherit;
+}
+
+.login-bintar-opt-name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--login-muted);
+  transition: color 0.2s ease;
+}
+
+.login-bintar-opt:hover .login-bintar-opt-name,
+.login-bintar-opt:focus-visible .login-bintar-opt-name {
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.login-bintar-opt-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  box-sizing: content-box;
+  padding: 5px;
+  border-radius: 50%;
+  background-color: var(--login-accent);
+  color: #fff;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.login-bintar-opt:hover .login-bintar-opt-check,
+.login-bintar-opt:focus-visible .login-bintar-opt-check {
+  background-color: #fff;
+  color: var(--login-accent);
+}
+
+.login-bintar-popover-yayasan {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #eef0f5;
+}
+
+.login-bintar-opt-compact {
+  min-height: 52px;
+  padding: 10px 44px 10px 14px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.login-bintar-opt-compact .login-bintar-opt-abbr {
+  font-size: 15px;
+}
+
+.login-bintar-opt-compact .login-bintar-opt-check {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* Alert galat / pesan sesi */
+.login-bintar-alert {
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.login-bintar-alert-danger {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.login-bintar-alert-warning {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
+/* Input field */
+.login-bintar-field {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #7c879b;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.login-bintar-field.is-invalid {
+  border-color: var(--login-error);
+}
+
+.login-bintar-field:focus-within {
+  outline: 3px solid var(--login-accent);
+  outline-offset: 1px;
+}
+
+.login-bintar-field-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  flex: none;
+  background: #eef0f5;
+  border-right: 1px solid #d5dae3;
+  color: var(--login-muted);
+}
+
+.login-bintar-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  color: var(--login-ink);
+  padding: 0 14px;
+  height: 50px;
+}
+
+.login-bintar-input::placeholder {
+  color: #6b7280;
+}
+
+.login-bintar-pw-toggle {
+  flex: none;
+  min-width: 112px;
+  border: 0;
+  border-left: 1px solid #d5dae3;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.login-bintar-pw-toggle:hover {
+  background: #e6e9f0;
+}
+
+.login-bintar-pw-toggle:focus-visible {
+  outline: 3px solid var(--login-accent);
+  outline-offset: -3px;
+}
+
+.login-bintar-err {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--login-error);
+}
+
+.login-bintar-help {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--login-muted);
+}
+
+.login-bintar-help code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: #9d174d;
+  background: transparent;
+  padding: 0;
+}
+
+/* Tombol utama */
+.login-bintar-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 56px;
+  border: 1.5px solid var(--login-navy);
+  border-radius: 14px;
+  background-color: var(--login-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: background-color 0.25s ease, filter 0.15s ease;
+}
+
+.login-bintar-submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.login-bintar-submit:focus-visible {
+  outline: 3px solid var(--login-accent);
+  outline-offset: 2px;
+}
+
+.login-bintar-submit:disabled {
+  cursor: progress;
+  opacity: 0.85;
+  filter: none;
+}
+
+.login-bintar-submit-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.login-bintar-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-top-color: transparent;
+  animation: login-bintar-spin 0.7s linear infinite;
+}
+
+.login-bintar-sso {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 46px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--login-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.login-bintar-sso:hover {
+  background: #f8fafc;
+  color: var(--login-ink);
+}
+
+.login-bintar-footnote {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--login-muted);
+  text-align: center;
+}
+
+.login-bintar-ppdb-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--login-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.login-bintar-ppdb-link:hover {
+  text-decoration: underline;
+}
+
+.login-bintar-itlc {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 4px;
+}
+
+.login-bintar-itlc img {
+  width: 136px;
+  height: 69px;
+  object-fit: contain;
+  display: block;
+}
+
+.login-bintar-footer {
+  position: relative;
+  z-index: 1;
+  padding: 12px 0 24px;
+  font-size: 12.5px;
+  color: var(--login-muted);
+  text-align: center;
+}
+
+/* Sisi kanan: foto gerbang sekolah */
+.login-bintar-hero {
+  flex: 1.4 1 520px;
+  min-width: 0;
+  min-height: 460px;
+  position: relative;
+  overflow: hidden;
+  background: #1f2a3a;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: 32px 44px 48px;
+}
+
+.login-bintar-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 55% 50%;
+}
+
+.login-bintar-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(13, 20, 56, 0.84) 0%,
+    rgba(13, 20, 56, 0.5) 28%,
+    rgba(13, 20, 56, 0.16) 52%,
+    rgba(13, 20, 56, 0) 72%
+  );
+}
+
+.login-bintar-pill {
+  position: relative;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 18px 7px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.66);
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.login-bintar-pill-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 30px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--login-accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.login-bintar-hero-copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 540px;
+  min-width: 0;
+}
+
+.login-bintar-hero-title {
+  margin: 0;
+  font-size: clamp(30px, 3vw, 42px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: #fff;
+}
+
+.login-bintar-hero-desc {
+  margin: 0;
+  font-size: 16.5px;
+  line-height: 1.65;
+  color: #e5e7eb;
+}
+
+/* Tata letak ponsel / layar sempit (sesuai desain mobile 390px) */
+@media (max-width: 991.98px) {
+  .login-bintar {
+    flex-direction: column-reverse;
+  }
+
+  .login-bintar-hero {
+    flex: none;
+    height: 230px;
+    min-height: 230px;
+    padding: 20px 24px 48px;
+  }
+
+  .login-bintar-hero-img {
+    object-position: 55% 40%;
+  }
+
+  .login-bintar-hero-scrim {
+    background: linear-gradient(
+      to top,
+      rgba(13, 20, 56, 0.86) 0%,
+      rgba(13, 20, 56, 0.5) 40%,
+      rgba(13, 20, 56, 0.12) 75%,
+      rgba(13, 20, 56, 0) 100%
+    );
+  }
+
+  .login-bintar-pill {
+    padding: 6px 16px 6px 6px;
+    font-size: 13.5px;
+  }
+
+  .login-bintar-pill-badge {
+    min-width: 46px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .login-bintar-hero-title {
+    font-size: 24px;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    max-width: 340px;
+  }
+
+  .login-bintar-hero-desc {
+    display: none;
+  }
+
+  .login-bintar-panel {
+    flex: 1 0 auto;
+    max-width: none;
+    margin-top: -24px;
+    border-radius: 24px 24px 0 0;
+    padding: 28px 24px 20px;
+    z-index: 2;
+    overflow: visible;
+  }
+
+  .login-bintar-deco,
+  .login-bintar-itlc {
+    display: none;
+  }
+
+  .login-bintar-body {
+    padding: 0;
+    justify-content: flex-start;
+  }
+
+  .login-bintar-form {
+    max-width: 480px;
+  }
+
+  .login-bintar-brand {
+    gap: 14px;
+  }
+
+  .login-bintar-logo {
+    width: 46px;
+    height: 57px;
+  }
+
+  .login-bintar-title {
+    font-size: 24px;
+  }
+
+  .login-bintar-subtitle {
+    font-size: 14.5px;
+  }
+
+  .login-bintar-field-icon {
+    width: 48px;
+  }
+
+  .login-bintar-pw-toggle {
+    min-width: 104px;
+    font-size: 13.5px;
+  }
+
+  .login-bintar-help {
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .login-bintar-help code {
+    font-size: 12px;
+  }
+
+  .login-bintar-footnote {
+    font-size: 13px;
+  }
+
+  .login-bintar-footer {
+    margin-top: auto;
+    padding: 18px 0 4px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-bintar *,
+  .login-bintar *::before,
+  .login-bintar *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
