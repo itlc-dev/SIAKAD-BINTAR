@@ -4,7 +4,7 @@ import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { JenjangScope, Roles } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
-import { ListPegawaiQueryDto } from './guru.dto';
+import { ListStafQueryDto } from './guru.dto';
 import { CreateStafDto, UpdateStafDto } from './staf.dto';
 import { StafService } from './staf.service';
 
@@ -19,7 +19,7 @@ export class StafController {
 
   @ApiOperation({ summary: 'GET /staf (list)', description: 'SQL: staf, schema_yayasan.users, user_roles, roles, unit_jenjang (username, email, role).' })
   @Roles('ADMIN_JENJANG', 'STAF_TU', 'BENDAHARA') @Get()
-  list(@Query() q: ListPegawaiQueryDto) {
+  list(@Query() q: ListStafQueryDto) {
     return this.staf.list(q);
   }
 

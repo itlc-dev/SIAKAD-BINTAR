@@ -34,16 +34,35 @@ describe('JadwalService.listPelajaran', () => {
 
   it('tanpa filter atau lebih dari satu filter = 400', async () => {
     const svc = new JadwalService(tenant(db) as never);
-    await expect(svc.listPelajaran({})).rejects.toBeInstanceOf(BadRequestException);
-    await expect(svc.listPelajaran({ id_rombel: 'r-1', id_guru: 'g-1' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.listPelajaran({}, user('ADMIN_JENJANG'))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.listPelajaran({ id_rombel: 'r-1', id_guru: 'g-1' }, user('ADMIN_JENJANG'))).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('satu filter: semester kosong memakai semester aktif', async () => {
     let where: Baris = {};
     const svc = new JadwalService(tenant({ ...db, jadwalPelajaran: { findMany: async (a: Baris) => { where = a.where; return [barisJadwal({})]; } } }) as never);
-    const r = await svc.listPelajaran({ id_guru: 'g-1' });
+    const r = await svc.listPelajaran({ id_guru: 'g-1' }, user('STAF_TU'));
     expect(where).toEqual({ id_semester: 'sem', id_guru: 'g-1' });
     expect(r[0]).toMatchObject({ hari: 1, jam_ke: 2, jam_mulai: '07:00', nama_mapel: 'Matematika', nama_ruangan: null });
+  });
+});
+
+describe('JadwalService.listPelajaran: wali kelas (BUG-081)', () => {
+  const buat = (waliBenar: boolean) => new JadwalService(tenant({
+    semester: { findFirst: async () => ({ id: 'sem' }) },
+    rombel: { findFirst: async () => (waliBenar ? { id: 'r-1' } : null) },
+    jadwalPelajaran: { findMany: async () => [barisJadwal({})] },
+  }) as never);
+
+  it('wali kelas hanya boleh membaca jadwal rombel yang diwalikannya', async () => {
+    await expect(buat(true).listPelajaran({ id_rombel: 'r-1' }, user('WALI_KELAS'))).resolves.toHaveLength(1);
+    await expect(buat(false).listPelajaran({ id_rombel: 'r-2' }, user('WALI_KELAS'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(buat(true).listPelajaran({ id_guru: 'g-1' }, user('WALI_KELAS'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('TU dan admin membaca semua tanpa pemeriksaan wali', async () => {
+    await expect(buat(false).listPelajaran({ id_rombel: 'r-2' }, user('STAF_TU'))).resolves.toHaveLength(1);
+    await expect(buat(false).listPelajaran({ id_guru: 'g-1' }, user('ADMIN_JENJANG'))).resolves.toHaveLength(1);
   });
 });
 
@@ -120,7 +139,7 @@ describe('JadwalService.ubahPelajaran dan hapus', () => {
 
 describe('JadwalService slot jam', () => {
   it('jam selesai sebelum mulai = 422; jam_ke ganda = 409', async () => {
-    const svc = new JadwalService(tenant({ slotJam: { findFirst: async () => ({ id: 's-0' }) } }) as never);
+    const svc = new JadwalService(tenant({ semester: { findFirst: async () => ({ id: 'sem', nama: 'Ganjil' }), findUnique: async () => ({ id: 'sem' }) }, slotJam: { findFirst: async () => ({ id: 's-0' }) } }) as never);
     await expect(svc.buatSlot({ hari: 1, jam_ke: 1, jam_mulai: '08:00', jam_selesai: '07:00', jenis: 'PELAJARAN' }, aktor))
       .rejects.toBeInstanceOf(UnprocessableEntityException);
     await expect(svc.buatSlot({ hari: 1, jam_ke: 1, jam_mulai: '07:00', jam_selesai: '07:40', jenis: 'PELAJARAN' }, aktor))
@@ -136,6 +155,114 @@ describe('JadwalService slot jam', () => {
     expect(dihapus).toBe(false);
     await dengan(0).hapusSlot('s-1', aktor);
     expect(dihapus).toBe(true);
+  });
+});
+
+describe('JadwalService slot per semester dan susunan hari (ACC-4: BUG-097, BUG-098)', () => {
+  const semester = { findFirst: async () => ({ id: 'sem', nama: 'Ganjil' }), findUnique: async () => ({ id: 'sem' }) };
+  const barisSlot = (o: Baris = {}) => ({ id: 's-1', id_semester: 'sem', hari: 1, jam_ke: 1, jam_mulai: dariJam('07:00'), jam_selesai: dariJam('07:40'), jenis: 'PELAJARAN', _count: { jadwal_pelajaran: 0 }, ...o });
+
+  it('listSlot: bawaan semester aktif, atau semester yang dipilih; id_semester ikut di baris', async () => {
+    const wheres: Baris[] = [];
+    const svc = new JadwalService(tenant({ semester, slotJam: { findMany: async (a: Baris) => { wheres.push(a.where); return [barisSlot()]; } } }) as never);
+    const r = await svc.listSlot({});
+    await svc.listSlot({ id_semester: 'sem-lain', hari: 2 });
+    expect(wheres).toEqual([{ id_semester: 'sem' }, { id_semester: 'sem-lain', hari: 2 }]);
+    expect(r[0]).toMatchObject({ id_semester: 'sem', jam_mulai: '07:00' });
+  });
+
+  it('simpanSusunanHari memanggil sp_simpan_susunan_hari dengan JSON susunan, lalu mengembalikan jam hari itu', async () => {
+    const sql: string[] = [];
+    const svc = new JadwalService(tenant(
+      { semester, slotJam: { findMany: async () => [barisSlot(), barisSlot({ id: 's-2', jam_ke: 2, jam_mulai: dariJam('07:40'), jam_selesai: dariJam('08:00'), jenis: 'ISTIRAHAT' })] } },
+      { query: async (...a: unknown[]) => { sql.push(String((a[0] as string[]).join('?')) + '|' + a.slice(1).join(',')); return []; } },
+    ) as never);
+    const r = await svc.simpanSusunanHari({ hari: 1, slot: [
+      { id: 's-1', jam_ke: 1, jam_mulai: '07:00', jam_selesai: '07:40', jenis: 'PELAJARAN' },
+      { jam_ke: 2, jam_mulai: '07:40', jam_selesai: '08:00', jenis: 'ISTIRAHAT' },
+    ] }, aktor);
+    expect(sql[0]).toContain('sp_simpan_susunan_hari');
+    expect(sql[0]).toContain('"jam_ke":2');
+    expect(sql[0]).toContain('"id":null');
+    expect(r.data).toHaveLength(2);
+    expect(r.message).toBe('Susunan Senin disimpan (2 jam)');
+  });
+
+  it('simpanSusunanHari: jam selesai sebelum mulai = 422 sebelum menyentuh database', async () => {
+    const svc = new JadwalService(tenant({ semester }) as never);
+    await expect(svc.simpanSusunanHari({ hari: 1, slot: [{ jam_ke: 1, jam_mulai: '08:00', jam_selesai: '07:00', jenis: 'PELAJARAN' }] }, aktor))
+      .rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('salinSlot: semester sama 422, semester tidak ada 404, selain itu menyebut jumlah slot tersalin', async () => {
+    const buat = (ada: boolean, n: number) => new JadwalService(tenant({ semester: { findUnique: async () => (ada ? { id: 'x' } : null) } }, { query: async () => [{ n }] }) as never);
+    await expect(buat(true, 1).salinSlot({ id_semester_asal: 'a', id_semester_tujuan: 'a' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(buat(false, 1).salinSlot({ id_semester_asal: 'a', id_semester_tujuan: 'b' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    expect((await buat(true, 38).salinSlot({ id_semester_asal: 'a', id_semester_tujuan: 'b' }, aktor)).message).toBe('38 jam bel tersalin');
+    expect((await buat(true, 0).salinSlot({ id_semester_asal: 'a', id_semester_tujuan: 'b' }, aktor)).message).toBe('Tidak ada jam bel baru yang perlu disalin');
+  });
+});
+
+describe('JadwalService.tukarJadwal (BUG-096)', () => {
+  const jad = (o: Baris) => ({ id_guru: 'g-1', id_slot_jam: 's-1', id_semester: 'sem', ...o });
+  function siap(o: { a?: Baris | null; b?: Baris | null } = {}) {
+    const sql: string[] = [];
+    const tabel = {
+      jadwalPelajaran: {
+        findUnique: async (a: Baris) => (a.where.id === 'a' ? (o.a === undefined ? jad({ id_guru: 'g-a', id_slot_jam: 's-a' }) : o.a) : (o.b === undefined ? jad({ id_guru: 'g-b', id_slot_jam: 's-b' }) : o.b)),
+        findMany: async () => [barisJadwal({ id: 'a' }), barisJadwal({ id: 'b' })],
+      },
+    };
+    return { svc: new JadwalService(tenant(tabel, { query: async (...x: unknown[]) => { sql.push((x[0] as string[]).join('?')); return []; } }) as never), sql };
+  }
+
+  it('memanggil sp_tukar_jadwal dan mengembalikan kedua jadwal', async () => {
+    const { svc, sql } = siap();
+    const r = await svc.tukarJadwal({ id_a: 'a', id_b: 'b' }, aktor);
+    expect(sql.some((q) => q.includes('sp_tukar_jadwal'))).toBe(true);
+    expect(r.data).toHaveLength(2);
+    expect(r.message).toBe('Jadwal ditukar');
+  });
+
+  it('jadwal yang tidak ada = 404 dan fungsi SQL tidak dipanggil', async () => {
+    const { svc, sql } = siap({ b: null });
+    await expect(svc.tukarJadwal({ id_a: 'a', id_b: 'b' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    expect(sql.some((q) => q.includes('sp_tukar_jadwal'))).toBe(false);
+  });
+});
+
+describe('JadwalService: bentrok guru lintas jenjang (BUG-094)', () => {
+  const tabel = {
+    pengampuMapel: { findUnique: async () => ({ id_guru: 'g-1', id_rombel: 'r-1', id_semester: 'sem', rombel: { id_ruangan: null } }) },
+    guru: { findUnique: async () => ({ id_user: 'u-guru' }) },
+    slotJam: { findUnique: async () => ({ hari: 1, jam_mulai: dariJam('07:00'), jam_selesai: dariJam('07:40') }) },
+    semester: { findUnique: async () => ({ tgl_mulai: new Date('2026-07-13'), tgl_selesai: new Date('2026-12-19') }) },
+    jadwalPelajaran: { findMany: async () => [], findUniqueOrThrow: async () => barisJadwal({}) },
+  };
+  const manager = (bentrokDi: string | null) => ({
+    jenjang: (j: string) => ({
+      $queryRaw: async () => (j === bentrokDi
+        ? [{ nama_mapel: 'Matematika', nama_rombel: '7A', jam_ke: 2, jam_mulai: dariJam('07:00'), jam_selesai: dariJam('07:40') }]
+        : []),
+    }),
+  });
+
+  it('guru yang sama sudah mengajar di jenjang lain pada jam beririsan = 409 dengan rinciannya', async () => {
+    const svc = new JadwalService(tenant(tabel) as never, manager('SMP') as never);
+    const p = svc.buatPelajaran({ id_pengampu: 'pm-1', id_slot_jam: 's-1' }, aktor);
+    await expect(p).rejects.toBeInstanceOf(ConflictException);
+    await expect(svc.buatPelajaran({ id_pengampu: 'pm-1', id_slot_jam: 's-1' }, aktor)).rejects.toThrow('Guru ini sudah mengajar di SMP pada jam yang beririsan: Matematika · 7A (Senin jam ke-2, 07:00-07:40)');
+  });
+
+  it('tanpa bentrok di jenjang lain jadwal disimpan; jenjang yang gagal dibaca dilewati; jenjang sendiri tidak diperiksa', async () => {
+    const rusak = { jenjang: (j: string) => ({ $queryRaw: async () => { if (j === 'SMP') throw new Error('koneksi'); return []; } }) };
+    const svc = new JadwalService(tenant(tabel, { query: async () => [{ id: 'baru' }] }) as never, rusak as never);
+    await expect(svc.buatPelajaran({ id_pengampu: 'pm-1', id_slot_jam: 's-1' }, aktor)).resolves.toBeDefined();
+    const dipanggil: string[] = [];
+    const catat = { jenjang: (j: string) => ({ $queryRaw: async () => { dipanggil.push(j); return []; } }) };
+    await new JadwalService(tenant(tabel, { query: async () => [{ id: 'baru' }] }) as never, catat as never).buatPelajaran({ id_pengampu: 'pm-1', id_slot_jam: 's-1' }, aktor);
+    expect(dipanggil).not.toContain('SD'); // tenant() palsu memakai jenjang SD
+    expect(dipanggil).toContain('SMP');
   });
 });
 

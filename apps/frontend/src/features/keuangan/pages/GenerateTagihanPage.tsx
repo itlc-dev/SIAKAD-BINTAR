@@ -1,5 +1,5 @@
 import { CAlert, CButton, CCard, CCardBody, CCol, CFormFeedback, CFormInput, CFormLabel, CFormSelect, CRow, CSpinner } from '@coreui/react';
-import type { ApiFieldError, GenerateTagihanHasil, PratinjauGenerateTagihan } from '@siakad/shared-types';
+import { labelSemester, type ApiFieldError, type GenerateTagihanHasil, type PratinjauGenerateTagihan } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { host } from '../../../app/host';
@@ -112,7 +112,7 @@ export function GenerateTagihanPage() {
               <CFormLabel htmlFor="semester">Semester <span className="text-danger">*</span></CFormLabel>
               <CFormSelect id="semester" value={f.id_semester} invalid={!!pesan('id_semester')}
                 onChange={(e) => { const s = daftarSemester.find((x) => x.id === e.target.value); ubah({ id_semester: e.target.value, id_rombel: '', bulan: bulanAwal(s, hariIni()) }); }}>
-                {daftarSemester.map((s) => <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' (aktif)' : ''}</option>)}
+                {daftarSemester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
               </CFormSelect>
               <CFormFeedback invalid>{pesan('id_semester')}</CFormFeedback>
             </CCol>

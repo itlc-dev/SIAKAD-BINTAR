@@ -9,6 +9,12 @@ export class ListKategoriAsetQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 
+/** PATCH /inventaris/kategori/:id (BUG-088). */
+export class UpdateKategoriAsetDto {
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode_kategori?: string;
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama_kategori?: string;
+}
+
 /** Batas panjang mengikuti kolom `kategori_aset` (VarChar). */
 export class CreateKategoriAsetDto {
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode_kategori!: string;

@@ -18,10 +18,10 @@ export function GridJadwal(p: {
   const sel = petaSel(p.jadwal);
   return (
     <div className="cetak-lanskap">
-      <CTable bordered small responsive className="grid-jadwal mb-0 align-middle" style={{ tableLayout: 'fixed', minWidth: 120 + p.grid.hari.length * 140 }}>
+      <CTable bordered small responsive className="grid-jadwal mb-0 align-middle" style={{ tableLayout: 'fixed', minWidth: 80 + p.grid.hari.length * 105 }}>
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell className="grid-jadwal-jam" style={{ width: 90 }}>Jam ke</CTableHeaderCell>
+            <CTableHeaderCell className="grid-jadwal-jam" style={{ width: 70 }}>Jam ke</CTableHeaderCell>
             {p.grid.hari.map((h) => <CTableHeaderCell key={h} className="text-center">{namaHari(h)}</CTableHeaderCell>)}
           </CTableRow>
         </CTableHead>

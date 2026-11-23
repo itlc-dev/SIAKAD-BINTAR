@@ -1,10 +1,10 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { adalahSmk, faseUntukTingkat, TINGKAT_JENJANG, type KelompokMapel, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
+import { adalahSmk, faseUntukTingkat, TINGKAT_JENJANG, type Agama, type KelompokMapel, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import type { CreateMapelDto, CreatePengampuDto, ListMapelQueryDto, ListPengampuQueryDto, UpdateMapelDto } from './kurikulum.dto';
+import type { CreateMapelDto, CreatePengampuDto, ListMapelQueryDto, ListPengampuQueryDto, UpdateMapelDto, UpdatePengampuDto } from './kurikulum.dto';
 
 type BarisMapel = Prisma.MataPelajaranGetPayload<object>;
 const sertakanPengampu = {
@@ -18,7 +18,7 @@ export const keMapel = (m: BarisMapel): MataPelajaran => ({
   id: m.id, id_induk: m.id_induk, kode_mapel: m.kode_mapel, nama_mapel: m.nama_mapel, nama_rapor: m.nama_rapor,
   kelompok_mapel: m.kelompok_mapel as KelompokMapel, tingkat: m.tingkat, fase: m.fase as MataPelajaran['fase'],
   jam_per_minggu: m.jam_per_minggu, program_keahlian: m.program_keahlian as MataPelajaran['program_keahlian'],
-  urutan_rapor: m.urutan_rapor, is_muatan_lokal: m.is_muatan_lokal, is_active: m.is_active,
+  urutan_rapor: m.urutan_rapor, is_muatan_lokal: m.is_muatan_lokal, untuk_agama: m.untuk_agama as Agama | null, is_active: m.is_active,
   created_at: m.created_at.toISOString(), updated_at: m.updated_at.toISOString(),
 });
 
@@ -179,6 +179,25 @@ export class KurikulumService {
       return tx.pengampuMapel.create({ data: { ...dto }, include: sertakanPengampu });
     });
     return ok(kePengampu(row), 'Pengampu ditambahkan');
+  }
+
+  /**
+   * Mengganti guru pengampu di tengah semester (BUG-079). Nilai tetap melekat pada pengampu (id_pengampu), jadi tidak ikut berpindah.
+   * `jadwal_pelajaran.id_guru` diikutkan oleh trigger `trg_pengampu_guru_sinkron`; bentrok jam dengan guru baru ditolak 409 oleh database.
+   */
+  async gantiGuruPengampu(id: string, dto: UpdatePengampuDto, aktor: Aktor) {
+    const row = await this.tenant.transaksi(aktor, async (tx) => {
+      // Baris pengampu dikunci supaya dua penggantian serentak tidak saling menimpa.
+      const [lama] = await tx.$queryRaw<{ id_guru: string }[]>`SELECT id_guru FROM pengampu_mapel WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!lama) throw new NotFoundException('Pengampu tidak ditemukan');
+      if (lama.id_guru === dto.id_guru) throw new ConflictException('Guru yang dipilih sama dengan guru pengampu saat ini');
+      const guru = await tx.guru.findFirst({ where: { id: dto.id_guru, deleted_at: null }, select: { is_active: true } });
+      if (!guru) throw new UnprocessableEntityException('Guru tidak ditemukan');
+      if (!guru.is_active) throw new ConflictException('Guru sudah nonaktif');
+      await tx.pengampuMapel.update({ where: { id }, data: { id_guru: dto.id_guru } });
+      return tx.pengampuMapel.findUniqueOrThrow({ where: { id }, include: sertakanPengampu });
+    });
+    return ok(kePengampu(row), 'Guru pengampu diganti');
   }
 
   /** Pengampu yang sudah dipakai jadwal atau nilai ditolak 409 dengan jumlahnya, supaya admin tahu alasannya. */

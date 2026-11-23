@@ -4,7 +4,8 @@ import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AkunPegawaiService, PESAN_AKUN_BENTROK, bentrokUnik } from './akun-pegawai.service';
-import type { ListPegawaiQueryDto } from './guru.dto';
+import type { ListStafQueryDto } from './guru.dto';
+import { saringanPegawai } from './guru.service';
 import type { CreateStafDto, UpdateStafDto } from './staf.dto';
 
 type Baris = Prisma.StafGetPayload<object>;
@@ -107,12 +108,14 @@ export class StafService {
     return baris ? (baris.nama_role as RoleStaf) : null;
   }
 
-  async list(q: ListPegawaiQueryDto) {
+  async list(q: ListStafQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
     const where: Prisma.StafWhereInput = {
       deleted_at: null,
       ...(q.is_active === undefined ? {} : { is_active: q.is_active }),
+      ...saringanPegawai(q),
+      ...(q.bagian ? { bagian: { contains: q.bagian, mode: 'insensitive' as const } } : {}),
       ...(q.q
         ? { OR: [{ nama_lengkap: { contains: q.q, mode: 'insensitive' } }, { nip: { contains: q.q, mode: 'insensitive' } }] }
         : {}),

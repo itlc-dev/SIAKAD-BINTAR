@@ -225,6 +225,15 @@ ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_penempatan CHECK (sta
 ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_tanggal;
 ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_tanggal CHECK (tgl_selesai >= tgl_mulai);
 
+-- ACC-3 (BUG-089): kondisi ruangan hanya BAIK atau TIDAK BAIK, rincian di keterangan_kondisi. Isi lama yang bukan keduanya dipindahkan
+-- ke keterangan_kondisi dan kondisinya menjadi TIDAK BAIK (isian bebas seperti "lumayan" tidak bisa dianggap BAIK).
+UPDATE ruangan SET kondisi = 'BAIK' WHERE kondisi IS NOT NULL AND upper(btrim(kondisi)) = 'BAIK' AND kondisi <> 'BAIK';
+UPDATE ruangan SET kondisi = 'TIDAK BAIK' WHERE kondisi IS NOT NULL AND upper(btrim(kondisi)) = 'TIDAK BAIK' AND kondisi <> 'TIDAK BAIK';
+UPDATE ruangan SET keterangan_kondisi = coalesce(keterangan_kondisi, left(kondisi, 200)), kondisi = 'TIDAK BAIK'
+WHERE kondisi IS NOT NULL AND kondisi NOT IN ('BAIK', 'TIDAK BAIK');
+ALTER TABLE ruangan DROP CONSTRAINT IF EXISTS ck_ruangan_kondisi;
+ALTER TABLE ruangan ADD  CONSTRAINT ck_ruangan_kondisi CHECK (kondisi IS NULL OR kondisi IN ('BAIK', 'TIDAK BAIK'));
+
 -- ACC-1 (BUG-059, BUG-061, BUG-063): jenis ujian hanya PTS/PAS, satu periode per (semester, jenis), dan paling banyak SATU periode aktif.
 -- Data lama dibereskan dulu supaya constraint bisa dibuat: UTS menjadi PTS dan UAS menjadi PAS; periode aktif di luar semester aktif
 -- dinonaktifkan, dan bila masih ada beberapa yang aktif hanya periode dengan tanggal mulai terbaru yang dipertahankan. Kembar dalam

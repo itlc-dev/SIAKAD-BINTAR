@@ -1,32 +1,27 @@
 import {
-  CBadge, CButton, CFormInput, CFormLabel, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CNav, CNavItem, CNavLink,
+  CAlert, CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CNav, CNavItem, CNavLink,
   CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
 } from '@coreui/react';
-import { HARI_LIST, JENIS_SLOT_LIST, type Hari, type JenisSlot, type SlotJam } from '@siakad/shared-types';
+import { HARI_LIST, JENIS_SLOT_LIST, labelSemester, type Hari, type JenisSlot } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { useSesi } from '../../auth/sesi';
-import { buatSlot, daftarSlot, hapusSlot, ubahSlot } from '../api';
+import { daftarSemester } from '../../kelas/api';
+import { daftarSlot, salinSlot, simpanSusunanHari } from '../api';
 import { namaHari, rentangJam } from '../grid';
+import { dariSlot, hapusBaris, keSusunan, periksaSusunan, sisipSesudah, ubahSelesai, type BarisSusunan } from '../susunan';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
-interface Form {
-  id: string | null;
-  jam_ke: string;
-  jam_mulai: string;
-  jam_selesai: string;
-  jenis: JenisSlot;
-}
-
 /**
- * ADM-40 Jam Pelajaran (bel sekolah). Kelola: AJ, WK. Tab Senin-Sabtu, tabel slot urut jam ke. Rentang bertumpuk dan slot
- * terpakai ditolak server (409): `message` ditampilkan apa adanya. Salin ke hari lain (`/jadwal/slot-jam/salin`) belum dibuat.
+ * ADM-40 Jam Pelajaran (bel sekolah), per semester (BUG-098). Kelola: AJ, WK. Satu hari disusun sekaligus (BUG-097): tambah jam, sisipkan
+ * istirahat, perpanjang atau pendekkan, dan jam sesudahnya bergeser otomatis; semuanya disimpan atomik. Jam yang dipakai jadwal
+ * tetap bisa digeser (id dipertahankan) tetapi tidak bisa dibuang; server menolaknya (409) dan `message` ditampilkan apa adanya.
  */
 export function JamPelajaranPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -35,27 +30,30 @@ export function JamPelajaranPage() {
   const me = useSesi((s) => s.me);
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'], host.jenjang);
   const [hari, setHari] = useState<Hari>(1);
-  const [form, setForm] = useState<Form | null>(null);
+  const [pilihSemester, setPilihSemester] = useState('');
+  const [susunan, setSusunan] = useState<BarisSusunan[] | null>(null);
+  const [geser, setGeser] = useState(true);
 
-  const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot'], queryFn: daftarSlot });
+  const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
+  const semester = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
+  const idSemester = pilihSemester || semester.find((s) => s.is_active)?.id || semester[0]?.id || '';
+  const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot', idSemester], queryFn: () => daftarSlot(idSemester), enabled: idSemester !== '' });
   const semua = slotQ.data?.data ?? [];
   const slotHari = semua.filter((s) => s.hari === hari);
+  const galat = susunan ? periksaSusunan(susunan) : [];
 
   const simpan = useMutation({
-    mutationFn: (f: Form) => {
-      const body = { jam_ke: Number(f.jam_ke), jam_mulai: f.jam_mulai, jam_selesai: f.jam_selesai, jenis: f.jenis };
-      return f.id ? ubahSlot(f.id, body) : buatSlot({ ...body, hari });
-    },
+    mutationFn: (baris: BarisSusunan[]) => simpanSusunanHari({ id_semester: idSemester, hari, slot: keSusunan(baris) }),
     onSuccess: async (r) => {
-      setForm(null);
+      setSusunan(null);
       await qc.invalidateQueries({ queryKey: [jenjang, 'jadwal'] });
       dialog.sukses(r.message);
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
 
-  const hapus = useMutation({
-    mutationFn: (id: string) => hapusSlot(id),
+  const salin = useMutation({
+    mutationFn: (asal: string) => salinSlot({ id_semester_asal: asal, id_semester_tujuan: idSemester }),
     onSuccess: async (r) => {
       await qc.invalidateQueries({ queryKey: [jenjang, 'jadwal'] });
       dialog.sukses(r.message);
@@ -63,32 +61,36 @@ export function JamPelajaranPage() {
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
 
-  function tambah() {
-    const akhir = slotHari[slotHari.length - 1];
-    setForm({ id: null, jam_ke: String((akhir?.jam_ke ?? 0) + 1), jam_mulai: akhir?.jam_selesai ?? '07:00', jam_selesai: '', jenis: 'PELAJARAN' });
+  async function klikSalin() {
+    const tujuan = semester.find((s) => s.id === idSemester);
+    const asal = semester.filter((s) => s.id !== idSemester && (!tujuan || s.tgl_mulai < tujuan.tgl_mulai)).sort((a, b) => b.tgl_mulai.localeCompare(a.tgl_mulai))[0];
+    if (!asal) return dialog.gagal('Tidak ada semester sebelumnya untuk disalin.');
+    const ya = await dialog.konfirmasi({
+      pesan: `Salin jam bel dari ${labelSemester(asal)} ke ${tujuan ? labelSemester(tujuan) : 'semester ini'}? Hanya jam yang belum ada yang ditambahkan; jam yang sudah ada tidak diubah.`,
+      tombol: 'Ya, Salin!',
+    });
+    if (ya) salin.mutate(asal.id);
   }
 
-  async function konfirmasiSimpan() {
-    if (!form) return;
-    if (!form.jam_mulai || !form.jam_selesai || !form.jam_ke) return dialog.gagal('Jam ke, jam mulai, dan jam selesai wajib diisi');
-    if (form.jam_selesai <= form.jam_mulai) return dialog.gagal('Jam selesai harus setelah jam mulai');
-    const lama = form.id ? semua.find((s) => s.id === form.id) : undefined;
-    if (lama && lama.dipakai > 0) {
-      const ya = await dialog.konfirmasi({ pesan: `Slot ini dipakai ${lama.dipakai} jadwal. Perubahan jam langsung berlaku di semua jadwal. Lanjutkan?`, tombol: 'Ya, Ubah!' });
-      if (!ya) return;
-    }
-    simpan.mutate(form);
-  }
-
-  async function konfirmasiHapus(s: SlotJam) {
-    const ya = await dialog.konfirmasi({ pesan: `Hapus jam ke-${s.jam_ke} (${rentangJam(s)}) hari ${namaHari(s.hari)}?` });
-    if (ya) hapus.mutate(s.id);
-  }
+  const ubahBaris = (i: number, patch: Partial<BarisSusunan>) => setSusunan((b) => (b ? b.map((x, k) => (k === i ? { ...x, ...patch } : x)) : b));
+  const galatBaris = (i: number) => galat.filter((g) => g.baris === i).map((g) => g.pesan).join('. ');
 
   return (
     <>
       <h4 className="mb-3">Jam Pelajaran</h4>
-      <PanelCard judul="Bel sekolah per hari" aksi={bolehUbah ? <CButton color="primary" size="sm" onClick={tambah}>Tambah Jam</CButton> : undefined}>
+      <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
+        <label className="d-flex align-items-center gap-2">
+          Semester:
+          <CFormSelect size="sm" value={idSemester} onChange={(e) => { setPilihSemester(e.target.value); setSusunan(null); }} style={{ width: 'auto' }}>
+            {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
+          </CFormSelect>
+        </label>
+        {bolehUbah && <CButton size="sm" color="secondary" variant="outline" disabled={salin.isPending || idSemester === ''} onClick={() => void klikSalin()}>Salin jam bel semester sebelumnya</CButton>}
+      </div>
+      <PanelCard
+        judul="Bel sekolah per hari"
+        aksi={bolehUbah ? <CButton color="primary" size="sm" disabled={slotQ.isLoading} onClick={() => setSusunan(dariSlot(slotHari))}>Atur Susunan {namaHari(hari)}</CButton> : undefined}
+      >
         <CNav variant="tabs" className="mb-3">
           {HARI_LIST.map((h) => (
             <CNavItem key={h}>
@@ -101,7 +103,7 @@ export function JamPelajaranPage() {
         {slotQ.isLoading ? <CSpinner size="sm" /> : slotQ.isError ? (
           <p className="text-danger">{pesanGalat(slotQ.error)}</p>
         ) : slotHari.length === 0 ? (
-          <p className="text-body-secondary">Bukan hari sekolah: belum ada jam pelajaran pada hari {namaHari(hari)}.</p>
+          <p className="text-body-secondary">Bukan hari sekolah: belum ada jam pelajaran pada hari {namaHari(hari)}{bolehUbah ? '. Klik Atur Susunan untuk membuatnya.' : '.'}</p>
         ) : (
           <CTable hover responsive small>
             <CTableHead>
@@ -110,7 +112,6 @@ export function JamPelajaranPage() {
                 <CTableHeaderCell>Mulai - Selesai</CTableHeaderCell>
                 <CTableHeaderCell>Jenis</CTableHeaderCell>
                 <CTableHeaderCell>Dipakai</CTableHeaderCell>
-                {bolehUbah && <CTableHeaderCell />}
               </CTableRow>
             </CTableHead>
             <CTableBody>
@@ -120,12 +121,6 @@ export function JamPelajaranPage() {
                   <CTableDataCell>{rentangJam(s)}</CTableDataCell>
                   <CTableDataCell>{s.jenis === 'ISTIRAHAT' ? 'Istirahat' : 'Pelajaran'}</CTableDataCell>
                   <CTableDataCell>{s.dipakai > 0 ? `${s.dipakai} jadwal` : '-'}</CTableDataCell>
-                  {bolehUbah && (
-                    <CTableDataCell className="text-end text-nowrap">
-                      <CButton size="sm" color="link" onClick={() => setForm({ id: s.id, jam_ke: String(s.jam_ke), jam_mulai: s.jam_mulai, jam_selesai: s.jam_selesai, jenis: s.jenis })}>Ubah</CButton>
-                      <CButton size="sm" color="link" className="text-danger" onClick={() => void konfirmasiHapus(s)}>Hapus</CButton>
-                    </CTableDataCell>
-                  )}
                 </CTableRow>
               ))}
             </CTableBody>
@@ -133,31 +128,65 @@ export function JamPelajaranPage() {
         )}
       </PanelCard>
 
-      <CModal visible={form !== null} onClose={() => setForm(null)} alignment="center">
-        <CModalHeader><CModalTitle>{form?.id ? 'Ubah' : 'Tambah'} Jam · {namaHari(hari)}</CModalTitle></CModalHeader>
-        {form && (
+      <CModal visible={susunan !== null} onClose={() => (simpan.isPending ? undefined : setSusunan(null))} alignment="center" size="lg" backdrop="static">
+        <CModalHeader><CModalTitle>Atur Susunan {namaHari(hari)} · {semester.find((s) => s.id === idSemester) ? labelSemester(semester.find((s) => s.id === idSemester)!) : ''}</CModalTitle></CModalHeader>
+        {susunan && (
           <CModalBody>
-            <CFormLabel htmlFor="jam-ke">Jam ke</CFormLabel>
-            <CFormInput id="jam-ke" type="number" min={1} max={20} value={form.jam_ke} onChange={(e) => setForm({ ...form, jam_ke: e.target.value })} className="mb-2" />
-            <div className="d-flex gap-2 mb-2">
-              <div className="flex-fill">
-                <CFormLabel htmlFor="jam-mulai">Mulai</CFormLabel>
-                <CFormInput id="jam-mulai" type="time" value={form.jam_mulai} onChange={(e) => setForm({ ...form, jam_mulai: e.target.value })} />
-              </div>
-              <div className="flex-fill">
-                <CFormLabel htmlFor="jam-selesai">Selesai</CFormLabel>
-                <CFormInput id="jam-selesai" type="time" value={form.jam_selesai} onChange={(e) => setForm({ ...form, jam_selesai: e.target.value })} />
-              </div>
-            </div>
-            <CFormLabel htmlFor="jenis">Jenis</CFormLabel>
-            <CFormSelect id="jenis" value={form.jenis} onChange={(e) => setForm({ ...form, jenis: e.target.value as JenisSlot })}>
-              {JENIS_SLOT_LIST.map((j) => <option key={j} value={j}>{j === 'ISTIRAHAT' ? 'Istirahat' : 'Pelajaran'}</option>)}
-            </CFormSelect>
+            <CAlert color="info" className="py-2 small">
+              Jam diurutkan dan diberi nomor otomatis. Mengubah jam selesai menggeser jam sesudahnya bila opsi di bawah aktif. Jam yang sudah dipakai
+              jadwal tidak bisa dihapus, tetapi waktunya boleh digeser: jadwal dan presensinya ikut.
+            </CAlert>
+            <CFormCheck id="geser-otomatis" className="mb-2" label="Geser jam sesudahnya otomatis" checked={geser} onChange={(e) => setGeser(e.target.checked)} />
+            <CTable small responsive className="align-middle">
+              <CTableHead>
+                <CTableRow>
+                  <CTableHeaderCell style={{ width: 60 }}>Jam ke</CTableHeaderCell>
+                  <CTableHeaderCell>Mulai</CTableHeaderCell>
+                  <CTableHeaderCell>Selesai</CTableHeaderCell>
+                  <CTableHeaderCell>Jenis</CTableHeaderCell>
+                  <CTableHeaderCell>Dipakai</CTableHeaderCell>
+                  <CTableHeaderCell />
+                </CTableRow>
+              </CTableHead>
+              <CTableBody>
+                {susunan.length === 0 && <CTableRow><CTableDataCell colSpan={6} className="text-body-secondary">Belum ada jam. Tambahkan di bawah.</CTableDataCell></CTableRow>}
+                {susunan.map((b, i) => (
+                  <CTableRow key={b.id ?? `baru-${i}`} color={b.jenis === 'ISTIRAHAT' ? 'light' : undefined}>
+                    <CTableDataCell>{i + 1}</CTableDataCell>
+                    <CTableDataCell>
+                      <CFormInput size="sm" type="time" value={b.jam_mulai} invalid={galatBaris(i) !== ''} aria-label={`Mulai jam ${i + 1}`} onChange={(e) => ubahBaris(i, { jam_mulai: e.target.value })} />
+                    </CTableDataCell>
+                    <CTableDataCell>
+                      <CFormInput size="sm" type="time" value={b.jam_selesai} invalid={galatBaris(i) !== ''} aria-label={`Selesai jam ${i + 1}`}
+                        onChange={(e) => setSusunan((x) => (x ? ubahSelesai(x, i, e.target.value, geser) : x))} />
+                    </CTableDataCell>
+                    <CTableDataCell>
+                      <CFormSelect size="sm" value={b.jenis} aria-label={`Jenis jam ${i + 1}`} disabled={b.dipakai > 0} onChange={(e) => ubahBaris(i, { jenis: e.target.value as JenisSlot })}>
+                        {JENIS_SLOT_LIST.map((j) => <option key={j} value={j}>{j === 'ISTIRAHAT' ? 'Istirahat' : 'Pelajaran'}</option>)}
+                      </CFormSelect>
+                    </CTableDataCell>
+                    <CTableDataCell>{b.dipakai > 0 ? `${b.dipakai} jadwal` : '-'}</CTableDataCell>
+                    <CTableDataCell className="text-end text-nowrap">
+                      <CButton size="sm" color="link" title="Sisipkan jam pelajaran 40 menit di bawah baris ini" onClick={() => setSusunan((x) => (x ? sisipSesudah(x, i, 'PELAJARAN', 40) : x))}>+ Jam</CButton>
+                      <CButton size="sm" color="link" title="Sisipkan istirahat 20 menit di bawah baris ini" onClick={() => setSusunan((x) => (x ? sisipSesudah(x, i, 'ISTIRAHAT', 20) : x))}>+ Istirahat</CButton>
+                      <CButton size="sm" color="link" className="text-danger" onClick={() => {
+                        const h = hapusBaris(susunan, i);
+                        if (h.galat) dialog.gagal(h.galat); else setSusunan(h.baris);
+                      }}>Hapus</CButton>
+                    </CTableDataCell>
+                  </CTableRow>
+                ))}
+              </CTableBody>
+            </CTable>
+            {galat.map((g) => <div key={`${g.baris}-${g.pesan}`} className="text-danger small">Jam ke-{g.baris + 1}: {g.pesan}</div>)}
+            <CButton size="sm" color="secondary" variant="outline" className="mt-2" onClick={() => setSusunan((x) => (x ? sisipSesudah(x, x.length - 1, 'PELAJARAN', 40) : x))}>+ Tambah jam di akhir</CButton>
           </CModalBody>
         )}
         <CModalFooter>
-          <CButton color="secondary" variant="outline" onClick={() => setForm(null)}>Batal</CButton>
-          <CButton color="primary" disabled={simpan.isPending} onClick={() => void konfirmasiSimpan()}>Simpan</CButton>
+          <CButton color="secondary" variant="outline" disabled={simpan.isPending} onClick={() => setSusunan(null)}>Batal</CButton>
+          <CButton color="primary" disabled={simpan.isPending || susunan === null || galat.length > 0} onClick={() => susunan && simpan.mutate(susunan)}>
+            {simpan.isPending ? <CSpinner size="sm" /> : 'Simpan Susunan'}
+          </CButton>
         </CModalFooter>
       </CModal>
     </>

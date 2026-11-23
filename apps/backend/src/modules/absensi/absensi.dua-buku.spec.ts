@@ -162,6 +162,31 @@ describe('buku mapel', () => {
   });
 });
 
+describe('sesi riwayat setelah jadwal dipindah (BUG-095)', () => {
+  const sesiBaris = { id_jadwal: 'j-1', id_pengampu: 'pm-1', id_rombel: 'r-1', nama_rombel: '7A', id_slot_jam: 'slot-baru', jam_ke: 4, jam_mulai: '10:00', jam_selesai: '10:40', kode_mapel: 'BIO', nama_mapel: 'Biologi', nama_guru: 'Bu Sari', jumlah_peserta: 2, jumlah_terisi: 0 };
+  const riwayat = { id_pengampu: 'pm-1', id_rombel: 'r-1', nama_rombel: '7A', id_slot_jam: 'slot-lama', jam_ke: 2, jam_mulai: '08:00', jam_selesai: '08:40', kode_mapel: 'BIO', nama_mapel: 'Biologi', nama_guru: 'Bu Sari', jumlah_peserta: 2, jumlah_terisi: 2 };
+
+  it('presensi di jam yang jadwalnya sudah pindah tetap tampil sebagai sesi riwayat (id_jadwal null), urut jam_ke', async () => {
+    const hasil = [[sesiBaris], [riwayat]];
+    const t = tenant({});
+    (t.db as Baris).$queryRaw = async () => hasil.shift() ?? [];
+    const r = await layanan(t).sesiMapel({ tanggal: hariSekolah }, user('GURU', 'u-guru'));
+    expect(r.map((x) => [x.jam_ke, x.riwayat, x.id_jadwal])).toEqual([[2, true, null], [4, false, 'j-1']]);
+    expect(r[0]).toMatchObject({ id_slot_jam: 'slot-lama', jumlah_terisi: 2 });
+  });
+
+  it('sesi riwayat dibuka lewat pengampu + slot (id jadwal kosong); tanpa acuan sama sekali = 400', async () => {
+    const riw = { ...jadwal, id: null, id_slot_jam: 'slot-lama' };
+    const r = await layanan(tenant({}, [], [riw])).mapel({ id_pengampu: 'pm-1', id_slot_jam: 'slot-lama', tanggal: hariSekolah }, user('GURU', 'u-guru'));
+    expect(r.sesi).toMatchObject({ id_jadwal: null, riwayat: true, id_slot_jam: 'slot-lama' });
+    await expect(layanan(tenant({})).mapel({ tanggal: hariSekolah } as never, user('GURU', 'u-guru'))).rejects.toThrow(/id_jadwal/);
+  });
+
+  it('pasangan pengampu + slot yang tidak punya jadwal maupun presensi = 404', async () => {
+    await expect(layanan(tenant({}, [], [])).mapel({ id_pengampu: 'pm-1', id_slot_jam: 'x', tanggal: hariSekolah }, user('GURU', 'u-guru'))).rejects.toThrow(/riwayat presensi/);
+  });
+});
+
 describe('konflik dua buku', () => {
   it('baris view dikelompokkan per siswa, urut sesuai query', async () => {
     const baris = (jam: number, status: string, alasan: string | null) => ({

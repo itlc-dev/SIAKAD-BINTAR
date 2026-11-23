@@ -1,10 +1,10 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Guru, Jenjang } from '@siakad/shared-types';
+import { FASE_LIST, type Fase, type Guru, type Jenjang } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AkunPegawaiService, PESAN_AKUN_BENTROK, ROLE_TURUNAN_GURU, bentrokUnik } from './akun-pegawai.service';
-import type { CreateGuruDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
+import type { CreateGuruDto, ListGuruQueryDto, ListPegawaiQueryDto, TautkanGuruDto, UpdateGuruDto } from './guru.dto';
 
 type Baris = Prisma.GuruGetPayload<object>;
 
@@ -13,7 +13,18 @@ const tanggal = (d: Date | null): string | null => (d ? d.toISOString().slice(0,
 /** `null` = dikosongkan (BUG-036), `undefined` = tidak berubah. */
 const keDate = (s: string | null | undefined): Date | null | undefined => (s === null ? null : s ? new Date(`${s}T00:00:00.000Z`) : undefined);
 
-export const keGuru = (g: Baris, username: string | null): Guru => ({
+/** Saringan bersama guru dan staf (PRM-18): jabatan, status kepegawaian, dan ada tidaknya NIP. */
+export function saringanPegawai(q: ListPegawaiQueryDto): { jabatan?: Prisma.StringNullableFilter; status_kepegawaian?: Prisma.StringNullableFilter; AND?: object[] } {
+  return {
+    ...(q.jabatan ? { jabatan: { contains: q.jabatan, mode: 'insensitive' as const } } : {}),
+    ...(q.status_kepegawaian ? { status_kepegawaian: { equals: q.status_kepegawaian, mode: 'insensitive' as const } } : {}),
+    // NIP kosong bisa NULL atau string kosong: keduanya dianggap "belum punya NIP".
+    ...(q.ada_nip === true ? { AND: [{ nip: { not: null } }, { nip: { not: '' } }] } : {}),
+    ...(q.ada_nip === false ? { AND: [{ OR: [{ nip: null }, { nip: '' }] }] } : {}),
+  };
+}
+
+export const keGuru = (g: Baris, username: string | null, fase: Fase[] = []): Guru => ({
   id: g.id,
   id_user: g.id_user,
   username,
@@ -29,6 +40,7 @@ export const keGuru = (g: Baris, username: string | null): Guru => ({
   status_kepegawaian: g.status_kepegawaian,
   no_hp: g.no_hp,
   email: g.email,
+  fase,
   is_active: g.is_active,
   created_at: g.created_at.toISOString(),
   updated_at: g.updated_at.toISOString(),
@@ -45,12 +57,43 @@ export class GuruService {
     return new Map(rows.map((r) => [r.id, r.username]));
   }
 
-  async list(q: ListPegawaiQueryDto) {
+  /**
+   * PRM-19: fase yang diajar tiap guru, turunan pengampu aktif di semester aktif -> rombel -> kelas -> fase. Tidak disimpan di tabel guru,
+   * karena satu guru bisa mengajar beberapa fase. Hasil diurut A..F.
+   */
+  private async fasePerGuru(ids: string[]): Promise<Map<string, Fase[]>> {
+    const hasil = new Map<string, Fase[]>();
+    if (!ids.length) return hasil;
+    const rows = await this.tenant.db.pengampuMapel.findMany({
+      where: { id_guru: { in: ids }, is_active: true, semester: { is_active: true } },
+      select: { id_guru: true, rombel: { select: { kelas: { select: { fase: true } } } } },
+    });
+    for (const r of rows) {
+      const f = r.rombel.kelas.fase as Fase | null;
+      if (!f) continue;
+      const ada = hasil.get(r.id_guru) ?? [];
+      if (!ada.includes(f)) hasil.set(r.id_guru, [...ada, f].sort((a, b) => FASE_LIST.indexOf(a) - FASE_LIST.indexOf(b)));
+      else hasil.set(r.id_guru, ada);
+    }
+    return hasil;
+  }
+
+  async list(q: ListGuruQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
+    // PRM-18: guru per mapel dan per fase = punya pengampu aktif di semester aktif untuk mapel atau kelas berfase itu.
+    const pengampuAktif: Prisma.PengampuMapelWhereInput = {
+      is_active: true,
+      semester: { is_active: true },
+      ...(q.id_mata_pelajaran ? { id_mata_pelajaran: q.id_mata_pelajaran } : {}),
+      ...(q.fase ? { rombel: { kelas: { fase: q.fase } } } : {}),
+    };
+    const saring = saringanPegawai(q);
     const where: Prisma.GuruWhereInput = {
       deleted_at: null,
       ...(q.is_active === undefined ? {} : { is_active: q.is_active }),
+      ...saring,
+      ...(q.id_mata_pelajaran || q.fase ? { pengampu_mapel: { some: pengampuAktif } } : {}),
       ...(q.q
         ? { OR: [
             { nama_lengkap: { contains: q.q, mode: 'insensitive' } },
@@ -65,20 +108,21 @@ export class GuruService {
       db.guru.count({ where }),
     ]);
     const nama = await this.usernames(rows.map((r) => r.id_user));
-    return paged(rows.map((r) => keGuru(r, nama.get(r.id_user) ?? null)), page, limit, total);
+    const fase = await this.fasePerGuru(rows.map((r) => r.id));
+    return paged(rows.map((r) => keGuru(r, nama.get(r.id_user) ?? null, fase.get(r.id) ?? [])), page, limit, total);
   }
 
   /** Baris guru milik akun yang login (Profil Saya). Kepemilikan = `id_user` dari token, bukan id dari klien. */
   async saya(idUser: string) {
     const g = await this.tenant.db.guru.findFirst({ where: { id_user: idUser, deleted_at: null } });
     if (!g) throw new NotFoundException('Data guru untuk akun ini tidak ditemukan di jenjang ini');
-    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null));
+    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null, (await this.fasePerGuru([g.id])).get(g.id) ?? []));
   }
 
   async get(id: string) {
     const g = await this.tenant.db.guru.findFirst({ where: { id, deleted_at: null } });
     if (!g) throw new NotFoundException('Guru tidak ditemukan');
-    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null));
+    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null, (await this.fasePerGuru([g.id])).get(g.id) ?? []));
   }
 
   async create(dto: CreateGuruDto, aktor: Aktor) {
@@ -115,6 +159,42 @@ export class GuruService {
       return ok(keGuru(g, username), 'Guru dibuat');
     } catch (e) {
       if (bentrokUnik(e)) throw new ConflictException(PESAN_AKUN_BENTROK);
+      throw e;
+    }
+  }
+
+  /**
+   * BUG-094: menautkan akun guru yang sudah ada di jenjang lain sebagai guru jenjang ini (tanpa akun kedua). Dengan satu `id_user` untuk
+   * orang yang sama, jadwal mengajar di dua jenjang bisa diperiksa bentroknya (JadwalService.periksaLintasJenjang).
+   */
+  async tautkan(dto: TautkanGuruDto, aktor: Aktor) {
+    const jenjang = this.tenant.jenjang;
+    try {
+      const { g, username } = await this.tenant.transaksi(aktor, async (tx) => {
+        if (dto.nip && (await tx.guru.findFirst({ where: { nip: dto.nip, deleted_at: null }, select: { id: true } }))) {
+          throw new ConflictException('NIP sudah dipakai');
+        }
+        const akun = await this.akun.tautkan(tx, { jenjang, role: 'GURU', username: dto.username, email: dto.email });
+        if (await tx.guru.findFirst({ where: { id_user: akun.id_user, deleted_at: null }, select: { id: true } })) {
+          throw new ConflictException('Akun ini sudah menjadi guru di jenjang ini');
+        }
+        const baru = await tx.guru.create({
+          data: {
+            id_user: akun.id_user,
+            nip: dto.nip ?? null,
+            nuptk: dto.nuptk ?? null,
+            nama_lengkap: akun.nama_lengkap,
+            jabatan: dto.jabatan ?? null,
+            status_kepegawaian: dto.status_kepegawaian ?? null,
+            no_hp: dto.no_hp ?? akun.no_hp,
+            email: akun.email,
+          },
+        });
+        return { g: baru, username: akun.username };
+      });
+      return ok(keGuru(g, username), 'Akun guru ditautkan ke jenjang ini');
+    } catch (e) {
+      if (bentrokUnik(e)) throw new ConflictException('Akun ini sudah menjadi guru di jenjang ini');
       throw e;
     }
   }

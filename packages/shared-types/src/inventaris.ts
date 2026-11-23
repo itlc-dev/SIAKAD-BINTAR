@@ -2,6 +2,15 @@
 // Kontrak: API_AND_DB_LOGIC.md §1 (baris Inventaris). Nilai `kondisi`, `status`, dan `sumber_dana` belum ditetapkan (GAP-07),
 // jadi diperlakukan sebagai teks bebas.
 
+/** Kondisi ruangan (BUG-089): hanya dua nilai; rincian kerusakan ditulis di `keterangan_kondisi`. */
+export const KONDISI_RUANGAN_LIST = ['BAIK', 'TIDAK BAIK'] as const;
+export type KondisiRuangan = (typeof KONDISI_RUANGAN_LIST)[number];
+
+/** Jenis ruangan baku di form; selain ini isian teks bebas (maks 30 karakter) lewat pilihan "Lainnya" (BUG-089). */
+export const JENIS_RUANGAN_BAKU = ['Kelas', 'Lab', 'Aula'] as const;
+export const JENIS_RUANGAN_MAKS = 30;
+export const KETERANGAN_KONDISI_MAKS = 200;
+
 /** Baris ruangan. Tabel `ruangan` per jenjang (`erd.md` §3.12), tanpa `deleted_at`. */
 export interface Ruangan {
   id: string;
@@ -10,7 +19,8 @@ export interface Ruangan {
   jenis_ruangan: string | null;
   kapasitas: number | null;
   lantai: string | null;
-  kondisi: string | null;
+  kondisi: KondisiRuangan | null;
+  keterangan_kondisi: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -30,8 +40,19 @@ export interface CreateRuanganRequest {
   jenis_ruangan?: string;
   kapasitas?: number;
   lantai?: string;
-  kondisi?: string;
+  kondisi?: KondisiRuangan;
+  keterangan_kondisi?: string;
 }
+
+// PATCH /inventaris/ruangan/:id (TU, AJ). Semua kolom opsional; `null` mengosongkan kolom yang boleh kosong. DELETE: 409 bila masih dipakai
+// kelas, rombel, aset, jadwal pelajaran, atau ruang ujian.
+export type UpdateRuanganRequest = Partial<Omit<CreateRuanganRequest, 'jenis_ruangan' | 'kapasitas' | 'lantai' | 'kondisi' | 'keterangan_kondisi'>> & {
+  jenis_ruangan?: string | null;
+  kapasitas?: number | null;
+  lantai?: string | null;
+  kondisi?: KondisiRuangan | null;
+  keterangan_kondisi?: string | null;
+};
 
 /** Baris kategori aset. Tabel `kategori_aset` (`erd.md` §3.10), tanpa `deleted_at`. */
 export interface KategoriAset {
@@ -53,6 +74,9 @@ export interface CreateKategoriAsetRequest {
   kode_kategori: string;
   nama_kategori: string;
 }
+
+// PATCH /inventaris/kategori/:id (TU, AJ). DELETE: 409 bila masih dipakai aset (termasuk aset yang sudah dihapus lunak).
+export type UpdateKategoriAsetRequest = Partial<CreateKategoriAsetRequest>;
 
 /** Ringkasan kategori dan ruangan yang ikut di baris aset, supaya daftar aset tidak perlu query kedua. */
 export interface AsetKategoriRingkas {

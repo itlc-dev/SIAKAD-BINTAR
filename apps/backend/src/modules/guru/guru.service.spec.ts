@@ -17,7 +17,7 @@ const baris = (o: Baris = {}) => ({
   created_at: tgl, updated_at: tgl, ...o,
 });
 
-function buat(o: { guru?: Baris | null } = {}) {
+function buat(o: { guru?: Baris | null; pengampu?: Baris[] } = {}) {
   const panggilan: Baris = {};
   const guru = {
     findMany: async (a: Baris) => { panggilan.findMany = a; return [baris()]; },
@@ -26,7 +26,7 @@ function buat(o: { guru?: Baris | null } = {}) {
   };
   const tenant = {
     jenjang: 'SD',
-    db: { guru },
+    db: { guru, pengampuMapel: { findMany: async (a: Baris) => { panggilan.pengampu = a; return o.pengampu ?? []; } } },
     yayasan: { user: { findMany: async () => [{ id: 'u-1', username: 'budi' }] } },
   };
   return { svc: new GuruService(tenant as never, {} as never), panggilan };
@@ -43,6 +43,43 @@ describe('GuruService.saya', () => {
   it('akun tanpa baris guru di jenjang ini: 404', async () => {
     const { svc } = buat({ guru: null });
     await expect(svc.saya('u-9')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('GuruService PRM-18 dan PRM-19', () => {
+  it('PRM-19: fase diturunkan dari pengampu aktif semester aktif, unik dan urut A..F; tanpa pengampu kosong', async () => {
+    const pengampu = [
+      { id_guru: 'g-1', rombel: { kelas: { fase: 'D' } } },
+      { id_guru: 'g-1', rombel: { kelas: { fase: 'C' } } },
+      { id_guru: 'g-1', rombel: { kelas: { fase: 'D' } } },
+      { id_guru: 'g-1', rombel: { kelas: { fase: null } } },
+    ];
+    const { svc, panggilan } = buat({ pengampu });
+    const r = await svc.list({});
+    expect(r.data[0]?.fase).toEqual(['C', 'D']);
+    expect(panggilan.pengampu.where).toEqual({ id_guru: { in: ['g-1'] }, is_active: true, semester: { is_active: true } });
+    expect((await buat().svc.get('g-1')).data.fase).toEqual([]);
+  });
+
+  it('PRM-18: filter jabatan, status kepegawaian, dan ada/tidak ada NIP', async () => {
+    const { svc, panggilan } = buat();
+    await svc.list({ jabatan: 'wali', status_kepegawaian: 'gty', ada_nip: true });
+    expect(panggilan.count.where).toEqual({
+      deleted_at: null,
+      jabatan: { contains: 'wali', mode: 'insensitive' },
+      status_kepegawaian: { equals: 'gty', mode: 'insensitive' },
+      AND: [{ nip: { not: null } }, { nip: { not: '' } }],
+    });
+    await svc.list({ ada_nip: false });
+    expect(panggilan.count.where).toEqual({ deleted_at: null, AND: [{ OR: [{ nip: null }, { nip: '' }] }] });
+  });
+
+  it('PRM-18: guru per mapel dan per fase memakai pengampu aktif di semester aktif', async () => {
+    const { svc, panggilan } = buat();
+    await svc.list({ id_mata_pelajaran: 'mp-1', fase: 'D' });
+    expect(panggilan.count.where.pengampu_mapel).toEqual({
+      some: { is_active: true, semester: { is_active: true }, id_mata_pelajaran: 'mp-1', rombel: { kelas: { fase: 'D' } } },
+    });
   });
 });
 
@@ -252,5 +289,37 @@ describe('DTO guru dan staf', () => {
     expect(q).toMatchObject({ is_active: false, page: 2, limit: 50 });
     expect(await cek(ListPegawaiQueryDto, { limit: '101' })).toContain('limit');
     expect(await cek(ListPegawaiQueryDto, { is_active: 'mungkin' })).toContain('is_active');
+  });
+});
+
+describe('GuruService.tautkan (BUG-094)', () => {
+  const aktor = { id: 'u-aj', roles: ['ADMIN_JENJANG'] };
+  const akunLain = { id_user: 'u-lain', username: 'budi', nama_lengkap: 'Budi Santoso', no_hp: '0812', email: 'budi@mail.test' };
+  function siap(o: { sudahGuru?: boolean; nipAda?: boolean } = {}) {
+    const dibuat: Baris[] = [];
+    const tautan: Baris[] = [];
+    const tx = {
+      guru: {
+        findFirst: async (a: Baris) => (a.where.nip ? (o.nipAda ? { id: 'g-9' } : null) : (o.sudahGuru ? { id: 'g-1' } : null)),
+        create: async (a: Baris) => { dibuat.push(a.data); return { ...baris(), ...a.data }; },
+      },
+    };
+    const akun = { tautkan: async (_tx: unknown, p: Baris) => { tautan.push(p); return akunLain; } };
+    const tenant = { jenjang: 'SMP', db: {}, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx), yayasan: {} };
+    return { svc: new GuruService(tenant as never, akun as never), dibuat, tautan };
+  }
+
+  it('menautkan akun yang ada: guru dibuat dengan id_user akun itu, nama dari akun, tanpa akun baru', async () => {
+    const { svc, dibuat, tautan } = siap();
+    const r = await svc.tautkan({ username: 'budi', nip: '1980', jabatan: 'Guru Mapel' }, aktor);
+    expect(tautan[0]).toMatchObject({ jenjang: 'SMP', role: 'GURU', username: 'budi' });
+    expect(dibuat[0]).toMatchObject({ id_user: 'u-lain', nama_lengkap: 'Budi Santoso', nip: '1980', jabatan: 'Guru Mapel', no_hp: '0812' });
+    expect(r.message).toBe('Akun guru ditautkan ke jenjang ini');
+    expect(r.data.username).toBe('budi');
+  });
+
+  it('akun yang sudah menjadi guru di jenjang ini atau NIP yang dipakai = 409', async () => {
+    await expect(siap({ sudahGuru: true }).svc.tautkan({ username: 'budi' }, aktor)).rejects.toThrow('Akun ini sudah menjadi guru di jenjang ini');
+    await expect(siap({ nipAda: true }).svc.tautkan({ username: 'budi', nip: '1980' }, aktor)).rejects.toThrow('NIP sudah dipakai');
   });
 });

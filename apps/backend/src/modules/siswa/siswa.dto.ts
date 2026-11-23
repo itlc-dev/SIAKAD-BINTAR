@@ -30,6 +30,17 @@ class PaginasiQueryDto {
 export class ListSiswaQueryDto extends PaginasiQueryDto {
   @IsOptional() @IsUUID() id_rombel?: string;
   @IsOptional() @IsIn(STATUS_SISWA_LIST) status_siswa?: string;
+  /** PRM-08: tahun masuk (4 digit), tingkat kelas penempatan AKTIF, jenis kelamin, dan agama. */
+  @IsOptional() @Matches(/^\d{4}$/, { message: 'tahun_masuk harus 4 digit' }) tahun_masuk?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(5) tingkat?: string;
+  @IsOptional() @IsIn(JENIS_KELAMIN_LIST) jenis_kelamin?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(20) agama?: string;
+  /**
+   * BUG-077: `true` = hanya siswa AKTIF yang belum punya penempatan AKTIF di rombel pada `id_semester` (bawaan: semester aktif),
+   * yaitu siswa yang masih perlu ditempatkan. Siswa tanpa rombel tidak mendapat tagihan, jadwal, dan nomor peserta ujian.
+   */
+  @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean() belum_berrombel?: boolean;
+  @IsOptional() @IsUUID() id_semester?: string;
   /** Mencari nama (indeks trigram, SK1), serta awalan NISN atau NIS. */
   @IsOptional() @Transform(trim) @IsString() @MaxLength(100) q?: string;
 }

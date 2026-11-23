@@ -1,4 +1,5 @@
 import { CBadge, CButton, CCol, CFormSelect, CListGroup, CListGroupItem, CRow, CSpinner } from '@coreui/react';
+import { labelSemester } from '@siakad/shared-types';
 import { cilBook, cilCalendarCheck, cilClock, cilSpreadsheet } from '@coreui/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -42,7 +43,7 @@ export function JadwalSayaGuruPage() {
         <label className="d-flex align-items-center gap-2 mb-3">
           Semester:
           <CFormSelect size="sm" value={pilihSemester || data?.id_semester || ''} onChange={(e) => setPilihSemester(e.target.value)} style={{ width: 'auto' }}>
-            {semester.map((s) => <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' (aktif)' : ''}</option>)}
+            {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
           </CFormSelect>
         </label>
       )}

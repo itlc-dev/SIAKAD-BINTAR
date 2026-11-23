@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, InternalServerErrorException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, InternalServerErrorException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import type { Prisma } from '../../generated/jenjang';
 import { PasswordService } from '../auth/password.service';
@@ -58,6 +58,36 @@ export class AkunPegawaiService {
       SELECT ${u.id}::uuid, un.id, true FROM schema_yayasan.unit_jenjang un WHERE un.kode_jenjang = ${p.jenjang}`;
     if (akses !== 1) throw new InternalServerErrorException(`Unit jenjang ${p.jenjang} belum ada di schema_yayasan`);
     return { id_user: u.id, username };
+  }
+
+  /**
+   * BUG-094: menautkan akun yang sudah ada ke jenjang ini (role + akses jenjang), tanpa membuat akun baru. Akun harus aktif dan sudah
+   * menjadi pegawai guru (role GURU, WALI_KELAS, atau GURU_BK) di jenjang lain; selain itu buat akun baru lewat `POST /guru`.
+   */
+  async tautkan(tx: Tx, p: { jenjang: Jenjang; role: Role; username?: string; email?: string }): Promise<{ id_user: string; username: string; nama_lengkap: string; no_hp: string | null; email: string | null }> {
+    const username = p.username?.trim().toLowerCase() || null;
+    const email = p.email?.trim().toLowerCase() || null;
+    if (!username && !email) throw new BadRequestException('Isi username atau email akun yang akan ditautkan');
+    const [u] = await tx.$queryRaw<{ id: string; username: string; nama_lengkap: string; no_hp: string | null; email: string | null; is_active: boolean }[]>`
+      SELECT id, username, nama_lengkap, no_hp, email, is_active FROM schema_yayasan.users
+      WHERE deleted_at IS NULL AND ((${username}::text IS NOT NULL AND username = ${username}) OR (${email}::text IS NOT NULL AND lower(email) = ${email}))
+      LIMIT 2`;
+    if (!u) throw new NotFoundException('Akun tidak ditemukan');
+    if (!u.is_active) throw new ConflictException('Akun ini nonaktif; aktifkan dulu sebelum ditautkan');
+    const [pegawai] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM schema_yayasan.user_roles ur
+      JOIN schema_yayasan.roles r ON r.id = ur.id_role
+      WHERE ur.id_user = ${u.id}::uuid AND r.nama_role IN ('GURU', 'WALI_KELAS', 'GURU_BK')`;
+    if (!pegawai || pegawai.n === 0) {
+      throw new UnprocessableEntityException('Akun ini belum menjadi guru di jenjang mana pun. Buat akun guru baru lewat Tambah Guru');
+    }
+    await this.beriRole(tx, u.id, p.role, p.jenjang);
+    // Akses jenjang: bukan jenjang utama (jenjang asal tetap utama).
+    await tx.$executeRaw`
+      INSERT INTO schema_yayasan.user_jenjang_access (id_user, id_unit_jenjang, is_primary)
+      SELECT ${u.id}::uuid, un.id, false FROM schema_yayasan.unit_jenjang un WHERE un.kode_jenjang = ${p.jenjang}
+      ON CONFLICT (id_user, id_unit_jenjang) DO NOTHING`;
+    return { id_user: u.id, username: u.username, nama_lengkap: u.nama_lengkap, no_hp: u.no_hp, email: u.email };
   }
 
   async beriRole(tx: Tx, idUser: string, role: Role, jenjang: Jenjang): Promise<void> {

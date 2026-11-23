@@ -29,7 +29,11 @@ export async function lihatBukti(id: string): Promise<void> {
 
 // Buku mapel (ADM-54) dan konflik dua buku (panel ADM-25).
 export const sesiAbsensiMapel = (tanggal: string) => ambil<SesiAbsensiMapel[]>('/absensi/mapel/sesi', { params: { tanggal } });
-export const absensiMapel = (id_jadwal: string, tanggal: string) => ambil<AbsensiMapel>('/absensi/mapel', { params: { id_jadwal, tanggal } });
-export const simpanAbsensiMapel = (id_jadwal: string, tanggal: string, items: SimpanAbsensiMapelItem[]) =>
-  taruh<SimpanAbsensiMapelHasil>('/absensi/mapel', { items }, { params: { id_jadwal, tanggal } });
+/** Acuan sesi: jadwal yang berlaku, atau (sesi riwayat, BUG-095) pasangan pengampu + slot jam. */
+export type AcuanSesi = { id_jadwal: string } | { id_pengampu: string; id_slot_jam: string };
+export const acuanDariSesi = (s: Pick<SesiAbsensiMapel, 'id_jadwal' | 'id_pengampu' | 'id_slot_jam'>): AcuanSesi =>
+  s.id_jadwal ? { id_jadwal: s.id_jadwal } : { id_pengampu: s.id_pengampu, id_slot_jam: s.id_slot_jam };
+export const absensiMapel = (acuan: AcuanSesi, tanggal: string) => ambil<AbsensiMapel>('/absensi/mapel', { params: { ...acuan, tanggal } });
+export const simpanAbsensiMapel = (acuan: AcuanSesi, tanggal: string, items: SimpanAbsensiMapelItem[]) =>
+  taruh<SimpanAbsensiMapelHasil>('/absensi/mapel', { items }, { params: { ...acuan, tanggal } });
 export const konflikAbsensi = (id_rombel: string, tanggal: string) => ambil<KonflikAbsensi[]>('/absensi/konflik', { params: { id_rombel, tanggal } });

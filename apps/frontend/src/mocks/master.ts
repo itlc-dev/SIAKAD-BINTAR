@@ -122,6 +122,7 @@ const GURU: Guru[] = Array.from({ length: 24 }, (_, i) => ({
   status_kepegawaian: ['PNS', 'GTY', 'GTT', 'HONORER'][i % 4] ?? 'GTT',
   no_hp: `0812${String(30000000 + i * 91)}`,
   email: null,
+  fase: i % 3 === 0 ? ['C', 'D'] : i % 3 === 1 ? ['D'] : [],
   is_active: i % 9 !== 8,
   created_at: WAKTU,
   updated_at: WAKTU,
@@ -232,7 +233,7 @@ export const masterHandlers = [
         id: crypto.randomUUID(), id_user: crypto.randomUUID(), username, nip: str(b.nip), nuptk: str(b.nuptk), nama_lengkap: String(b.nama_lengkap),
         tempat_lahir: str(b.tempat_lahir), tanggal_lahir: str(b.tanggal_lahir), jenis_kelamin: b.jenis_kelamin === 'L' || b.jenis_kelamin === 'P' ? b.jenis_kelamin : null,
         agama: str(b.agama), pendidikan_terakhir: str(b.pendidikan_terakhir), jabatan: str(b.jabatan), status_kepegawaian: str(b.status_kepegawaian),
-        no_hp: str(b.no_hp), email: str(b.email), is_active: true, created_at: WAKTU, updated_at: WAKTU,
+        no_hp: str(b.no_hp), email: str(b.email), fase: [], is_active: true, created_at: WAKTU, updated_at: WAKTU,
       };
     },
     ubah: (lama, b) => bodyAsing(b, GURU_UBAH) ?? ({ ...lama, ...b } as Guru),

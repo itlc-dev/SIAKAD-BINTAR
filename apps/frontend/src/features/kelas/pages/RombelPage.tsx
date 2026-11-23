@@ -1,5 +1,5 @@
 import { CBadge, CFormSelect, CProgress } from '@coreui/react';
-import type { KandidatSekretaris } from '@siakad/shared-types';
+import { labelSemester, type KandidatSekretaris } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -117,7 +117,7 @@ export function RombelPage() {
           Semester:
           <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilihan(e.target.value)} style={{ width: 'auto' }}>
             {daftarSemesterRombel.map((s) => (
-              <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' (aktif)' : ''}</option>
+              <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>
             ))}
           </CFormSelect>
         </label>

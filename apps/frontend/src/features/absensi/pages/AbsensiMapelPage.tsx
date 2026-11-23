@@ -16,7 +16,7 @@ import {
   bedaDariHarian, bodySemuaHadir, dariServerMapel, harianBelumDiisi, jumlahBedaHarian, jumlahBerubahMapel, jumlahBisaDisalin, keBodyMapel,
   LABEL_STATUS, labelJam, ringkasan, salinDariHarian, selisihHari, tandaiSemuaHadir, warnaTerisi, type PetaIsian,
 } from '../absensi';
-import { absensiMapel, sesiAbsensiMapel, simpanAbsensiMapel } from '../api';
+import { absensiMapel, acuanDariSesi, sesiAbsensiMapel, simpanAbsensiMapel, type AcuanSesi } from '../api';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
@@ -39,6 +39,11 @@ export function AbsensiMapelPage() {
   const [params, setParams] = useSearchParams();
   const tanggal = params.get('tanggal') || hariIni;
   const idJadwal = params.get('id_jadwal') || '';
+  // Sesi riwayat (BUG-095): jadwalnya sudah dipindah, dibuka lewat pengampu + slot jam.
+  const idPengampu = params.get('id_pengampu') || '';
+  const idSlot = params.get('id_slot_jam') || '';
+  const acuan: AcuanSesi | null = idJadwal ? { id_jadwal: idJadwal } : idPengampu && idSlot ? { id_pengampu: idPengampu, id_slot_jam: idSlot } : null;
+  const kunciAcuan = acuan ? JSON.stringify(acuan) : '';
   const [isian, setIsian] = useState<PetaIsian>({});
 
   const sesi = useQuery({
@@ -47,16 +52,16 @@ export function AbsensiMapelPage() {
     retry: false,
   });
   const q = useQuery({
-    queryKey: [jenjang, 'absensi', 'mapel', idJadwal, tanggal],
-    queryFn: () => absensiMapel(idJadwal, tanggal),
-    enabled: idJadwal !== '',
+    queryKey: [jenjang, 'absensi', 'mapel', kunciAcuan, tanggal],
+    queryFn: () => absensiMapel(acuan as AcuanSesi, tanggal),
+    enabled: acuan !== null,
     retry: false,
   });
   const server = useMemo(() => q.data?.data.baris ?? [], [q.data]);
   useEffect(() => setIsian(dariServerMapel(server)), [server]);
 
   const simpan = useMutation({
-    mutationFn: () => simpanAbsensiMapel(idJadwal, tanggal, keBodyMapel(isian)),
+    mutationFn: () => simpanAbsensiMapel(acuan as AcuanSesi, tanggal, keBodyMapel(isian)),
     onSuccess: async (r) => {
       await qc.invalidateQueries({ queryKey: [jenjang, 'absensi'] });
       dialog.sukses(r.message);
@@ -68,8 +73,8 @@ export function AbsensiMapelPage() {
   // tidak menimpa isian yang masuk setelah daftar jam dimuat; bila ternyata sudah penuh, cukup memuat ulang.
   const semuaHadirJam = useMutation({
     mutationFn: async (j: SesiAbsensiMapel) => {
-      const items = bodySemuaHadir((await absensiMapel(j.id_jadwal, tanggal)).data.baris);
-      return items.length === 0 ? null : simpanAbsensiMapel(j.id_jadwal, tanggal, items);
+      const items = bodySemuaHadir((await absensiMapel(acuanDariSesi(j), tanggal)).data.baris);
+      return items.length === 0 ? null : simpanAbsensiMapel(acuanDariSesi(j), tanggal, items);
     },
     onSuccess: async (r) => {
       await qc.invalidateQueries({ queryKey: [jenjang, 'absensi'] });
@@ -110,13 +115,13 @@ export function AbsensiMapelPage() {
         <label className="d-flex align-items-center gap-2">
           Tanggal:
           <CFormInput size="sm" type="date" value={tanggal} max={hariIni}
-            onChange={(e) => e.target.value && atur({ tanggal: e.target.value, id_jadwal: null })} style={{ width: 'auto' }} />
+            onChange={(e) => e.target.value && atur({ tanggal: e.target.value, id_jadwal: null, id_pengampu: null, id_slot_jam: null })} style={{ width: 'auto' }} />
         </label>
-        {idJadwal && <CButton size="sm" color="secondary" variant="outline" onClick={() => atur({ id_jadwal: null })}>Kembali ke Daftar Jam</CButton>}
+        {acuan && <CButton size="sm" color="secondary" variant="outline" onClick={() => atur({ id_jadwal: null, id_pengampu: null, id_slot_jam: null })}>Kembali ke Daftar Jam</CButton>}
       </div>
       {lampau < -7 && <CAlert color="warning">Anda mengubah presensi {-lampau} hari yang lalu.</CAlert>}
 
-      {!idJadwal && (
+      {!acuan && (
         <PanelCard judul={`Jam Pelajaran · ${tanggal}`}>
           {sesi.isLoading ? <CSpinner size="sm" /> : sesi.isError ? <p className="text-danger mb-0">{pesanGalat(sesi.error)}</p>
             : daftarSesi.length === 0 ? (
@@ -137,9 +142,12 @@ export function AbsensiMapelPage() {
                 </CTableHead>
                 <CTableBody>
                   {daftarSesi.map((s) => (
-                    <CTableRow key={s.id_jadwal}>
+                    <CTableRow key={s.id_jadwal ?? `${s.id_pengampu}:${s.id_slot_jam}`}>
                       <CTableDataCell>{labelJam(s)}</CTableDataCell>
-                      <CTableDataCell>{s.nama_mapel}</CTableDataCell>
+                      <CTableDataCell>
+                        {s.nama_mapel}
+                        {s.riwayat && <CBadge color="warning" className="ms-2" title="Jadwal jam ini sudah dipindah; presensi tanggal ini tetap tercatat">Riwayat</CBadge>}
+                      </CTableDataCell>
                       <CTableDataCell>{s.nama_rombel}</CTableDataCell>
                       {semua && <CTableDataCell>{s.nama_guru}</CTableDataCell>}
                       <CTableDataCell>
@@ -152,7 +160,7 @@ export function AbsensiMapelPage() {
                             onClick={() => void tandaiSatuJam(s)}>
                             Semua Hadir
                           </CButton>
-                          <CButton size="sm" color="primary" variant="outline" onClick={() => atur({ id_jadwal: s.id_jadwal })}>
+                          <CButton size="sm" color="primary" variant="outline" onClick={() => atur(s.id_jadwal ? { id_jadwal: s.id_jadwal } : { id_pengampu: s.id_pengampu, id_slot_jam: s.id_slot_jam })}>
                             {s.jumlah_terisi > 0 ? 'Ubah' : 'Isi Presensi'}
                           </CButton>
                         </div>
@@ -165,7 +173,7 @@ export function AbsensiMapelPage() {
         </PanelCard>
       )}
 
-      {idJadwal && (
+      {acuan && (
         <PanelCard
           judul={info ? `${info.nama_mapel} · ${info.nama_rombel} · ${labelJam(info)} · ${tanggal}` : 'Daftar siswa'}
           aksi={(

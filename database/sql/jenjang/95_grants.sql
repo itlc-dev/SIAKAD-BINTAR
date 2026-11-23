@@ -57,9 +57,9 @@ BEGIN
     -- 15_jadwal.sql (F3-01; dipakai modul jadwal F4-08 dan ujian F4-07)
     'sp_simpan_jadwal(uuid, uuid, uuid, uuid)', 'sp_generate_penempatan(uuid, character varying)', 'sp_umumkan_penempatan(uuid)',
     'sp_pindah_peserta(uuid, uuid, uuid, integer)', 'fn_prefix_peserta(uuid)', 'fn_kandidat_peserta(uuid)',
-    'sp_hapus_periode_ujian(uuid)',
+    'sp_hapus_periode_ujian(uuid)', 'sp_tukar_jadwal(uuid, uuid)', 'sp_simpan_susunan_hari(uuid, integer, jsonb)', 'sp_salin_slot_semester(uuid, uuid)',
     -- 24_kenaikan.sql (KEP-21 kenaikan otomatis). Helper ikut di-GRANT karena dipanggil dari trigger atas nama siakad_app.
-    'sp_kenaikan_kelas(uuid, uuid, uuid)', 'sp_salin_rombel_semester(uuid, uuid)', 'sp_naikkan_siswa(uuid, uuid)',
+    'sp_salin_jadwal_rombel(uuid, uuid)', 'sp_salin_jadwal_semester(uuid, uuid)', 'sp_kenaikan_kelas(uuid, uuid, uuid)', 'sp_salin_rombel_semester(uuid, uuid)', 'sp_naikkan_siswa(uuid, uuid)',
     'sp_kenaikan_otomatis(uuid)', 'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid, uuid, uuid)', 'fn_tingkat_akhir()',
     'fn_fase_tingkat(integer)',
     -- 26_rekap_absensi.sql (F3-03: PUT absensi, job malam, koreksi manual)

@@ -2,7 +2,7 @@ import {
   CAlert, CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner,
   CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
 } from '@coreui/react';
-import { KEPUTUSAN_RAPOR_LIST, type KeputusanRapor, type RaporCatatanSiswa } from '@siakad/shared-types';
+import { KEPUTUSAN_RAPOR_LIST, type KeputusanRapor, type RaporCatatanSiswa, labelSemester } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -190,7 +190,7 @@ export function RaporKelasPage() {
           Semester:
           <CFormSelect size="sm" value={idSemester} onChange={(e) => pilihSemester(e.target.value)} style={{ width: 'auto' }}>
             {daftarSem.length === 0 && <option value="">Belum ada semester</option>}
-            {daftarSem.map((s) => <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' · Aktif' : ''}</option>)}
+            {daftarSem.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' · Aktif' : ''}</option>)}
           </CFormSelect>
         </label>
         <label className="d-flex align-items-center gap-2">
