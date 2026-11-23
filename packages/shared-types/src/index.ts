@@ -2,6 +2,7 @@
 export * from './absensi';
 export * from './api';
 export * from './arsip';
+export * from './audit';
 export * from './auth';
 export * from './dashboard';
 export * from './guru';

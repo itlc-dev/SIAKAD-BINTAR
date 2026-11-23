@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, StreamableFile, UnauthorizedException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional, StreamableFile, UnauthorizedException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   JENJANG_LIST, SANDI_MIN_PANJANG, type ApiFieldError, type AuthMe, type GantiSandiResponse, type Jenjang, type LoginResponse,
@@ -6,6 +6,7 @@ import {
 } from '@siakad/shared-types';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { TenantPrisma } from '../../prisma/tenant-prisma.service';
+import { AuditService, type AuditCatatEntry } from '../audit/audit.service';
 import { StorageService } from '../storage/storage.service';
 import { LoginRateLimiter } from './login-rate-limiter';
 import { PasswordService } from './password.service';
@@ -69,6 +70,8 @@ const INCLUDE_PROFIL = {
 
 @Injectable()
 export class AuthService {
+  private readonly log = new Logger(AuthService.name);
+
   constructor(
     private readonly tenant: TenantPrisma,
     private readonly manager: PrismaManager,
@@ -76,6 +79,7 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly limiter: LoginRateLimiter,
     private readonly storage: StorageService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async login(username: string, password: string, ip: string | undefined, device: string | undefined): Promise<LoginResponse> {
@@ -88,10 +92,42 @@ export class AuthService {
     const cocok = user?.password_hash && user.is_active
       ? await this.password.verify(password, user.password_hash)
       : await this.password.tolakDenganWaktuSama(password);
-    if (!user || !cocok) throw new UnauthorizedException(GAGAL_LOGIN);
+    if (!user || !cocok) {
+      const alasan = !user ? 'USER_TIDAK_ADA' : !user.is_active ? 'AKUN_NONAKTIF' : 'SANDI_SALAH';
+      await this.catatAudit({
+        id_user: user?.id ?? null,
+        aksi: 'LOGIN_GAGAL',
+        modul: 'auth',
+        tabel_target: 'users',
+        id_record_target: user?.id ?? null,
+        data_sesudah: { username: uname, alasan },
+        ip_address: ip,
+        user_agent: device,
+      });
+      throw new UnauthorizedException(GAGAL_LOGIN);
+    }
     await db.user.update({ where: { id: user.id }, data: { last_login_at: new Date() } });
+    await this.catatAudit({
+      id_user: user.id,
+      aksi: 'LOGIN_BERHASIL',
+      modul: 'auth',
+      tabel_target: 'users',
+      id_record_target: user.id,
+      data_sesudah: { username: uname },
+      ip_address: ip,
+      user_agent: device,
+    });
     const profil = susunProfil(user);
     return { ...(await this.terbitkan(profil, device)), user: profil };
+  }
+
+  private async catatAudit(e: AuditCatatEntry): Promise<void> {
+    if (!this.audit) return;
+    try {
+      await this.audit.catat(e);
+    } catch (err) {
+      this.log.error(`Gagal mencatat audit ${e.aksi}: ${(err as Error).message}`);
+    }
   }
 
   /**
