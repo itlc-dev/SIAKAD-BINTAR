@@ -56,6 +56,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-38': () => import('../features/ujian/pages/CetakKartuPage').then((m) => ({ default: m.CetakKartuPage })),
   'ADM-19': () => import('../features/penilaian/pages/NilaiSumatifPage').then((m) => ({ default: m.NilaiSumatifPage })),
   'SO-10': () => import('../features/jadwal/pages/JadwalSiswaPage').then((m) => ({ default: m.JadwalSiswaPage })),
+  'SO-05': () => import('../features/absensi/pages/PresensiSayaPage').then((m) => ({ default: m.PresensiSayaPage })),
   // Profil Saya: satu berkas, dua halaman (siswa dan guru).
   'SO-11': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilSiswaPage })),
   'ADM-55': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilGuruPage })),

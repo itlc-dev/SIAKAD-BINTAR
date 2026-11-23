@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { Readable } from 'node:stream';
-import { AbsensiService, hariIniWib } from './absensi.service';
+import { AbsensiService, hariIniWib, hariIso } from './absensi.service';
 
 // Tabel palsu di test: bentuknya sengaja longgar.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -11,6 +11,10 @@ const aktor = (sub = 'u-wali') => ({ id: sub, roles: ['WALI_KELAS'] });
 
 const hariIni = hariIniWib();
 const geser = (hari: number) => new Date(Date.parse(`${hariIni}T00:00:00Z`) + hari * 86_400_000);
+/** Hari sekolah terakhir <= hariIni agar tes tidak gagal bila dijalankan pada hari Minggu. */
+const hariSekolah = hariIso(hariIni) === 7 ? geser(-1).toISOString().slice(0, 10) : hariIni;
+/** Hari Minggu terakhir <= hariIni untuk uji BUG-118. */
+const mingguLalu = geser(-(hariIso(hariIni) % 7)).toISOString().slice(0, 10);
 const semesterAktif = { nama: 'Ganjil', is_active: true, tgl_mulai: geser(-60), tgl_selesai: geser(60) };
 const rombel = { id: 'r-1', nama_rombel: '7A', id_semester: 'sem', wali_kelas: { id_user: 'u-wali' } };
 const anggota = [
@@ -27,6 +31,7 @@ function tenant(tabel: Baris, sql: string[] = []) {
     $queryRaw: async (s: string[]) => { sql.push(s.join('?')); return [{ n: 3 }]; },
     rombel: { findUnique: async () => rombel },
     semester: { findUnique: async () => semesterAktif },
+    slotJam: { count: async () => 6 },
     penempatanSiswa: { findMany: async () => anggota },
     guru: { findFirst: async () => ({ id: 'g-wali' }) },
     absensiHarian: { findMany: async () => [] },
@@ -75,20 +80,20 @@ describe('AbsensiService.simpan', () => {
   it('wali kelas: satu upsert lalu rekap bulan itu dihitung ulang di transaksi yang sama', async () => {
     const sql: string[] = [];
     const svc = new AbsensiService(tenant({}, sql) as never, penyimpanan() as never);
-    const r = await svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items }, user('WALI_KELAS'), aktor());
+    const r = await svc.simpan({ id_rombel: 'r-1', tanggal: hariSekolah }, { items }, user('WALI_KELAS'), aktor());
     expect(sql).toHaveLength(2);
     expect(sql[0]).toContain('ON CONFLICT (id_siswa, tanggal) DO UPDATE');
     expect(sql[1]).toContain('sp_hitung_rekap_absensi');
-    expect(r.data).toEqual({ disimpan: 2, rekap: { bulan: Number(hariIni.slice(5, 7)), tahun: Number(hariIni.slice(0, 4)) } });
+    expect(r.data).toEqual({ disimpan: 2, rekap: { bulan: Number(hariSekolah.slice(5, 7)), tahun: Number(hariSekolah.slice(0, 4)) } });
   });
 
   it('bukan wali kelas rombel itu = 403 dan tidak menulis apa pun', async () => {
     const sql: string[] = [];
     const svc = new AbsensiService(tenant({}, sql) as never, penyimpanan() as never);
-    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items }, user('WALI_KELAS', 'u-lain'), aktor('u-lain')))
+    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariSekolah }, { items }, user('WALI_KELAS', 'u-lain'), aktor('u-lain')))
       .rejects.toBeInstanceOf(ForbiddenException);
     // Kepala sekolah boleh membaca, tetapi tidak menulis.
-    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items }, user('KEPALA_SEKOLAH', 'u-ks'), aktor('u-ks')))
+    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariSekolah }, { items }, user('KEPALA_SEKOLAH', 'u-ks'), aktor('u-ks')))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(sql).toHaveLength(0);
   });
@@ -97,10 +102,21 @@ describe('AbsensiService.simpan', () => {
     const svc = new AbsensiService(tenant({}) as never, penyimpanan() as never);
     const besok = geser(1).toISOString().slice(0, 10);
     await expect(svc.simpan({ id_rombel: 'r-1', tanggal: besok }, { items }, user('WALI_KELAS'), aktor())).rejects.toThrow(/akan datang/);
-    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items: [{ id_siswa: 's-9', status_kehadiran: 'HADIR' }] }, user('WALI_KELAS'), aktor()))
+    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariSekolah }, { items: [{ id_siswa: 's-9', status_kehadiran: 'HADIR' }] }, user('WALI_KELAS'), aktor()))
       .rejects.toThrow('1 siswa bukan anggota aktif 7A');
-    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariIni }, { items: [items[0]!, items[0]!] }, user('WALI_KELAS'), aktor()))
+    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: hariSekolah }, { items: [items[0]!, items[0]!] }, user('WALI_KELAS'), aktor()))
       .rejects.toThrow(/lebih dari sekali/);
+  });
+
+  it('BUG-118: hari Minggu dan hari tanpa jam pelajaran ditolak 422 dan tidak menulis apa pun', async () => {
+    const sql: string[] = [];
+    const svc = new AbsensiService(tenant({}, sql) as never, penyimpanan() as never);
+    await expect(svc.simpan({ id_rombel: 'r-1', tanggal: mingguLalu }, { items }, user('WALI_KELAS'), aktor()))
+      .rejects.toThrow(/hari Minggu/);
+    const tanpaJam = new AbsensiService(tenant({ slotJam: { count: async () => 0 } }, sql) as never, penyimpanan() as never);
+    await expect(tanpaJam.simpan({ id_rombel: 'r-1', tanggal: hariSekolah }, { items }, user('WALI_KELAS'), aktor()))
+      .rejects.toThrow(/tidak ada jam pelajaran/);
+    expect(sql).toHaveLength(0);
   });
 });
 

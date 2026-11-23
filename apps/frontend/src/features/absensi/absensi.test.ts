@@ -1,9 +1,9 @@
 import type { AbsensiHarianBaris, AbsensiMapelBaris, RekapAbsensi } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  barisKosongMapel, bedaDariHarian, bodySemuaHadir, bolehBukti, dariServer, dariServerMapel, harianBelumDiisi, jumlahBedaHarian,
-  jumlahBerubah, jumlahBerubahMapel, jumlahBisaDisalin, keBody, keBodyMapel, labelJam, MAKS_BYTE_BUKTI, perluPerhatian,
-  periksaBerkasBukti, ringkasan, salinDariHarian, selisihHari, tandaiSemuaHadir, urutRekap, warnaTerisi,
+  alasanHariLibur, barisKosongMapel, bedaDariHarian, bodySemuaHadir, bolehBukti, dariServer, dariServerMapel, harianBelumDiisi, hariIsoTanggal,
+  jumlahBedaHarian, jumlahBerubah, jumlahBerubahMapel, jumlahBisaDisalin, keBody, keBodyMapel, labelJam, MAKS_BYTE_BUKTI, perluPerhatian,
+  periksaBerkasBukti, ringkasRekapSiswa, ringkasan, salinDariHarian, selisihHari, tandaiSemuaHadir, urutRekap, warnaTerisi,
 } from './absensi';
 
 const baris = (id: string, status: AbsensiHarianBaris['status_kehadiran'] = null, keterangan: string | null = null): AbsensiHarianBaris => ({
@@ -178,5 +178,29 @@ describe('salin dari absensi harian (ADM-54, KEP-25)', () => {
       { id_siswa: 's3', status_kehadiran: 'HADIR', alasan: null },
     ]);
     expect(bodySemuaHadir([m('x', 'ALPHA', 'HADIR')])).toEqual([]);
+  });
+});
+
+describe('penjaga hari libur (BUG-118) dan ringkasan siswa (BUG-092)', () => {
+  it('menolak hari Minggu dan hari tanpa slot pelajaran', () => {
+    expect(hariIsoTanggal('2026-11-22')).toBe(7);
+    expect(hariIsoTanggal('2026-11-23')).toBe(1);
+    expect(alasanHariLibur('2026-11-22', undefined)).toMatch(/hari Minggu/);
+    const slot = [
+      { hari: 1 as const, jenis: 'PELAJARAN' as const },
+      { hari: 6 as const, jenis: 'ISTIRAHAT' as const },
+    ];
+    expect(alasanHariLibur('2026-11-23', slot)).toBeNull();
+    expect(alasanHariLibur('2026-11-21', slot)).toMatch(/Sabtu/);
+    expect(alasanHariLibur('2026-11-23', undefined)).toBeNull();
+  });
+
+  it('ringkasRekapSiswa menjumlahkan rekap bulanan siswa dan mengembalikan null bila kosong', () => {
+    expect(ringkasRekapSiswa([])).toBeNull();
+    const r = ringkasRekapSiswa([
+      { total_hadir: 10, total_sakit: 1, total_izin: 0, total_alpha: 1, total_hari_efektif: 12 } as RekapAbsensi,
+      { total_hadir: 8, total_sakit: 0, total_izin: 1, total_alpha: 0, total_hari_efektif: 9 } as RekapAbsensi,
+    ]);
+    expect(r).toEqual({ hadir: 18, sakit: 1, izin: 1, alpha: 1, hariEfektif: 21, persentase: 85.71 });
   });
 });
