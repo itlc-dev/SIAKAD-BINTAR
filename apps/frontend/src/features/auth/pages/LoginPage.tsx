@@ -1,4 +1,4 @@
-import { CAlert, CButton, CCol, CFormInput, CFormFeedback, CInputGroup, CInputGroupText, CRow, CSpinner } from '@coreui/react';
+import { CAlert, CButton, CFormFeedback, CFormInput, CInputGroup, CInputGroupText, CSpinner } from '@coreui/react';
 import CIcon from '@coreui/icons-react';
 import { cilLockLocked, cilUser } from '@coreui/icons';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -6,8 +6,10 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { HALAMAN } from '../../../app/halaman';
 import { host } from '../../../app/host';
 import { bolehMasukHost, tujuanSetelahLogin } from '../../../app/portal';
+import { InputSandi } from '../../../components/ui/InputSandi';
 import { ApiError } from '../../../lib/api-client';
 import { NAMA_UNIT } from '../../../lib/enums';
+import { KerangkaAutentikasi } from '../KerangkaAutentikasi';
 import { useSesi } from '../sesi';
 
 const TUNGGU_429_DETIK = 60;
@@ -19,7 +21,6 @@ export function LoginPage() {
   const { status, me, pesan, masuk } = useSesi();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [lihat, setLihat] = useState(false);
   const [kirim, setKirim] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
   const [kosong, setKosong] = useState<{ username?: string; password?: string }>({});
@@ -72,74 +73,61 @@ export function LoginPage() {
   }
 
   return (
-    <CRow className="g-0 min-vh-100">
-      <CCol lg="auto" className="d-flex align-items-center justify-content-center p-4" style={{ background: 'var(--cui-tertiary-bg)', width: '100%', maxWidth: 560 }}>
-        <form onSubmit={(e) => void submit(e)} style={{ width: '100%', maxWidth: 400 }} noValidate>
-          <div className="text-center mb-4">
-            <img src={`${import.meta.env.BASE_URL}logo-bintar.png`} alt="Logo Yaspend Bina Taruna Jaya" width={86} height={107} className="mb-3" />
-            <h4 className="mb-1">SIAKAD Bina Taruna</h4>
-            <div className="text-body-secondary">{host.mode === 'yayasan' ? 'Portal Yayasan' : `Masuk ke SIAKAD ${unit}`}</div>
-          </div>
+    <KerangkaAutentikasi
+      subjudul={host.mode === 'yayasan' ? 'Portal Yayasan' : `Masuk ke SIAKAD ${unit}`}
+      onSubmit={(e) => void submit(e)}
+    >
+      {(galat ?? pesan) && (
+        <CAlert color={galat ? 'danger' : 'warning'} className="py-2">{galat ?? pesan}</CAlert>
+      )}
 
-          {(galat ?? pesan) && (
-            <CAlert color={galat ? 'danger' : 'warning'} className="py-2">{galat ?? pesan}</CAlert>
-          )}
+      <CInputGroup className="mb-1">
+        <CInputGroupText><CIcon icon={cilUser} /></CInputGroupText>
+        <CFormInput
+          placeholder="Username"
+          autoComplete="username"
+          aria-label="Username"
+          value={username}
+          invalid={!!kosong.username}
+          onChange={(e) => setUsername(e.target.value)}
+        />
+      </CInputGroup>
+      {kosong.username && <CFormFeedback invalid className="d-block">{kosong.username}</CFormFeedback>}
+      <div className="small text-body-secondary mb-3">
+        Username adalah bagian depan email sekolah Anda, mis. <code>yosua</code> untuk <code>yosua@&lt;domain&gt;</code>.
+      </div>
 
-          <CInputGroup className="mb-1">
-            <CInputGroupText><CIcon icon={cilUser} /></CInputGroupText>
-            <CFormInput
-              placeholder="Username"
-              autoComplete="username"
-              aria-label="Username"
-              value={username}
-              invalid={!!kosong.username}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </CInputGroup>
-          {kosong.username && <CFormFeedback invalid className="d-block">{kosong.username}</CFormFeedback>}
-          <div className="small text-body-secondary mb-3">
-            Username adalah bagian depan email sekolah Anda, mis. <code>yosua</code> untuk <code>yosua@&lt;domain&gt;</code>.
-          </div>
+      <InputSandi
+        className="mb-3"
+        awalan={<CIcon icon={cilLockLocked} />}
+        placeholder="Password"
+        autoComplete="current-password"
+        ariaLabel="Password"
+        value={password}
+        invalid={!!kosong.password}
+        onChange={setPassword}
+      />
+      {kosong.password && <CFormFeedback invalid className="d-block mb-3 mt-n2">{kosong.password}</CFormFeedback>}
 
-          <CInputGroup className="mb-3">
-            <CInputGroupText><CIcon icon={cilLockLocked} /></CInputGroupText>
-            <CFormInput
-              type={lihat ? 'text' : 'password'}
-              placeholder="Password"
-              autoComplete="current-password"
-              aria-label="Password"
-              value={password}
-              invalid={!!kosong.password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <CButton type="button" color="secondary" variant="outline" onClick={() => setLihat(!lihat)} aria-pressed={lihat}>
-              {lihat ? 'Sembunyikan' : 'Tampilkan'}
-            </CButton>
-          </CInputGroup>
-          {kosong.password && <CFormFeedback invalid className="d-block mb-3 mt-n2">{kosong.password}</CFormFeedback>}
+      <CButton type="submit" color="primary" className="w-100 mb-3" disabled={kirim || hitung > 0}>
+        {kirim && <CSpinner size="sm" className="me-2" />}
+        {hitung > 0 ? `COBA LAGI DALAM ${hitung} DETIK` : 'MASUK'}
+      </CButton>
 
-          <CButton type="submit" color="primary" className="w-100 mb-3" disabled={kirim || hitung > 0}>
-            {kirim && <CSpinner size="sm" className="me-2" />}
-            {hitung > 0 ? `COBA LAGI DALAM ${hitung} DETIK` : 'MASUK'}
-          </CButton>
+      {import.meta.env.VITE_GOOGLE_SSO === 'true' && (
+        // GAP-03: alur Google SSO belum didefinisikan. Tombol hanya tampil bila VITE_GOOGLE_SSO=true.
+        <CButton type="button" color="secondary" variant="outline" className="w-100 mb-3" href={`${import.meta.env.VITE_API_BASE_URL}/auth/google`}>
+          Masuk dengan Google
+        </CButton>
+      )}
 
-          {import.meta.env.VITE_GOOGLE_SSO === 'true' && (
-            // GAP-03: alur Google SSO belum didefinisikan. Tombol hanya tampil bila VITE_GOOGLE_SSO=true.
-            <CButton type="button" color="secondary" variant="outline" className="w-100 mb-3" href={`${import.meta.env.VITE_API_BASE_URL}/auth/google`}>
-              Masuk dengan Google
-            </CButton>
-          )}
-
-          <div className="small text-center text-body-secondary">
-            {/* BUG-035 (GAP-02): reset dilakukan admin lewat Manajemen User (POST /users/:id/reset-sandi), tanpa email. */}
-            Lupa password? Hubungi admin jenjang atau tata usaha. Setelah direset, masuk dengan tanggal lahir (ddmmyyyy) lalu buat sandi baru.
-            {host.mode === 'jenjang' && HALAMAN['PUB-02'] && (
-              <div className="mt-2"><Link to="/ppdb">Informasi PPDB</Link></div>
-            )}
-          </div>
-        </form>
-      </CCol>
-      <CCol className="d-none d-lg-block" style={{ background: 'var(--warna-sidebar)' }} aria-hidden="true" />
-    </CRow>
+      <div className="small text-center text-body-secondary">
+        {/* BUG-035 (GAP-02): reset dilakukan admin lewat Manajemen User (POST /users/:id/reset-sandi), tanpa email. */}
+        Lupa password? Hubungi admin jenjang atau tata usaha. Setelah direset, masuk dengan tanggal lahir (ddmmyyyy) lalu buat sandi baru.
+        {host.mode === 'jenjang' && HALAMAN['PUB-02'] && (
+          <div className="mt-2"><Link to="/ppdb">Informasi PPDB</Link></div>
+        )}
+      </div>
+    </KerangkaAutentikasi>
   );
 }
