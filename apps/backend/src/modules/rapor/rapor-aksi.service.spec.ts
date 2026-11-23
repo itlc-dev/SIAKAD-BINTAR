@@ -102,6 +102,16 @@ describe('RaporService.ajukan dan kembalikan', () => {
     expect(sql[0]).toContain('Perbaiki catatan');
     expect(r.data?.berhasil).toBe(1);
   });
+
+  it('bukaPersetujuan mengirim alasan ke sp_buka_persetujuan_rapor; penolakan 409 (data tujuan sudah ada) dilaporkan per siswa', async () => {
+    const { svc, sql } = buat();
+    const r = await svc.bukaPersetujuan({ id_siswa: [S1], id_semester: SEM, alasan: 'Keputusan salah ketik' }, { id: 'admin', roles: ['ADMIN_JENJANG'] });
+    expect(sql[0]).toContain('sp_buka_persetujuan_rapor');
+    expect(sql[0]).toContain('Keputusan salah ketik');
+    expect(r.data?.berhasil).toBe(1);
+    const b = buat({ galat: () => galatBt('BT409', 'Siswa sudah punya absensi, nilai, atau rapor di rombel tujuan; persetujuan tidak dapat dibuka') });
+    expect((await b.svc.bukaPersetujuan({ id_siswa: [S1], id_semester: SEM, alasan: 'Koreksi' }, aktor)).data?.hasil[0]).toMatchObject({ berhasil: false, status: 409 });
+  });
 });
 
 describe('RaporService.simpanCatatan', () => {
@@ -111,12 +121,19 @@ describe('RaporService.simpanCatatan', () => {
     const { svc, upserts, sisipan } = buat({ baris: [[{ id_rombel: 'ro-1' }]] });
     await svc.simpanCatatan(dto, user('WALI_KELAS', 'u-wali'), aktor);
     expect(sisipan).toHaveLength(1);
-    expect(sisipan[0]).toContain('INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)');
+    expect(sisipan[0]).toContain('INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas, sakit, izin, alpha)');
     expect(sisipan[0]).toContain('ON CONFLICT (id_siswa, id_semester) DO NOTHING');
     expect(sisipan[0]).not.toMatch(/status_rapor|is_locked/); // kolom terlarang bagi siakad_app tidak pernah disebut
-    expect(sisipan[0]).toContain(`${S1},${SEM},ro-1,g-1`);
+    expect(sisipan[0]).toContain(`${S1},${SEM},ro-1,g-1,${S1},${SEM}`);
     expect(upserts[0]).toMatchObject({ where: { id_siswa_id_semester: { id_siswa: S1, id_semester: SEM } }, data: { catatan_wali_kelas: 'Rajin', sakit: 1, keputusan: 'NAIK' } });
     expect(Object.keys((upserts[0] as { data: object }).data)).not.toContain('izin');
+  });
+
+  it('baris baru terisi dari rekap absensi, bukan 0 bawaan kolom (kehadiran awal rapor dan PDF)', async () => {
+    const { svc, sisipan } = buat({ baris: [[{ id_rombel: 'ro-1' }]] });
+    await svc.simpanCatatan({ id_siswa: S1, id_semester: SEM, catatan_wali_kelas: 'Rajin' }, user('WALI_KELAS', 'u-wali'), aktor); // PUT parsial: tanpa sakit/izin/alpha
+    expect(sisipan[0]).toContain('LEFT JOIN rekap_absensi_bulanan r ON r.id_siswa =');
+    expect(sisipan[0]).toMatch(/COALESCE\(sum\(r\.total_sakit\), 0\)::int, COALESCE\(sum\(r\.total_izin\), 0\)::int, COALESCE\(sum\(r\.total_alpha\), 0\)::int/);
   });
 
   it('bukan wali kelas rombel itu 403; kepala sekolah juga 403 (hanya menyetujui); admin boleh', async () => {
@@ -159,7 +176,7 @@ describe('RaporService.daftar dan catatan', () => {
   });
 
   it('catatan: status PDF diturunkan dari status rapor dan kesiapan PDF', async () => {
-    const dasar = { nomor_urut: 1, nama_lengkap: 'A', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null, is_locked: false, mapel_total: 14, mapel_lengkap: 14 };
+    const dasar = { nomor_urut: 1, nama_lengkap: 'A', catatan_wali_kelas: null, sakit: 0, izin: 0, alpha: 0, keputusan: null, is_locked: false, mapel_total: 14, mapel_lengkap: 14, mapel_di_bawah_kkm: 0 };
     const baris = [
       { ...dasar, id_siswa: S1, status_rapor: 'DISETUJUI', pdf_siap: true },
       { ...dasar, id_siswa: S2, status_rapor: 'DISETUJUI', pdf_siap: false },

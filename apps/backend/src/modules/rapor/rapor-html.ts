@@ -34,7 +34,8 @@ export interface DataRaporPdf {
   siswa: { nama_lengkap: string; nisn: string | null; nis: string; kelas: string; fase?: string | null; semester: string; tahun_ajaran: string };
   mapel: MapelRaporPdf[];
   ekstra?: EkstraRaporPdf[];
-  catatan: { catatan_wali_kelas: string | null; sakit: number; izin: number; alpha: number; keputusan: string | null; wali_kelas: string | null };
+  /** `tingkat` = tingkat kelas siswa pada rapor ini (angka), dipakai untuk kalimat keputusan ("Naik ke kelas 7"). */
+  catatan: { catatan_wali_kelas: string | null; sakit: number; izin: number; alpha: number; keputusan: string | null; wali_kelas: string | null; tingkat?: number | null };
   ttd: { penyetuju: string | null; tanggal: string; qr_data_url: string; tautan: string };
   /** Data URL gambar watermark (logo biru). Kosong = tanpa watermark. */
   watermark_data_url?: string | null;
@@ -46,6 +47,19 @@ export const esc = (v: string | number | null | undefined): string => String(v ?
 /** Literal string CSS untuk `content:` kaki halaman. Entitas HTML tidak dikenali di <style>, jadi karakter berbahaya di-escape gaya CSS. */
 const cssStr = (v: string): string =>
   `"${v.replace(/[\\"<>&\r\n]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+
+/** Tingkat terakhir per jenjang; sama dengan fn_tingkat_akhir() di 24_kenaikan.sql (NAIK di tingkat ini diproses sebagai LULUS). */
+const TINGKAT_AKHIR: Record<string, number> = { SD: 6, SMP: 9, MTS: 9 };
+
+/** Kalimat keputusan untuk rapor, bukan kode mentah. Tanpa tingkat, kembali ke kalimat umum. */
+export function teksKeputusan(keputusan: string, jenjang: string, tingkat?: number | null): string {
+  const akhir = TINGKAT_AKHIR[jenjang.toUpperCase()] ?? 12;
+  const ada = typeof tingkat === 'number' && Number.isFinite(tingkat);
+  if (keputusan === 'LULUS' || (keputusan === 'NAIK' && ada && tingkat >= akhir)) return 'Lulus';
+  if (keputusan === 'NAIK') return ada ? `Naik ke kelas ${tingkat + 1}` : 'Naik kelas';
+  if (keputusan === 'TINGGAL') return ada ? `Tinggal di kelas ${tingkat}` : 'Tinggal kelas';
+  return keputusan;
+}
 
 /** Deskripsi dua kalimat dipisah baris baru di database (fn_kalimat); di HTML menjadi `<br>`. */
 const paragraf = (t: string | null) => (t ? esc(t).replace(/\r?\n/g, '<br>') : '-');
@@ -143,14 +157,14 @@ export function bangunHtmlRapor(d: DataRaporPdf): string {
   }
   * { box-sizing: border-box; }
   html { background: #fff; color-scheme: light; }
-  body { margin: 0; font: 9.5px/1.3 Calibri, Carlito, "Segoe UI", Arial, sans-serif; color: #111; }
+  body { margin: 0; font: 9.5px/1.3 Calibri, Carlito, "Segoe UI", Arial, sans-serif; color: #000; }
   .watermark { position: fixed; inset: 0; z-index: -1; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .watermark img { width: 150mm; opacity: .16; }
   table { width: 100%; border-collapse: collapse; }
   /* thead tabel luar diulang di setiap halaman: kepala identitas muncul di semua halaman seperti contoh rapor. */
   table.halaman > thead { display: table-header-group; }
   table.halaman > tbody > tr > td, table.halaman > thead > tr > td { padding: 0; border: 0; vertical-align: top; }
-  .id { margin-bottom: 7px; border-bottom: 1px solid #999; padding-bottom: 3px; }
+  .id { margin-bottom: 7px; border-bottom: 2.5px solid #000; padding-bottom: 3px; }
   .id td { padding: 1.5px 2px; vertical-align: top; }
   .id .l { width: 21%; } .id .v { width: 44%; } .id .l2 { width: 14%; }
   h1 { font-size: 12.5px; text-align: center; margin: 12px 0 14px; text-transform: uppercase; letter-spacing: .02em; }
@@ -158,7 +172,7 @@ export function bangunHtmlRapor(d: DataRaporPdf): string {
   .nilai th, .nilai td { border: 1px solid #555; padding: 3px 5px; vertical-align: middle; }
   .nilai th { background: rgba(244, 185, 122, .85); font-weight: 700; text-align: center; }
   .nilai tr { break-inside: avoid; }
-  .nilai .pita td { background: rgba(230, 149, 63, .9); color: #fff; font-weight: 700; }
+  .nilai .pita td { background: rgba(230, 149, 63, .9); color: #000; font-weight: 700; }
   .nilai .induk { font-weight: 400; }
   .nilai .sub { display: inline-block; min-width: 20px; margin-left: 4px; }
   .nilai .mid { vertical-align: middle; }
@@ -167,7 +181,7 @@ export function bangunHtmlRapor(d: DataRaporPdf): string {
   .kotak { border: 1px solid #555; padding: 5px 7px; min-height: 26px; }
   .blok { break-inside: avoid; }
   .absen { width: 42%; }
-  .absen td:first-child { width: 58%; }
+  .absen td { padding-left: 8px; }
   .ttd { margin-top: 22px; break-inside: avoid; font-size: 9.5px; }
   .ttd .baris { display: flex; justify-content: space-between; }
   .ttd .kol { width: 40%; text-align: center; }
@@ -192,13 +206,13 @@ ${watermark}
 <tbody>${ekstra}</tbody></table>
 <div class="blok">
 <h2>C. Ketidakhadiran</h2>
-<table class="nilai absen"><tr><td>Sakit</td><td class="c">${d.catatan.sakit}</td><td class="c">hari</td></tr><tr><td>Izin</td><td class="c">${d.catatan.izin}</td><td class="c">hari</td></tr><tr><td>Tanpa Keterangan</td><td class="c">${d.catatan.alpha}</td><td class="c">hari</td></tr></table>
+<table class="nilai absen"><tr><td>Sakit : ${d.catatan.sakit} hari</td></tr><tr><td>Izin : ${d.catatan.izin} hari</td></tr><tr><td>Tanpa Keterangan : ${d.catatan.alpha} hari</td></tr></table>
 </div>
 <div class="blok">
 <h2>D. Catatan Wali Kelas</h2>
 <div class="kotak">${paragraf(d.catatan.catatan_wali_kelas)}</div>
 </div>
-${d.catatan.keputusan ? `<div class="blok"><h2>E. Keputusan</h2><div class="kotak">${esc(d.catatan.keputusan)}</div></div>` : ''}
+${d.catatan.keputusan ? `<div class="blok"><h2>E. Keputusan</h2><div class="kotak">${esc(teksKeputusan(d.catatan.keputusan, d.jenjang, d.catatan.tingkat))}</div></div>` : ''}
 <div class="ttd">
   <div class="baris">
     <div class="kol">Mengetahui:<br>Orang Tua/Wali,<br><span class="garis"></span>(................................)</div>

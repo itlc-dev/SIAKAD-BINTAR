@@ -75,8 +75,13 @@ BEGIN
     RAISE EXCEPTION 'Anda bukan wali kelas rombel siswa ini' USING ERRCODE = 'BT403';
   END IF;
 
-  INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas)
-  VALUES (p_id_siswa, p_id_semester, v_rombel.id, v_rombel.id_wali_kelas)
+  -- Kehadiran awal = jumlah rekap_absensi_bulanan semester itu (kontrak API_AND_DB_LOGIC §1.2). Tanpa ini wali kelas yang langsung mengajukan
+  -- (tanpa membuka isian catatan) menghasilkan baris 0/0/0 (default kolom), dan PDF rapor menulis "0 hari" padahal rekap absensi punya data.
+  INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, id_wali_kelas, sakit, izin, alpha)
+  SELECT p_id_siswa, p_id_semester, v_rombel.id, v_rombel.id_wali_kelas,
+         COALESCE(sum(r.total_sakit), 0)::int, COALESCE(sum(r.total_izin), 0)::int, COALESCE(sum(r.total_alpha), 0)::int
+  FROM (SELECT 1) AS x
+  LEFT JOIN rekap_absensi_bulanan r ON r.id_siswa = p_id_siswa AND r.id_semester = p_id_semester
   ON CONFLICT (id_siswa, id_semester) DO NOTHING;
   SELECT * INTO v_catatan FROM rapor_catatan WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester FOR UPDATE;
   IF v_catatan.status_rapor <> 'DRAFT' THEN
@@ -196,7 +201,79 @@ BEGIN
   RETURN TRUE;
 END $$;
 
+-- ─── 6. Buka persetujuan: DISETUJUI -> DRAFT (koreksi keputusan; disetujui Yosua 2026-11-23, menggantikan "tidak ada unlock") ────
+-- Hanya ADMIN_JENJANG/SUPER_ADMIN, alasan wajib (audit_log BUKA_RAPOR). Yang dilakukan, satu transaksi:
+--   1. Pemindahan KEP-21 dibatalkan: penempatan tujuan (semester lain) dihapus dan penempatan asal AKTIF lagi; siswa LULUS jadi AKTIF lagi.
+--      Ditolak (BT409) bila siswa sudah punya absensi, nilai, atau rapor di rombel/semester tujuan: data itu tidak boleh hilang diam-diam.
+--   2. Rapor dibuka: is_locked false, status DRAFT, id PDF dilepas dari rapor. Baris storage_objects PDF lama TIDAK diubah (immutable);
+--      PDF baru dibuat saat rapor disetujui ulang (sp_setujui_rapor), dan trigger KEP-21 memindahkan siswa lagi.
+-- Penjaga trg_guard_locked (30_lock_guard.sql) mengizinkan pembukaan hanya bila `is_locked` menjadi FALSE dengan tanda transaksi
+-- `app.buka_persetujuan_rapor = 'on'`, tanpa ALTER TABLE (tidak mengunci tabel dan aman di dalam transaksi yang punya event trigger).
+CREATE OR REPLACE FUNCTION sp_buka_persetujuan_rapor(p_id_siswa uuid, p_id_semester uuid, p_alasan text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_catatan rapor_catatan; v_ps penempatan_siswa; v_tujuan penempatan_siswa; v_sem_tujuan uuid;
+  v_pindah text := 'TIDAK_ADA';
+BEGIN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG') THEN
+    RAISE EXCEPTION 'Hanya admin jenjang yang dapat membuka persetujuan rapor' USING ERRCODE = 'BT403';
+  END IF;
+  IF COALESCE(btrim(p_alasan), '') = '' THEN
+    RAISE EXCEPTION 'Alasan membuka persetujuan wajib diisi' USING ERRCODE = 'BT422';
+  END IF;
+  SELECT * INTO v_catatan FROM rapor_catatan WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Catatan rapor belum dibuat' USING ERRCODE = 'BT404';
+  END IF;
+  IF v_catatan.status_rapor <> 'DISETUJUI' THEN
+    RAISE EXCEPTION 'Rapor berstatus %, hanya DISETUJUI yang dapat dibuka', v_catatan.status_rapor USING ERRCODE = 'BT409';
+  END IF;
+
+  -- 1. Batalkan pemindahan kenaikan (hanya bila siswa memang sudah dipindah dari rombel rapor ini).
+  SELECT * INTO v_ps FROM penempatan_siswa WHERE id_siswa = p_id_siswa AND id_rombel = v_catatan.id_rombel FOR UPDATE;
+  IF FOUND AND v_ps.status = 'SELESAI' THEN
+    SELECT p.* INTO v_tujuan FROM penempatan_siswa p JOIN rombel r ON r.id = p.id_rombel
+    WHERE p.id_siswa = p_id_siswa AND p.status = 'AKTIF' AND r.id_semester <> p_id_semester
+    ORDER BY p.created_at DESC LIMIT 1 FOR UPDATE OF p;
+    IF FOUND THEN
+      SELECT id_semester INTO v_sem_tujuan FROM rombel WHERE id = v_tujuan.id_rombel;
+      IF EXISTS (SELECT 1 FROM absensi_harian WHERE id_siswa = p_id_siswa AND id_rombel = v_tujuan.id_rombel)
+         OR EXISTS (SELECT 1 FROM absensi_mapel WHERE id_siswa = p_id_siswa AND id_rombel = v_tujuan.id_rombel)
+         OR EXISTS (SELECT 1 FROM penilaian_formatif WHERE id_siswa = p_id_siswa AND id_semester = v_sem_tujuan)
+         OR EXISTS (SELECT 1 FROM penilaian_sumatif WHERE id_siswa = p_id_siswa AND id_semester = v_sem_tujuan)
+         OR EXISTS (SELECT 1 FROM rapor_intrakurikuler WHERE id_siswa = p_id_siswa AND id_semester = v_sem_tujuan)
+         OR EXISTS (SELECT 1 FROM rapor_catatan WHERE id_siswa = p_id_siswa AND id_semester = v_sem_tujuan) THEN
+        RAISE EXCEPTION 'Siswa sudah punya absensi, nilai, atau rapor di rombel tujuan; persetujuan tidak dapat dibuka' USING ERRCODE = 'BT409';
+      END IF;
+      DELETE FROM penempatan_siswa WHERE id = v_tujuan.id;
+      v_pindah := 'DIBATALKAN';
+    ELSIF EXISTS (SELECT 1 FROM siswa WHERE id = p_id_siswa AND status_siswa = 'LULUS') THEN
+      UPDATE siswa SET status_siswa = 'AKTIF', updated_at = now() WHERE id = p_id_siswa;
+      v_pindah := 'LULUS_DIBATALKAN';
+    END IF;
+    UPDATE penempatan_siswa SET status = 'AKTIF', updated_at = now() WHERE id = v_ps.id;
+  END IF;
+
+  -- 2. Buka kunci dengan tanda transaksi yang hanya berlaku selama 5 UPDATE ini.
+  PERFORM set_config('app.buka_persetujuan_rapor', 'on', true);
+  UPDATE rapor_intrakurikuler SET is_locked = FALSE, locked_at = NULL, locked_by = NULL, id_storage_object_pdf = NULL, updated_at = now()
+  WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  UPDATE rapor_p5 SET is_locked = FALSE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  UPDATE rapor_kokurikuler SET is_locked = FALSE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  UPDATE rapor_sikap_k13 SET is_locked = FALSE, updated_at = now() WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester;
+  UPDATE rapor_catatan SET status_rapor = 'DRAFT', is_locked = FALSE, updated_at = now() WHERE id = v_catatan.id;
+  PERFORM set_config('app.buka_persetujuan_rapor', '', true);
+
+  INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sesudah, ip_address)
+  VALUES (schema_yayasan.fn_actor_id(), 'BUKA_RAPOR', current_schema(), 'rapor_catatan', v_catatan.id,
+          jsonb_build_object('alasan', btrim(p_alasan), 'id_siswa', p_id_siswa, 'id_semester', p_id_semester,
+                             'keputusan_sebelumnya', v_catatan.keputusan, 'pemindahan', v_pindah),
+          NULLIF(current_setting('app.actor_ip', true), ''));
+  RETURN jsonb_build_object('pemindahan', v_pindah);
+END $$;
+
 REVOKE ALL ON FUNCTION fn_siapkan_pdf_ttd(uuid, varchar, varchar, varchar, varchar, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION sp_buka_persetujuan_rapor(uuid, uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_ajukan_rapor(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_kembalikan_rapor(uuid, uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_setujui_rapor(uuid, uuid, uuid, uuid, varchar, varchar) FROM PUBLIC;

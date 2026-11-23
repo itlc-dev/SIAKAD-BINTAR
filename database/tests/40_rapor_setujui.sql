@@ -87,11 +87,24 @@ SELECT pg_temp.aktor((SELECT user_wali FROM f), 'GURU,WALI_KELAS');
 SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
 SELECT pg_temp.cek('A4 kepala sekolah tidak boleh mengajukan (peran WALI_KELAS/admin saja): ditolak BT403',
   pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT403');
+-- Fixture kehadiran: siswa 1 punya rekap absensi (tahun 2099 supaya tidak bentrok dengan seed) dan belum punya baris rapor_catatan,
+-- jadi baris itu dibuat sp_ajukan_rapor pada A5 tanpa wali kelas pernah membuka isian catatan.
+RESET ROLE;
+INSERT INTO rekap_absensi_bulanan (id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin, total_alpha, total_hari_efektif, persentase_kehadiran)
+SELECT f.siswa[1], f.rombel, f.sem, m.bulan, 2099, 17, m.sakit, m.izin, m.alpha, 20, 85
+FROM f, (VALUES (1, 1, 0, 2), (2, 0, 4, 1)) AS m(bulan, sakit, izin, alpha);
+SET LOCAL ROLE siakad_app;
 SELECT pg_temp.aktor((SELECT user_wali FROM f), 'GURU,WALI_KELAS');
 SELECT pg_temp.cek('A5 wali kelas mengajukan siswa 1: berhasil, jumlah mapel dikembalikan',
   (SELECT sp_ajukan_rapor(siswa[1], sem) > 0 FROM f));
 SELECT pg_temp.cek('A6 status DIAJUKAN dan baris rapor_catatan terbentuk otomatis',
   EXISTS (SELECT 1 FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem AND c.status_rapor = 'DIAJUKAN' AND NOT c.is_locked));
+SELECT pg_temp.cek('A6b kehadiran awal rapor = jumlah rekap absensi semester itu, bukan 0 bawaan kolom (PDF rapor membacanya)',
+  (SELECT c.sakit + c.izin + c.alpha >= 7 AND c.sakit = k.sakit AND c.izin = k.izin AND c.alpha = k.alpha
+   FROM rapor_catatan c, f, LATERAL (SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
+                                     FROM rekap_absensi_bulanan r WHERE r.id_siswa = f.siswa[1] AND r.id_semester = f.sem) k
+   WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem),
+  (SELECT format('catatan %s/%s/%s', c.sakit, c.izin, c.alpha) FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem));
 SELECT pg_temp.cek('A7 mengajukan lagi ditolak BT409 (bukan DRAFT)',
   pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT409');
 
@@ -231,6 +244,41 @@ SELECT pg_temp.cek('G4a keputusan dikosongkan setelah diajukan (kolom isian, mas
 SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
 SELECT pg_temp.cek('G4 setujui tanpa keputusan ditolak BT422 (diperiksa ulang saat setujui)',
   pg_temp.galat(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/z'')', (SELECT siswa[3] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) = 'BT422');
+
+-- ─── H. Buka persetujuan (sp_buka_persetujuan_rapor: koreksi keputusan oleh ADMIN_JENJANG) ─────────────────────────
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
+SELECT pg_temp.cek('H1 kepala sekolah tidak boleh membuka persetujuan: BT403',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Salah keputusan'')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT403');
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('H2 alasan kosong ditolak BT422',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''   '')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT422');
+SELECT pg_temp.cek('H3 status selain DISETUJUI ditolak BT409',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT siswa[3] FROM f), (SELECT sem FROM f))) = 'BT409');
+-- Bila siswa sudah punya absensi di rombel tujuan, pembukaan ditolak BT409.
 RESET ROLE;
+INSERT INTO absensi_harian (id_siswa, id_rombel, tanggal, status_kehadiran)
+SELECT f.siswa[1], ps.id_rombel, DATE '2099-01-15', 'HADIR'
+FROM f JOIN penempatan_siswa ps ON ps.id_siswa = f.siswa[1] AND ps.status = 'AKTIF' AND ps.id_rombel <> f.rombel;
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('H4 siswa sudah punya absensi di rombel tujuan -> ditolak BT409',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT409');
+RESET ROLE;
+DELETE FROM absensi_harian WHERE id_siswa = (SELECT siswa[1] FROM f) AND tanggal = DATE '2099-01-15';
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('H5 admin membuka persetujuan siswa 1: pemindahan dibatalkan',
+  (SELECT sp_buka_persetujuan_rapor(siswa[1], sem, 'Salah pilih keputusan') ->> 'pemindahan' FROM f) = 'DIBATALKAN');
+SELECT pg_temp.cek('H6 status kembali DRAFT, is_locked false, id PDF dilepas, penempatan kembali AKTIF di rombel asal',
+  EXISTS (SELECT 1 FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem AND c.status_rapor = 'DRAFT' AND NOT c.is_locked)
+  AND NOT EXISTS (SELECT 1 FROM rapor_intrakurikuler r, f WHERE r.id_siswa = f.siswa[1] AND r.id_semester = f.sem AND (r.is_locked OR r.id_storage_object_pdf IS NOT NULL))
+  AND (SELECT id_rombel FROM penempatan_siswa, f WHERE id_siswa = f.siswa[1] AND status = 'AKTIF') = (SELECT rombel FROM f));
+RESET ROLE;
+SELECT pg_temp.cek('H7 PDF lama tetap ATTACHED (immutable), audit_log BUKA_RAPOR tercatat, dan trigger lock aktif kembali',
+  EXISTS (SELECT 1 FROM schema_yayasan.storage_objects o, st WHERE o.id = st.id AND o.status_berkas = 'ATTACHED')
+  AND EXISTS (SELECT 1 FROM schema_yayasan.audit_log a, rapor_catatan c, f
+              WHERE a.aksi = 'BUKA_RAPOR' AND a.id_record_target = c.id AND c.id_siswa = f.siswa[1] AND c.id_semester = f.sem)
+  AND NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class cl ON cl.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+                  WHERE ns.nspname = current_schema() AND t.tgname = 'trg_guard_locked' AND t.tgenabled <> 'O'));
 
 ROLLBACK;

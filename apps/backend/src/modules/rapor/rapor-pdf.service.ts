@@ -147,7 +147,7 @@ export class RaporPdfService implements OnModuleInit {
       include: {
         siswa: { select: { nama_lengkap: true, nisn: true, nis: true } },
         semester: { select: { nama: true, tahun_ajaran: { select: { nama: true } } } },
-        rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } }, kelas: { select: { fase: true } } } },
+        rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } }, kelas: { select: { fase: true, tingkat: true } } } },
       },
     });
     if (!catatan) throw new NotFoundException('Catatan rapor tidak ditemukan');
@@ -165,6 +165,15 @@ export class RaporPdfService implements OnModuleInit {
       orderBy: { nama_ekstrakurikuler: 'asc' },
       select: { nama_ekstrakurikuler: true, predikat: true, deskripsi: true },
     });
+    // Kolom sakit/izin/alpha di rapor_catatan bawaannya 0, jadi 0 semua berarti wali kelas belum mengisi. Pada kasus itu kehadiran diambil
+    // dari rekap absensi bulanan (sama seperti daftar catatan di RaporService.catatan), supaya PDF tidak mencetak 0 padahal ada absensi.
+    let { sakit, izin, alpha } = catatan;
+    if (sakit + izin + alpha === 0) {
+      const [rekap] = await db.$queryRaw<{ sakit: number; izin: number; alpha: number }[]>`
+        SELECT COALESCE(sum(total_sakit), 0)::int AS sakit, COALESCE(sum(total_izin), 0)::int AS izin, COALESCE(sum(total_alpha), 0)::int AS alpha
+        FROM rekap_absensi_bulanan WHERE id_siswa = ${idSiswa}::uuid AND id_semester = ${idSemester}::uuid`;
+      if (rekap) ({ sakit, izin, alpha } = rekap);
+    }
     const [unit, penyetuju] = await Promise.all([
       this.manager.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { alamat: true } }),
       idPenyetuju ? this.manager.yayasan.user.findUnique({ where: { id: idPenyetuju }, select: { nama_lengkap: true } }) : Promise.resolve(null),
@@ -192,8 +201,9 @@ export class RaporPdfService implements OnModuleInit {
       })),
       ekstra: ekstra.map((e) => ({ nama: e.nama_ekstrakurikuler, predikat: e.predikat, keterangan: e.deskripsi })),
       catatan: {
-        catatan_wali_kelas: catatan.catatan_wali_kelas, sakit: catatan.sakit, izin: catatan.izin, alpha: catatan.alpha,
+        catatan_wali_kelas: catatan.catatan_wali_kelas, sakit, izin, alpha,
         keputusan: catatan.keputusan, wali_kelas: catatan.rombel.wali_kelas?.nama_lengkap ?? null,
+        tingkat: Number.parseInt(catatan.rombel.kelas.tingkat, 10) || null,
       },
       ttd: {
         penyetuju: penyetuju?.nama_lengkap ?? null,

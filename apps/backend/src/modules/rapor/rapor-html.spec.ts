@@ -1,4 +1,24 @@
-import { bangunHtmlRapor, esc, type DataRaporPdf } from './rapor-html';
+import { bangunHtmlRapor, esc, teksKeputusan, type DataRaporPdf } from './rapor-html';
+
+describe('teksKeputusan', () => {
+  it('menulis kalimat keputusan sesuai tingkat kelas', () => {
+    expect(teksKeputusan('NAIK', 'SMP', 7)).toBe('Naik ke kelas 8');
+    expect(teksKeputusan('TINGGAL', 'SMP', 7)).toBe('Tinggal di kelas 7');
+  });
+  it('NAIK di tingkat akhir jenjang ditulis Lulus, sama dengan aturan database', () => {
+    expect(teksKeputusan('NAIK', 'SD', 6)).toBe('Lulus');
+    expect(teksKeputusan('NAIK', 'MTS', 9)).toBe('Lulus');
+    expect(teksKeputusan('NAIK', 'SMK', 12)).toBe('Lulus');
+    expect(teksKeputusan('LULUS', 'SMA', 12)).toBe('Lulus');
+  });
+  it('TINGGAL di tingkat akhir tetap Tinggal', () => {
+    expect(teksKeputusan('TINGGAL', 'SD', 6)).toBe('Tinggal di kelas 6');
+  });
+  it('tanpa tingkat memakai kalimat umum', () => {
+    expect(teksKeputusan('NAIK', 'SMP', null)).toBe('Naik kelas');
+    expect(teksKeputusan('TINGGAL', 'SMP')).toBe('Tinggal kelas');
+  });
+});
 
 const dasar = (): DataRaporPdf => ({
   sekolah: 'SMP Contoh',
@@ -22,7 +42,7 @@ describe('rapor-html', () => {
     expect(h).toContain('Ani Budi');
     expect(h).toContain('>91<'); // nilai akhir ditampilkan bulat
     expect(h).toContain('Ananda Ani menguasai A.</td></tr><tr><td>Perlu bimbingan B.');
-    expect(h).toContain('<td>Sakit</td><td class="c">1</td><td class="c">hari</td>');
+    expect(h).toContain('<td>Sakit : 1 hari</td>');
     expect(h).toContain('Orang Tua/Wali');
     expect(h).toContain('Medan, 14 November 2026');
     expect(h).toContain('src="data:image/png;base64,AAA"');

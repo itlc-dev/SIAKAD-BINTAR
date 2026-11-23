@@ -49,6 +49,30 @@ export function peringatanAjukan(terpilih: readonly RaporCatatanSiswa[], semeste
   return bagian.length > 0 ? `${bagian.join(' dan ')}; keduanya akan ditolak saat diajukan.` : null;
 }
 
+/** Hanya admin jenjang (dicek di halaman) yang bisa membuka rapor DISETUJUI untuk koreksi keputusan; database menolak bila data tujuan sudah ada. */
+export const bisaDibukaPersetujuan = (b: Pick<RaporCatatanSiswa, 'status_rapor'>): boolean => b.status_rapor === 'DISETUJUI';
+
+/**
+ * Peringatan keputusan (tidak memblokir): NAIK atau LULUS dengan nilai SAS belum lengkap atau di bawah KKM. KKM hanya ada pada rapor K13,
+ * jadi untuk Kurikulum Merdeka hanya kelengkapan nilai yang diperiksa. TINGGAL tidak diperingatkan.
+ */
+export function peringatanKeputusan(
+  b: Pick<RaporCatatanSiswa, 'mapel_total' | 'mapel_lengkap' | 'mapel_di_bawah_kkm'>,
+  keputusan: RaporCatatanSiswa['keputusan'] | '',
+): string | null {
+  if (keputusan !== 'NAIK' && keputusan !== 'LULUS') return null;
+  const bagian: string[] = [];
+  if (!nilaiLengkap(b)) bagian.push(`${b.mapel_total - b.mapel_lengkap} mapel belum punya nilai akhir`);
+  if (b.mapel_di_bawah_kkm > 0) bagian.push(`${b.mapel_di_bawah_kkm} mapel di bawah KKM`);
+  return bagian.length > 0 ? `Perhatian: ${bagian.join(' dan ')}.` : null;
+}
+
+/** Peringatan sebelum mengajukan massal: siswa NAIK/LULUS yang punya nilai di bawah KKM. Tidak memblokir. */
+export function peringatanKkmAjukan(terpilih: readonly RaporCatatanSiswa[]): string | null {
+  const n = terpilih.filter((b) => b.mapel_di_bawah_kkm > 0 && (b.keputusan === 'NAIK' || b.keputusan === 'LULUS')).length;
+  return n > 0 ? `${n} siswa berkeputusan NAIK/LULUS punya nilai di bawah KKM.` : null;
+}
+
 export interface TampilanPdf {
   teks: string;
   warna: string;

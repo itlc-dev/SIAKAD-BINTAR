@@ -82,7 +82,8 @@ CREATE TEMP TABLE f3 AS SELECT s.id AS sem3 FROM semester s JOIN tahun_ajaran ta
 SELECT pg_temp.cek('B3 NAIK -> rombel kelas tingkat 11 (program sama) di semester ganjil tahun ajaran baru, dibuat otomatis',
   (SELECT r.id_semester = f3.sem3 AND k.tingkat = '11'
           AND k.program_keahlian IS NOT DISTINCT FROM (SELECT k0.program_keahlian FROM rombel r0 JOIN kelas k0 ON k0.id = r0.id_kelas, f WHERE r0.id = f.r10)
-          AND r.nama_rombel ~ '^11' AND r.id_kurikulum IS NOT NULL AND r.id_wali_kelas IS NULL
+          AND r.nama_rombel ~ '^11' AND r.id_kurikulum IS NOT NULL
+          AND r.id_wali_kelas IS NOT DISTINCT FROM (SELECT g.id FROM rombel r0 JOIN guru g ON g.id = r0.id_wali_kelas AND g.is_active AND g.deleted_at IS NULL, f WHERE r0.id = f.r10)
    FROM f3, rombel r JOIN kelas k ON k.id = r.id_kelas WHERE r.id = pg_temp.rombel_aktif(pg_temp.sis(1))));
 SELECT pg_temp.cek('B4 TINGGAL -> rombel kelas yang sama (tingkat 10) di tahun ajaran baru',
   (SELECT r.id_semester = f3.sem3 AND r.id_kelas = (SELECT id_kelas FROM rombel, f WHERE rombel.id = f.r10)
