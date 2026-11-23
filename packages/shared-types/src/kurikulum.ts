@@ -162,3 +162,75 @@ export interface ReplaceIntervalPredikatRequest {
   id_semester: string;
   items: ItemIntervalPredikat[];
 }
+
+// ─── Lingkup Materi dan Tujuan Pembelajaran (BUG-105; ADM-16) ─────────────────────────────────────────────────────────────────
+
+/** Baris `GET /lingkup-materi`. `tingkat` kosong = berlaku untuk semua tingkat mapel itu. */
+export interface LingkupMateri {
+  id: string;
+  id_mata_pelajaran: string;
+  kode_lm: string;
+  nama_lingkup_materi: string;
+  urutan: number;
+  tingkat: string | null;
+  /** Jumlah TP di bawah LM ini (untuk peringatan hapus). */
+  jumlah_tp: number;
+}
+
+export interface ListLingkupMateriQuery {
+  id_mata_pelajaran: string;
+  tingkat?: string;
+  page?: number;
+  limit?: number;
+}
+
+// POST /lingkup-materi (AJ, WK, GM pengampu mapel itu). Kode unik per mapel dan tingkat (409). `urutan` kosong = paling akhir.
+export interface CreateLingkupMateriRequest {
+  id_mata_pelajaran: string;
+  kode_lm: string;
+  nama_lingkup_materi: string;
+  urutan?: number;
+  /** Harus cocok dengan tingkat mapel bila mapel itu bertingkat (422). */
+  tingkat?: string;
+}
+
+// PATCH /lingkup-materi/:id. Mapel dan tingkat tidak bisa diganti.
+export type UpdateLingkupMateriRequest = Partial<Pick<CreateLingkupMateriRequest, 'kode_lm' | 'nama_lingkup_materi' | 'urutan'>>;
+
+/** Baris `GET /tp`. `id_rombel` kosong = TP terpusat untuk semua rombel. `tingkat` dan `fase` diwarisi dari LM, bukan dari klien. */
+export interface TujuanPembelajaran {
+  id: string;
+  id_mata_pelajaran: string;
+  id_lingkup_materi: string | null;
+  kode_lm: string | null;
+  kode_tp: string;
+  deskripsi_tp: string;
+  urutan: number;
+  id_rombel: string | null;
+  nama_rombel: string | null;
+  tingkat: string | null;
+  fase: string | null;
+  /** Jumlah nilai (formatif dan sumatif) yang memakai TP ini (untuk peringatan ubah dan hapus). */
+  jumlah_nilai: number;
+}
+
+export interface ListTpQuery {
+  id_mata_pelajaran: string;
+  id_lingkup_materi?: string;
+  page?: number;
+  limit?: number;
+}
+
+// POST /tp. LM wajib milik mapel yang sama (422). Kombinasi mapel + tingkat + kode_tp + rombel unik (409).
+export interface CreateTpRequest {
+  id_mata_pelajaran: string;
+  id_lingkup_materi: string;
+  kode_tp: string;
+  deskripsi_tp: string;
+  urutan?: number;
+  /** Kosong = TP terpusat. Rombel harus bertingkat sama dengan LM bila LM bertingkat (422). */
+  id_rombel?: string | null;
+}
+
+// PATCH /tp/:id. Mapel, LM, dan rombel tidak bisa diganti. Mengubah TP yang sudah dinilai mengubah arti nilai lama.
+export type UpdateTpRequest = Partial<Pick<CreateTpRequest, 'kode_tp' | 'deskripsi_tp' | 'urutan'>>;
