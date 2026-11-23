@@ -151,6 +151,13 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS'],
     menu: { grup: 'Akademik', label: 'Pengampu Mapel', ikon: cilTask },
   },
+  {
+    kode: 'ADM-52',
+    path: '/admin/periode-input',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
+    menu: { grup: 'Akademik', label: 'Periode Input Nilai', ikon: cilClock },
+  },
   // ── Penyiapan tahun ajaran baru (BUG-106) ──
   {
     kode: 'ADM-45',

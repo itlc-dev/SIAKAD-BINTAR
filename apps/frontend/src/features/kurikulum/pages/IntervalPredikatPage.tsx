@@ -26,8 +26,21 @@ const keBaris = (i: IntervalPredikat): Baris => ({
   predikat: i.predikat, nilai_min: String(i.nilai_min).replace('.', ','), nilai_maks: String(i.nilai_maks).replace('.', ','), keterangan: i.keterangan ?? '',
 });
 
-/** Angka dua desimal dari isian ("89,99" atau "89.99"); NaN bila bukan angka. */
+/** Angka dari isian ("89,99" atau "89.99"); NaN bila bukan angka. */
 const keNilai = (s: string) => keAngka(s);
+
+/** Nilai sah: angka 0-100 dengan paling banyak dua desimal (kolom numeric(5,2); server menolak selebihnya). */
+const nilaiSah = (s: string) => {
+  const n = keNilai(s);
+  return s.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 100 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+};
+
+/** Pesan server beserta rincian per field bila ada, supaya "Validasi gagal" tidak berdiri sendiri. */
+const pesanServer = (err: unknown) => {
+  if (!(err instanceof ApiError)) return 'Terjadi kesalahan pada server';
+  const rincian = (err.errors ?? []).map((e) => `${e.field}: ${e.message}`).join('; ');
+  return rincian ? `${err.message} (${rincian})` : err.message;
+};
 
 /**
  * ADM-50 Rentang Predikat (BUG-106). Rentang nilai per predikat untuk satu semester; semester baru tidak punya rentang sampai diisi di sini.
@@ -71,7 +84,7 @@ export function IntervalPredikatPage() {
       await qc.invalidateQueries({ queryKey: [kunci, 'interval-predikat'] });
       dialog.sukses('Rentang predikat disimpan');
     },
-    onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
+    onError: (err) => dialog.gagal(pesanServer(err)),
   });
 
   const muat = useMutation({
@@ -80,11 +93,11 @@ export function IntervalPredikatPage() {
       if (r.data.length === 0) dialog.gagal('Semester sumber belum punya rentang predikat');
       else setBaris(r.data.map(keBaris));
     },
-    onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
+    onError: (err) => dialog.gagal(pesanServer(err)),
   });
 
   const ubah = (i: number, k: keyof Baris, v: string) => setBaris((b) => b.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  const angkaSalah = baris.some((b) => b.predikat.trim() === '' || Number.isNaN(keNilai(b.nilai_min)) || Number.isNaN(keNilai(b.nilai_maks)));
+  const angkaSalah = baris.some((b) => b.predikat.trim() === '' || !nilaiSah(b.nilai_min) || !nilaiSah(b.nilai_maks));
 
   return (
     <>
@@ -148,6 +161,9 @@ export function IntervalPredikatPage() {
               ))}
             </tbody>
           </CTable>
+        )}
+        {bolehUbah && angkaSalah && baris.length > 0 && (
+          <CAlert color="warning" className="py-2">Predikat wajib diisi, dan nilai harus angka 0-100 dengan paling banyak dua desimal (mis. 89,99).</CAlert>
         )}
         {bolehUbah && <CButton size="sm" color="primary" variant="outline" onClick={() => setBaris((x) => [...x, { ...BARIS_KOSONG }])}>+ Tambah Baris</CButton>}
         <p className="text-body-secondary small mt-3 mb-0">
