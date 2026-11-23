@@ -1,5 +1,5 @@
 import type { AuthUser } from '../../common/guards/access';
-import { UserService, jenjangKelola, kondisiCariUser } from './user.service';
+import { UserService, jenjangKelola, kondisiCariUser, miripNomorSiswa } from './user.service';
 
 const user = (roles: AuthUser['roles']): AuthUser => ({ sub: 'u', jenjang: [], roles });
 
@@ -104,5 +104,67 @@ describe('UserService.resetSandi (T2-05, BUG-035)', () => {
   it('akun orang tua dan akun tanpa tanggal lahir 422', async () => {
     await expect(siapkan(akun({ roles: [['ORANG_TUA', 'SMP']] })).svc.resetSandi('u-9', { alasan: 'LUPA_SANDI' }, aj)).rejects.toThrow(/sandi bersama/);
     await expect(siapkan(akun(), null).svc.resetSandi('u-9', { alasan: 'LUPA_SANDI' }, aj)).rejects.toThrow(/Tanggal lahir/);
+  });
+});
+
+describe('GET /users?q=: NIS dan NISN siswa (BUG-104)', () => {
+  const admin = (jenjang: string | null) => user([{ role: 'ADMIN_JENJANG', jenjang: jenjang as never }]);
+  const superAdmin = user([{ role: 'SUPER_ADMIN', jenjang: null }]);
+
+  /** Tabel siswa palsu per jenjang; mencatat jenjang mana yang dibaca dan kondisinya. */
+  function layanan(siswaPerJenjang: Record<string, { id_user: string }[]>) {
+    const dibaca: { jenjang: string; where: Record<string, unknown> }[] = [];
+    let whereUser: Record<string, unknown> = {};
+    const manager = {
+      jenjang: (j: string) => ({ siswa: { findMany: async (a: { where: Record<string, unknown> }) => { dibaca.push({ jenjang: j, where: a.where }); return siswaPerJenjang[j] ?? []; } } }),
+    };
+    const yayasan = { user: { findMany: async (a: { where: Record<string, unknown> }) => { whereUser = a.where; return []; }, count: async () => 0 } };
+    return { svc: new UserService({ yayasan } as never, {} as never, manager as never), dibaca, ambilWhere: () => whereUser };
+  }
+
+  it('miripNomorSiswa: hanya masukan berawalan digit, 3 karakter atau lebih, dengan digit dan pemisah umum', () => {
+    expect(miripNomorSiswa('  2026100001 ')).toBe('2026100001');
+    expect(miripNomorSiswa('123')).toBe('123');
+    expect(miripNomorSiswa('2026-001/A')).toBeNull();
+    for (const x of [undefined, '', '12', 'budi', 'b123', '%%%']) expect(miripNomorSiswa(x)).toBeNull();
+  });
+
+  it('masukan berupa nomor: siswa dicari menurut NIS dan NISN, id_user-nya digabung ke pencarian user dengan OR', async () => {
+    const l = layanan({ SD: [{ id_user: 'u-1' }, { id_user: 'u-1' }, { id_user: 'u-2' }] });
+    await l.svc.list({ q: '2026100001' }, superAdmin);
+    const sd = l.dibaca.find((d) => d.jenjang === 'SD')!;
+    expect(sd.where).toEqual({ deleted_at: null, OR: [{ nis: { contains: '2026100001' } }, { nisn: { contains: '2026100001' } }] });
+    const and = (l.ambilWhere().AND as Record<string, unknown>[])[0] as { OR: Record<string, unknown>[] };
+    expect(and.OR[0]).toEqual(kondisiCariUser('2026100001'));
+    expect(and.OR[1]).toEqual({ id: { in: ['u-1', 'u-2'] } });
+  });
+
+  it('SUPER_ADMIN mencari di semua jenjang; ADMIN_JENJANG hanya di jenjangnya; filter jenjang menyempitkan lagi', async () => {
+    const semua = layanan({});
+    await semua.svc.list({ q: '123456' }, superAdmin);
+    expect(semua.dibaca.map((d) => d.jenjang)).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM']);
+    const sd = layanan({});
+    await sd.svc.list({ q: '123456' }, admin('SD'));
+    expect(sd.dibaca.map((d) => d.jenjang)).toEqual(['SD']);
+    const sempit = layanan({});
+    await sempit.svc.list({ q: '123456', jenjang: 'SMP' }, superAdmin);
+    expect(sempit.dibaca.map((d) => d.jenjang)).toEqual(['SMP']);
+    const luar = layanan({});
+    await luar.svc.list({ q: '123456', jenjang: 'SMP' }, admin('SD'));
+    expect(luar.dibaca).toEqual([]);
+  });
+
+  it('masukan berupa nama atau email tidak menyentuh tabel siswa', async () => {
+    const l = layanan({ SD: [{ id_user: 'u-1' }] });
+    await l.svc.list({ q: 'budi' }, superAdmin);
+    await l.svc.list({ q: 'a@b.id' }, superAdmin);
+    expect(l.dibaca).toEqual([]);
+  });
+
+  it('nomor tanpa siswa yang cocok: kondisi pencarian tetap kondisi lama (tanpa OR id)', async () => {
+    const l = layanan({});
+    await l.svc.list({ q: '9999999' }, superAdmin);
+    const kondisi = (l.ambilWhere().AND as Record<string, unknown>[])[0];
+    expect(kondisi).toEqual(kondisiCariUser('9999999'));
   });
 });

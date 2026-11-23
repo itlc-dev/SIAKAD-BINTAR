@@ -23,6 +23,15 @@ export const kondisiCariUser = (q?: string): Prisma.UserWhereInput | null => {
   };
 };
 
+/**
+ * Masukan yang terlihat seperti NIS atau NISN: diawali digit, hanya digit dan pemisah umum, minimal 3 karakter. NIS dan NISN ada di schema jenjang
+ * (BUG-104), jadi pencarian ke sana hanya berjalan untuk masukan seperti ini, bukan untuk setiap ketikan nama.
+ */
+export const miripNomorSiswa = (q?: string): string | null => {
+  const t = q?.trim();
+  return t && /^\d[\d./-]{2,}$/.test(t) ? t : null;
+};
+
 const INCLUDE = {
   user_roles: { include: { role: true, unit_jenjang: true } },
   user_jenjang_access: { include: { unit_jenjang: true } },
@@ -88,7 +97,11 @@ export class UserService {
     if (q.jenjang) and.push(terkait([q.jenjang]));
     if (q.role) and.push({ user_roles: { some: { role: { nama_role: q.role } } } });
     const cari = kondisiCariUser(q.q);
-    if (cari) and.push(cari);
+    if (cari) {
+      // NIS dan NISN siswa ada di schema jenjang: id_user siswa yang cocok digabung ke pencarian yang sama (BUG-104).
+      const idSiswa = await this.idUserSiswa(q.q, scope, q.jenjang);
+      and.push(idSiswa.length ? { OR: [cari, { id: { in: idSiswa } }] } : cari);
+    }
     const where: Prisma.UserWhereInput = { deleted_at: null, id: { not: SYSTEM_USER_ID }, AND: and };
     const db = this.tenant.yayasan;
     const [rows, total] = await Promise.all([
@@ -96,6 +109,17 @@ export class UserService {
       db.user.count({ where }),
     ]);
     return paged(rows.map(keRingkas), page, limit, total);
+  }
+
+  /** id_user siswa yang NIS atau NISN-nya memuat `q`, hanya di jenjang dalam cakupan aktor (dan `jenjang` bila diminta). */
+  private async idUserSiswa(q: string | undefined, scope: Jenjang[] | null, jenjang?: Jenjang): Promise<string[]> {
+    const nomor = miripNomorSiswa(q);
+    if (!nomor) return [];
+    const target = (jenjang ? [jenjang] : [...JENJANG_LIST]).filter((j) => !scope || scope.includes(j));
+    const baris = await Promise.all(target.map((j) => this.manager.jenjang(j).siswa.findMany({
+      where: { deleted_at: null, OR: [{ nis: { contains: nomor } }, { nisn: { contains: nomor } }] }, select: { id_user: true }, take: 100,
+    })));
+    return [...new Set(baris.flat().map((s) => s.id_user))];
   }
 
   async create(dto: CreateUserDto, actor: AuthUser) {
