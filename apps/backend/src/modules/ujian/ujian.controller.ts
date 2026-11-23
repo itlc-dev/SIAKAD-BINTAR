@@ -1,22 +1,33 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import { DispensasiService } from './dispensasi.service';
+import { PenempatanUjianService } from './penempatan.service';
 import { PeriodeUjianService } from './periode.service';
-import { BuatPeriodeUjianDto, DaftarPeriodeUjianQueryDto, DispensasiDto, KartuQueryDto, RiwayatDispensasiQueryDto, UbahPeriodeUjianDto } from './ujian.dto';
+import {
+  BuatJadwalUjianDto, BuatPengawasUjianDto, BuatPeriodeUjianDto, BuatRuangUjianDto, BuatSesiUjianDto, DaftarJadwalUjianQueryDto,
+  DaftarPenempatanQueryDto, DaftarPengawasQueryDto, DaftarPeriodeUjianQueryDto, DispensasiDto, GeneratePenempatanDto,
+  JadwalUjianSayaQueryDto, KartuQueryDto, PeriodeWajibQueryDto, PindahPesertaDto, RiwayatDispensasiQueryDto, UbahJadwalUjianDto,
+  UbahPeriodeUjianDto, UbahRuangUjianDto, UbahSesiUjianDto, UmumkanPenempatanDto,
+} from './ujian.dto';
 import { UjianService } from './ujian.service';
 
-/** Route `/ujian`: kartu (F4-07 MVP, Putaran 5), dispensasi, dan periode ujian (ADM-37). Sesi, ruang, dan penempatan masih diisi seed `75_ujian.sql`. */
+/** Route `/ujian`: kartu, dispensasi, periode ujian (ADM-37), serta sesi, ruang, jadwal, penempatan, dan pengawas (ADM-42/43; F4-07). */
 @ApiTags('ujian')
 @ApiBearerAuth(SKEMA_BEARER)
 @ApiSecurity(SKEMA_JENJANG)
 @Controller('ujian')
 @JenjangScope()
 export class UjianController {
-  constructor(private readonly svc: UjianService, private readonly dispensasi: DispensasiService, private readonly periode: PeriodeUjianService) {}
+  constructor(
+    private readonly svc: UjianService,
+    private readonly dispensasi: DispensasiService,
+    private readonly periode: PeriodeUjianService,
+    private readonly penempatan: PenempatanUjianService,
+  ) {}
 
   @ApiOperation({
     summary: 'GET /ujian/kartu/status',
@@ -57,9 +68,9 @@ export class UjianController {
 
   @ApiOperation({
     summary: 'GET /ujian/periode',
-    description: 'SQL: periode_ujian, semester, jadwal_ujian, hak_akses_kartu_ujian. ADM-37. Terbaru dulu; per baris: status penempatan, jumlah jadwal, jumlah siswa per status kartu.',
+    description: 'SQL: periode_ujian, semester, jadwal_ujian, hak_akses_kartu_ujian. ADM-37, ADM-38, ADM-42. Terbaru dulu; per baris: status penempatan, jumlah jadwal, jumlah siswa per status kartu.',
   })
-  @Roles('ADMIN_JENJANG') @Get('periode')
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU') @Get('periode')
   daftarPeriode(@Query() q: DaftarPeriodeUjianQueryDto, @Aktor() aktor: AktorDb) {
     return this.periode.daftar(q, aktor);
   }
@@ -81,5 +92,134 @@ export class UjianController {
   @Roles('ADMIN_JENJANG') @Patch('periode/:id')
   ubahPeriode(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UbahPeriodeUjianDto, @Aktor() aktor: AktorDb) {
     return this.periode.ubah(id, dto, aktor);
+  }
+
+  // ── F4-07: Sesi, Ruang, Jadwal, Penempatan, Daftar Hadir, Pengawas (BUG-065) ──
+
+  @ApiOperation({ summary: 'GET /ujian/sesi', description: 'SQL: sesi_ujian (+ jumlah jadwal_ujian). Urut no_sesi.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Get('sesi')
+  daftarSesi(@Query() q: PeriodeWajibQueryDto) {
+    return this.penempatan.daftarSesi(q.id_periode_ujian);
+  }
+
+  @ApiOperation({ summary: 'POST /ujian/sesi', description: 'SQL: sesi_ujian (UNIQUE periode+no_sesi).' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('sesi')
+  buatSesi(@Body() dto: BuatSesiUjianDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.buatSesi(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /ujian/sesi/:id', description: 'SQL: sesi_ujian.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Patch('sesi/:id')
+  ubahSesi(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UbahSesiUjianDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.ubahSesi(id, dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'DELETE /ujian/sesi/:id', description: 'SQL: sesi_ujian (trg_hapus_sesi_ujian). Dipakai jadwal/pengawas = 409.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Delete('sesi/:id') @HttpCode(200)
+  hapusSesi(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.penempatan.hapusSesi(id, aktor);
+  }
+
+  @ApiOperation({ summary: 'GET /ujian/ruang', description: 'SQL: ruang_ujian, ruangan (+ jumlah peserta_ujian). Urut urutan.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU') @Get('ruang')
+  daftarRuang(@Query() q: PeriodeWajibQueryDto) {
+    return this.penempatan.daftarRuang(q.id_periode_ujian);
+  }
+
+  @ApiOperation({ summary: 'POST /ujian/ruang', description: 'SQL: ruang_ujian (trg_ruang_ujian_valid: kapasitas_ujian <= ruangan.kapasitas).' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('ruang')
+  buatRuang(@Body() dto: BuatRuangUjianDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.buatRuang(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /ujian/ruang/:id', description: 'SQL: ruang_ujian.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Patch('ruang/:id')
+  ubahRuang(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UbahRuangUjianDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.ubahRuang(id, dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'DELETE /ujian/ruang/:id', description: 'SQL: ruang_ujian (trg_hapus_ruang_ujian). Berisi peserta/pengawas = 409.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Delete('ruang/:id') @HttpCode(200)
+  hapusRuang(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.penempatan.hapusRuang(id, aktor);
+  }
+
+  @ApiOperation({ summary: 'GET /ujian/ruang/:id/daftar-hadir', description: 'SQL: ruang_ujian, peserta_ujian, siswa, rombel. Peserta ruang urut no_kursi.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU', 'GURU', 'WALI_KELAS') @Get('ruang/:id/daftar-hadir')
+  daftarHadirRuang(@Param('id', ParseUUIDPipe) id: string) {
+    return this.penempatan.daftarHadirRuang(id);
+  }
+
+  @ApiOperation({ summary: 'GET /ujian/jadwal/saya', description: 'SQL: jadwal_ujian, peserta_ujian (jika DIUMUMKAN), pengawas_ujian.' })
+  @Roles('SISWA', 'ORANG_TUA', 'GURU', 'WALI_KELAS') @Get('jadwal/saya')
+  jadwalSaya(@Query() q: JadwalUjianSayaQueryDto, @CurrentUser() user: AuthUser) {
+    return this.penempatan.jadwalSaya(q, user);
+  }
+
+  @ApiOperation({ summary: 'GET /ujian/jadwal', description: 'SQL: jadwal_ujian, sesi_ujian, mata_pelajaran.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH', 'STAF_TU', 'GURU', 'WALI_KELAS', 'GURU_BK', 'SISWA', 'ORANG_TUA')
+  @Get('jadwal')
+  daftarJadwal(@Query() q: DaftarJadwalUjianQueryDto) {
+    return this.penempatan.daftarJadwal(q);
+  }
+
+  @ApiOperation({ summary: 'POST /ujian/jadwal', description: 'SQL: jadwal_ujian (trg_jadwal_ujian_valid, uq_jadwal_ujian_kohort). Bentrok = 409.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('jadwal')
+  buatJadwal(@Body() dto: BuatJadwalUjianDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.buatJadwal(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /ujian/jadwal/:id', description: 'SQL: jadwal_ujian.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Patch('jadwal/:id')
+  ubahJadwal(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UbahJadwalUjianDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.ubahJadwal(id, dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'DELETE /ujian/jadwal/:id', description: 'SQL: jadwal_ujian.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Delete('jadwal/:id') @HttpCode(200)
+  hapusJadwal(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.penempatan.hapusJadwal(id, aktor);
+  }
+
+  @ApiOperation({ summary: 'POST /ujian/penempatan/generate', description: 'SQL: sp_generate_penempatan (SERIALIZABLE). Menimpa DRAFT; 423 jika sudah DIUMUMKAN; 422 jika kapasitas kurang.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('penempatan/generate') @HttpCode(200)
+  generatePenempatan(@Body() dto: GeneratePenempatanDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.generatePenempatan(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'GET /ujian/penempatan', description: 'SQL: peserta_ujian, siswa, ruang_ujian, rombel. Paginasi.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU') @Get('penempatan')
+  daftarPenempatan(@Query() q: DaftarPenempatanQueryDto) {
+    return this.penempatan.daftarPenempatan(q);
+  }
+
+  @ApiOperation({ summary: 'PUT /ujian/penempatan/pindah', description: 'SQL: sp_pindah_peserta. Pindah ruang/kursi atau beri nomor untuk siswa baru. Kursi terisi = 409.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Put('penempatan/pindah')
+  pindahPeserta(@Body() dto: PindahPesertaDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.pindahPeserta(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'POST /ujian/penempatan/umumkan', description: 'SQL: sp_umumkan_penempatan. DRAFT -> DIUMUMKAN. 422 bila ada siswa aktif belum ditempatkan.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('penempatan/umumkan') @HttpCode(200)
+  umumkanPenempatan(@Body() dto: UmumkanPenempatanDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.umumkanPenempatan(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'GET /ujian/pengawas', description: 'SQL: pengawas_ujian. GM hanya jadwal pengawasannya sendiri.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS') @Get('pengawas')
+  daftarPengawas(@Query() q: DaftarPengawasQueryDto, @CurrentUser() user: AuthUser) {
+    return this.penempatan.daftarPengawas(q, user);
+  }
+
+  @ApiOperation({ summary: 'POST /ujian/pengawas', description: 'SQL: pengawas_ujian (trg_pengawas_valid: guru dua ruang sesi sama = 409).' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('pengawas')
+  buatPengawas(@Body() dto: BuatPengawasUjianDto, @Aktor() aktor: AktorDb) {
+    return this.penempatan.buatPengawas(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'DELETE /ujian/pengawas/:id', description: 'SQL: pengawas_ujian.' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Delete('pengawas/:id') @HttpCode(200)
+  hapusPengawas(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.penempatan.hapusPengawas(id, aktor);
   }
 }

@@ -20,7 +20,7 @@ export const jenisBesar = (s: string): string => s.trim().toUpperCase();
 export function periksaFormPeriode(f: FormPeriode, baru: boolean): ApiFieldError[] {
   const g: ApiFieldError[] = [];
   if (baru && !f.id_semester) g.push({ field: 'id_semester', message: 'Semester wajib dipilih' });
-  if (!POLA_JENIS_UJIAN.test(jenisBesar(f.jenis_ujian))) g.push({ field: 'jenis_ujian', message: 'Jenis ujian 2-15 karakter: huruf, angka, garis bawah, atau strip (mis. PTS, PAS)' });
+  if (!POLA_JENIS_UJIAN.test(jenisBesar(f.jenis_ujian))) g.push({ field: 'jenis_ujian', message: 'Jenis ujian 2-15 karakter tanpa spasi: huruf, angka, garis bawah, atau strip (mis. PTS, PAS)' });
   if (!POLA_TANGGAL.test(f.tgl_mulai)) g.push({ field: 'tgl_mulai', message: 'Tanggal mulai wajib diisi' });
   if (!POLA_TANGGAL.test(f.tgl_selesai)) g.push({ field: 'tgl_selesai', message: 'Tanggal selesai wajib diisi' });
   else if (POLA_TANGGAL.test(f.tgl_mulai) && f.tgl_selesai < f.tgl_mulai) g.push({ field: 'tgl_selesai', message: 'Tanggal selesai tidak boleh sebelum tanggal mulai' });
