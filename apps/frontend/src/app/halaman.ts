@@ -17,6 +17,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-10': () => import('../features/kelas/pages/TahunAjaranPage').then((m) => ({ default: m.TahunAjaranPage })),
   'ADM-12': () => import('../features/kelas/pages/RombelPage').then((m) => ({ default: m.RombelPage })),
   'ADM-14': () => import('../features/kurikulum/pages/MapelPage').then((m) => ({ default: m.MapelPage })),
+  'ADM-16': () => import('../features/kurikulum/pages/LingkupTpPage').then((m) => ({ default: m.LingkupTpPage })),
   'ADM-15': () => import('../features/kurikulum/pages/PengampuPage').then((m) => ({ default: m.PengampuPage })),
   'ADM-52': () => import('../features/penilaian/pages/PeriodeInputPage').then((m) => ({ default: m.PeriodeInputPage })),
   'ADM-45': () => import('../features/kurikulum/pages/PenyiapanKurikulumPage').then((m) => ({ default: m.PenyiapanKurikulumPage })),

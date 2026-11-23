@@ -1,6 +1,7 @@
 import { CBadge } from '@coreui/react';
 import { adalahSmk, FASE_LIST, KELOMPOK_MAPEL_LIST, TINGKAT_JENJANG, type MataPelajaran } from '@siakad/shared-types';
 import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
@@ -37,6 +38,7 @@ export function MapelPage() {
       { judul: 'Fase', rata: 'tengah', sel: (m) => m.fase ?? '-' },
       { judul: 'Jam/Minggu', rata: 'kanan', sel: (m) => m.jam_per_minggu ?? '-' },
       ...(adaProgram ? [{ judul: 'Peminatan', rata: 'tengah' as const, sel: (m: MataPelajaran) => m.program_keahlian ?? 'Umum' }] : []),
+      { judul: 'LM & TP', rata: 'tengah', sel: (m) => <Link to={`/admin/mapel/${m.id}/tp`} state={{ nama: m.nama_mapel }}>Atur</Link> },
       { judul: 'Mulok', rata: 'tengah', sel: (m) => (m.is_muatan_lokal ? 'Ya' : '-') },
       { judul: 'Aktif', rata: 'tengah', sel: (m) => <CBadge color={m.is_active ? 'success' : 'secondary'}>{m.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
     ],

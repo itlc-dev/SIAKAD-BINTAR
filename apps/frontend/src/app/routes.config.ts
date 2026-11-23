@@ -144,6 +144,8 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU'],
     menu: { grup: 'Akademik', label: 'Mata Pelajaran', ikon: cilBook },
   },
+  // LM dan TP per mapel (BUG-105). Guru mapel hanya untuk mapel yang diampunya (server menjawab 403 untuk selainnya).
+  { kode: 'ADM-16', path: '/admin/mapel/:id/tp', portal: 'admin', roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU'], judul: 'Lingkup Materi & TP', induk: 'ADM-14' },
   {
     kode: 'ADM-15',
     path: '/admin/pengampu',
