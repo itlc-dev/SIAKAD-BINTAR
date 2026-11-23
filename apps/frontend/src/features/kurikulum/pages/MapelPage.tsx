@@ -2,9 +2,10 @@ import { CBadge } from '@coreui/react';
 import { adalahSmk, FASE_LIST, KELOMPOK_MAPEL_LIST, TINGKAT_JENJANG, type MataPelajaran } from '@siakad/shared-types';
 import { useMemo } from 'react';
 import { host } from '../../../app/host';
-import type { FieldDef } from '../../../components/ui/FormBuilder';
+import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import { angkaNullable, angkaOpsional, keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
+import { faseDariTingkat } from '../mapel-fase';
 
 /** Kode peminatan selalu huruf besar (server menolak huruf kecil). null/undefined dibiarkan: null = hapus, undefined = tidak dikirim. */
 const kodePeminatan = (v: string | null | undefined) => (typeof v === 'string' ? v.toUpperCase() : v);
@@ -44,8 +45,9 @@ export function MapelPage() {
       { nama: 'nama_mapel', label: 'Nama Mata Pelajaran', wajib: true, maxLength: 150 },
       { nama: 'nama_rapor', label: 'Nama di Rapor (bila berbeda)', maxLength: 150 },
       { nama: 'kelompok_mapel', label: 'Kelompok', tipe: 'select', wajib: true, pilihan: KELOMPOK_MAPEL_LIST.map((k) => ({ nilai: k, label: k })) },
-      { nama: 'tingkat', label: 'Tingkat', tipe: 'select', pilihan: tingkatSah.map((t) => ({ nilai: t, label: t })) },
-      { nama: 'fase', label: 'Fase', tipe: 'select', pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
+      { nama: 'tingkat', label: 'Tingkat (kosong = semua tingkat)', tipe: 'select', kosong: 'Semua tingkat', pilihan: tingkatSah.map((t) => ({ nilai: t, label: t })) },
+      // Fase otomatis dari tingkat (terkunci): server yang menentukan, klien tidak mengirimnya (BUG-108).
+      { nama: 'fase', label: 'Fase (otomatis)', tipe: 'select', dikunci: true, kosong: 'Mengikuti kelas', pilihan: FASE_LIST.map((f) => ({ nilai: f, label: f })) },
       { nama: 'jam_per_minggu', label: 'Jam per Minggu', tipe: 'number', min: 0, max: 40 },
       ...(adaProgram
         ? [{ nama: 'program_keahlian', label: 'Peminatan (kompetensi keahlian, kosong = umum)', maxLength: 20 }]
@@ -58,6 +60,8 @@ export function MapelPage() {
       kode_mapel: '', nama_mapel: '', nama_rapor: '', kelompok_mapel: 'UMUM', tingkat: '', fase: '', jam_per_minggu: '',
       program_keahlian: '', urutan_rapor: '', is_muatan_lokal: false, is_active: true,
     },
+    // Fase terisi otomatis dari tingkat dan tidak bisa diubah, seperti di form Kelas.
+    efek: (nama, nilai): NilaiForm => (nama === 'tingkat' && typeof nilai === 'string' ? { fase: faseDariTingkat(nilai) } : {}),
     keBody: (n, mode) => {
       // Mode ubah: kolom opsional yang dikosongkan dikirim null supaya benar-benar terhapus (BUG-036). Mode tambah: dibuang.
       const t = mode === 'ubah' ? teksNullable : teksOpsional;
@@ -68,7 +72,6 @@ export function MapelPage() {
       nama_rapor: t(n.nama_rapor),
       kelompok_mapel: teksOpsional(n.kelompok_mapel), // NOT NULL dan wajib di form
       tingkat: t(n.tingkat),
-      fase: t(n.fase),
       jam_per_minggu: a(n.jam_per_minggu),
       program_keahlian: adaProgram ? kodePeminatan(t(n.program_keahlian)) : undefined,
       urutan_rapor: angkaOpsional(n.urutan_rapor), // NOT NULL: kosong = tidak berubah
@@ -77,7 +80,7 @@ export function MapelPage() {
     },
     dariBaris: (m) => ({
       kode_mapel: m.kode_mapel, nama_mapel: m.nama_mapel, nama_rapor: keIsian(m.nama_rapor), kelompok_mapel: m.kelompok_mapel,
-      tingkat: keIsian(m.tingkat), fase: keIsian(m.fase), jam_per_minggu: keIsian(m.jam_per_minggu),
+      tingkat: keIsian(m.tingkat), fase: faseDariTingkat(m.tingkat), jam_per_minggu: keIsian(m.jam_per_minggu),
       program_keahlian: keIsian(m.program_keahlian), urutan_rapor: keIsian(m.urutan_rapor), is_muatan_lokal: m.is_muatan_lokal,
       is_active: m.is_active,
     }),
