@@ -1,3 +1,5 @@
+import type { StrategiPenempatan } from './jadwal';
+
 /**
  * Kontrak modul `ujian` bagian kartu ujian (sprint MVP Putaran 5, F4-07 bagian kartu).
  * Sumber: API_AND_DB_LOGIC.md §1.2 baris Ujian (`/ujian/kartu/status`, `/ujian/kartu/cetak`), §3.1 tabel transisi kartu;
@@ -155,4 +157,158 @@ export interface PeriodeUjianHasil {
   siswa_diproses: number | null;
   /** Jumlah periode LAIN yang juga aktif; > 0 berarti kartu dievaluasi terhadap lebih dari satu periode. */
   aktif_bersamaan: number;
+}
+
+// ── F4-07 Jadwal & Penempatan Ujian (ADM-42/43; BUG-065): sesi, ruang, jadwal, penempatan, pengawas, daftar hadir ──
+
+export interface SesiUjianBaris {
+  id: string;
+  id_periode_ujian: string;
+  no_sesi: number;
+  jam_mulai: string;
+  jam_selesai: string;
+  jumlah_jadwal: number;
+}
+
+export interface BuatSesiUjianRequest {
+  id_periode_ujian: string;
+  no_sesi: number;
+  jam_mulai: string;
+  jam_selesai: string;
+}
+
+export interface UbahSesiUjianRequest {
+  no_sesi?: number;
+  jam_mulai?: string;
+  jam_selesai?: string;
+}
+
+export interface RuangUjianBaris {
+  id: string;
+  id_periode_ujian: string;
+  id_ruangan: string;
+  kode_ruangan: string;
+  nama_ruangan: string;
+  lantai: string | null;
+  kapasitas_ruangan: number | null;
+  kapasitas_ujian: number;
+  urutan: number;
+  jumlah_peserta: number;
+}
+
+export interface BuatRuangUjianRequest {
+  id_periode_ujian: string;
+  id_ruangan: string;
+  kapasitas_ujian: number;
+  urutan?: number;
+}
+
+export interface UbahRuangUjianRequest {
+  kapasitas_ujian?: number;
+  urutan?: number;
+}
+
+export interface JadwalUjianBaris {
+  id: string;
+  id_periode_ujian: string;
+  id_sesi_ujian: string;
+  no_sesi: number;
+  jam_mulai: string;
+  jam_selesai: string;
+  tanggal: string;
+  id_mata_pelajaran: string;
+  kode_mapel: string;
+  nama_mapel: string;
+  tingkat: string;
+  program_keahlian: string | null;
+}
+
+export interface BuatJadwalUjianRequest {
+  id_periode_ujian: string;
+  id_sesi_ujian: string;
+  tanggal: string;
+  id_mata_pelajaran: string;
+  tingkat: string;
+  program_keahlian?: string | null;
+}
+
+export interface UbahJadwalUjianRequest {
+  id_sesi_ujian?: string;
+  tanggal?: string;
+  id_mata_pelajaran?: string;
+  tingkat?: string;
+  program_keahlian?: string | null;
+}
+
+export interface GeneratePenempatanRequest {
+  id_periode_ujian: string;
+  strategi: StrategiPenempatan;
+}
+
+export interface GeneratePenempatanHasil {
+  peserta: number;
+  ruang: number;
+}
+
+export interface PesertaUjianBaris {
+  id: string;
+  id_periode_ujian: string;
+  id_siswa: string;
+  nis: string | null;
+  nisn: string | null;
+  nama_lengkap: string;
+  id_rombel: string | null;
+  nama_rombel: string | null;
+  no_peserta: string;
+  id_ruang_ujian: string;
+  kode_ruangan: string;
+  nama_ruangan: string;
+  no_kursi: number;
+}
+
+export interface PindahPesertaRequest {
+  id_periode_ujian: string;
+  id_siswa: string;
+  id_ruang_ujian: string;
+  no_kursi: number;
+}
+
+export interface UmumkanPenempatanRequest {
+  id_periode_ujian: string;
+}
+
+export interface DaftarHadirRuang {
+  periode: PeriodeUjianRingkas;
+  ruang: RuangUjianBaris;
+  peserta: PesertaUjianBaris[];
+}
+
+export interface PengawasUjianBaris {
+  id: string;
+  id_periode_ujian: string;
+  id_ruang_ujian: string;
+  kode_ruangan: string;
+  nama_ruangan: string;
+  id_sesi_ujian: string;
+  no_sesi: number;
+  jam_mulai: string;
+  jam_selesai: string;
+  tanggal: string;
+  id_guru: string;
+  nama_guru: string;
+}
+
+export interface BuatPengawasUjianRequest {
+  id_periode_ujian: string;
+  id_ruang_ujian: string;
+  id_sesi_ujian: string;
+  tanggal: string;
+  id_guru: string;
+}
+
+export interface JadwalUjianSaya {
+  periode: PeriodeUjianRingkas;
+  peserta: KartuUjian['peserta'] | null;
+  jadwal: JadwalUjianKartu[];
+  pengawasan: PengawasUjianBaris[];
 }

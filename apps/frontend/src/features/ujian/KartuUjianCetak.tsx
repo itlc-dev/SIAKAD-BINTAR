@@ -1,7 +1,7 @@
 import type { KartuUjian } from '@siakad/shared-types';
 import { host } from '../../app/host';
 import { NAMA_UNIT } from '../../lib/enums';
-import { namaJenisUjian } from './ujian';
+import { CSS_KARTU_UJIAN, namaJenisUjian } from './ujian';
 
 const LOGO = `${import.meta.env.BASE_URL}logo-bintar.png`;
 
@@ -13,38 +13,9 @@ function tahunPelajaran(iso: string): string | null {
   return Number(m[2]) >= 7 ? `${tahun}/${tahun + 1}` : `${tahun - 1}/${tahun}`;
 }
 
-/** Kartu 10 cm × 8 cm (rasio 5:4), ukuran sama di layar dan kertas. `@page` memaksa kertas cetak seukuran kartu. */
-const CSS = `
-.kartu-ujian { width: 100mm; height: 80mm; box-sizing: border-box; background: #fff; color: #000; border: 1px solid #000;
-  font-family: Calibri, Carlito, Arial, sans-serif; display: flex; flex-direction: column; overflow: hidden; }
-.kartu-ujian .kop { display: flex; border-bottom: 0.4mm solid #000; height: 19mm; flex: none; }
-.kartu-ujian .judul { flex: 1; text-align: center; display: flex; flex-direction: column; justify-content: center; padding: 0 2mm; line-height: 1.25; }
-.kartu-ujian .judul .utama { font-size: 14pt; font-weight: 700; }
-.kartu-ujian .judul .sub { font-size: 6.5pt; font-weight: 700; text-transform: uppercase; }
-.kartu-ujian .judul .sekolah { font-size: 6pt; font-weight: 700; text-transform: uppercase; }
-.kartu-ujian .logo { width: 22mm; border-left: 0.4mm solid #000; display: flex; align-items: center; justify-content: center; flex: none; }
-.kartu-ujian .logo img { height: 16mm; width: auto; }
-.kartu-ujian .isi { flex: 1; padding: 3mm 3mm 2mm; display: flex; flex-direction: column; }
-.kartu-ujian table.data { width: 100%; border-collapse: collapse; }
-.kartu-ujian table.data td { padding: 0.9mm 0; font-size: 11pt; font-weight: 700; vertical-align: top; }
-.kartu-ujian table.data td.k { width: 42%; }
-.kartu-ujian table.data td.t { width: 4mm; }
-.kartu-ujian .bawah { display: flex; flex: 1; margin-top: 1mm; }
-.kartu-ujian .bawah .kiri { width: 42%; font-size: 6pt; font-weight: 700; padding-right: 2mm; }
-.kartu-ujian .bawah .ttd { flex: 1; font-size: 7pt; font-weight: 700; line-height: 1.3; padding-left: 4mm; }
-.kartu-ujian .bawah .ttd .tgl { font-size: 9pt; }
-.kartu-ujian .bawah .ttd .nama { display: block; margin-top: 7mm; border-top: 0.2mm solid #000; width: 48mm; }
-@page { size: 100mm 80mm; margin: 0; }
-@media print {
-  body * { visibility: hidden; }
-  .kartu-ujian, .kartu-ujian * { visibility: visible; }
-  .kartu-ujian { position: fixed; left: 0; top: 0; border: 0; }
-}
-`;
-
 /**
  * Isi kartu ujian siap cetak (ADM-38, SO-04), 10 cm × 8 cm mengikuti contoh kartu sekolah: judul dan logo di kop, lalu nomor peserta,
- * nama, kelas/ruang, tanda tangan kepala sekolah. Dicetak lewat `window.print()`. Kartu sementara (dispensasi) diberi tanda dan batas waktunya.
+ * nama, kelas/ruang, tanda tangan kepala sekolah. Dicetak lewat `window.print()` pada kertas A4 dengan margin aman dan border tetap utuh (BUG-071).
  */
 export function KartuUjianCetak({ data }: { data: KartuUjian }) {
   const unit = host.jenjang ? NAMA_UNIT[host.jenjang] : 'Yayasan';
@@ -55,7 +26,7 @@ export function KartuUjianCetak({ data }: { data: KartuUjian }) {
   const tanggal = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
   return (
     <div className="kartu-ujian">
-      <style>{CSS}</style>
+      <style>{CSS_KARTU_UJIAN}</style>
       <div className="kop">
         <div className="judul">
           <div className="utama">KARTU PESERTA</div>

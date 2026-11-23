@@ -53,6 +53,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'SO-03': () => import('../features/keuangan/pages/TagihanSayaPage').then((m) => ({ default: m.TagihanSayaPage })),
   'SO-04': () => import('../features/ujian/pages/KartuUjianSayaPage').then((m) => ({ default: m.KartuUjianSayaPage })),
   'ADM-37': () => import('../features/ujian/pages/PeriodeUjianPage').then((m) => ({ default: m.PeriodeUjianPage })),
+  'ADM-42': () => import('../features/ujian/pages/PenempatanUjianPage').then((m) => ({ default: m.PenempatanUjianPage })),
   'ADM-38': () => import('../features/ujian/pages/CetakKartuPage').then((m) => ({ default: m.CetakKartuPage })),
   'ADM-19': () => import('../features/penilaian/pages/NilaiSumatifPage').then((m) => ({ default: m.NilaiSumatifPage })),
   'SO-10': () => import('../features/jadwal/pages/JadwalSiswaPage').then((m) => ({ default: m.JadwalSiswaPage })),

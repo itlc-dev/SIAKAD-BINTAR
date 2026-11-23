@@ -2,6 +2,7 @@ import { CAlert, CBadge, CButton, CCard, CCardBody, CFormFeedback, CFormInput, C
 import type { ApiFieldError, PeriodeUjianBaris } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
@@ -26,6 +27,7 @@ export function PeriodeUjianPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
   const [form, setForm] = useState<FormState | null>(null);
   const [galat, setGalat] = useState<ApiFieldError[]>([]);
+  const [tanpaUbah, setTanpaUbah] = useState(false);
 
   const periodeQ = useQuery({ queryKey: [jenjang, 'ujian', 'periode'], queryFn: daftarPeriodeUjian });
   const semesterQ = useQuery({ queryKey: [jenjang, 'ujian', 'semester'], queryFn: daftarSemester });
@@ -60,15 +62,25 @@ export function PeriodeUjianPage() {
 
   function buka(p?: PeriodeUjianBaris) {
     setGalat([]);
+    setTanpaUbah(false);
     setForm(p ? { id: p.id, ...formDari(p) } : { id: null, ...formKosong() });
+  }
+
+  function ubahForm(patch: Partial<FormState>) {
+    setTanpaUbah(false);
+    setForm((f) => (f ? { ...f, ...patch } : f));
   }
 
   async function klikSimpan() {
     if (!form) return;
+    setTanpaUbah(false);
     const g = periksaFormPeriode(form, form.id === null);
     setGalat(g);
     if (g.length) return;
-    if (form.id && lama && Object.keys(bodyUbah(form, lama)).length === 0) return void setForm(null);
+    if (form.id && lama && Object.keys(bodyUbah(form, lama)).length === 0) {
+      setTanpaUbah(true);
+      return;
+    }
     // Mengubah tanggal mulai periode aktif menghitung ulang status kartu: minta konfirmasi dulu.
     if (lama?.is_active && form.tgl_mulai !== lama.tgl_mulai) {
       const ya = await dialog.konfirmasi({
@@ -128,6 +140,9 @@ export function PeriodeUjianPage() {
                         </td>
                         <td className="small">{ringkas ?? <span className="text-body-secondary">Belum dihitung (aktifkan periode)</span>}</td>
                         <td className="text-end text-nowrap">
+                          <CButton as={Link} to={`/admin/ujian/penempatan?id_periode=${p.id}`} size="sm" color="info" variant="outline" className="me-1">
+                            Jadwal & Penempatan
+                          </CButton>
                           <CButton size="sm" color="secondary" variant="outline" className="me-1" onClick={() => buka(p)}>Ubah</CButton>
                           <CButton size="sm" color={p.is_active ? 'warning' : 'primary'} variant="outline" disabled={ganti.isPending} onClick={() => void klikAktif(p)}>
                             {p.is_active ? 'Nonaktifkan' : 'Aktifkan'}
@@ -140,8 +155,7 @@ export function PeriodeUjianPage() {
               </CTable>
             )}
             <div className="small text-body-secondary mt-3">
-              Periode baru belum siap dipakai siswa sampai jadwal ujian, ruang, dan penempatan diisi dan diumumkan. Layar jadwal dan ruang ujian
-              (ADM-42, ADM-43) belum dibangun; untuk sementara datanya diisi lewat seed.
+              Periode baru belum siap dipakai mencetak kartu sampai sesi, ruang, jadwal ujian, dan penempatan peserta dibuat dan diumumkan melalui tombol <b>Jadwal &amp; Penempatan</b>.
             </div>
           </CCardBody>
         </CCard>
@@ -153,7 +167,7 @@ export function PeriodeUjianPage() {
           <CModalBody>
             <CFormLabel htmlFor="periode-semester">Semester <span className="text-danger">*</span></CFormLabel>
             <CFormSelect id="periode-semester" value={form.id_semester} disabled={form.id !== null} invalid={!!pesan('id_semester')} className="mb-1"
-              onChange={(e) => setForm({ ...form, id_semester: e.target.value })}>
+              onChange={(e) => ubahForm({ id_semester: e.target.value })}>
               <option value="">Pilih semester…</option>
               {semester.map((s) => <option key={s.id} value={s.id}>{s.nama}</option>)}
             </CFormSelect>
@@ -162,19 +176,20 @@ export function PeriodeUjianPage() {
 
             <CFormLabel htmlFor="periode-jenis" className="mt-2">Jenis ujian <span className="text-danger">*</span></CFormLabel>
             <CFormInput id="periode-jenis" list="saran-jenis-ujian" maxLength={15} placeholder="PTS, PAS, ..." value={form.jenis_ujian} invalid={!!pesan('jenis_ujian')}
-              onChange={(e) => setForm({ ...form, jenis_ujian: e.target.value })} onBlur={() => setForm({ ...form, jenis_ujian: jenisBesar(form.jenis_ujian) })} />
+              onChange={(e) => ubahForm({ jenis_ujian: e.target.value })} onBlur={() => ubahForm({ jenis_ujian: jenisBesar(form.jenis_ujian) })} />
             <datalist id="saran-jenis-ujian"><option value="PTS" /><option value="PAS" /></datalist>
+            <div className="small text-body-secondary">Gunakan 2-15 huruf besar, angka, garis bawah, atau strip tanpa spasi (mis. PTS, PAS).</div>
             {pesan('jenis_ujian') && <CFormFeedback invalid className="d-block">{pesan('jenis_ujian')}</CFormFeedback>}
 
             <div className="d-flex gap-2 mt-3">
               <div className="flex-fill">
                 <CFormLabel htmlFor="periode-mulai">Tanggal mulai <span className="text-danger">*</span></CFormLabel>
-                <CFormInput id="periode-mulai" type="date" value={form.tgl_mulai} invalid={!!pesan('tgl_mulai')} onChange={(e) => setForm({ ...form, tgl_mulai: e.target.value })} />
+                <CFormInput id="periode-mulai" type="date" value={form.tgl_mulai} invalid={!!pesan('tgl_mulai')} onChange={(e) => ubahForm({ tgl_mulai: e.target.value })} />
                 {pesan('tgl_mulai') && <CFormFeedback invalid className="d-block">{pesan('tgl_mulai')}</CFormFeedback>}
               </div>
               <div className="flex-fill">
                 <CFormLabel htmlFor="periode-selesai">Tanggal selesai <span className="text-danger">*</span></CFormLabel>
-                <CFormInput id="periode-selesai" type="date" value={form.tgl_selesai} min={form.tgl_mulai || undefined} invalid={!!pesan('tgl_selesai')} onChange={(e) => setForm({ ...form, tgl_selesai: e.target.value })} />
+                <CFormInput id="periode-selesai" type="date" value={form.tgl_selesai} min={form.tgl_mulai || undefined} invalid={!!pesan('tgl_selesai')} onChange={(e) => ubahForm({ tgl_selesai: e.target.value })} />
                 {pesan('tgl_selesai') && <CFormFeedback invalid className="d-block">{pesan('tgl_selesai')}</CFormFeedback>}
               </div>
             </div>
@@ -182,6 +197,7 @@ export function PeriodeUjianPage() {
               Tunggakan = sisa tagihan SPP yang jatuh tempo sampai <b>tanggal mulai</b>, termasuk semester lalu. Mengubah tanggal mulai mengubah siapa yang
               dianggap menunggak. Tanggal selesai membatasi lama dispensasi kartu.
             </div>
+            {tanpaUbah && <CAlert color="info" className="mt-3 mb-0 py-2">Tidak ada perubahan.</CAlert>}
             {galat.some((g) => !['id_semester', 'jenis_ujian', 'tgl_mulai', 'tgl_selesai'].includes(g.field)) && (
               <CAlert color="danger" className="mt-3 mb-0 py-2">{galat.filter((g) => !['id_semester', 'jenis_ujian', 'tgl_mulai', 'tgl_selesai'].includes(g.field)).map((g) => g.message).join('. ')}</CAlert>
             )}

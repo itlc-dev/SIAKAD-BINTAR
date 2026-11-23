@@ -373,6 +373,14 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG'],
     menu: { grup: 'Ujian', label: 'Periode Ujian', ikon: cilCalendarCheck },
   },
+  // ── ADM-42/43: sesi, ruang, jadwal, penempatan peserta, dan pengawas ujian (F4-07, BUG-065). ──
+  {
+    kode: 'ADM-42',
+    path: '/admin/ujian/penempatan',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
+    menu: { grup: 'Ujian', label: 'Jadwal & Penempatan', ikon: cilList },
+  },
   {
     kode: 'ADM-38',
     path: '/admin/ujian/kartu',
