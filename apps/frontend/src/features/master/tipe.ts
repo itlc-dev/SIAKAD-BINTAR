@@ -82,8 +82,8 @@ export interface UserBaris {
   roles: RoleAssignment[];
 }
 
-/** Pilihan enum sementara (GAP-07 belum menetapkan nilainya). */
-export const STATUS_KEPEGAWAIAN = ['PNS', 'PPPK', 'GTY', 'GTT', 'HONORER'] as const;
+/** Pilihan status kepegawaian yayasan swasta (BUG-103: tanpa PNS/PPPK; penguncian enum di server menunggu K-10). */
+export const STATUS_KEPEGAWAIAN = ['GTY', 'GTT', 'HONORER'] as const;
 export const HUBUNGAN_ORTU = ['AYAH', 'IBU', 'WALI'] as const;
 export const AGAMA = ['ISLAM', 'KRISTEN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KONGHUCU'] as const;
 export const JENIS_KELAMIN = [{ nilai: 'L', label: 'Laki-laki' }, { nilai: 'P', label: 'Perempuan' }] as const;

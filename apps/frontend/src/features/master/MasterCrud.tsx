@@ -62,6 +62,8 @@ export interface MasterConfig<T extends { id: string }> {
   aksiHeader?: ReactNode;
   /** Tombol tambahan per baris. */
   aksiBaris?: (baris: T) => ReactNode;
+  /** Pembatasan Ubah/Hapus per baris (mis. TU tidak boleh mengubah/menghapus staf keuangan, BUG-102). Bawaan semua baris boleh. */
+  bolehKelolaBaris?: (baris: T) => boolean;
 }
 
 function pesanGalat(err: unknown): string {
@@ -120,19 +122,24 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
       ? {
           judul: 'Aksi',
           rata: 'tengah',
-          sel: (b) => (
-            <span className="d-inline-flex gap-1">
-              {c.dariBaris && (
-                <CButton size="sm" color="warning" variant="outline" onClick={() => setForm({ mode: 'ubah', id: b.id })}>Ubah</CButton>
-              )}
-              {c.hapus && (
-                <CButton size="sm" color="danger" disabled={hapusMut.isPending} onClick={() => void konfirmasiHapus(b)}>
-                  {c.hapus.label ?? 'Hapus'}
-                </CButton>
-              )}
-              {c.aksiBaris?.(b)}
-            </span>
-          ),
+          sel: (b) => {
+            const kelola = c.bolehKelolaBaris ? c.bolehKelolaBaris(b) : true;
+            const ekstra = c.aksiBaris?.(b);
+            if (!kelola && !ekstra) return <span className="text-body-secondary">-</span>;
+            return (
+              <span className="d-inline-flex gap-1">
+                {kelola && c.dariBaris && (
+                  <CButton size="sm" color="warning" variant="outline" onClick={() => setForm({ mode: 'ubah', id: b.id })}>Ubah</CButton>
+                )}
+                {kelola && c.hapus && (
+                  <CButton size="sm" color="danger" disabled={hapusMut.isPending} onClick={() => void konfirmasiHapus(b)}>
+                    {c.hapus.label ?? 'Hapus'}
+                  </CButton>
+                )}
+                {ekstra}
+              </span>
+            );
+          },
         }
       : null;
 
