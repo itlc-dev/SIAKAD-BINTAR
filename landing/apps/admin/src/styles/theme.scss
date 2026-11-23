@@ -1,0 +1,10 @@
+// Variabel Sass ditetapkan sebelum CoreUI diimpor (R14 & R18: datar, tanpa bayangan & gradien).
+$font-size-base: 0.875rem; // 14 px
+$border-radius: 0.25rem;
+$border-radius-sm: 0.2rem;
+$border-radius-lg: 0.3rem;
+$enable-shadows: false;
+$enable-gradients: false;
+$primary: #3d6b4f;
+
+@import '@coreui/coreui/scss/coreui';

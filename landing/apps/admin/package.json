@@ -1,0 +1,36 @@
+{
+  "name": "@bintar-cms/admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SPA Admin CMS Landing Page Yayasan Pendidikan Bina Taruna",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5175",
+    "build": "pnpm --filter @bintar-cms/types build && tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview --port 5175",
+    "typecheck": "pnpm --filter @bintar-cms/types build && tsc -p tsconfig.json --noEmit",
+    "test": "pnpm --filter @bintar-cms/types build && vitest run"
+  },
+  "dependencies": {
+    "@bintar-cms/types": "workspace:*",
+    "@coreui/coreui": "~5.9.1",
+    "@coreui/icons": "^3.1.0",
+    "@coreui/icons-react": "^2.3.0",
+    "@coreui/react": "~5.13.1",
+    "@tanstack/react-query": "^5.105.3",
+    "axios": "^1.21.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.5",
+    "zustand": "^5.0.16"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "sass": "^1.107.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.5",
+    "vitest": "^5.1.0"
+  }
+}

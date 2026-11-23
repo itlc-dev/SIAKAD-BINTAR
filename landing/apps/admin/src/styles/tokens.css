@@ -1,0 +1,30 @@
+/* Token warna CMS Landing Page Bina Taruna. Tema: hijau kalem (selaras landing-bina-taruna.html). */
+:root {
+  --hijau-50: #f2f6f3;
+  --hijau-100: #e3ece6;
+  --hijau-200: #c8dacd;
+  --hijau-300: #a3c0ac;
+  --hijau-400: #7ba589;
+  --hijau-500: #578a69;
+  --hijau-600: #3d6b4f;
+  --hijau-700: #315640;
+  --hijau-800: #27442f;
+  --hijau-900: #1d3324;
+
+  --warna-yayasan: var(--hijau-600);
+  --warna-aksen: var(--warna-yayasan);
+  --warna-aksen-gelap: color-mix(in srgb, var(--warna-aksen) 82%, #000);
+  --warna-aksen-muda: color-mix(in srgb, var(--warna-aksen) 12%, #fff);
+  --warna-sidebar: #24312a;
+  --warna-kanvas: #eaeeeb;
+  --warna-garis: #d6dcd8;
+  --warna-panel-login: #f3f5f3;
+  --warna-di-aksen: #ffffff;
+}
+
+:root[data-jenjang='SD'] { --warna-aksen: #c0392b; }
+:root[data-jenjang='SMP'] { --warna-aksen: #1f6fb2; }
+:root[data-jenjang='MTS'] { --warna-aksen: #1e8449; }
+:root[data-jenjang='SMA'] { --warna-aksen: #7d3c98; }
+:root[data-jenjang='SMKTR'] { --warna-aksen: #d68910; --warna-di-aksen: var(--warna-sidebar); }
+:root[data-jenjang='SMKBM'] { --warna-aksen: #117a8b; }
