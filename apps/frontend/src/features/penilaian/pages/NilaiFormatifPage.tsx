@@ -6,12 +6,16 @@ import { useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
-import { gridFormatif, simpanFormatif } from '../api';
+import { useSesi } from '../../auth/sesi';
+import { daftarPeriodeInput, gridFormatif, simpanFormatif } from '../api';
 import { BannerPeriodeInput } from '../BannerPeriodeInput';
 import { GridNilai } from '../GridNilai';
 import { useJagaPerubahan } from '../jaga-perubahan';
+import { ModalAlasanOverride } from '../ModalAlasanOverride';
 import { adaGalat, buangDraf, keItem, kelompokTp, kunciSel, kunciTersimpan, selBerubah, selKonflik, TEKNIK_FORMATIF, type PetaDraf } from '../nilai';
+import { periodeTertutup } from '../periode';
 import { usePilihanPengampu } from '../pilihan-pengampu';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -25,6 +29,8 @@ export function NilaiFormatifPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
   const dialog = useDialog();
   const qc = useQueryClient();
+  const me = useSesi((s) => s.me);
+  const adalahAdmin = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const [params, setParams] = useSearchParams();
   const pilihan = usePilihanPengampu();
   const idPengampu = params.get('id_pengampu') || pilihan.daftar[0]?.id || '';
@@ -32,6 +38,7 @@ export function NilaiFormatifPage() {
   const [draf, setDraf] = useState<PetaDraf>({});
   const [konflik, setKonflik] = useState<Set<string>>(new Set());
   const [teknik, setTeknik] = useState<string>(TEKNIK_FORMATIF[0]);
+  const [mintaAlasan, setMintaAlasan] = useState(false);
 
   const q = useQuery({
     queryKey: [jenjang, 'penilaian', 'formatif', idPengampu, idTpParam],
@@ -40,6 +47,12 @@ export function NilaiFormatifPage() {
     retry: false,
   });
   const grid = q.data?.data;
+  const periodeQ = useQuery({
+    queryKey: [jenjang, 'penilaian', 'periode-input', grid?.pengampu.id_semester ?? ''],
+    queryFn: () => daftarPeriodeInput(grid!.pengampu.id_semester),
+    enabled: Boolean(grid?.pengampu.id_semester),
+    retry: false,
+  });
   const idTp = grid?.id_tp ?? '';
   const server = useMemo(() => new Map<string, SelNilai & { teknik_penilaian: string | null }>((grid?.baris ?? []).map((b) => [kunciSel(b.id_siswa, idTp), b.sel])), [grid, idTp]);
   const ambilServer = (k: string) => server.get(k);
@@ -50,9 +63,9 @@ export function NilaiFormatifPage() {
   useJagaPerubahan(berubah.length > 0);
 
   const simpan = useMutation({
-    mutationFn: () => simpanFormatif(idPengampu, idTp, keItem(draf, berubah).map((i) => ({
+    mutationFn: (alasan?: string) => simpanFormatif(idPengampu, idTp, keItem(draf, berubah).map((i) => ({
       id_siswa: i.id_siswa, nilai: i.nilai, versi: i.versi, teknik_penilaian: i.versi === null ? teknik : undefined,
-    }))),
+    })), alasan),
     onSuccess: async (r) => {
       setDraf((d) => buangDraf(d, kunciTersimpan(r.data.sel)));
       setKonflik(new Set());
@@ -71,6 +84,14 @@ export function NilaiFormatifPage() {
       dialog.gagal(pesanGalat(e));
     },
   });
+
+  const klikSimpan = () => {
+    if (grid && adalahAdmin && periodeTertutup(periodeQ.data?.data ?? [], 'HARIAN', grid.pengampu.id_semester, grid.pengampu.id_rombel)) {
+      setMintaAlasan(true);
+      return;
+    }
+    simpan.mutate(undefined);
+  };
 
   const atur = async (ubah: Record<string, string>) => {
     if (berubah.length && !(await dialog.konfirmasi({ pesan: `${berubah.length} nilai belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return;
@@ -138,7 +159,7 @@ export function NilaiFormatifPage() {
               <span className="small text-body-secondary">Enter/panah pindah baris · tempel satu kolom dari Excel/Classroom · kosongkan sel untuk menghapus nilai</span>
               <div className="d-flex gap-2">
                 <CButton color="secondary" variant="outline" disabled={berubah.length === 0 || simpan.isPending} onClick={() => setDraf({})}>Batalkan</CButton>
-                <CButton color="primary" disabled={berubah.length === 0 || galat || simpan.isPending} onClick={() => simpan.mutate()}>
+                <CButton color="primary" disabled={berubah.length === 0 || galat || simpan.isPending} onClick={klikSimpan}>
                   Simpan{berubah.length ? ` (${berubah.length} berubah)` : ''}
                 </CButton>
               </div>
@@ -147,6 +168,14 @@ export function NilaiFormatifPage() {
           </>
         )
       ))}
+
+      <ModalAlasanOverride
+        visible={mintaAlasan}
+        judul="Simpan nilai formatif di luar periode"
+        memproses={simpan.isPending}
+        onTutup={() => setMintaAlasan(false)}
+        onKonfirmasi={(alasan) => { setMintaAlasan(false); simpan.mutate(alasan); }}
+      />
     </>
   );
 }

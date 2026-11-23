@@ -313,3 +313,16 @@ describe('JadwalService.saya', () => {
     await expect(svc.saya({ id_siswa: 'sw-lain' }, user('ORANG_TUA'))).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('JadwalService: semester lampau terkunci (BUG-114)', () => {
+  it('hapus jadwal pada semester lampau ditolak 423', async () => {
+    const svc = new JadwalService(tenant({
+      semester: {
+        findFirst: async () => ({ id: 'sem-2', tgl_mulai: new Date('2027-01-04') }),
+        findUnique: async () => ({ tgl_mulai: new Date('2026-07-13') }),
+      },
+      jadwalPelajaran: { findUnique: async () => ({ id: 'j-1', id_semester: 'sem-1' }), delete: async () => ({}) },
+    }) as never);
+    await expect(svc.hapusPelajaran('j-1', aktor)).rejects.toMatchObject({ status: 423 });
+  });
+});

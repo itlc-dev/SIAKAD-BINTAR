@@ -167,6 +167,38 @@ describe('PenilaianService.simpanSumatif', () => {
     const e = await terkunci.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item()] }, user('GURU'), aktor).catch((x: HttpException) => x);
     expect((e as HttpException).getStatus()).toBe(423);
   });
+
+  it('BUG-114: simpan sumatif, formatif, dan hapus periode pada semester lampau ditolak 423', async () => {
+    const semLampau = {
+      semester: {
+        findFirst: async () => ({ id: 'sem-aktif', tgl_mulai: new Date('2027-01-04') }),
+        findUnique: async () => ({ tgl_mulai: new Date('2026-07-13') }),
+      },
+      periodeInputNilai: {
+        findUnique: async () => ({ id: 'per-1', id_semester: 'sem' }),
+        delete: async () => ({ id: 'per-1' }),
+      },
+    };
+    const svc = new PenilaianService(tenant({ tabel: semLampau }) as never);
+    const eSum = await svc.simpanSumatif({ id_pengampu: 'pm-1' }, { items: [item()] }, user('GURU'), aktor).catch((x: HttpException) => x);
+    expect((eSum as HttpException).getStatus()).toBe(423);
+    const eFor = await svc.simpanFormatif({ id_pengampu: 'pm-1', id_tp: 'tp-1' }, { items: [{ id_siswa: 's-1', nilai: 80, versi: null }] }, user('GURU'), aktor).catch((x: HttpException) => x);
+    expect((eFor as HttpException).getStatus()).toBe(423);
+    const ePer = await svc.hapusPeriode('per-1', aktor).catch((x: HttpException) => x);
+    expect((ePer as HttpException).getStatus()).toBe(423);
+  });
+
+  it('BUG-117 (K-13): alasan_override diteruskan ke app.alasan_override_periode di transaksi', async () => {
+    const sql: string[] = [];
+    const svc = new PenilaianService(tenant({}, sql) as never);
+    await svc.simpanSumatif(
+      { id_pengampu: 'pm-1' },
+      { items: [item()], alasan_override: 'Koreksi salah ketik atas izin Wakasek' },
+      user('ADMIN_JENJANG', 'u-admin'),
+      { id: 'u-admin', roles: ['ADMIN_JENJANG'] },
+    );
+    expect(sql.some((q) => q.includes("set_config('app.alasan_override_periode'"))).toBe(true);
+  });
 });
 
 describe('PenilaianService.simpanFormatif', () => {

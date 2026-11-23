@@ -103,6 +103,35 @@ export const akademikHandlers = [
     semester = [...semester, baru];
     return ok(baru, 'OK', 201);
   }),
+  http.get(`${API}/semester/kesiapan-naik`, ({ request }) => {
+    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
+    const aktif = semester.find((s) => s.is_active) ?? null;
+    const next = aktif ? semester.find((s) => s.tgl_mulai > aktif.tgl_mulai) ?? null : null;
+    const kodeTa = (idTa: string) => tahunAjaran.find((t) => t.id === idTa)?.kode ?? '2026/2027';
+    return ok({
+      semester_aktif: aktif ? { ...aktif, kode_tahun_ajaran: kodeTa(aktif.id_tahun_ajaran), created_at: new Date().toISOString() } : null,
+      semester_berikutnya: next ? { ...next, kode_tahun_ajaran: kodeTa(next.id_tahun_ajaran), created_at: new Date().toISOString() } : null,
+      siswa_aktif_berrombel: 0,
+      rapor_disetujui: 0,
+      rapor_belum_selesai: 0,
+      kurikulum_siap: true,
+      interval_predikat_siap: true,
+      rombel_tujuan: 0,
+      jadwal_tujuan: 0,
+      siap: Boolean(aktif && next),
+      alasan_belum_siap: aktif && next ? [] : ['Semester berikutnya belum dibuat'],
+    });
+  }),
+  http.post(`${API}/semester/naik`, async ({ request }) => {
+    if (!penggunaDari(request)) return galat(401, 'Unauthorized');
+    const b = (await request.json()) as { id_semester_tujuan?: string };
+    const target = semester.find((s) => s.id === b.id_semester_tujuan);
+    if (!target) return galat(404, 'Semester tujuan tidak ditemukan');
+    const lama = semester.find((s) => s.is_active) ?? null;
+    semester = semester.map((s) => ({ ...s, is_active: s.id === target.id }));
+    tahunAjaran = tahunAjaran.map((t) => ({ ...t, is_active: t.id === target.id_tahun_ajaran }));
+    return ok({ id_semester_lama: lama?.id ?? null, id_semester_baru: target.id, semester: { ...target, is_active: true }, kenaikan: {} });
+  }),
   http.patch(`${API}/semester/:id/aktifkan`, ({ request, params }) => {
     if (!penggunaDari(request)) return galat(401, 'Unauthorized');
     if (!semester.some((s) => s.id === params.id)) return galat(404, 'Data tidak ditemukan');

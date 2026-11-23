@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength,
   ValidateIf, ValidateNested,
 } from 'class-validator';
 import { JENIS_PERIODE_INPUT_LIST, JENIS_SUMATIF_LIST, NILAI_MAKS, NILAI_MIN, type JenisPeriodeInput, type JenisSumatif } from '@siakad/shared-types';
@@ -43,6 +43,7 @@ export class SimpanSumatifItemDto {
 export class SimpanSumatifDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAKS_SEL) @ValidateNested({ each: true }) @Type(() => SimpanSumatifItemDto)
   items!: SimpanSumatifItemDto[];
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
 export class SimpanFormatifItemDto {
@@ -55,6 +56,7 @@ export class SimpanFormatifItemDto {
 export class SimpanFormatifDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAKS_SEL) @ValidateNested({ each: true }) @Type(() => SimpanFormatifItemDto)
   items!: SimpanFormatifItemDto[];
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
 export class ListPeriodeInputQueryDto {

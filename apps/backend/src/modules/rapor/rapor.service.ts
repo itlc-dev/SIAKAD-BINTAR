@@ -6,11 +6,12 @@ import type {
 import { hariSemester, kalimatKeputusan, pilihanKeputusan, tingkatAkhirJenjang } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { pasangAlasanOverridePeriode } from '../../common/periode-override';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { jalankanPerSiswa, petakanGalatDb } from './galat-db';
 import type {
-  AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
+  AjukanRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
   SegarkanAbsensiDto, SimpanCatatanDto, UbahDeskripsiDto,
 } from './rapor.dto';
 
@@ -71,6 +72,7 @@ export class RaporService {
       const boleh = hasRole(user, [...ROLE_ADMIN], this.tenant.jenjang)
         || pm.guru.id_user === user.sub || pm.rombel.wali_kelas?.id_user === user.sub;
       if (!boleh) throw new ForbiddenException('Anda bukan pengampu mapel ini atau wali kelas rombelnya');
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
       const [r] = await tx.$queryRaw<{ hasil: HitungRaporHasil }[]>`
         SELECT sp_hitung_rapor_rombel(${dto.id_pengampu}::uuid, ${jenis}::varchar) AS hasil`;
       return r!.hasil;
@@ -94,6 +96,7 @@ export class RaporService {
     for (const p of pengampu) {
       try {
         const r = await this.tenant.transaksi(aktor, async (tx) => {
+          await pasangAlasanOverridePeriode(tx, dto.alasan_override);
           const [x] = await tx.$queryRaw<{ hasil: HitungRaporHasil }[]>`SELECT sp_hitung_rapor_rombel(${p.id}::uuid, ${jenis}::varchar) AS hasil`;
           return x!.hasil;
         });
@@ -153,6 +156,7 @@ export class RaporService {
       if (!row) throw new NotFoundException('Rapor tidak ditemukan');
       if (row.is_locked) throw new HttpException('Rapor sudah terkunci dan tidak dapat diubah', 423);
       await this.bolehKelolaRombel(tx, row.id_rombel, user);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
       return tx.raporIntrakurikuler.update({
         where: { id },
         data: { deskripsi_capaian_custom: dto.deskripsi_capaian_custom },
@@ -271,6 +275,7 @@ export class RaporService {
       });
       if (ada?.status_rapor === 'DIAJUKAN') throw new ConflictException('Rapor sedang diajukan. Minta kepala sekolah mengembalikannya sebelum mengubah catatan');
       await this.periksaCatatan(tx, dto, k.id_rombel, ada);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
       const isian = {
         ...(dto.catatan_wali_kelas !== undefined ? { catatan_wali_kelas: dto.catatan_wali_kelas } : {}),
         ...(dto.sakit !== undefined ? { sakit: dto.sakit } : {}),
@@ -339,6 +344,7 @@ export class RaporService {
   async segarkanAbsensi(dto: SegarkanAbsensiDto, user: AuthUser, aktor: Aktor) {
     const diperbarui = await this.tenant.transaksi(aktor, async (tx) => {
       await this.bolehKelolaRombel(tx, dto.id_rombel, user);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
       const n = await tx.$executeRaw`
         UPDATE rapor_catatan c
         SET sakit = COALESCE(rk.sakit, 0)::int,
@@ -367,10 +373,11 @@ export class RaporService {
   // ─── Ajukan dan kembalikan ───────────────────────────────────────
 
   /** `DRAFT` -> `DIAJUKAN` per siswa. Satu siswa gagal (mis. nilai belum lengkap, 422) tidak membatalkan siswa lain. */
-  async ajukan(dto: AksiRaporDto, aktor: Aktor) {
+  async ajukan(dto: AjukanRaporDto, aktor: Aktor) {
     return ok(
       await jalankanPerSiswa(dto.id_siswa, async (idSiswa) => {
         await this.tenant.transaksi(aktor, async (tx) => {
+          await pasangAlasanOverridePeriode(tx, dto.alasan_override);
           await tx.$queryRaw`SELECT sp_ajukan_rapor(${idSiswa}::uuid, ${dto.id_semester}::uuid)`;
         });
       }),

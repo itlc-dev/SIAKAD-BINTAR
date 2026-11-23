@@ -85,9 +85,11 @@ export interface SimpanSumatifItem {
 }
 
 // PUT /penilaian/sumatif/grid?id_pengampu= (GM pengampu sendiri, AJ). Satu transaksi; satu sel usang = 409 seluruhnya,
-// `errors[]` berisi sel yang usang (`field = nilai[<id_siswa>][<kunci>]`). Periode input ditutup = 423. Nilai di luar 0-100 = 400.
+// `errors[]` berisi sel yang usang (`field = nilai[<id_siswa>][<kunci>]`). Periode input ditutup = 423 (AJ wajib `alasan_override`, 422 bila kosong). Nilai di luar 0-100 = 400.
 export interface SimpanSumatifRequest {
   items: SimpanSumatifItem[];
+  /** Wajib (3-500 karakter) bila ADMIN_JENJANG/SUPER_ADMIN menyimpan saat periode input ditutup (K-13, BUG-117). */
+  alasan_override?: string;
 }
 
 /** Sel setelah disimpan: versi baru dipakai untuk simpan berikutnya. */
@@ -123,6 +125,8 @@ export interface SimpanFormatifItem {
 // PUT /penilaian/formatif?id_pengampu=&id_tp= (aturan 409/423/400 sama dengan grid sumatif; kunci sel = id_tp).
 export interface SimpanFormatifRequest {
   items: SimpanFormatifItem[];
+  /** Wajib (3-500 karakter) bila ADMIN_JENJANG/SUPER_ADMIN menyimpan saat periode input HARIAN ditutup (K-13, BUG-117). */
+  alasan_override?: string;
 }
 
 export interface PeriodeInputNilai {

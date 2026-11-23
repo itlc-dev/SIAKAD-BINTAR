@@ -2,6 +2,7 @@ import { ConflictException, Injectable, InternalServerErrorException, NotFoundEx
 import type { AnggotaRombel, HasilPenempatan, JenisKelamin, Jenjang, KandidatSekretaris, Rombel, StatusPenempatanSiswa } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type { AnggotaRombelQueryDto, CreateRombelDto, ListRombelQueryDto, SetPenempatanDto, UpdateRombelDto } from './kelas.dto';
@@ -98,6 +99,7 @@ export class RombelService {
       if (!(await tx.semester.findUnique({ where: { id: dto.id_semester }, select: { id: true } }))) {
         throw new UnprocessableEntityException('Semester tidak ditemukan');
       }
+      await pastikanSemesterBelumLampau(tx, dto.id_semester);
       const wali = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
       if (dto.id_user_sekretaris) await this.pastikanAkunSekretaris(tx, dto.id_user_sekretaris, dto.id_semester, jenjang, null);
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
@@ -127,6 +129,7 @@ export class RombelService {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const lama = await tx.rombel.findUnique({ where: { id } });
       if (!lama) throw new NotFoundException('Rombel tidak ditemukan');
+      await pastikanSemesterBelumLampau(tx, lama.id_semester);
       const waliBaru = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
       const sekBaru = dto.id_user_sekretaris; // undefined = tidak disentuh, null = lepas, uuid = tautkan
       if (sekBaru) await this.pastikanAkunSekretaris(tx, sekBaru, lama.id_semester, jenjang, id);
@@ -187,7 +190,8 @@ export class RombelService {
       const [r] = await tx.$queryRaw<{ id_kelas: string; id_semester: string }[]>`
         SELECT id_kelas, id_semester FROM rombel WHERE id = ${id}::uuid FOR UPDATE`;
       if (!r) throw new NotFoundException('Rombel tidak ditemukan');
-      // Rombel semester lampau adalah riwayat: anggotanya tidak diubah lagi (BUG-078). Semester mendatang boleh disiapkan.
+      // Rombel semester lampau adalah riwayat: anggotanya tidak diubah lagi (BUG-078, BUG-114). Semester mendatang boleh disiapkan.
+      await pastikanSemesterBelumLampau(tx, r.id_semester);
       const semester = await tx.semester.findUnique({ where: { id: r.id_semester }, select: { tgl_selesai: true } });
       if (semester && semester.tgl_selesai.getTime() < Date.now() - 24 * 3600 * 1000) {
         throw new ConflictException('Semester rombel ini sudah berakhir; daftar anggotanya adalah riwayat dan tidak dapat diubah');

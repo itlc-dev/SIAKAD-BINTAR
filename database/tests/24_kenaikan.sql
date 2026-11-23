@@ -42,14 +42,20 @@ RETURNS void LANGUAGE sql AS $$
 SELECT pg_temp.cek('F0 fixture lengkap (2 semester, rombel 10 dan 12, 4 siswa)',
   (SELECT sem1 IS NOT NULL AND sem2 IS NOT NULL AND r10 IS NOT NULL AND r12 IS NOT NULL FROM f) AND (SELECT count(*) = 4 FROM s WHERE id_siswa IS NOT NULL));
 
--- ─── A. Ganjil -> genap otomatis saat rapor DISETUJUI ──────────────────────────────────────────────────────────────────
+-- ─── A. Ganjil: K-14 Opsi 1 (BUG-053) -> setujui rapor TIDAK langsung memindahkan siswa; pemindahan lewat sp_kenaikan_otomatis ──
 CREATE TEMP TABLE jml AS SELECT (SELECT jumlah_siswa FROM rombel, f WHERE rombel.id = f.r10) AS r10_awal;
 SELECT pg_temp.setujui(pg_temp.sis(2), sem1, r10, NULL, 'DRAFT') FROM f;
 SELECT pg_temp.cek('A1 rapor DRAFT tidak memindahkan siswa', pg_temp.rombel_aktif(pg_temp.sis(2)) = (SELECT r10 FROM f));
 
 SELECT pg_temp.setujui(pg_temp.sis(n), sem1, r10, NULL) FROM f, generate_series(1, 3) n;
 SELECT pg_temp.setujui(pg_temp.sis(12), sem1, r12, NULL) FROM f;
-SELECT pg_temp.cek('A2 rapor ganjil DISETUJUI -> siswa AKTIF di rombel genap kelas yang sama',
+SELECT pg_temp.cek('A1b BUG-053 (K-14 Opsi 1): rapor ganjil DISETUJUI TIDAK memindahkan siswa sebelum Naik Semester',
+  (SELECT bool_and(pg_temp.rombel_aktif(pg_temp.sis(n)) = f.r10) FROM f, generate_series(1, 3) n)
+  AND pg_temp.rombel_aktif(pg_temp.sis(12)) = (SELECT r12 FROM f));
+
+-- Jalankan kenaikan serentak (dipanggil sp_naik_semester saat Naik Semester).
+SELECT sp_kenaikan_otomatis(sem1) FROM f;
+SELECT pg_temp.cek('A2 setelah sp_kenaikan_otomatis: siswa AKTIF di rombel genap kelas yang sama',
   (SELECT bool_and(r.id_semester = f.sem2 AND r.id_kelas = (SELECT id_kelas FROM rombel WHERE id = f.r10)
                    AND r.nama_rombel = (SELECT nama_rombel FROM rombel WHERE id = f.r10))
    FROM f, generate_series(1, 3) n JOIN rombel r ON r.id = pg_temp.rombel_aktif(pg_temp.sis(n))));
@@ -88,14 +94,18 @@ SELECT pg_temp.setujui(pg_temp.sis(12), sem2, r12g, 'LULUS') FROM f, r2;
 SELECT pg_temp.cek('B1 tahun ajaran berikutnya belum ada -> siswa NAIK tetap di rombel genap (MENUNGGU_SEMESTER)',
   pg_temp.rombel_aktif(pg_temp.sis(1)) = (SELECT r10g FROM r2)
   AND (SELECT sp_naikkan_siswa(pg_temp.sis(1), sem2) ->> 'status' FROM f) = 'MENUNGGU_SEMESTER');
-SELECT pg_temp.cek('B2 LULUS di tingkat akhir (12): status_siswa LULUS, tanpa penempatan AKTIF',
+SELECT sp_kenaikan_otomatis(sem2) FROM f;
+SELECT pg_temp.cek('B2 LULUS di tingkat akhir (12) setelah kenaikan serentak: status_siswa LULUS, tanpa penempatan AKTIF',
   (SELECT status_siswa FROM siswa WHERE id = pg_temp.sis(12)) = 'LULUS' AND pg_temp.rombel_aktif(pg_temp.sis(12)) IS NULL);
 
--- Admin membuat tahun ajaran baru + semester ganjil -> siswa yang menunggu diproses otomatis (trigger pada semester).
+-- Admin membuat tahun ajaran baru + semester ganjil -> siswa belum pindah sampai Naik Semester (sp_kenaikan_otomatis).
 INSERT INTO tahun_ajaran (kode, nama, tgl_mulai, tgl_selesai, is_active) VALUES ('2027/2028', 'Tahun Ajaran 2027/2028', '2027-07-12', '2028-06-30', false);
 INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai, is_active)
 SELECT id, 1, 'Semester Ganjil', '2027-07-12', '2027-12-20', false FROM tahun_ajaran WHERE kode = '2027/2028';
 CREATE TEMP TABLE f3 AS SELECT s.id AS sem3 FROM semester s JOIN tahun_ajaran ta ON ta.id = s.id_tahun_ajaran WHERE ta.kode = '2027/2028';
+SELECT pg_temp.cek('B2b BUG-053: membuat semester baru tidak memindahkan siswa otomatis sebelum Naik Semester',
+  pg_temp.rombel_aktif(pg_temp.sis(1)) = (SELECT r10g FROM r2));
+SELECT sp_kenaikan_otomatis(sem2) FROM f;
 
 SELECT pg_temp.cek('B3 NAIK -> rombel kelas tingkat 11 (program sama) di semester ganjil tahun ajaran baru, dibuat otomatis',
   (SELECT r.id_semester = f3.sem3 AND k.tingkat = '11'
@@ -108,13 +118,13 @@ SELECT pg_temp.cek('B4 TINGGAL -> rombel kelas yang sama (tingkat 10) di tahun a
    FROM f3, rombel r WHERE r.id = pg_temp.rombel_aktif(pg_temp.sis(2))));
 SELECT pg_temp.cek('B5 keputusan kosong -> tidak dipindah (menunggu keputusan)', pg_temp.rombel_aktif(pg_temp.sis(3)) = (SELECT r10g FROM r2));
 
--- Putaran 4: fixture menandai rapor_catatan terkunci (is_locked) tanpa keputusan. Lewat aplikasi hal itu tidak mungkin lagi: trg_guard_locked
--- (30_lock_guard.sql) menolak perubahan setelah disetujui, dan sp_ajukan_rapor menolak semester genap tanpa keputusan. Di sini pemilik tabel
--- melepas penjaga sebentar hanya untuk menguji trigger KEP-21 (pengisian keputusan memicu pemindahan); DDL ikut di-ROLLBACK.
+-- Putaran 4: fixture menandai rapor_catatan terkunci (is_locked) tanpa keputusan. Di sini pemilik tabel mengisi keputusan lalu
+-- menjalankan sp_kenaikan_otomatis untuk memverifikasi siswa 3 ikut masuk rombel NAIK yang sama.
 ALTER TABLE rapor_catatan DISABLE TRIGGER trg_guard_locked;
 UPDATE rapor_catatan SET keputusan = 'NAIK' WHERE id_siswa = pg_temp.sis(3) AND id_semester = (SELECT sem2 FROM f);
 ALTER TABLE rapor_catatan ENABLE TRIGGER trg_guard_locked;
-SELECT pg_temp.cek('B6 keputusan diisi setelah disetujui -> langsung dipindah ke rombel yang sama dengan siswa NAIK lain',
+SELECT sp_kenaikan_otomatis(sem2) FROM f;
+SELECT pg_temp.cek('B6 keputusan diisi lalu sp_kenaikan_otomatis dijalankan -> dipindah ke rombel yang sama dengan siswa NAIK lain',
   pg_temp.rombel_aktif(pg_temp.sis(3)) = pg_temp.rombel_aktif(pg_temp.sis(1)));
 SELECT pg_temp.cek('B7 nomor urut di rombel tujuan unik dan berurutan',
   (SELECT count(DISTINCT nomor_urut) = count(*) AND min(nomor_urut) = 1 FROM penempatan_siswa WHERE id_rombel = pg_temp.rombel_aktif(pg_temp.sis(1))));
@@ -171,30 +181,67 @@ SELECT pg_temp.cek('F2 sakit + izin + alpha melebihi hari semester ditolak BT422
 SELECT pg_temp.cek('F3 tepat sebesar hari semester lolos',
   pg_temp.galat(format('UPDATE rapor_catatan SET sakit = %s, izin = 0, alpha = 0 WHERE id_siswa = %L AND id_semester = %L', (SELECT fn_hari_semester(sem2) FROM f), (SELECT id_siswa FROM e), (SELECT sem2 FROM f))) = 'OK');
 
--- ─── D. Hak aplikasi: alur trigger sebagai siakad_app ──────────────────────────────────────────────────────────────────
-SELECT pg_temp.cek('D1 siakad_app punya EXECUTE semua fungsi kenaikan (termasuk helper yang dipanggil trigger)',
+-- ─── D. Hak aplikasi dan alur K-14 penuh sebagai siakad_app (BUG-053, BUG-112, BUG-114) ─────────────────────────────────
+SELECT pg_temp.cek('D1 siakad_app punya EXECUTE semua fungsi kenaikan dan naik semester',
   (SELECT bool_and(has_function_privilege('siakad_app', f::regprocedure, 'EXECUTE')) FROM unnest(ARRAY[
      'sp_kenaikan_kelas(uuid,uuid,uuid)', 'sp_salin_rombel_semester(uuid,uuid)', 'sp_naikkan_siswa(uuid,uuid)', 'sp_kenaikan_otomatis(uuid)',
      'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid,uuid,uuid)', 'fn_tingkat_akhir()', 'fn_fase_tingkat(integer)',
-     'fn_cek_keputusan(uuid,uuid,character varying)', 'fn_hari_semester(uuid)']) f));
-CREATE TEMP TABLE d AS
-SELECT p.id_siswa, p.id_rombel FROM penempatan_siswa p JOIN rombel r ON r.id = p.id_rombel JOIN semester s ON s.id = r.id_semester AND s.is_active
-WHERE p.status = 'AKTIF' AND p.id_rombel <> (SELECT r10 FROM f) ORDER BY p.id_siswa LIMIT 1;
-GRANT SELECT ON d TO siakad_app;
--- Putaran 4: siakad_app tidak lagi boleh menulis status_rapor dan is_locked (95_grants.sql; hanya sp_ajukan/sp_setujui_rapor). Uji ini memeriksa
--- bahwa fungsi kenaikan bisa berjalan dengan hak siakad_app, jadi hak itu dipinjamkan sementara di sini (GRANT ikut di-ROLLBACK). Jalur resmi
--- (sp_setujui_rapor -> trigger KEP-21) diuji di database/tests/40_rapor_setujui.sql kasus D7.
-GRANT INSERT (status_rapor, is_locked) ON rapor_catatan TO siakad_app;
-SET LOCAL ROLE siakad_app;
-INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, status_rapor, sakit, izin, alpha, kondisi_kesehatan, is_locked)
-SELECT d.id_siswa, r.id_semester, d.id_rombel, 'DISETUJUI', 0, 0, 0, '{}', true FROM d JOIN rombel r ON r.id = d.id_rombel;
-DO $$ BEGIN
-  IF (SELECT p.status FROM penempatan_siswa p JOIN d ON d.id_siswa = p.id_siswa AND d.id_rombel = p.id_rombel) <> 'SELESAI' THEN
-    RAISE EXCEPTION 'GAGAL  D2 siakad_app: siswa tidak dipindah';
-  END IF;
-  RAISE NOTICE 'LULUS  D2 rapor disetujui oleh role aplikasi (siakad_app) -> siswa dipindah otomatis';
-END $$;
-RESET ROLE;
+     'fn_cek_keputusan(uuid,uuid,character varying)', 'fn_hari_semester(uuid)',
+     'fn_semester_berikutnya(uuid)', 'fn_semester_lampau(uuid)', 'fn_kesiapan_naik_semester()', 'sp_naik_semester(uuid)']) f));
 
-\echo '=== UJI KENAIKAN OTOMATIS: SEMUA LULUS (transaksi dibatalkan) ==='
+CREATE TEMP TABLE admin_u AS
+SELECT u.id FROM schema_yayasan.users u WHERE u.username = lower(replace(current_schema(), 'schema_', '')) || '.admin' LIMIT 1;
+GRANT SELECT ON admin_u, f, f3 TO siakad_app;
+SELECT set_config('app.actor_id', (SELECT id::text FROM admin_u), true),
+       set_config('app.actor_roles', 'ADMIN_JENJANG', true),
+       set_config('app.actor_ip', '127.0.0.1', true);
+
+SET LOCAL ROLE siakad_app;
+-- G1: masih ada siswa aktif tanpa rapor DISETUJUI di sem1 -> kesiapan siap=false, sp_naik_semester ditolak BT422.
+SELECT pg_temp.cek('G1 BUG-112: sp_naik_semester ditolak BT422 bila masih ada rapor siswa aktif yang belum DISETUJUI',
+  (SELECT NOT (fn_kesiapan_naik_semester() ->> 'siap')::boolean)
+  AND pg_temp.galat(format('SELECT sp_naik_semester(%L)', (SELECT sem2 FROM f))) LIKE 'BT422:%belum disetujui%');
+-- G2: melompati semester (langsung ke sem3) ditolak BT409.
+SELECT pg_temp.cek('G2 BUG-112: melompati semester ditolak BT409',
+  pg_temp.galat(format('SELECT sp_naik_semester(%L)', (SELECT sem3 FROM f3))) LIKE 'BT409:%tepat berikutnya%');
+
+-- Setujui seluruh siswa aktif tersisa di sem1 (sebagai pemilik fixture), lalu naik semester sebagai siakad_app.
+RESET ROLE;
+INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, status_rapor, sakit, izin, alpha, kondisi_kesehatan, is_locked)
+SELECT ps.id_siswa, f.sem1, ps.id_rombel, 'DISETUJUI', 0, 0, 0, '{}', true
+FROM penempatan_siswa ps
+JOIN rombel r ON r.id = ps.id_rombel
+JOIN siswa sw ON sw.id = ps.id_siswa AND sw.deleted_at IS NULL AND sw.status_siswa = 'AKTIF'
+CROSS JOIN f
+WHERE r.id_semester = f.sem1 AND ps.status = 'AKTIF'
+  AND NOT EXISTS (SELECT 1 FROM rapor_catatan rc WHERE rc.id_siswa = ps.id_siswa AND rc.id_semester = f.sem1 AND rc.status_rapor = 'DISETUJUI')
+ON CONFLICT (id_siswa, id_semester) DO UPDATE SET status_rapor = 'DISETUJUI', is_locked = true;
+
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.cek('G3 BUG-112 + BUG-053: setelah seluruh rapor DISETUJUI, sp_naik_semester(sem2) berhasil dan memindahkan seluruh siswa serentak',
+  (SELECT (fn_kesiapan_naik_semester() ->> 'siap')::boolean)
+  AND (SELECT (sp_naik_semester(sem2) ->> 'id_semester_baru')::uuid = sem2 FROM f));
+SELECT pg_temp.cek('G3b sem2 kini aktif, sem1 nonaktif, 0 penempatan AKTIF tersisa di sem1',
+  (SELECT is_active FROM semester WHERE id = (SELECT sem2 FROM f))
+  AND NOT (SELECT is_active FROM semester WHERE id = (SELECT sem1 FROM f))
+  AND (SELECT count(*) FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel WHERE r.id_semester = (SELECT sem1 FROM f) AND ps.status = 'AKTIF') = 0);
+
+-- G4: mundur ke sem1 ditolak baik lewat sp_naik_semester maupun lewat UPDATE semester langsung.
+SELECT pg_temp.cek('G4 BUG-112: mundur ke semester sebelumnya ditolak BT409 (sp_naik_semester dan UPDATE langsung)',
+  pg_temp.galat(format('SELECT sp_naik_semester(%L)', (SELECT sem1 FROM f))) LIKE 'BT409:%satu arah%'
+  AND pg_temp.galat(format('UPDATE semester SET is_active = false WHERE id = %L; UPDATE semester SET is_active = true WHERE id = %L', (SELECT sem2 FROM f), (SELECT sem1 FROM f))) LIKE 'BT409:%satu arah%');
+
+-- G5: BUG-114 -> data semester lampau (sem1) terkunci baca saja (BT423) di semua tabel operasional.
+SELECT pg_temp.cek('G5 BUG-114: fn_semester_lampau(sem1) = true, fn_semester_lampau(sem2) = false',
+  fn_semester_lampau((SELECT sem1 FROM f)) AND NOT fn_semester_lampau((SELECT sem2 FROM f)));
+SELECT pg_temp.cek('G5b BUG-114: ubah nilai, jadwal, pengampu, dan penempatan di semester lampau ditolak BT423',
+  pg_temp.galat(format('UPDATE penilaian_sumatif SET nilai = nilai WHERE id_semester = %L', (SELECT sem1 FROM f))) LIKE 'BT423:%terkunci baca saja%'
+  AND pg_temp.galat(format('DELETE FROM jadwal_pelajaran WHERE id_semester = %L', (SELECT sem1 FROM f))) LIKE 'BT423:%terkunci baca saja%'
+  AND pg_temp.galat(format('UPDATE pengampu_mapel SET is_active = false WHERE id_semester = %L', (SELECT sem1 FROM f))) LIKE 'BT423:%terkunci baca saja%'
+  AND pg_temp.galat(format('UPDATE penempatan_siswa SET status = ''KELUAR'' WHERE id_rombel = %L', (SELECT r10 FROM f))) LIKE 'BT423:%terkunci baca saja%');
+RESET ROLE;
+SELECT pg_temp.cek('G6 audit_log mencatat NAIK_SEMESTER',
+  EXISTS (SELECT 1 FROM schema_yayasan.audit_log a, f WHERE a.aksi = 'NAIK_SEMESTER' AND a.id_record_target = f.sem2));
+
+\echo '=== UJI KENAIKAN & K-14 NAIK SEMESTER: SEMUA LULUS (transaksi dibatalkan) ==='
 ROLLBACK;

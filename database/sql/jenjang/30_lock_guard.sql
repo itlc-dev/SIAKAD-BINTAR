@@ -138,3 +138,133 @@ BEGIN
     FOR EACH ROW EXECUTE FUNCTION fn_guard_ekstra();
   END IF;
 END $$;
+
+-- ─── 5. Semester lampau terkunci baca saja (K-14, BUG-114) ──────────────────────────────────────────────────────────
+-- Semester lampau = semester yang tgl_mulai-nya lebih awal daripada semester aktif saat ini.
+-- Semester aktif dan semester mendatang (untuk penyiapan TA/semester baru) tetap dapat ditulis.
+-- Tabel keuangan (tagihan_spp, pembayaran, hak_akses_kartu_ujian) sengaja tidak dikunci karena tunggakan semester lama tetap
+-- harus dapat dibayar kasir.
+CREATE OR REPLACE FUNCTION fn_semester_lampau(p_id_semester uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path FROM CURRENT AS $$
+  SELECT p_id_semester IS NOT NULL AND EXISTS (
+    SELECT 1
+    FROM semester s_cek
+    JOIN semester s_aktif ON s_aktif.is_active
+    WHERE s_cek.id = p_id_semester
+      AND s_cek.tgl_mulai < s_aktif.tgl_mulai
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION fn_guard_semester_lampau() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_mode text := COALESCE(TG_ARGV[0], 'id_semester');
+  v_sem_old uuid; v_sem_new uuid;
+  v_ta_old uuid; v_ta_new uuid;
+  v_old_j jsonb; v_new_j jsonb;
+BEGIN
+  -- Seed riwayat (80_riwayat_rapor.sql) berjalan sebagai siakad_owner/superuser dengan seed.lingkungan dev/uji.
+  -- Aplikasi (siakad_app) tidak pernah bisa melewati penjaga ini.
+  IF session_user <> 'siakad_app' AND current_setting('seed.lingkungan', true) IN ('dev', 'uji') THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN v_old_j := to_jsonb(OLD); END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN v_new_j := to_jsonb(NEW); END IF;
+
+  -- Lampiran PDF asinkron dari pdf-worker (sp_lampirkan_pdf_ttd): boleh mengisi id_storage_object_pdf SEKALI dari NULL.
+  IF TG_TABLE_NAME = 'rapor_intrakurikuler' AND TG_OP = 'UPDATE'
+     AND v_old_j ->> 'id_storage_object_pdf' IS NULL AND v_new_j ->> 'id_storage_object_pdf' IS NOT NULL THEN
+    IF (v_old_j - 'id_storage_object_pdf' - 'updated_at') IS NOT DISTINCT FROM (v_new_j - 'id_storage_object_pdf' - 'updated_at') THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  -- Penonaktifan periode_ujian otomatis saat semester berakhir (trg_semester_nonaktifkan_periode).
+  IF TG_TABLE_NAME = 'periode_ujian' AND TG_OP = 'UPDATE'
+     AND (v_old_j ->> 'is_active')::boolean IS TRUE AND (v_new_j ->> 'is_active')::boolean IS FALSE THEN
+    IF (v_old_j - 'is_active' - 'updated_at') IS NOT DISTINCT FROM (v_new_j - 'is_active' - 'updated_at') THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  IF v_mode = 'id_semester' THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN v_sem_old := NULLIF(v_old_j ->> 'id_semester', '')::uuid; END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN v_sem_new := NULLIF(v_new_j ->> 'id_semester', '')::uuid; END IF;
+  ELSIF v_mode = 'id_rombel' THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+      SELECT id_semester INTO v_sem_old FROM rombel WHERE id = NULLIF(v_old_j ->> 'id_rombel', '')::uuid;
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+      SELECT id_semester INTO v_sem_new FROM rombel WHERE id = NULLIF(v_new_j ->> 'id_rombel', '')::uuid;
+    END IF;
+  ELSIF v_mode = 'id_periode_ujian' THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+      SELECT id_semester INTO v_sem_old FROM periode_ujian WHERE id = NULLIF(v_old_j ->> 'id_periode_ujian', '')::uuid;
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+      SELECT id_semester INTO v_sem_new FROM periode_ujian WHERE id = NULLIF(v_new_j ->> 'id_periode_ujian', '')::uuid;
+    END IF;
+  ELSIF v_mode = 'id_rapor' THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+      SELECT id_semester INTO v_sem_old FROM rapor_intrakurikuler WHERE id = NULLIF(v_old_j ->> 'id_rapor', '')::uuid;
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+      SELECT id_semester INTO v_sem_new FROM rapor_intrakurikuler WHERE id = NULLIF(v_new_j ->> 'id_rapor', '')::uuid;
+    END IF;
+  ELSIF v_mode = 'id_tahun_ajaran' THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN v_ta_old := NULLIF(v_old_j ->> 'id_tahun_ajaran', '')::uuid; END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN v_ta_new := NULLIF(v_new_j ->> 'id_tahun_ajaran', '')::uuid; END IF;
+    IF (v_ta_old IS NOT NULL AND EXISTS (SELECT 1 FROM tahun_ajaran t JOIN semester sa ON sa.is_active WHERE t.id = v_ta_old AND t.tgl_selesai < sa.tgl_mulai))
+       OR (v_ta_new IS NOT NULL AND EXISTS (SELECT 1 FROM tahun_ajaran t JOIN semester sa ON sa.is_active WHERE t.id = v_ta_new AND t.tgl_selesai < sa.tgl_mulai)) THEN
+      RAISE EXCEPTION 'Tahun ajaran ini sudah selesai dan terkunci baca saja (% tidak dapat diubah)', TG_TABLE_NAME USING ERRCODE = 'BT423';
+    END IF;
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+
+  IF fn_semester_lampau(v_sem_old) OR fn_semester_lampau(v_sem_new) THEN
+    RAISE EXCEPTION 'Semester ini sudah selesai dan terkunci baca saja (% tidak dapat diubah)', TG_TABLE_NAME USING ERRCODE = 'BT423';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION fn_guard_semester_lampau() FROM PUBLIC;
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'penilaian_formatif', 'penilaian_sumatif', 'penilaian_k13', 'penilaian_kokurikuler',
+    'pengampu_mapel', 'jadwal_pelajaran', 'slot_jam', 'rombel',
+    'rapor_intrakurikuler', 'rapor_catatan', 'rapor_p5', 'rapor_kokurikuler', 'rapor_sikap_k13', 'rapor_ekstra',
+    'rekap_absensi_bulanan', 'periode_input_nilai', 'periode_ujian', 'interval_predikat', 'kegiatan_kokurikuler',
+    'konfigurasi_bobot_nilai'
+  ] LOOP
+    CONTINUE WHEN to_regclass(t) IS NULL;
+    EXECUTE format('CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau(''id_semester'')', t);
+  END LOOP;
+
+  FOREACH t IN ARRAY ARRAY['penempatan_siswa', 'absensi_harian', 'absensi_mapel'] LOOP
+    CONTINUE WHEN to_regclass(t) IS NULL;
+    EXECUTE format('CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau(''id_rombel'')', t);
+  END LOOP;
+
+  FOREACH t IN ARRAY ARRAY['sesi_ujian', 'ruang_ujian', 'jadwal_ujian', 'peserta_ujian', 'pengawas_ujian'] LOOP
+    CONTINUE WHEN to_regclass(t) IS NULL;
+    EXECUTE format('CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau(''id_periode_ujian'')', t);
+  END LOOP;
+
+  FOREACH t IN ARRAY ARRAY['rapor_detail_merdeka', 'rapor_detail_k13'] LOOP
+    CONTINUE WHEN to_regclass(t) IS NULL;
+    EXECUTE format('CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau(''id_rapor'')', t);
+  END LOOP;
+
+  IF to_regclass('kurikulum_berlaku') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON kurikulum_berlaku
+    FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau('id_tahun_ajaran');
+  END IF;
+END $$;

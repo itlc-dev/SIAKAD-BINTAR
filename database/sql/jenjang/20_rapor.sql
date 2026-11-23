@@ -267,6 +267,9 @@ BEGIN
     RAISE EXCEPTION 'Mapel % hanya untuk siswa beragama %', v_mapel.nama_mapel, v_mapel.untuk_agama USING ERRCODE = 'BT422';
   END IF;
 
+  -- BUG-117 (K-13): hitung rapor mengikuti penutupan periode input STS/SAS yang sama (admin wajib alasan koreksi).
+  PERFORM fn_cek_periode_input(v_pm.id_semester, v_pm.id_rombel, p_jenis_rapor, 'rapor_intrakurikuler', v_pm.id);
+
   -- BUG-055: rapor SAS yang sudah diajukan atau disetujui tidak boleh dihitung ulang sebelum dikembalikan ke DRAFT.
   IF p_jenis_rapor = 'SAS' AND EXISTS (
     SELECT 1 FROM rapor_catatan
@@ -297,6 +300,11 @@ BEGIN
   END IF;
   SELECT * INTO v_pm FROM pengampu_mapel WHERE id = p_id_pengampu;
   IF NOT FOUND THEN RAISE EXCEPTION 'Pengampu tidak ditemukan' USING ERRCODE = 'BT404'; END IF;
+  IF p_jenis_rapor IS NULL OR p_jenis_rapor NOT IN ('STS', 'SAS') THEN
+    RAISE EXCEPTION 'Jenis rapor tidak dikenal' USING ERRCODE = 'BT422';
+  END IF;
+  -- BUG-117 (K-13): periksa penutupan periode sekali di awal sebelum memproses rombel.
+  PERFORM fn_cek_periode_input(v_pm.id_semester, v_pm.id_rombel, p_jenis_rapor, 'rapor_intrakurikuler', v_pm.id);
   SELECT * INTO v_mapel FROM mata_pelajaran WHERE id = v_pm.id_mata_pelajaran;
 
   FOR v_siswa IN

@@ -7,6 +7,8 @@ import type {
 } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { pasangAlasanOverridePeriode } from '../../common/periode-override';
+import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type {
@@ -94,6 +96,8 @@ export class PenilaianService {
     const hasil = await this.tenant.transaksi(aktor, async (tx) => {
       const pm = await this.pengampu(tx, q.id_pengampu);
       this.bolehTulis(pm, user);
+      await pastikanSemesterBelumLampau(tx, pm.info.id_semester);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
       if (pm.info.jenis_kurikulum !== 'MERDEKA') {
         throw new UnprocessableEntityException('Grid nilai K13 sedang dalam pengembangan; rombel ini memakai kurikulum K13');
       }
@@ -181,6 +185,8 @@ export class PenilaianService {
     const hasil = await this.tenant.transaksi(aktor, async (tx) => {
       const pm = await this.pengampu(tx, q.id_pengampu);
       this.bolehTulis(pm, user);
+      await pastikanSemesterBelumLampau(tx, pm.info.id_semester);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
       if (!(await this.daftarTp(tx, pm.info)).some((t) => t.id === idTp)) throw new UnprocessableEntityException('TP bukan TP mapel dan tingkat ini');
       await this.periksaSiswa(tx, pm, items.map((i) => i.id_siswa));
 
@@ -249,6 +255,7 @@ export class PenilaianService {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const idSemester = dto.id_semester ?? (await this.semesterAktif(tx));
       if (!(await tx.semester.findUnique({ where: { id: idSemester }, select: { id: true } }))) throw new UnprocessableEntityException('Semester tidak ditemukan');
+      await pastikanSemesterBelumLampau(tx, idSemester);
       if (dto.id_rombel) {
         const rombel = await tx.rombel.findUnique({ where: { id: dto.id_rombel }, select: { id_semester: true } });
         if (!rombel) throw new UnprocessableEntityException('Rombel tidak ditemukan');
@@ -271,7 +278,9 @@ export class PenilaianService {
 
   async hapusPeriode(id: string, aktor: Aktor) {
     await this.tenant.transaksi(aktor, async (tx) => {
-      if (!(await tx.periodeInputNilai.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Periode input tidak ditemukan');
+      const p = await tx.periodeInputNilai.findUnique({ where: { id }, select: { id: true, id_semester: true } });
+      if (!p) throw new NotFoundException('Periode input tidak ditemukan');
+      if (p.id_semester) await pastikanSemesterBelumLampau(tx, p.id_semester);
       await tx.periodeInputNilai.delete({ where: { id } });
     });
     return ok({ id }, 'Periode input nilai dihapus');

@@ -236,7 +236,7 @@ export function PersetujuanRaporPage() {
       <CModal visible={konfirmasiSetuju} onClose={() => setKonfirmasiSetuju(false)} alignment="center">
         <CModalHeader><CModalTitle>Setujui {terpilih.size} rapor?</CModalTitle></CModalHeader>
         <CModalBody>
-          <p>Rapor akan <strong>dikunci</strong> dan ditandatangani digital. Pembukaan kunci untuk koreksi keputusan hanya bisa dilakukan oleh Admin Jenjang selama siswa belum punya data di rombel tujuan. Siswa yang rapornya disetujui dipindahkan otomatis ke rombel semester berikutnya.</p>
+          <p>Rapor akan <strong>dikunci</strong> dan ditandatangani digital. Siswa tetap aktif di rombel semester berjalan sampai Admin Jenjang menjalankan <strong>Naik Semester</strong> (K-14). Pembukaan kunci untuk koreksi hanya bisa dilakukan oleh Admin Jenjang sebelum naik semester.</p>
           <CFormCheck id="sudah-periksa" label="Saya sudah memeriksa isi rapor." checked={sudahPeriksa} onChange={(e) => setSudahPeriksa(e.target.checked)} />
         </CModalBody>
         <CModalFooter>

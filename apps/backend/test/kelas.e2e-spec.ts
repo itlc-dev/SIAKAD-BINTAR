@@ -92,4 +92,14 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
     expect(s.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['id_tahun_ajaran', 'semester_ke', 'tgl_mulai']));
     await request(app.getHttpServer()).put('/api/v1/rombel/bukan-uuid/siswa').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').send({ siswa: [] }).expect(400);
   });
+
+  it('K-14 / PRM-16: GET /semester/kesiapan-naik dan POST /semester/naik khusus ADMIN_JENJANG, validasi DTO 400', async () => {
+    await request(app.getHttpServer()).get('/api/v1/semester/kesiapan-naik').set('X-Jenjang', 'SD').expect(401);
+    await request(app.getHttpServer()).get('/api/v1/semester/kesiapan-naik').set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
+    await request(app.getHttpServer()).post('/api/v1/semester/naik').set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD')
+      .send({ id_semester_tujuan: '3f2b8c1e-5d4a-4e7b-9c3d-2a1b0c9d8e7f', konfirmasi_nama: '2026/2027 · Semester Genap', kata_sandi: 'abc' }).expect(403);
+    const bad = await request(app.getHttpServer()).post('/api/v1/semester/naik').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ id_semester_tujuan: 'x', konfirmasi_nama: '', kata_sandi: '' }).expect(400);
+    expect(bad.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['id_semester_tujuan', 'konfirmasi_nama', 'kata_sandi']));
+  });
 });

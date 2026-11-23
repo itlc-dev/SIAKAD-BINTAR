@@ -1,6 +1,6 @@
 import type { PeriodeInputNilai } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { jenisPeriodeSumatif, keIsoWib, statusPeriode, waktuWib } from './periode';
+import { jenisPeriodeSumatif, keIsoWib, periodeTertutup, statusPeriode, waktuWib } from './periode';
 
 const SEM = 'sem-1';
 const p = (o: Partial<PeriodeInputNilai>): PeriodeInputNilai => ({
@@ -40,6 +40,10 @@ describe('statusPeriode: meniru fn_guard_periode_input (BUG-116)', () => {
     const daftar = [p({ id: 'umum', mulai: '2026-11-01T00:00:00Z', selesai: '2026-11-05T00:00:00Z' }), p({ id: 'khusus', id_rombel: 'r-1', mulai: '2026-12-01T00:00:00Z', selesai: '2026-12-20T00:00:00Z' })];
     expect(statusPeriode(daftar, 'SAS', SEM, 'r-1', T('2026-12-10T00:00:00Z')).status).toBe('DIBUKA');
     expect(statusPeriode(daftar, 'SAS', SEM, 'r-2', T('2026-12-10T00:00:00Z')).status).toBe('DITUTUP');
+    expect(periodeTertutup([], 'SAS', SEM, 'r-1', T('2026-12-10T00:00:00Z'))).toBe(false);
+    expect(periodeTertutup(daftar, 'SAS', SEM, 'r-1', T('2026-12-10T00:00:00Z'))).toBe(false);
+    expect(periodeTertutup(daftar, 'SAS', SEM, 'r-2', T('2026-12-10T00:00:00Z'))).toBe(true);
+    expect(periodeTertutup(daftar, 'SAS', SEM, 'r-2', T('2026-10-01T00:00:00Z'))).toBe(true);
   });
 });
 

@@ -144,3 +144,36 @@ export interface HasilPenempatan {
   diubah: number;
   dikeluarkan: number;
 }
+
+/** Daftar periksa kesiapan Naik Semester (K-14: BUG-053, BUG-112, BUG-114, PRM-16). */
+export interface KesiapanNaikSemester {
+  semester_aktif: Semester | null;
+  semester_berikutnya: Semester | null;
+  siswa_aktif_berrombel: number;
+  rapor_disetujui: number;
+  rapor_belum_selesai: number;
+  kurikulum_siap: boolean;
+  interval_predikat_siap: boolean;
+  rombel_tujuan: number;
+  jadwal_tujuan: number;
+  siap: boolean;
+  alasan_belum_siap: string[];
+}
+
+/** Payload `POST /semester/naik` (konfirmasi tingkat tinggi, PRM-16 / BUG-112). */
+export interface NaikSemesterInput {
+  id_semester_tujuan: string;
+  /** Harus persis sama dengan `labelSemester(semester_berikutnya)`, mis. `2026/2027 · Genap`. */
+  konfirmasi_nama: string;
+  /** Kata sandi akun aktor saat ini (diverifikasi server sebelum perpindahan satu arah dijalankan). */
+  kata_sandi: string;
+}
+
+/** Hasil `POST /semester/naik`. */
+export interface HasilNaikSemester {
+  id_semester_lama: string | null;
+  id_semester_baru: string;
+  semester: Semester;
+  /** Rekap pemindahan siswa dari `sp_kenaikan_otomatis`, mis. `{ DIPINDAH: 280 }` atau `{ DIPINDAH: 230, LULUS: 50 }`. */
+  kenaikan: Record<string, number>;
+}

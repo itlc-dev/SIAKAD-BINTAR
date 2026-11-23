@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException, UnprocessableEntityEx
 import { adalahSmk, faseUntukTingkat, TINGKAT_JENJANG, type Agama, type KelompokMapel, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type { CreateMapelDto, CreatePengampuDto, ListMapelQueryDto, ListPengampuQueryDto, UpdateMapelDto, UpdatePengampuDto } from './kurikulum.dto';
@@ -159,6 +160,7 @@ export class KurikulumService {
       if (!mapel.is_active) throw new ConflictException('Mata pelajaran sudah nonaktif');
       if (!rombel) throw new UnprocessableEntityException('Rombel tidak ditemukan');
       if (rombel.id_semester !== dto.id_semester) throw new UnprocessableEntityException('Rombel bukan milik semester itu');
+      await pastikanSemesterBelumLampau(tx, dto.id_semester);
       // Mapel tanpa tingkat atau tanpa peminatan berlaku untuk semua; selain itu harus cocok dengan kelas rombel (BUG-107).
       if (mapel.tingkat && mapel.tingkat !== rombel.kelas.tingkat) {
         throw new UnprocessableEntityException(`Mapel ini untuk tingkat ${mapel.tingkat}, sedangkan rombel ini tingkat ${rombel.kelas.tingkat}`);
@@ -188,8 +190,9 @@ export class KurikulumService {
   async gantiGuruPengampu(id: string, dto: UpdatePengampuDto, aktor: Aktor) {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       // Baris pengampu dikunci supaya dua penggantian serentak tidak saling menimpa.
-      const [lama] = await tx.$queryRaw<{ id_guru: string }[]>`SELECT id_guru FROM pengampu_mapel WHERE id = ${id}::uuid FOR UPDATE`;
+      const [lama] = await tx.$queryRaw<{ id_guru: string; id_semester: string }[]>`SELECT id_guru, id_semester FROM pengampu_mapel WHERE id = ${id}::uuid FOR UPDATE`;
       if (!lama) throw new NotFoundException('Pengampu tidak ditemukan');
+      if (lama.id_semester) await pastikanSemesterBelumLampau(tx, lama.id_semester);
       if (lama.id_guru === dto.id_guru) throw new ConflictException('Guru yang dipilih sama dengan guru pengampu saat ini');
       const guru = await tx.guru.findFirst({ where: { id: dto.id_guru, deleted_at: null }, select: { is_active: true } });
       if (!guru) throw new UnprocessableEntityException('Guru tidak ditemukan');
@@ -203,7 +206,9 @@ export class KurikulumService {
   /** Pengampu yang sudah dipakai jadwal atau nilai ditolak 409 dengan jumlahnya, supaya admin tahu alasannya. */
   async hapusPengampu(id: string, aktor: Aktor) {
     await this.tenant.transaksi(aktor, async (tx) => {
-      if (!(await tx.pengampuMapel.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Pengampu tidak ditemukan');
+      const ada = await tx.pengampuMapel.findUnique({ where: { id }, select: { id: true, id_semester: true } });
+      if (!ada) throw new NotFoundException('Pengampu tidak ditemukan');
+      if (ada.id_semester) await pastikanSemesterBelumLampau(tx, ada.id_semester);
       const jadwal = await tx.jadwalPelajaran.count({ where: { id_pengampu: id } });
       const nilai = await tx.penilaianSumatif.count({ where: { id_pengampu: id } });
       if (jadwal || nilai) throw new ConflictException(`Pengampu masih dipakai ${jadwal} jadwal dan ${nilai} nilai sumatif`);

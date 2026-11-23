@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { HARI_NAMA, JENJANG_LIST, type Hari, type JadwalPelajaran, type JadwalSaya, type JenisSlot, type SalinJadwalHasil, type SalinSlotJamHasil, type SlotJam } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
 import type { Prisma } from '../../generated/jenjang';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
@@ -73,6 +74,7 @@ export class JadwalService {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const idSemester = dto.id_semester ?? (await this.semesterAktif(tx)).id;
       if (!(await tx.semester.findUnique({ where: { id: idSemester }, select: { id: true } }))) throw new NotFoundException('Semester tidak ditemukan');
+      await pastikanSemesterBelumLampau(tx, idSemester);
       await this.periksaJamKe(tx, idSemester, dto.hari, dto.jam_ke);
       // Rentang bertumpuk ditolak trigger trg_slot_tumpang_tindih (BT409).
       return tx.slotJam.create({
@@ -87,6 +89,7 @@ export class JadwalService {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const lama = await tx.slotJam.findUnique({ where: { id }, include: { _count: { select: { jadwal_pelajaran: true } } } });
       if (!lama) throw new NotFoundException('Jam pelajaran tidak ditemukan');
+      await pastikanSemesterBelumLampau(tx, lama.id_semester);
       periksaRentang(dto.jam_mulai ?? keJam(lama.jam_mulai), dto.jam_selesai ?? keJam(lama.jam_selesai));
       if (dto.jam_ke !== undefined && dto.jam_ke !== lama.jam_ke) await this.periksaJamKe(tx, lama.id_semester, lama.hari, dto.jam_ke);
       if (dto.jenis === 'ISTIRAHAT' && lama._count.jadwal_pelajaran > 0) {
@@ -110,6 +113,7 @@ export class JadwalService {
     await this.tenant.transaksi(aktor, async (tx) => {
       const slot = await tx.slotJam.findUnique({ where: { id }, include: { _count: { select: { jadwal_pelajaran: true } } } });
       if (!slot) throw new NotFoundException('Jam pelajaran tidak ditemukan');
+      await pastikanSemesterBelumLampau(tx, slot.id_semester);
       // Trigger trg_hapus_slot_jam tetap menjaga bila dua admin bekerja bersamaan.
       if (slot._count.jadwal_pelajaran > 0) {
         throw new ConflictException(`Slot jam masih dipakai ${slot._count.jadwal_pelajaran} jadwal pelajaran. Kosongkan jadwalnya di menu Jadwal Pelajaran`);
@@ -133,6 +137,7 @@ export class JadwalService {
     for (const s of dto.slot) periksaRentang(s.jam_mulai, s.jam_selesai);
     const hasil = await this.tenant.transaksi(aktor, async (tx) => {
       const idSemester = dto.id_semester ?? (await this.semesterAktif(tx)).id;
+      await pastikanSemesterBelumLampau(tx, idSemester);
       const json = JSON.stringify(dto.slot.map((s) => ({ id: s.id ?? null, jam_ke: s.jam_ke, jam_mulai: s.jam_mulai, jam_selesai: s.jam_selesai, jenis: s.jenis })));
       await tx.$queryRaw`SELECT id FROM sp_simpan_susunan_hari(${idSemester}::uuid, ${dto.hari}::int, ${json}::jsonb)`;
       return tx.slotJam.findMany({
@@ -151,6 +156,7 @@ export class JadwalService {
       for (const id of [dto.id_semester_asal, dto.id_semester_tujuan]) {
         if (!(await tx.semester.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Semester tidak ditemukan');
       }
+      await pastikanSemesterBelumLampau(tx, dto.id_semester_tujuan);
       const [r] = await tx.$queryRaw<{ n: number }[]>`SELECT sp_salin_slot_semester(${dto.id_semester_asal}::uuid, ${dto.id_semester_tujuan}::uuid) AS n`;
       return { slot: Number(r?.n ?? 0) } satisfies SalinSlotJamHasil;
     });
@@ -165,6 +171,8 @@ export class JadwalService {
         tx.jadwalPelajaran.findUnique({ where: { id: dto.id_b }, select: { id_guru: true, id_slot_jam: true, id_semester: true } }),
       ]);
       if (!a || !b) throw new NotFoundException('Jadwal tidak ditemukan');
+      await pastikanSemesterBelumLampau(tx, a.id_semester);
+      await pastikanSemesterBelumLampau(tx, b.id_semester);
       // Guru A pindah ke jam B dan sebaliknya; jam yang dilepas bukan bentrok, jadi hanya tujuan yang diperiksa ke jenjang lain.
       await this.periksaLintasJenjang(tx, a.id_guru, b.id_slot_jam, a.id_semester);
       await this.periksaLintasJenjang(tx, b.id_guru, a.id_slot_jam, b.id_semester);
@@ -203,6 +211,7 @@ export class JadwalService {
   /** BUG-082: menyalin jadwal semester asal ke semester tujuan (rombel padanan menurut kelas dan nama). Aman diulang. */
   async salinJadwal(dto: SalinJadwalDto, aktor: Aktor) {
     const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      await pastikanSemesterBelumLampau(tx, dto.id_semester_tujuan);
       const [r] = await tx.$queryRaw<{ hasil: SalinJadwalHasil }[]>`
         SELECT sp_salin_jadwal_semester(${dto.id_semester_asal}::uuid, ${dto.id_semester_tujuan}::uuid) AS hasil`;
       return r!.hasil;
@@ -222,8 +231,9 @@ export class JadwalService {
 
   async ubahPelajaran(id: string, dto: UpdateJadwalPelajaranDto, aktor: Aktor) {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
-      const lama = await tx.jadwalPelajaran.findUnique({ where: { id }, select: { id_pengampu: true, id_slot_jam: true, id_ruangan: true } });
+      const lama = await tx.jadwalPelajaran.findUnique({ where: { id }, select: { id_pengampu: true, id_slot_jam: true, id_ruangan: true, id_semester: true } });
       if (!lama) throw new NotFoundException('Jadwal tidak ditemukan');
+      if (lama.id_semester) await pastikanSemesterBelumLampau(tx, lama.id_semester);
       const idSlot = dto.id_slot_jam ?? lama.id_slot_jam;
       await this.periksaBentrok(tx, { id_pengampu: lama.id_pengampu, id_slot_jam: idSlot, id_ruangan: dto.id_ruangan ?? lama.id_ruangan ?? undefined, kecuali: id });
       await tx.$queryRaw`
@@ -235,7 +245,9 @@ export class JadwalService {
 
   async hapusPelajaran(id: string, aktor: Aktor) {
     await this.tenant.transaksi(aktor, async (tx) => {
-      if (!(await tx.jadwalPelajaran.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Jadwal tidak ditemukan');
+      const lama = await tx.jadwalPelajaran.findUnique({ where: { id }, select: { id: true, id_semester: true } });
+      if (!lama) throw new NotFoundException('Jadwal tidak ditemukan');
+      if (lama.id_semester) await pastikanSemesterBelumLampau(tx, lama.id_semester);
       await tx.jadwalPelajaran.delete({ where: { id } });
     });
     return ok(null, 'Jadwal dihapus');
@@ -251,6 +263,7 @@ export class JadwalService {
       select: { id_guru: true, id_rombel: true, id_semester: true, rombel: { select: { id_ruangan: true } } },
     });
     if (!pm) return;
+    await pastikanSemesterBelumLampau(tx, pm.id_semester);
     await this.periksaLintasJenjang(tx, pm.id_guru, p.id_slot_jam, pm.id_semester);
     const idRuangan = p.id_ruangan ?? pm.rombel.id_ruangan;
     const lain = await tx.jadwalPelajaran.findMany({

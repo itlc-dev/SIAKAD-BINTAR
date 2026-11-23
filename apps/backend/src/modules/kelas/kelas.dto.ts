@@ -39,6 +39,13 @@ export class CreateSemesterDto {
   @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_selesai!: string;
 }
 
+/** Konfirmasi tingkat tinggi untuk `POST /semester/naik` (K-14 / BUG-112 / PRM-16). */
+export class NaikSemesterDto {
+  @IsUUID() id_semester_tujuan!: string;
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) konfirmasi_nama!: string;
+  @IsString() @MinLength(1) @MaxLength(128) kata_sandi!: string;
+}
+
 // ─── Kelas ──────────────────────────────────────────────────────────────────────────────────────
 
 export class ListKelasQueryDto extends PaginasiQueryDto {

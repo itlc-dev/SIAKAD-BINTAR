@@ -244,4 +244,16 @@ describe('KurikulumService.gantiGuruPengampu (BUG-079)', () => {
     await expect(siap({ guru: null }).svc.gantiGuruPengampu('p-1', { id_guru: 'g-baru' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
     await expect(siap({ guru: { is_active: false } }).svc.gantiGuruPengampu('p-1', { id_guru: 'g-baru' }, aktor)).rejects.toBeInstanceOf(ConflictException);
   });
+
+  it('BUG-114: pengampu di semester lampau tidak boleh ditambah atau dihapus (423)', async () => {
+    const semLampau = {
+      findFirst: async () => ({ id: 's-2', tgl_mulai: new Date('2027-01-04') }),
+      findUnique: async () => ({ tgl_mulai: new Date('2026-07-13') }),
+    };
+    const { svc } = layanan('SD', {
+      semester: semLampau,
+      pengampuMapel: { findUnique: async () => ({ id: 'p-1', id_semester: 's-1' }), delete: async () => ({}) },
+    });
+    await expect(svc.hapusPengampu('p-1', aktor)).rejects.toMatchObject({ status: 423 });
+  });
 });

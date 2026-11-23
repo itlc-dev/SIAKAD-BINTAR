@@ -125,11 +125,12 @@ describe('TahunAjaranService', () => {
   /** Semester milik tahun ajaran yang diaktifkan, sebagaimana dibaca service (BUG-113). */
   const semesterTa = (...s: Baris[]) => s.map((x, i) => ({ id: `s-${i}`, semester_ke: 1, is_active: false, ...x }));
 
-  function aktivasi(semester: Baris[]) {
+  function aktivasi(semester: Baris[], aktifLain: Baris | null = null) {
     const panggilan: Baris = { semUbah: [] };
     const tabel = {
       tahunAjaran: {
-        findUnique: async () => ({ id: 'ta-2', semester }),
+        findUnique: async () => ({ id: 'ta-2', tgl_mulai: new Date('2027-07-12'), is_active: false, semester }),
+        findFirst: async () => aktifLain,
         updateMany: async (a: Baris) => { panggilan.ta = a; },
         update: async (a: Baris) => ta({ id: a.where.id, is_active: a.data.is_active }),
       },
@@ -141,12 +142,19 @@ describe('TahunAjaranService', () => {
     return { panggilan, svc: new TahunAjaranService(tenant('SD', tabel) as never) };
   }
 
-  it('mengaktifkan tahun ajaran menonaktifkan yang lain dan semester aktif milik tahun lain', async () => {
+  it('aktivasi awal tahun ajaran menonaktifkan yang lain dan mengaktifkan Ganjilnya', async () => {
     const { panggilan, svc } = aktivasi(semesterTa({ id: 's-ganjil', semester_ke: 1 }, { id: 's-genap', semester_ke: 2 }));
     const r = await svc.aktifkanTahunAjaran('ta-2', aktor);
     expect(panggilan.ta).toEqual({ where: { is_active: true, id: { not: 'ta-2' } }, data: { is_active: false } });
     expect(panggilan.sem).toEqual({ where: { is_active: true, id_tahun_ajaran: { not: 'ta-2' } }, data: { is_active: false } });
     expect(r.data).toMatchObject({ id: 'ta-2', is_active: true });
+  });
+
+  it('BUG-112: mengaktifkan tahun ajaran lain saat sudah ada yang aktif ditolak 409 (mundur maupun langsung)', async () => {
+    const mundur = aktivasi(semesterTa({ id: 's-ganjil', semester_ke: 1 }), { id: 'ta-aktif', tgl_mulai: new Date('2028-07-01') });
+    await expect(mundur.svc.aktifkanTahunAjaran('ta-2', aktor)).rejects.toThrow(/Tidak dapat mundur/);
+    const maju = aktivasi(semesterTa({ id: 's-ganjil', semester_ke: 1 }), { id: 'ta-aktif', tgl_mulai: new Date('2026-07-13') });
+    await expect(maju.svc.aktifkanTahunAjaran('ta-2', aktor)).rejects.toThrow(/Gunakan alur Naik Semester/);
   });
 
   it('BUG-113: semester Ganjil tahun ajaran itu ikut diaktifkan, jadi tidak pernah ada nol semester aktif', async () => {
@@ -176,10 +184,61 @@ describe('TahunAjaranService', () => {
     expect(panggilan.semUbah).toHaveLength(0);
   });
 
-  it('semester hanya bisa diaktifkan bila tahun ajarannya aktif', async () => {
-    const sem = (aktif: boolean) => ({ findUnique: async () => ({ id: 's-1', tahun_ajaran: { is_active: aktif } }) });
+  it('semester awal hanya bisa diaktifkan bila tahun ajarannya aktif; mundur semester ditolak 409 (BUG-112)', async () => {
+    const sem = (aktif: boolean, semAktifLain: Baris | null = null) => ({
+      findUnique: async () => ({ id: 's-1', tgl_mulai: new Date('2026-07-13'), tahun_ajaran: { is_active: aktif } }),
+      findFirst: async () => semAktifLain,
+    });
     await expect(new TahunAjaranService(tenant('SD', { semester: sem(false) }) as never).aktifkanSemester('s-1', aktor))
       .rejects.toThrow('Aktifkan tahun ajaran semester ini terlebih dahulu');
+    await expect(new TahunAjaranService(tenant('SD', { semester: sem(true, { id: 's-2', tgl_mulai: new Date('2027-01-04') }) }) as never).aktifkanSemester('s-1', aktor))
+      .rejects.toThrow(/Tidak dapat mundur/);
+    await expect(new TahunAjaranService(tenant('SD', { semester: sem(true, { id: 's-0', tgl_mulai: new Date('2025-07-14') }) }) as never).aktifkanSemester('s-1', aktor))
+      .rejects.toThrow(/Gunakan alur Naik Semester/);
+  });
+
+  it('kesiapanNaikSemester menyusun alasan_belum_siap dari fn_kesiapan_naik_semester (K-14)', async () => {
+    const raw = {
+      semester_aktif: { id: 's-1', id_tahun_ajaran: 'ta-1', kode_tahun_ajaran: '2026/2027', semester_ke: 1, nama: 'Ganjil', tgl_mulai: '2026-07-13', tgl_selesai: '2026-12-19', is_active: true, created_at: tgl.toISOString() },
+      semester_berikutnya: { id: 's-2', id_tahun_ajaran: 'ta-1', kode_tahun_ajaran: '2026/2027', semester_ke: 2, nama: 'Genap', tgl_mulai: '2027-01-04', tgl_selesai: '2027-06-19', is_active: false, created_at: tgl.toISOString() },
+      siswa_aktif_berrombel: 10, rapor_disetujui: 7, rapor_belum_selesai: 3,
+      kurikulum_siap: true, interval_predikat_siap: true, rombel_tujuan: 0, jadwal_tujuan: 0, siap: false,
+    };
+    const svc = new TahunAjaranService(tenant('SD', { $queryRaw: async () => [{ hasil: raw }] }) as never);
+    const res = await svc.kesiapanNaikSemester();
+    expect(res.data.siap).toBe(false);
+    expect(res.data.alasan_belum_siap[0]).toMatch(/3 dari 10 siswa aktif/);
+  });
+
+  it('naikSemester memverifikasi sandi dan ketikan nama lalu memanggil sp_naik_semester (K-14 / PRM-16)', async () => {
+    const semTujuan = {
+      id: 's-2', id_tahun_ajaran: 'ta-1', semester_ke: 2, nama: 'Semester Genap',
+      tgl_mulai: new Date('2027-01-04'), tgl_selesai: new Date('2027-06-19'), is_active: true, created_at: tgl,
+      tahun_ajaran: { kode: '2026/2027' },
+    };
+    let sql = '';
+    const t = {
+      ...tenant('SD', {
+        semester: { findUnique: async () => semTujuan, findUniqueOrThrow: async () => semTujuan },
+        $queryRaw: async (s: TemplateStringsArray) => {
+          sql = s.join('?');
+          return [{ hasil: { id_semester_lama: 's-1', id_semester_baru: 's-2', kenaikan: { DIPINDAH: 10 } } }];
+        },
+      }),
+      yayasan: { user: { findUnique: async () => ({ password_hash: 'hash-ok', is_active: true, deleted_at: null }) } },
+    };
+    const pw = { verify: async (plain: string) => plain === 'Benar#2026' };
+    const svc = new TahunAjaranService(t as never, pw as never);
+
+    await expect(svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: '2026/2027 · Genap', kata_sandi: 'Salah' }, admin, aktor))
+      .rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: 'Salah Nama', kata_sandi: 'Benar#2026' }, admin, aktor))
+      .rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    const okRes = await svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: '2026/2027 · Genap', kata_sandi: 'Benar#2026' }, admin, aktor);
+    expect(sql).toContain('sp_naik_semester');
+    expect(okRes.data).toMatchObject({ id_semester_lama: 's-1', id_semester_baru: 's-2', kenaikan: { DIPINDAH: 10 } });
+    expect(okRes.message).toContain('2026/2027 · Genap');
   });
 });
 
