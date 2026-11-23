@@ -281,4 +281,78 @@ SELECT pg_temp.cek('H7 PDF lama tetap ATTACHED (immutable), audit_log BUKA_RAPOR
   AND NOT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class cl ON cl.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = cl.relnamespace
                   WHERE ns.nspname = current_schema() AND t.tgname = 'trg_guard_locked' AND t.tgenabled <> 'O'));
 
+-- ─── I. BUG-115: hanya rapor DISETUJUI paling akhir yang boleh dibuka; tujuan dicari di semester LANGSUNG sesudahnya ───────
+-- Keadaan akhir disusun langsung (tanpa memicu KEP-21) dengan session_replication_role = replica, lalu dikembalikan ke origin
+-- sebelum fungsi diuji. Urutan semester memakai tgl_mulai karena G menyamarkan semester fixture menjadi semester_ke = 2.
+--   siswa 2 (skenario B): Ganjil dan Genap sudah DISETUJUI, siswa sudah naik dan AKTIF di rombel semester tahun ajaran berikutnya.
+--   siswa 3 (skenario A): Ganjil dan Genap sudah DISETUJUI, Genap berkeputusan LULUS, siswa berstatus LULUS.
+RESET ROLE;
+SET LOCAL session_replication_role = replica;
+CREATE TEMP TABLE i AS
+SELECT f.siswa[2] AS s_b, f.siswa[3] AS s_a, f.sem AS sem_ganjil, f.rombel AS rombel_ganjil,
+       g.id AS sem_genap, rg.id AS rombel_genap,
+       gen_random_uuid() AS ta_baru, gen_random_uuid() AS sem_baru, gen_random_uuid() AS rombel_baru
+FROM f
+JOIN semester s1 ON s1.id = f.sem
+JOIN LATERAL (SELECT s2.id FROM semester s2 WHERE s2.tgl_mulai > s1.tgl_mulai ORDER BY s2.tgl_mulai LIMIT 1) g ON true
+JOIN rombel r1 ON r1.id = f.rombel
+JOIN rombel rg ON rg.id_semester = g.id AND rg.id_kelas = r1.id_kelas AND rg.nama_rombel = r1.nama_rombel;
+GRANT SELECT ON i TO siakad_app;
+SELECT pg_temp.cek('I0 fixture: semester genap dan rombel genap ditemukan (dibuat KEP-21 pada D4)',
+  (SELECT count(*) = 1 AND bool_and(sem_genap IS NOT NULL AND rombel_genap IS NOT NULL) FROM i));
+
+INSERT INTO tahun_ajaran (id, kode, nama, tgl_mulai, tgl_selesai, is_active)
+SELECT ta_baru, '2099/2100', 'Uji BUG-115', DATE '2099-07-01', DATE '2100-06-30', false FROM i;
+INSERT INTO semester (id, id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai, is_active)
+SELECT sem_baru, ta_baru, 1, 'Ganjil 2099', DATE '2099-07-01', DATE '2099-12-31', false FROM i;
+INSERT INTO rombel (id, id_kelas, id_semester, id_kurikulum, nama_rombel, is_active)
+SELECT i.rombel_baru, r.id_kelas, i.sem_baru, r.id_kurikulum, 'UJI-115', true FROM i JOIN rombel r ON r.id = i.rombel_ganjil;
+
+-- Skenario B: siswa 2 sudah di rombel semester baru; penempatan Ganjil dan Genap SELESAI.
+UPDATE penempatan_siswa SET status = 'SELESAI' WHERE id_siswa = (SELECT s_b FROM i) AND id_rombel = (SELECT rombel_ganjil FROM i);
+INSERT INTO penempatan_siswa (id_siswa, id_rombel, status)
+SELECT s_b, rombel_genap, 'SELESAI' FROM i UNION ALL SELECT s_b, rombel_baru, 'AKTIF' FROM i;
+-- Skenario A: siswa 3 LULUS; penempatan Ganjil dan Genap SELESAI, tidak ada penempatan AKTIF.
+UPDATE penempatan_siswa SET status = 'SELESAI' WHERE id_siswa = (SELECT s_a FROM i) AND id_rombel = (SELECT rombel_ganjil FROM i);
+INSERT INTO penempatan_siswa (id_siswa, id_rombel, status) SELECT s_a, rombel_genap, 'SELESAI' FROM i;
+UPDATE siswa SET status_siswa = 'LULUS' WHERE id = (SELECT s_a FROM i);
+INSERT INTO rapor_catatan (id_siswa, id_semester, id_rombel, status_rapor, is_locked, keputusan)
+SELECT s, sem, rom, 'DISETUJUI', true, kep
+FROM i, LATERAL (VALUES (s_b, sem_ganjil, rombel_ganjil, NULL::varchar), (s_b, sem_genap, rombel_genap, 'NAIK'),
+                        (s_a, sem_ganjil, rombel_ganjil, NULL::varchar), (s_a, sem_genap, rombel_genap, 'LULUS')) AS v(s, sem, rom, kep)
+ON CONFLICT (id_siswa, id_semester) DO UPDATE SET status_rapor = 'DISETUJUI', is_locked = true, keputusan = EXCLUDED.keputusan, id_rombel = EXCLUDED.id_rombel;
+SET LOCAL session_replication_role = origin;
+
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('I1 skenario B: siswa sudah naik ke tahun ajaran berikutnya, buka Ganjil ditolak BT409 (penempatan terbaru tidak boleh terhapus)',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT s_b FROM i), (SELECT sem_ganjil FROM i))) = 'BT409');
+SELECT pg_temp.cek('I2 skenario A: siswa LULUS dengan rapor Genap DISETUJUI, buka Ganjil ditolak BT409 (alumni tidak boleh hidup lagi)',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT s_a FROM i), (SELECT sem_ganjil FROM i))) = 'BT409');
+RESET ROLE;
+SELECT pg_temp.cek('I3 setelah penolakan: siswa 2 masih AKTIF di rombel semester baru, siswa 3 masih LULUS, rapor Ganjil tetap DISETUJUI',
+  EXISTS (SELECT 1 FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_b AND p.id_rombel = i.rombel_baru AND p.status = 'AKTIF')
+  AND (SELECT status_siswa FROM siswa, i WHERE siswa.id = i.s_a) = 'LULUS'
+  AND (SELECT count(*) FROM rapor_catatan c, i WHERE c.id_siswa IN (i.s_a, i.s_b) AND c.id_semester = i.sem_ganjil AND c.status_rapor = 'DISETUJUI' AND c.is_locked) = 2);
+
+-- Rapor DISETUJUI paling akhir tetap bisa dibuka, dan yang dibatalkan hanya tujuan langsungnya.
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('I4 buka Genap siswa 3 (rapor paling akhir, LULUS): hasil LULUS_DIBATALKAN',
+  (SELECT sp_buka_persetujuan_rapor(s_a, sem_genap, 'Salah keputusan LULUS') ->> 'pemindahan' FROM i) = 'LULUS_DIBATALKAN');
+SELECT pg_temp.cek('I5 buka Genap siswa 2 (rapor paling akhir, NAIK): hasil DIBATALKAN',
+  (SELECT sp_buka_persetujuan_rapor(s_b, sem_genap, 'Salah keputusan NAIK') ->> 'pemindahan' FROM i) = 'DIBATALKAN');
+RESET ROLE;
+SELECT pg_temp.cek('I6 siswa 3 AKTIF lagi di rombel Genap, rombel Ganjil tetap SELESAI, rapor Genap DRAFT',
+  (SELECT status_siswa FROM siswa, i WHERE siswa.id = i.s_a) = 'AKTIF'
+  AND (SELECT count(*) FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_a AND p.status = 'AKTIF') = 1
+  AND EXISTS (SELECT 1 FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_a AND p.id_rombel = i.rombel_genap AND p.status = 'AKTIF')
+  AND EXISTS (SELECT 1 FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_a AND p.id_rombel = i.rombel_ganjil AND p.status = 'SELESAI')
+  AND EXISTS (SELECT 1 FROM rapor_catatan c, i WHERE c.id_siswa = i.s_a AND c.id_semester = i.sem_genap AND c.status_rapor = 'DRAFT' AND NOT c.is_locked));
+SELECT pg_temp.cek('I7 siswa 2: penempatan semester baru (tujuan langsung) terhapus, AKTIF lagi di rombel Genap, rapor Genap DRAFT',
+  NOT EXISTS (SELECT 1 FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_b AND p.id_rombel = i.rombel_baru)
+  AND (SELECT count(*) FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_b AND p.status = 'AKTIF') = 1
+  AND EXISTS (SELECT 1 FROM penempatan_siswa p, i WHERE p.id_siswa = i.s_b AND p.id_rombel = i.rombel_genap AND p.status = 'AKTIF')
+  AND EXISTS (SELECT 1 FROM rapor_catatan c, i WHERE c.id_siswa = i.s_b AND c.id_semester = i.sem_genap AND c.status_rapor = 'DRAFT' AND NOT c.is_locked));
+
 ROLLBACK;

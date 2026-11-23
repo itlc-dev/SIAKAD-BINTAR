@@ -203,7 +203,11 @@ END $$;
 
 -- ─── 6. Buka persetujuan: DISETUJUI -> DRAFT (koreksi keputusan; disetujui Yosua 2026-11-23, menggantikan "tidak ada unlock") ────
 -- Hanya ADMIN_JENJANG/SUPER_ADMIN, alasan wajib (audit_log BUKA_RAPOR). Yang dilakukan, satu transaksi:
---   1. Pemindahan KEP-21 dibatalkan: penempatan tujuan (semester lain) dihapus dan penempatan asal AKTIF lagi; siswa LULUS jadi AKTIF lagi.
+--   0. Hanya rapor DISETUJUI paling akhir milik siswa yang boleh dibuka (BUG-115): bila siswa punya rapor DISETUJUI di semester
+--      sesudahnya, ditolak (BT409). Membuka rapor yang lebih lama akan menghidupkan lagi alumni atau menghapus kelas barunya.
+--   1. Pemindahan KEP-21 dibatalkan: penempatan tujuan dihapus dan penempatan asal AKTIF lagi; siswa LULUS jadi AKTIF lagi.
+--      Tujuan = semester LANGSUNG sesudah semester rapor (tgl_mulai terdekat, urutan yang sama dengan sp_naikkan_siswa), bukan
+--      penempatan AKTIF terbaru di semester mana pun. Penempatan AKTIF di luar tujuan langsung berarti siswa sudah jauh di depan: BT409.
 --      Ditolak (BT409) bila siswa sudah punya absensi, nilai, atau rapor di rombel/semester tujuan: data itu tidak boleh hilang diam-diam.
 --   2. Rapor dibuka: is_locked false, status DRAFT, id PDF dilepas dari rapor. Baris storage_objects PDF lama TIDAK diubah (immutable);
 --      PDF baru dibuat saat rapor disetujui ulang (sp_setujui_rapor), dan trigger KEP-21 memindahkan siswa lagi.
@@ -212,7 +216,7 @@ END $$;
 CREATE OR REPLACE FUNCTION sp_buka_persetujuan_rapor(p_id_siswa uuid, p_id_semester uuid, p_alasan text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
-  v_catatan rapor_catatan; v_ps penempatan_siswa; v_tujuan penempatan_siswa; v_sem_tujuan uuid;
+  v_catatan rapor_catatan; v_ps penempatan_siswa; v_tujuan penempatan_siswa; v_sem_tujuan uuid; v_tgl_mulai date;
   v_pindah text := 'TIDAK_ADA';
 BEGIN
   IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG') THEN
@@ -229,14 +233,27 @@ BEGIN
     RAISE EXCEPTION 'Rapor berstatus %, hanya DISETUJUI yang dapat dibuka', v_catatan.status_rapor USING ERRCODE = 'BT409';
   END IF;
 
+  -- 0. Hanya rapor DISETUJUI paling akhir milik siswa (BUG-115). Urutan semester memakai tgl_mulai.
+  SELECT tgl_mulai INTO v_tgl_mulai FROM semester WHERE id = p_id_semester;
+  IF EXISTS (SELECT 1 FROM rapor_catatan c JOIN semester s ON s.id = c.id_semester
+             WHERE c.id_siswa = p_id_siswa AND c.status_rapor = 'DISETUJUI' AND s.tgl_mulai > v_tgl_mulai) THEN
+    RAISE EXCEPTION 'Siswa punya rapor DISETUJUI di semester sesudahnya; buka persetujuan rapor semester terakhir lebih dulu' USING ERRCODE = 'BT409';
+  END IF;
+
   -- 1. Batalkan pemindahan kenaikan (hanya bila siswa memang sudah dipindah dari rombel rapor ini).
   SELECT * INTO v_ps FROM penempatan_siswa WHERE id_siswa = p_id_siswa AND id_rombel = v_catatan.id_rombel FOR UPDATE;
   IF FOUND AND v_ps.status = 'SELESAI' THEN
+    -- Tujuan langsung: semester dengan tgl_mulai terdekat sesudah semester rapor ini.
+    SELECT s.id INTO v_sem_tujuan FROM semester s WHERE s.tgl_mulai > v_tgl_mulai ORDER BY s.tgl_mulai LIMIT 1;
     SELECT p.* INTO v_tujuan FROM penempatan_siswa p JOIN rombel r ON r.id = p.id_rombel
-    WHERE p.id_siswa = p_id_siswa AND p.status = 'AKTIF' AND r.id_semester <> p_id_semester
+    WHERE p.id_siswa = p_id_siswa AND p.status = 'AKTIF' AND r.id_semester = v_sem_tujuan
     ORDER BY p.created_at DESC LIMIT 1 FOR UPDATE OF p;
-    IF FOUND THEN
-      SELECT id_semester INTO v_sem_tujuan FROM rombel WHERE id = v_tujuan.id_rombel;
+    -- Tanpa indeks unik "satu AKTIF per siswa", penjaganya di sini: penempatan AKTIF selain tujuan langsung tidak boleh dibiarkan
+    -- (penempatan asal dijadikan AKTIF lagi di bawah, siswa bisa berada di dua rombel sekaligus).
+    IF EXISTS (SELECT 1 FROM penempatan_siswa p WHERE p.id_siswa = p_id_siswa AND p.status = 'AKTIF' AND p.id IS DISTINCT FROM v_tujuan.id) THEN
+      RAISE EXCEPTION 'Siswa aktif di rombel selain tujuan langsung; persetujuan tidak dapat dibuka' USING ERRCODE = 'BT409';
+    END IF;
+    IF v_tujuan.id IS NOT NULL THEN
       IF EXISTS (SELECT 1 FROM absensi_harian WHERE id_siswa = p_id_siswa AND id_rombel = v_tujuan.id_rombel)
          OR EXISTS (SELECT 1 FROM absensi_mapel WHERE id_siswa = p_id_siswa AND id_rombel = v_tujuan.id_rombel)
          OR EXISTS (SELECT 1 FROM penilaian_formatif WHERE id_siswa = p_id_siswa AND id_semester = v_sem_tujuan)
