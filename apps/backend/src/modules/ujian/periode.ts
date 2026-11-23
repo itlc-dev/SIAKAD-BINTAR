@@ -34,3 +34,35 @@ export function perluEvaluasiKartu(sebelum: { is_active: boolean; tgl_mulai: str
 export function kartuKosong(): Record<'REGULAR_UNLOCKED' | 'TEMPORARY_OVERRIDE' | 'EXPIRED_OVERRIDE' | 'BLOCKED', number> {
   return { REGULAR_UNLOCKED: 0, TEMPORARY_OVERRIDE: 0, EXPIRED_OVERRIDE: 0, BLOCKED: 0 };
 }
+
+/** Rentang tanggal semester (`YYYY-MM-DD`). */
+export interface RentangSemester {
+  tgl_mulai: string;
+  tgl_selesai: string;
+}
+
+/** BUG-060: tanggal periode berada di dalam rentang semesternya. Perbandingan string `YYYY-MM-DD` sama dengan perbandingan tanggal. */
+export function periksaDalamSemester(mulai: string, selesai: string, semester: RentangSemester): ApiFieldError[] {
+  const galat: ApiFieldError[] = [];
+  if (mulai < semester.tgl_mulai || mulai > semester.tgl_selesai) {
+    galat.push({ field: 'tgl_mulai', message: `Tanggal mulai harus di dalam semester (${semester.tgl_mulai} s.d. ${semester.tgl_selesai})` });
+  }
+  if (selesai < semester.tgl_mulai || selesai > semester.tgl_selesai) {
+    galat.push({ field: 'tgl_selesai', message: `Tanggal selesai harus di dalam semester (${semester.tgl_mulai} s.d. ${semester.tgl_selesai})` });
+  }
+  return galat;
+}
+
+/**
+ * BUG-062: dalam satu semester PTS wajib selesai sebelum PAS mulai. `lain` = periode berjenis kebalikan pada semester yang sama
+ * (null bila belum ada).
+ */
+export function periksaUrutan(jenis: 'PTS' | 'PAS', mulai: string, selesai: string, lain: { tgl_mulai: string; tgl_selesai: string } | null): ApiFieldError[] {
+  if (!lain) return [];
+  if (jenis === 'PAS' && mulai <= lain.tgl_selesai) return [{ field: 'tgl_mulai', message: `PAS harus mulai setelah PTS selesai (PTS selesai ${lain.tgl_selesai})` }];
+  if (jenis === 'PTS' && selesai >= lain.tgl_mulai) return [{ field: 'tgl_selesai', message: `PTS harus selesai sebelum PAS mulai (PAS mulai ${lain.tgl_mulai})` }];
+  return [];
+}
+
+/** BUG-067: jenis dan semester terkunci begitu nomor peserta dibuat (penempatan bukan BELUM) atau jadwal ujian sudah ada. */
+export const periodeTerkunci = (statusPenempatan: string, jumlahJadwal: number): boolean => statusPenempatan !== 'BELUM' || jumlahJadwal > 0;

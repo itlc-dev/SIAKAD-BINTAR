@@ -4,7 +4,7 @@ import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
-import { CreateGuruDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
+import { CreateGuruDto, ListGuruQueryDto, TautkanGuruDto, UpdateGuruDto } from './guru.dto';
 import { GuruService } from './guru.service';
 
 /** Route jenjang: wajib X-Jenjang dan hak akses ke jenjang itu. SUPER_ADMIN lolos semua @Roles(). */
@@ -18,7 +18,7 @@ export class GuruController {
 
   @ApiOperation({ summary: 'GET /guru (list)', description: 'SQL: guru.' })
   @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH') @Get()
-  list(@Query() q: ListPegawaiQueryDto) {
+  list(@Query() q: ListGuruQueryDto) {
     return this.guru.list(q);
   }
 
@@ -39,6 +39,15 @@ export class GuruController {
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Post()
   create(@Body() dto: CreateGuruDto, @Aktor() aktor: AktorDb) {
     return this.guru.create(dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /guru/tautkan',
+    description: 'SQL: schema_yayasan.users, user_roles, user_jenjang_access; guru. BUG-094. Menautkan akun guru yang sudah ada di jenjang lain (tanpa akun kedua). AJ saja.',
+  })
+  @Roles('ADMIN_JENJANG') @Post('tautkan')
+  tautkan(@Body() dto: TautkanGuruDto, @Aktor() aktor: AktorDb) {
+    return this.guru.tautkan(dto, aktor);
   }
 
   @ApiOperation({ summary: 'PATCH /guru/:id (update)', description: 'SQL: guru, users.' })

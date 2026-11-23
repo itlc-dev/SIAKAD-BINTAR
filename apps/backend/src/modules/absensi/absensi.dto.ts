@@ -38,8 +38,11 @@ export class SesiAbsensiMapelQueryDto {
   @Matches(POLA_TANGGAL, { message: 'tanggal harus berformat YYYY-MM-DD' }) tanggal!: string;
 }
 
+/** Satu dari: `id_jadwal` (jadwal yang berlaku) atau `id_pengampu` + `id_slot_jam` (sesi riwayat, BUG-095). Diperiksa di service. */
 export class AbsensiMapelQueryDto {
-  @IsUUID() id_jadwal!: string;
+  @IsOptional() @IsUUID() id_jadwal?: string;
+  @IsOptional() @IsUUID() id_pengampu?: string;
+  @IsOptional() @IsUUID() id_slot_jam?: string;
   @Matches(POLA_TANGGAL, { message: 'tanggal harus berformat YYYY-MM-DD' }) tanggal!: string;
 }
 

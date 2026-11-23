@@ -1,4 +1,4 @@
-import { CButton, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner } from '@coreui/react';
+import { CButton, CFormInput, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner } from '@coreui/react';
 import type { ApiFieldError, Role } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -21,6 +21,8 @@ export interface FilterDef {
   param: string;
   label: string;
   pilihan: { nilai: string; label: string }[];
+  /** `teks` = kotak isian (diterapkan saat Enter atau meninggalkan kotak); bawaan `select` dari `pilihan`. */
+  tipe?: 'select' | 'teks';
 }
 
 export interface MasterConfig<T extends { id: string }> {
@@ -164,17 +166,21 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
             {daftarFilter.map((f) => (
               <label key={f.param} className="d-flex align-items-center gap-2">
                 {f.label}
-                <CFormSelect
-                  size="sm"
-                  value={saring[f.param] ?? ''}
-                  onChange={(e) => { setSaring((s) => ({ ...s, [f.param]: e.target.value })); setHalaman(1); }}
-                  style={{ width: 'auto' }}
-                >
-                  <option value="">Semua</option>
-                  {f.pilihan.map((p) => (
-                    <option key={p.nilai} value={p.nilai}>{p.label}</option>
-                  ))}
-                </CFormSelect>
+                {f.tipe === 'teks' ? (
+                  <FilterTeks nilai={saring[f.param] ?? ''} onTerapkan={(v) => { setSaring((s) => ({ ...s, [f.param]: v })); setHalaman(1); }} />
+                ) : (
+                  <CFormSelect
+                    size="sm"
+                    value={saring[f.param] ?? ''}
+                    onChange={(e) => { setSaring((s) => ({ ...s, [f.param]: e.target.value })); setHalaman(1); }}
+                    style={{ width: 'auto' }}
+                  >
+                    <option value="">Semua</option>
+                    {f.pilihan.map((p) => (
+                      <option key={p.nilai} value={p.nilai}>{p.label}</option>
+                    ))}
+                  </CFormSelect>
+                )}
               </label>
             ))}
           </div>
@@ -216,6 +222,15 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
         />
       )}
     </>
+  );
+}
+
+/** Kotak isian filter: nilai diterapkan saat Enter atau fokus keluar, supaya tiap ketikan tidak memicu permintaan. */
+function FilterTeks(p: { nilai: string; onTerapkan: (v: string) => void }) {
+  const [isi, setIsi] = useState(p.nilai);
+  const terapkan = () => { if (isi.trim() !== p.nilai) p.onTerapkan(isi.trim()); };
+  return (
+    <CFormInput size="sm" style={{ width: 160 }} value={isi} onChange={(e) => setIsi(e.target.value)} onBlur={terapkan} onKeyDown={(e) => { if (e.key === 'Enter') terapkan(); }} />
   );
 }
 

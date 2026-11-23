@@ -69,12 +69,12 @@ BEGIN
     WHERE id NOT IN (SELECT id_ruangan FROM rombel WHERE id_ruangan IS NOT NULL) ORDER BY kode_ruangan LIMIT 1;
   UPDATE ruangan SET kapasitas = 100 WHERE id = pg_temp.f('RUANG_X');
   -- Slot (hari 6, jam_ke 91-93 supaya tidak bertabrakan dengan data lain): dua jam pelajaran dan satu istirahat.
-  INSERT INTO slot_jam (id, hari, jam_ke, jam_mulai, jam_selesai, jenis) VALUES
-    (gen_random_uuid(), 6, 91, '22:00', '22:45', 'PELAJARAN'),
-    (gen_random_uuid(), 6, 92, '22:45', '23:30', 'PELAJARAN'),
-    (gen_random_uuid(), 6, 93, '23:30', '23:59', 'ISTIRAHAT'),
-    (gen_random_uuid(), 6, 94, '21:00', '21:45', 'PELAJARAN');
-  INSERT INTO pg_temp.fx SELECT 'SLOT' || (jam_ke - 90), id FROM slot_jam WHERE hari = 6 AND jam_ke BETWEEN 91 AND 94;
+  INSERT INTO slot_jam (id, id_semester, hari, jam_ke, jam_mulai, jam_selesai, jenis) VALUES
+    (gen_random_uuid(), s, 6, 91, '22:00', '22:45', 'PELAJARAN'),
+    (gen_random_uuid(), s, 6, 92, '22:45', '23:30', 'PELAJARAN'),
+    (gen_random_uuid(), s, 6, 93, '23:30', '23:59', 'ISTIRAHAT'),
+    (gen_random_uuid(), s, 6, 94, '21:00', '21:45', 'PELAJARAN');
+  INSERT INTO pg_temp.fx SELECT 'SLOT' || (jam_ke - 90), id FROM slot_jam WHERE id_semester = s AND hari = 6 AND jam_ke BETWEEN 91 AND 94;
 END $$;
 
 -- ─── A. Jadwal pelajaran: bentrok guru, rombel, ruang (sp_simpan_jadwal) ─────────────────────────────────────────
@@ -145,17 +145,17 @@ SELECT pg_temp.uji('B6 INSERT langsung dengan pengampu tidak ada: BT404',
     pg_temp.f('S'), gen_random_uuid(), pg_temp.f('G1'), pg_temp.f('R1'), pg_temp.f('SLOT2')), 'BT404', 'Pengampu tidak ditemukan');
 
 -- ─── C. Slot jam ─────────────────────────────────────────────────────────────────────────────────────────────────
-SELECT pg_temp.uji('C1 slot bertumpuk pada hari yang sama ditolak', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (6, 95, ''22:30'', ''23:00'')', 'BT409', 'bertumpuk');
-SELECT pg_temp.uji('C2 slot yang bersambung (selesai = mulai berikutnya) boleh', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (6, 96, ''20:00'', ''21:00'')');
-SELECT pg_temp.uji('C3 jam selesai sebelum jam mulai ditolak CHECK', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (6, 97, ''20:00'', ''19:00'')', '23514', 'ck_slot_waktu');
-SELECT pg_temp.uji('C4 hari di luar 1-6 ditolak CHECK', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai) VALUES (7, 1, ''06:00'', ''06:30'')', '23514', 'ck_slot_hari');
-SELECT pg_temp.uji('C5 jenis di luar PELAJARAN/ISTIRAHAT ditolak CHECK', 'INSERT INTO slot_jam (hari, jam_ke, jam_mulai, jam_selesai, jenis) VALUES (6, 98, ''05:00'', ''05:30'', ''LAIN'')', '23514', 'ck_slot_jenis');
+SELECT pg_temp.uji('C1 slot bertumpuk pada hari yang sama ditolak', format('INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai) VALUES (%L, 6, 95, ''22:30'', ''23:00'')', pg_temp.f('S')), 'BT409', 'bertumpuk');
+SELECT pg_temp.uji('C2 slot yang bersambung (selesai = mulai berikutnya) boleh', format('INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai) VALUES (%L, 6, 96, ''20:00'', ''21:00'')', pg_temp.f('S')));
+SELECT pg_temp.uji('C3 jam selesai sebelum jam mulai ditolak CHECK', format('INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai) VALUES (%L, 6, 97, ''20:00'', ''19:00'')', pg_temp.f('S')), '23514', 'ck_slot_waktu');
+SELECT pg_temp.uji('C4 hari di luar 1-6 ditolak CHECK', format('INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai) VALUES (%L, 7, 1, ''06:00'', ''06:30'')', pg_temp.f('S')), '23514', 'ck_slot_hari');
+SELECT pg_temp.uji('C5 jenis di luar PELAJARAN/ISTIRAHAT ditolak CHECK', format('INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai, jenis) VALUES (%L, 6, 98, ''05:00'', ''05:30'', ''LAIN'')', pg_temp.f('S')), '23514', 'ck_slot_jenis');
 SELECT pg_temp.uji('C6 hapus slot yang dipakai jadwal ditolak', format('DELETE FROM slot_jam WHERE id = %L', pg_temp.f('SLOT4')), 'BT409', 'masih dipakai');
 SELECT pg_temp.uji('C7 hapus slot yang tidak dipakai berhasil', format('DELETE FROM slot_jam WHERE id = %L', pg_temp.f('SLOT3')));
-SELECT pg_temp.cek('C8 trigger mengambil advisory xact lock per schema dan hari (BUG-099)',
+SELECT pg_temp.cek('C8 trigger mengambil advisory xact lock per semester dan hari (BUG-099, BUG-098)',
   EXISTS (SELECT 1 FROM pg_locks
           WHERE pid = pg_backend_pid() AND locktype = 'advisory' AND objsubid = 2 AND granted
-            AND classid = (hashtext('slot_jam:' || current_schema())::bit(32)::bigint)::oid
+            AND classid = (hashtext('slot_jam:' || pg_temp.f('S')::text)::bit(32)::bigint)::oid
             AND objid = 6::oid));
 
 -- ─── D. Beban jam ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -221,6 +221,12 @@ SELECT pg_temp.uji('E17 status penempatan di luar BELUM/DRAFT/DIUMUMKAN ditolak 
 DO $$
 DECLARE pc uuid := gen_random_uuid();
 BEGIN
+  -- Satu PAS per semester (BUG-059): periode A dan B milik bagian E dibuang beserta turunannya sebelum periode C dibuat.
+  DELETE FROM pengawas_ujian WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM jadwal_ujian   WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM ruang_ujian    WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM sesi_ujian     WHERE id_periode_ujian IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
+  DELETE FROM periode_ujian  WHERE id IN (pg_temp.f('PERIODE_A'), pg_temp.f('PERIODE_B'));
   INSERT INTO periode_ujian (id, id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (pc, pg_temp.f('S'), 'PAS', '2026-12-08', '2026-12-12');
   INSERT INTO pg_temp.fx VALUES ('PERIODE_C', pc);
 END $$;
@@ -280,6 +286,120 @@ SELECT pg_temp.cek('G7 nomor baru = nomor terbesar + 1',
   (SELECT substring(no_peserta FROM '\d+$')::int = (SELECT max(substring(no_peserta FROM '\d+$')::int) FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C'))
    FROM peserta_ujian WHERE id_periode_ujian = pg_temp.f('PERIODE_C') AND id_siswa = pg_temp.f('SISWA2')));
 SELECT pg_temp.uji('G8 hapus ruang ujian yang masih berisi peserta ditolak', format('DELETE FROM ruang_ujian WHERE id = %L', pg_temp.f('RUANG_BEBAS')), 'BT409', 'masih berisi peserta');
+
+-- ─── PU. Logika periode ujian (ACC-1: BUG-059/060/061/062/063/067) ──────────────────────────────────────────────
+-- Periode C (PAS 2026-12-08 s.d. 12, DIUMUMKAN) masih ada di semester fixture S.
+SELECT pg_temp.uji('PU1 PAS kedua pada semester yang sama ditolak unique', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PAS'', ''2026-12-14'', ''2026-12-16'')', pg_temp.f('S')), '23505', 'ux_periode_ujian_semester_jenis');
+SELECT pg_temp.uji('PU2 jenis ujian di luar PTS/PAS ditolak CHECK', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''UTS'', ''2026-10-01'', ''2026-10-05'')', pg_temp.f('S')), '23514', 'ck_periode_ujian_jenis');
+SELECT pg_temp.uji('PU3 tanggal di luar rentang semester ditolak (BT422)', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PTS'', ''2027-03-01'', ''2027-03-05'')', pg_temp.f('S')), 'BT422', 'di dalam semester');
+SELECT pg_temp.uji('PU4 PTS yang tumpang tindih dengan PAS ditolak (BT422)', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PTS'', ''2026-12-04'', ''2026-12-09'')', pg_temp.f('S')), 'BT422', 'PTS harus selesai');
+SELECT pg_temp.uji('PU5 PTS sebelum PAS dalam semester berhasil', format('INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai) VALUES (%L, ''PTS'', ''2026-10-05'', ''2026-10-09'')', pg_temp.f('S')));
+SELECT pg_temp.uji('PU6 PAS dimajukan sebelum PTS selesai ditolak (BT422)', format('UPDATE periode_ujian SET tgl_mulai = ''2026-10-07'' WHERE id = %L', pg_temp.f('PERIODE_C')), 'BT422', 'PAS harus mulai');
+SELECT pg_temp.uji('PU7 jenis periode yang sudah diumumkan tidak bisa diubah (BT409)', format('UPDATE periode_ujian SET jenis_ujian = ''PTS'' WHERE id = %L', pg_temp.f('PERIODE_C')), 'BT409', 'tidak bisa diubah');
+SELECT pg_temp.uji('PU8 periode di semester aktif bisa diaktifkan', format('UPDATE periode_ujian SET is_active = true WHERE id_semester = %L AND jenis_ujian = ''PTS''', pg_temp.f('S')));
+SELECT pg_temp.uji('PU9 periode kedua tidak bisa aktif bersamaan (unique parsial)', format('UPDATE periode_ujian SET is_active = true WHERE id = %L', pg_temp.f('PERIODE_C')), '23505', 'ux_periode_ujian_aktif');
+UPDATE semester SET is_active = false WHERE id = pg_temp.f('S');
+SELECT pg_temp.cek('PU10 semester dinonaktifkan: periode aktifnya ikut nonaktif',
+  NOT EXISTS (SELECT 1 FROM periode_ujian WHERE id_semester = pg_temp.f('S') AND is_active));
+SELECT pg_temp.uji('PU11 periode di semester tidak aktif tidak bisa diaktifkan (BT409)', format('UPDATE periode_ujian SET is_active = true WHERE id = %L', pg_temp.f('PERIODE_C')), 'BT409', 'semester yang sedang aktif');
+UPDATE semester SET is_active = true WHERE id = pg_temp.f('S');
+SELECT pg_temp.uji('PU12 periode yang sudah diumumkan tidak bisa dihapus (BT409)', format('SELECT sp_hapus_periode_ujian(%L)', pg_temp.f('PERIODE_C')), 'BT409', 'sesi, ruang, jadwal');
+SELECT pg_temp.uji('PU13 periode tanpa jadwal dan nonaktif bisa dihapus (BT-)', format('SELECT sp_hapus_periode_ujian(id) FROM periode_ujian WHERE id_semester = %L AND jenis_ujian = ''PTS''', pg_temp.f('S')));
+SELECT pg_temp.cek('PU14 PTS terhapus beserta hak aksesnya', NOT EXISTS (SELECT 1 FROM periode_ujian WHERE id_semester = pg_temp.f('S') AND jenis_ujian = 'PTS'));
+
+-- ─── TA. Rentang tahun ajaran dan semester (ACC-1: BUG-069) ───────────────────────────────────────────────────────
+SELECT pg_temp.uji('TA1 tahun ajaran dengan rentang yang sama ditolak (BT409)', 'INSERT INTO tahun_ajaran (kode, nama, tgl_mulai, tgl_selesai) SELECT ''UJI-TUMPANG'', ''Uji tumpang'', tgl_mulai, tgl_selesai FROM tahun_ajaran WHERE is_active', 'BT409', 'bertumpang tindih');
+INSERT INTO tahun_ajaran (kode, nama, tgl_mulai, tgl_selesai) VALUES ('2030/2031', 'Uji ACC-1', '2030-07-01', '2031-06-30');
+INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai)
+SELECT id, 1, 'Ganjil 2030', '2030-09-01', '2030-12-20' FROM tahun_ajaran WHERE kode = '2030/2031';
+SELECT pg_temp.uji('TA2 semester yang beririsan dengan semester lain ditolak (BT409)', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2026-08-01'', ''2026-09-30'' FROM tahun_ajaran WHERE kode = ''2030/2031''', 'BT409', 'bertumpang tindih');
+SELECT pg_temp.uji('TA3 Genap yang mulai sebelum Ganjil selesai ditolak (BT422)', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2030-07-10'', ''2030-08-01'' FROM tahun_ajaran WHERE kode = ''2030/2031''', 'BT422', 'Genap harus mulai');
+SELECT pg_temp.uji('TA4 Genap setelah Ganjil berhasil', 'INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai) SELECT id, 2, ''Genap uji'', ''2031-01-05'', ''2031-06-20'' FROM tahun_ajaran WHERE kode = ''2030/2031''');
+
+-- ─── PG. Ganti guru pengampu memindahkan jadwal (ACC-3: BUG-079) ─────────────────────────────────────────────────────
+-- P5 punya jadwal di SLOT4; guru P4 juga mengajar di SLOT4 (A8b), jadi menggantinya ke guru P4 bentrok. Guru P3 bebas.
+SELECT pg_temp.uji('PG1 ganti guru ke guru yang sudah mengajar di jam yang sama ditolak (BT409)',
+  format('UPDATE pengampu_mapel SET id_guru = (SELECT id_guru FROM pengampu_mapel WHERE id = %L) WHERE id = %L', pg_temp.f('P4'), pg_temp.f('P5')), 'BT409', 'Guru baru sudah mengajar');
+SELECT pg_temp.uji('PG2 ganti guru ke guru yang bebas berhasil',
+  format('UPDATE pengampu_mapel SET id_guru = (SELECT id_guru FROM pengampu_mapel WHERE id = %L) WHERE id = %L', pg_temp.f('P3'), pg_temp.f('P5')));
+SELECT pg_temp.cek('PG3 jadwal P5 ikut atas nama guru baru',
+  (SELECT bool_and(j.id_guru = pm.id_guru) AND count(*) > 0 FROM jadwal_pelajaran j JOIN pengampu_mapel pm ON pm.id = j.id_pengampu WHERE j.id_pengampu = pg_temp.f('P5')));
+SELECT pg_temp.uji('PG4 INSERT langsung jadwal P4 di SLOT4 (guru P4 sudah di sana) ditolak uq_jadwal_guru',
+  format('INSERT INTO jadwal_pelajaran (id_semester, id_pengampu, id_guru, id_rombel, id_slot_jam) SELECT pm.id_semester, pm.id, pm.id_guru, pm.id_rombel, %L FROM pengampu_mapel pm WHERE pm.id = %L', pg_temp.f('SLOT4'), pg_temp.f('P4')), '23505', 'uq_jadwal');
+
+-- ─── RU. Kondisi ruangan hanya BAIK atau TIDAK BAIK (ACC-3: BUG-089) ────────────────────────────────────────────────
+SELECT pg_temp.uji('RU1 kondisi bebas ("lumayan") ditolak CHECK', 'INSERT INTO ruangan (kode_ruangan, nama_ruangan, kondisi) VALUES (''UJI-RU1'', ''Uji'', ''lumayan'')', '23514', 'ck_ruangan_kondisi');
+SELECT pg_temp.uji('RU2 kondisi TIDAK BAIK dengan keterangan berhasil', 'INSERT INTO ruangan (kode_ruangan, nama_ruangan, kondisi, keterangan_kondisi) VALUES (''UJI-RU2'', ''Uji'', ''TIDAK BAIK'', ''Atap bocor'')');
+SELECT pg_temp.uji('RU3 kondisi kosong boleh', 'INSERT INTO ruangan (kode_ruangan, nama_ruangan) VALUES (''UJI-RU3'', ''Uji'')');
+
+-- ─── SM. Jam bel per semester, salin, dan susunan hari (ACC-4: BUG-097, BUG-098) ─────────────────────────────────────
+-- Semester kedua milik tahun ajaran uji (rentang tidak beririsan, Genap setelah Ganjil). Setelah dibuat, trigger menyalin jam bel semester terdekat.
+INSERT INTO tahun_ajaran (kode, nama, tgl_mulai, tgl_selesai) VALUES ('2040/2041', 'Uji ACC-4', '2040-07-01', '2041-06-30');
+INSERT INTO semester (id_tahun_ajaran, semester_ke, nama, tgl_mulai, tgl_selesai)
+SELECT id, 1, 'Ganjil 2040', '2040-07-01', '2040-12-20' FROM tahun_ajaran WHERE kode = '2040/2041';
+INSERT INTO pg_temp.fx SELECT 'S2', s.id FROM semester s JOIN tahun_ajaran t ON t.id = s.id_tahun_ajaran WHERE t.kode = '2040/2041';
+SELECT pg_temp.cek('SM1 semester baru otomatis mendapat jam bel dari semester terdekat sebelumnya (jumlah slot sama)',
+  (SELECT count(*) > 0 AND count(*) = (SELECT count(*) FROM slot_jam WHERE id_semester = pg_temp.f('S')) FROM slot_jam WHERE id_semester = pg_temp.f('S2')));
+SELECT pg_temp.cek('SM2 salinan memakai baris slot sendiri (id berbeda), isi (hari, jam_ke, waktu) sama',
+  (SELECT bool_and(a.id <> b.id AND a.jam_mulai = b.jam_mulai AND a.jam_selesai = b.jam_selesai AND a.jenis = b.jenis)
+   FROM slot_jam a JOIN slot_jam b ON b.hari = a.hari AND b.jam_ke = a.jam_ke AND b.id_semester = pg_temp.f('S2') WHERE a.id_semester = pg_temp.f('S')));
+SELECT pg_temp.cek('SM3 mengubah jam bel semester baru tidak mengubah semester lain',
+  (SELECT count(*) = 0 FROM (SELECT hari, jam_ke FROM slot_jam WHERE id_semester = pg_temp.f('S')
+                             EXCEPT SELECT hari, jam_ke FROM slot_jam WHERE id_semester = pg_temp.f('S2')) x));
+SELECT pg_temp.uji('SM4 jadwal tidak boleh memakai slot milik semester lain (BT422)',
+  format('SELECT sp_simpan_jadwal(NULL, %L, (SELECT id FROM slot_jam WHERE id_semester = %L AND jenis = ''PELAJARAN'' LIMIT 1), NULL)', pg_temp.f('P3'), pg_temp.f('S2')), 'BT422', 'bukan milik semester');
+SELECT pg_temp.uji('SM5 slot yang sama (hari, jam_ke) pada semester yang sama ditolak unique',
+  format('INSERT INTO slot_jam (id_semester, hari, jam_ke, jam_mulai, jam_selesai) VALUES (%L, 6, 91, ''05:00'', ''05:30'')', pg_temp.f('S')), '23505', 'slot_jam_id_semester_hari_jam_ke_key');
+
+-- Susunan hari (Sabtu semester S2, tiga jam: 07.00-07.40, 07.40-08.20, istirahat 08.20-08.40)
+SELECT pg_temp.uji('SM6 simpan susunan hari: jam baru dibuat, istirahat disisipkan di antara pelajaran',
+  format('SELECT sp_simpan_susunan_hari(%L, 6, %L::jsonb)', pg_temp.f('S2'),
+    '[{"jam_ke":1,"jam_mulai":"07:00","jam_selesai":"07:40","jenis":"PELAJARAN"},{"jam_ke":2,"jam_mulai":"07:40","jam_selesai":"08:00","jenis":"ISTIRAHAT"},{"jam_ke":3,"jam_mulai":"08:00","jam_selesai":"08:40","jenis":"PELAJARAN"}]'));
+SELECT pg_temp.cek('SM7 hari itu kini persis tiga jam dengan jenis dan urutan yang disimpan',
+  (SELECT string_agg(jam_ke || ':' || jenis || ':' || to_char(jam_mulai, 'HH24:MI'), ',' ORDER BY jam_ke) FROM slot_jam WHERE id_semester = pg_temp.f('S2') AND hari = 6)
+  = '1:PELAJARAN:07:00,2:ISTIRAHAT:07:40,3:PELAJARAN:08:00');
+SELECT pg_temp.uji('SM8 susunan yang bertumpuk ditolak (BT409) dan tidak mengubah apa pun',
+  format('SELECT sp_simpan_susunan_hari(%L, 6, %L::jsonb)', pg_temp.f('S2'),
+    '[{"jam_ke":1,"jam_mulai":"07:00","jam_selesai":"07:40","jenis":"PELAJARAN"},{"jam_ke":2,"jam_mulai":"07:30","jam_selesai":"08:10","jenis":"PELAJARAN"}]'), 'BT409', 'bertumpuk');
+SELECT pg_temp.cek('SM9 setelah penolakan susunan hari lama utuh (atomik)',
+  (SELECT count(*) = 3 FROM slot_jam WHERE id_semester = pg_temp.f('S2') AND hari = 6));
+SELECT pg_temp.uji('SM10 jam_ke ganda ditolak (BT422)',
+  format('SELECT sp_simpan_susunan_hari(%L, 6, %L::jsonb)', pg_temp.f('S2'),
+    '[{"jam_ke":1,"jam_mulai":"07:00","jam_selesai":"07:40","jenis":"PELAJARAN"},{"jam_ke":1,"jam_mulai":"08:00","jam_selesai":"08:40","jenis":"PELAJARAN"}]'), 'BT422', 'lebih dari sekali');
+-- Jam yang dipakai jadwal (hari 6 semester S: slot fixture, sebagian dipakai jadwal A-D): membuang ditolak, menggeser waktu mempertahankan id.
+SELECT pg_temp.uji('SM11 membuang jam yang dipakai jadwal ditolak (BT409)',
+  format('SELECT sp_simpan_susunan_hari(%L, 6, ''[]''::jsonb)', pg_temp.f('S')), 'BT409', 'dipakai');
+CREATE TEMP TABLE sm_sebelum AS SELECT id, jam_ke, jam_mulai, (SELECT count(*) FROM jadwal_pelajaran j WHERE j.id_slot_jam = slot_jam.id) AS jadwal
+FROM slot_jam WHERE id_semester = pg_temp.f('S') AND hari = 6;
+SELECT pg_temp.cek('SM11b fixture: ada slot hari 6 yang dipakai jadwal', (SELECT count(*) > 0 AND max(jadwal) > 0 FROM sm_sebelum));
+SELECT pg_temp.uji('SM12 menggeser seluruh jam hari 6 lima menit lebih awal (id tetap) berhasil',
+  format('SELECT sp_simpan_susunan_hari(%L, 6, %L::jsonb)', pg_temp.f('S'),
+    (SELECT jsonb_agg(jsonb_build_object('id', id, 'jam_ke', jam_ke, 'jam_mulai', to_char(jam_mulai - interval '5 minutes', 'HH24:MI'),
+                                         'jam_selesai', to_char(jam_selesai - interval '5 minutes', 'HH24:MI'), 'jenis', jenis))
+     FROM slot_jam WHERE id_semester = pg_temp.f('S') AND hari = 6)::text));
+SELECT pg_temp.cek('SM13 id slot dan jadwal yang memakainya tetap, waktu bergeser lima menit lebih awal',
+  (SELECT count(*) > 0 AND bool_and(s.jam_mulai = b.jam_mulai - interval '5 minutes'
+                                    AND (SELECT count(*) FROM jadwal_pelajaran j WHERE j.id_slot_jam = s.id) = b.jadwal)
+   FROM slot_jam s JOIN sm_sebelum b ON b.id = s.id));
+
+-- ─── TK. Tukar dua jadwal (ACC-4: BUG-096) ───────────────────────────────────────────────────────────────────────────
+-- Fixture setelah bagian A-D: P1 di SLOT4 (dipindah A), P2 di SLOT2, P4 di SLOT1 dan SLOT4, P5 di SLOT4 (guru dipindah ke guru P3 oleh PG2).
+CREATE FUNCTION pg_temp.jid(p text, slot text) RETURNS uuid LANGUAGE sql AS
+$$ SELECT id FROM jadwal_pelajaran WHERE id_pengampu = pg_temp.f(p) AND id_slot_jam = pg_temp.f(slot) $$;
+SELECT pg_temp.uji('TK1 tukar jadwal P1 (SLOT4) dengan P2 (SLOT2), guru sama, berhasil',
+  format('SELECT sp_tukar_jadwal(%L, %L)', pg_temp.jid('P1', 'SLOT4'), pg_temp.jid('P2', 'SLOT2')));
+SELECT pg_temp.cek('TK2 slot benar-benar tertukar: P1 kini di SLOT2 dan P2 di SLOT4',
+  pg_temp.jid('P1', 'SLOT2') IS NOT NULL AND pg_temp.jid('P2', 'SLOT4') IS NOT NULL
+  AND pg_temp.jid('P1', 'SLOT4') IS NULL AND pg_temp.jid('P2', 'SLOT2') IS NULL);
+SELECT pg_temp.uji('TK3 tukar yang membuat guru bentrok ditolak (BT409): P4@SLOT1 dengan P5@SLOT4, guru P4 sudah di SLOT4',
+  format('SELECT sp_tukar_jadwal(%L, %L)', pg_temp.jid('P4', 'SLOT1'), pg_temp.jid('P5', 'SLOT4')), 'BT409', 'jam tujuan');
+SELECT pg_temp.cek('TK4 setelah penolakan tidak ada yang berubah (atomik)',
+  pg_temp.jid('P4', 'SLOT1') IS NOT NULL AND pg_temp.jid('P4', 'SLOT4') IS NOT NULL AND pg_temp.jid('P5', 'SLOT4') IS NOT NULL
+  AND pg_temp.jid('P5', 'SLOT1') IS NULL);
+SELECT pg_temp.uji('TK5 jadwal yang tidak ada ditolak',
+  format('SELECT sp_tukar_jadwal(%L, %L)', gen_random_uuid(), gen_random_uuid()), 'BT404', 'tidak ditemukan');
+SELECT pg_temp.uji('TK6 jadwal yang sama ditolak (BT422)',
+  format('SELECT sp_tukar_jadwal(%L, %L)', pg_temp.jid('P4', 'SLOT1'), pg_temp.jid('P4', 'SLOT1')), 'BT422', 'berbeda');
 
 -- ─── Ringkasan ───────────────────────────────────────────────────────────────────────────────────────────────────
 DO $$

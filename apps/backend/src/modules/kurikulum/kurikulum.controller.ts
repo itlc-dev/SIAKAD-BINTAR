@@ -4,7 +4,7 @@ import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
-import { CreateMapelDto, CreatePengampuDto, ListMapelQueryDto, ListPengampuQueryDto, UpdateMapelDto } from './kurikulum.dto';
+import { CreateMapelDto, CreatePengampuDto, ListMapelQueryDto, ListPengampuQueryDto, UpdateMapelDto, UpdatePengampuDto } from './kurikulum.dto';
 import { KurikulumService } from './kurikulum.service';
 
 /** Route jenjang (F3-02 MVP). Mengatur: ADMIN_JENJANG, WAKIL_KEPALA_SEKOLAH. Membaca: ditambah GURU. SUPER_ADMIN lolos semua. */
@@ -59,6 +59,15 @@ export class PengampuController {
   @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post()
   buat(@Body() dto: CreatePengampuDto, @Aktor() aktor: AktorDb) {
     return this.svc.buatPengampu(dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'PATCH /pengampu/:id (ganti guru)',
+    description: 'SQL: pengampu_mapel, jadwal_pelajaran (id_guru ikut diperbarui oleh trg_pengampu_guru_sinkron). BUG-079. 409 bila guru baru sudah mengajar pada jam yang sama atau nonaktif.',
+  })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Patch(':id')
+  ganti(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePengampuDto, @Aktor() aktor: AktorDb) {
+    return this.svc.gantiGuruPengampu(id, dto, aktor);
   }
 
   @ApiOperation({

@@ -1,5 +1,5 @@
 import { CFormSelect } from '@coreui/react';
-import type { MataPelajaran, Pengampu } from '@siakad/shared-types';
+import { labelSemester, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { host } from '../../../app/host';
@@ -12,7 +12,7 @@ import { teks } from '../../master/util';
 
 /**
  * ADM-15 Pengampu Mapel (F3-02 MVP). `SemesterPicker` di atas; filter per rombel. AJ dan WK menambah dan menghapus;
- * GURU melihat miliknya saja (disaring server). Kontrak tidak punya ubah: mengganti guru = hapus lalu tambah.
+ * GURU melihat miliknya saja (disaring server). Ubah hanya mengganti guru (BUG-079): jadwal pelajarannya ikut berpindah.
  * Dropdown mapel hanya menampilkan mapel aktif yang tingkatnya cocok dengan rombel terpilih (atau mapel tanpa tingkat).
  */
 export function PengampuPage() {
@@ -40,12 +40,12 @@ export function PengampuPage() {
 
   const konfig = useMemo<MasterConfig<Pengampu>>(() => {
     const tingkatRombel = new Map((daftarRombel ?? []).map((r) => [r.id, r.tingkat]));
-    const fields = (idRombel: string): FieldDef[] => {
+    const fields = (idRombel: string, ubah: boolean): FieldDef[] => {
       const tingkat = tingkatRombel.get(idRombel);
       const mapelCocok = (daftarMapel ?? []).filter((m) => !tingkat || !m.tingkat || m.tingkat === tingkat);
       return [
-        { nama: 'id_rombel', label: 'Rombel', tipe: 'select', wajib: true, pilihan: (daftarRombel ?? []).map((r) => ({ nilai: r.id, label: `${r.nama_rombel} (tingkat ${r.tingkat})` })) },
-        { nama: 'id_mata_pelajaran', label: 'Mata Pelajaran', tipe: 'select', wajib: true, pilihan: mapelCocok.map((m) => ({ nilai: m.id, label: `${m.kode_mapel} · ${m.nama_mapel}` })) },
+        { nama: 'id_rombel', label: 'Rombel', tipe: 'select', wajib: true, dikunci: ubah, pilihan: (daftarRombel ?? []).map((r) => ({ nilai: r.id, label: `${r.nama_rombel} (tingkat ${r.tingkat})` })) },
+        { nama: 'id_mata_pelajaran', label: 'Mata Pelajaran', tipe: 'select', wajib: true, dikunci: ubah, pilihan: mapelCocok.map((m) => ({ nilai: m.id, label: `${m.kode_mapel} · ${m.nama_mapel}` })) },
         { nama: 'id_guru', label: 'Guru Pengampu', tipe: 'select', wajib: true, pilihan: (daftarGuru ?? []).filter((g) => g.is_active).map((g) => ({ nilai: g.id, label: g.nama_lengkap })) },
       ];
     };
@@ -62,11 +62,15 @@ export function PengampuPage() {
         { judul: 'Mata Pelajaran', sel: (p) => `${p.kode_mapel} · ${p.nama_mapel}` },
         { judul: 'Guru Pengampu', sel: (p) => p.nama_guru },
       ],
-      fields: (nilai) => fields(typeof nilai.id_rombel === 'string' ? nilai.id_rombel : ''),
+      fields: (nilai, mode) => fields(typeof nilai.id_rombel === 'string' ? nilai.id_rombel : '', mode === 'ubah'),
+      catatanForm: 'Mengganti guru memindahkan juga jadwal pelajaran dan hak mengisi nilai ke guru baru. Rombel dan mapel tidak bisa diubah; buat pengampu baru bila perlu.',
+      dariBaris: (p) => ({ id_rombel: p.id_rombel, id_mata_pelajaran: p.id_mata_pelajaran, id_guru: p.id_guru }),
       awal: { id_rombel: '', id_mata_pelajaran: '', id_guru: '' },
       // Ganti rombel mengosongkan mapel: daftar mapel bergantung tingkat rombel.
       efek: (nama): NilaiForm => (nama === 'id_rombel' ? { id_mata_pelajaran: '' } : {}),
-      keBody: (n) => ({ id_guru: teks(n.id_guru), id_mata_pelajaran: teks(n.id_mata_pelajaran), id_rombel: teks(n.id_rombel), id_semester: idSemester }),
+      keBody: (n, mode) => (mode === 'ubah'
+        ? { id_guru: teks(n.id_guru) }
+        : { id_guru: teks(n.id_guru), id_mata_pelajaran: teks(n.id_mata_pelajaran), id_rombel: teks(n.id_rombel), id_semester: idSemester }),
       hapus: { pesan: (p) => `${p.nama_guru} tidak bisa lagi mengisi nilai ${p.nama_mapel} di ${p.nama_rombel}. Bila sudah ada jadwal atau nilai, server menolak penghapusan.` },
       roleUbah: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
     };
@@ -80,7 +84,7 @@ export function PengampuPage() {
           Semester:
           <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilihan(e.target.value)} style={{ width: 'auto' }}>
             {daftarSemesterPengampu.map((s) => (
-              <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' (aktif)' : ''}</option>
+              <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>
             ))}
           </CFormSelect>
         </label>

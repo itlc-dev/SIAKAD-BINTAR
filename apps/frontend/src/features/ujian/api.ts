@@ -31,6 +31,7 @@ export const riwayatDispensasi = (id_periode_ujian?: string) =>
 export const daftarPeriodeUjian = () => ambilSemua<PeriodeUjianBaris>('/ujian/periode');
 export const buatPeriodeUjian = (body: PeriodeUjianRequest) => kirim<PeriodeUjianHasil>('/ujian/periode', body);
 export const ubahPeriodeUjian = (id: string, body: PeriodeUjianPatch) => ubah<PeriodeUjianHasil>(`/ujian/periode/${id}`, body);
+export const hapusPeriodeUjian = (id: string) => hapus(`/ujian/periode/${id}`);
 
 // ── ADM-42/43 Sesi, Ruang, Jadwal, Penempatan, Daftar Hadir, dan Pengawas Ujian (F4-07, BUG-065) ──
 

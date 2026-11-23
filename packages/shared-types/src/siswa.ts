@@ -2,6 +2,10 @@
 import type { Jenjang } from './tenant';
 
 /** Status siswa. SEMENTARA: kolom `siswa.status_siswa` belum punya CHECK di database; daftar ini mengikuti status penempatan. */
+/** Agama yang dipakai `siswa.agama` dan `mata_pelajaran.untuk_agama` (huruf besar; dicocokkan persis oleh rapor, BUG-110). */
+export const AGAMA_LIST = ['ISLAM', 'KRISTEN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KONGHUCU'] as const;
+export type Agama = (typeof AGAMA_LIST)[number];
+
 export const STATUS_SISWA_LIST = ['AKTIF', 'LULUS', 'PINDAH', 'KELUAR'] as const;
 export type StatusSiswa = (typeof STATUS_SISWA_LIST)[number];
 
@@ -34,6 +38,11 @@ export interface Siswa {
   atribut_spesifik: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+  /**
+   * Hanya pada `GET /siswa`: nama rombel siswa pada semester acuan (bawaan semester aktif), null bila belum berrombel (BUG-077).
+   * Tidak ada pada detail dan hasil tulis.
+   */
+  rombel_aktif?: string | null;
 }
 
 export interface SiswaOrtuRingkas {

@@ -25,6 +25,8 @@ export const POLA_JAM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export interface SlotJam {
   id: string;
+  /** Jam bel per semester (BUG-098): slot milik satu semester, disalin saat semester baru dibuat. */
+  id_semester: string;
   hari: Hari;
   jam_ke: number;
   /** `HH:mm` */
@@ -32,17 +34,19 @@ export interface SlotJam {
   /** `HH:mm` */
   jam_selesai: string;
   jenis: JenisSlot;
-  /** Jumlah jadwal pelajaran (semua semester) yang memakai slot ini. Slot terpakai tidak bisa dihapus (409). */
+  /** Jumlah jadwal pelajaran yang memakai slot ini. Slot terpakai tidak bisa dihapus (409). */
   dipakai: number;
 }
 
-// GET /jadwal/slot-jam (ALL). Urut hari, jam_ke.
+// GET /jadwal/slot-jam (ALL). Urut hari, jam_ke. `id_semester` bawaan semester aktif.
 export interface ListSlotJamQuery {
+  id_semester?: string;
   hari?: Hari;
 }
 
-// POST /jadwal/slot-jam (AJ, WK). Rentang bertumpuk pada hari yang sama = 409; (hari, jam_ke) ganda = 409.
+// POST /jadwal/slot-jam (AJ, WK). Rentang bertumpuk pada hari yang sama = 409; (hari, jam_ke) ganda = 409. `id_semester` bawaan semester aktif.
 export interface CreateSlotJamRequest {
+  id_semester?: string;
   hari: Hari;
   jam_ke: number;
   jam_mulai: string;
@@ -122,4 +126,51 @@ export interface JadwalSaya {
   jadwal: JadwalPelajaran[];
   /** Belum dipakai: diisi setelah modul ujian (Putaran 5). */
   info_ujian: null;
+}
+
+/** `POST /jadwal/salin` (AJ, WK; BUG-082). */
+export interface SalinJadwalRequest {
+  id_semester_asal: string;
+  id_semester_tujuan: string;
+}
+
+export interface SalinJadwalHasil {
+  /** Rombel tujuan yang dipadankan dengan rombel asal, dan jumlah baris jadwal yang tersalin. */
+  rombel: number;
+  jadwal: number;
+}
+
+// ─── Susun ulang, tukar, dan salin (ACC-4: BUG-096, BUG-097, BUG-098) ───────────────────────────────────────────
+
+/** Satu baris susunan hari. `id` ada = jam lama dipertahankan (id tetap, jadwal dan presensinya ikut berpindah); tanpa `id` = jam baru. */
+export interface SlotSusunan {
+  id?: string;
+  jam_ke: number;
+  jam_mulai: string;
+  jam_selesai: string;
+  jenis: JenisSlot;
+}
+
+// PUT /jadwal/slot-jam/susunan (AJ, WK). Menyimpan seluruh susunan jam bel satu hari secara atomik. Jam yang tidak disebut dibuang
+// (409 bila masih dipakai jadwal atau presensi). Mengembalikan susunan hari itu, urut jam_ke.
+export interface SimpanSusunanHariRequest {
+  id_semester?: string;
+  hari: Hari;
+  slot: SlotSusunan[];
+}
+
+// POST /jadwal/pelajaran/tukar (AJ, WK). Menukar jam dua jadwal pelajaran dalam satu transaksi; bentrok guru, rombel, ruang = 409.
+export interface TukarJadwalRequest {
+  id_a: string;
+  id_b: string;
+}
+
+// POST /jadwal/slot-jam/salin-semester (AJ, WK). Menyalin jam bel dari satu semester ke semester lain (hanya yang belum ada).
+export interface SalinSlotJamRequest {
+  id_semester_asal: string;
+  id_semester_tujuan: string;
+}
+
+export interface SalinSlotJamHasil {
+  slot: number;
 }

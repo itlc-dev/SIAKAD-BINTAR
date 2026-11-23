@@ -274,6 +274,7 @@ model Semester {
   pkl_penempatan          PklPenempatan[]
   ukk_peserta             UkkPeserta[]
   jadwal_pelajaran        JadwalPelajaran[]
+  slot_jam                SlotJam[]
   kegiatan_kokurikuler    KegiatanKokurikuler[]
   rapor_kokurikuler       RaporKokurikuler[]
   mutasi_siswa            MutasiSiswa[]
@@ -1442,7 +1443,8 @@ model Ruangan {
   jenis_ruangan String?  @db.VarChar(30)
   kapasitas     Int?
   lantai        String?  @db.VarChar(10)
-  kondisi       String?  @db.VarChar(15)
+  kondisi       String?  @db.VarChar(15) // BAIK | TIDAK BAIK (CHECK ck_ruangan_kondisi di 05_constraints.sql, BUG-089)
+  keterangan_kondisi String? @db.VarChar(200)
   created_at    DateTime @default(now()) @db.Timestamptz(6)
   updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
@@ -1644,8 +1646,10 @@ model UkkPeserta {
 // 05_constraints.sql / 15_jadwal.sql, supaya galat bisa diterjemahkan menjadi BT409.
 
 // hari: 1 (Senin) sampai 6 (Sabtu), jenis PELAJARAN | ISTIRAHAT (CHECK di SQL).
+// BUG-098 (ACC-4): jam bel per semester. Slot baru disalin dari semester sebelumnya oleh trg_semester_salin_slot (15_jadwal.sql).
 model SlotJam {
   id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_semester String   @db.Uuid
   hari        Int      @db.SmallInt
   jam_ke      Int      @db.SmallInt
   jam_mulai   DateTime @db.Time(6)
@@ -1654,10 +1658,12 @@ model SlotJam {
   created_at  DateTime @default(now()) @db.Timestamptz(6)
   updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
+  semester         Semester         @relation(fields: [id_semester], references: [id], onDelete: Restrict)
   jadwal_pelajaran JadwalPelajaran[]
   absensi_mapel    AbsensiMapel[]
 
-  @@unique([hari, jam_ke])
+  @@unique([id_semester, hari, jam_ke])
+  @@index([id_semester])
   @@map("slot_jam")
 }
 

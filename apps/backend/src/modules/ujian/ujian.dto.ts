@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import {
-  HARI_DISPENSASI_LIST, POLA_JENIS_UJIAN, POLA_PEMINATAN, STRATEGI_PENEMPATAN_LIST, type HariDispensasi, type StrategiPenempatan,
+  HARI_DISPENSASI_LIST, JENIS_UJIAN_LIST, POLA_PEMINATAN, STRATEGI_PENEMPATAN_LIST, type HariDispensasi, type JenisUjian, type StrategiPenempatan,
 } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
@@ -34,7 +34,7 @@ export class RiwayatDispensasiQueryDto {
 
 const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const jenisBesar = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
-const PESAN_JENIS = 'jenis_ujian 2-15 karakter: huruf besar, angka, garis bawah, atau strip (mis. PTS, PAS)';
+const PESAN_JENIS = 'jenis_ujian harus PTS atau PAS';
 
 export class DaftarPeriodeUjianQueryDto {
   @IsOptional() @IsUUID() id_semester?: string;
@@ -44,14 +44,14 @@ export class DaftarPeriodeUjianQueryDto {
 
 export class BuatPeriodeUjianDto {
   @IsUUID() id_semester!: string;
-  @Transform(jenisBesar) @Matches(POLA_JENIS_UJIAN, { message: PESAN_JENIS }) jenis_ujian!: string;
+  @Transform(jenisBesar) @IsIn(JENIS_UJIAN_LIST, { message: PESAN_JENIS }) jenis_ujian!: JenisUjian;
   @Matches(POLA_TANGGAL, { message: 'tgl_mulai berformat YYYY-MM-DD' }) tgl_mulai!: string;
   @Matches(POLA_TANGGAL, { message: 'tgl_selesai berformat YYYY-MM-DD' }) tgl_selesai!: string;
 }
 
 /** Semua kolom di sini NOT NULL, jadi `null` ditolak (BUG-037); semester tidak bisa dipindah. */
 export class UbahPeriodeUjianDto {
-  @WajibBilaAda() @Transform(jenisBesar) @Matches(POLA_JENIS_UJIAN, { message: PESAN_JENIS }) jenis_ujian?: string;
+  @WajibBilaAda() @Transform(jenisBesar) @IsIn(JENIS_UJIAN_LIST, { message: PESAN_JENIS }) jenis_ujian?: JenisUjian;
   @WajibBilaAda() @Matches(POLA_TANGGAL, { message: 'tgl_mulai berformat YYYY-MM-DD' }) tgl_mulai?: string;
   @WajibBilaAda() @Matches(POLA_TANGGAL, { message: 'tgl_selesai berformat YYYY-MM-DD' }) tgl_selesai?: string;
   @WajibBilaAda() @IsBoolean() is_active?: boolean;

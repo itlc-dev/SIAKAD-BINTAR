@@ -14,3 +14,6 @@ export function bentrokUnik(e: unknown): boolean {
   const x = e as { code?: string; meta?: { code?: string } };
   return x?.code === 'P2002' || (x?.code === 'P2010' && x.meta?.code === '23505');
 }
+
+/** Dua rentang tanggal (`Date`, batas termasuk) beririsan. */
+export const beririsan = (a: { mulai: Date; selesai: Date }, b: { mulai: Date; selesai: Date }): boolean => a.mulai <= b.selesai && a.selesai >= b.mulai;

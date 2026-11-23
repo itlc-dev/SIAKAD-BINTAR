@@ -47,8 +47,11 @@ SELECT pg_temp.cek('F0 fixture lengkap (kasir1, kasir2, bendahara, guru, semeste
           AND user_guru IS NOT NULL AND sem IS NOT NULL AND jenis_spp IS NOT NULL AND siswa IS NOT NULL FROM f));
 
 -- Periode ujian aktif seminggu lagi: semua tagihan yang sudah jatuh tempo masuk hitungan tunggakan.
+-- Rentang periode wajib di dalam semester dan hanya satu periode yang boleh aktif (ACC-1): periode seed dinonaktifkan, tanggal mengikuti akhir semester.
+UPDATE periode_ujian SET is_active = false WHERE is_active;
 INSERT INTO periode_ujian (id_semester, jenis_ujian, tgl_mulai, tgl_selesai, is_active)
-SELECT sem, 'PAS', current_date + 7, current_date + 12, true FROM f;
+SELECT f.sem, 'PAS', s.tgl_selesai - 6, s.tgl_selesai, true FROM f JOIN semester s ON s.id = f.sem
+WHERE NOT EXISTS (SELECT 1 FROM periode_ujian p WHERE p.id_semester = f.sem AND p.jenis_ujian = 'PAS');
 CREATE TEMP TABLE pu AS SELECT id FROM periode_ujian WHERE is_active ORDER BY created_at DESC LIMIT 1;
 GRANT SELECT ON pu TO siakad_app;
 

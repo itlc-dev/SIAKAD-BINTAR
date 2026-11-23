@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateRuanganDto, ListRuanganQueryDto } from './ruangan.dto';
@@ -74,7 +74,7 @@ describe('RuanganService.create', () => {
     const r = await svc.create(dto as never, aktor);
     expect(dipakai).toEqual([aktor]);
     expect(panggilan.create.data).toEqual({
-      kode_ruangan: 'LAB-1', nama_ruangan: 'Lab Komputer 1', jenis_ruangan: null, kapasitas: 36, lantai: null, kondisi: null,
+      kode_ruangan: 'LAB-1', nama_ruangan: 'Lab Komputer 1', jenis_ruangan: null, kapasitas: 36, lantai: null, kondisi: null, keterangan_kondisi: null,
     });
     expect(r.message).toBe('Ruangan dibuat');
     expect(r.data).toMatchObject({ id: 'r-2', kode_ruangan: 'LAB-1' });
@@ -123,5 +123,63 @@ describe('DTO ruangan', () => {
     const q = plainToInstance(ListRuanganQueryDto, { page: '2', limit: '50' });
     expect(await validate(q)).toEqual([]);
     expect(q).toMatchObject({ page: 2, limit: 50 });
+  });
+});
+
+describe('RuanganService.ubah dan hapus (BUG-088)', () => {
+  function siap(o: { ada?: boolean; kodeLain?: boolean; pakai?: Record<string, number> } = {}) {
+    const dicatat: Baris = {};
+    const hitung = (k: string) => async () => o.pakai?.[k] ?? 0;
+    const tx = {
+      ruangan: {
+        findUnique: async () => (o.ada === false ? null : { id: 'r-1' }),
+        findFirst: async () => (o.kodeLain ? { id: 'r-9' } : null),
+        update: async (a: Baris) => { dicatat.update = a; return { id: 'r-1', created_at: tgl, updated_at: tgl, kode_ruangan: 'A1', nama_ruangan: 'Kelas A1', ...a.data }; },
+        delete: async (a: Baris) => { dicatat.delete = a; },
+      },
+      kelas: { count: hitung('kelas') }, rombel: { count: hitung('rombel') }, inventarisAset: { count: hitung('aset') },
+      jadwalPelajaran: { count: hitung('jadwal') }, ruangUjian: { count: hitung('ujian') },
+    };
+    const tenant = { db: tx, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx) };
+    return { svc: new RuanganService(tenant as never), dicatat };
+  }
+
+  it('ubah: hanya kolom yang dikirim, null mengosongkan, dan kondisi BAIK/TIDAK BAIK', async () => {
+    const { svc, dicatat } = siap();
+    const r = await svc.ubah('r-1', { kondisi: 'TIDAK BAIK', keterangan_kondisi: 'Atap bocor', lantai: null }, aktor);
+    expect(dicatat.update).toEqual({ where: { id: 'r-1' }, data: { kondisi: 'TIDAK BAIK', keterangan_kondisi: 'Atap bocor', lantai: null } });
+    expect(r.message).toBe('Ruangan diperbarui');
+  });
+
+  it('ubah: tanpa perubahan 400, tidak ada 404, kode milik ruangan lain 409', async () => {
+    await expect(siap().svc.ubah('r-1', {}, aktor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(siap({ ada: false }).svc.ubah('r-x', { nama_ruangan: 'X' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(siap({ kodeLain: true }).svc.ubah('r-1', { kode_ruangan: 'B2' }, aktor)).rejects.toThrow('Kode ruangan sudah dipakai');
+  });
+
+  it('hapus: ruangan yang tidak dipakai dihapus; yang dipakai 409 dengan rincian jumlahnya', async () => {
+    const { svc, dicatat } = siap();
+    await svc.hapus('r-1', aktor);
+    expect(dicatat.delete).toEqual({ where: { id: 'r-1' } });
+    const dipakai = siap({ pakai: { kelas: 2, aset: 5, ujian: 1 } });
+    await expect(dipakai.svc.hapus('r-1', aktor)).rejects.toThrow('Ruangan masih dipakai: 2 kelas, 5 aset, 1 ruang ujian');
+    expect(dipakai.dicatat.delete).toBeUndefined();
+    await expect(siap({ ada: false }).svc.hapus('r-x', aktor)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('UpdateRuanganDto dan CreateRuanganDto: kondisi (BUG-089)', () => {
+  it('kondisi dinormalkan ke huruf besar; nilai lain ditolak', async () => {
+    const baik = plainToInstance(CreateRuanganDto, { kode_ruangan: 'A', nama_ruangan: 'A', kondisi: ' tidak baik ' });
+    expect(baik.kondisi).toBe('TIDAK BAIK');
+    expect(await validate(baik)).toHaveLength(0);
+    const lumayan = plainToInstance(CreateRuanganDto, { kode_ruangan: 'A', nama_ruangan: 'A', kondisi: 'lumayan' });
+    expect((await validate(lumayan)).map((e) => e.property)).toContain('kondisi');
+  });
+  it('batas jenis ruangan 30 dan keterangan 200 sama dengan form', async () => {
+    const panjang = plainToInstance(CreateRuanganDto, { kode_ruangan: 'A', nama_ruangan: 'A', jenis_ruangan: 'x'.repeat(31), keterangan_kondisi: 'y'.repeat(201) });
+    expect((await validate(panjang)).map((e) => e.property).sort()).toEqual(['jenis_ruangan', 'keterangan_kondisi']);
+    const pas = plainToInstance(CreateRuanganDto, { kode_ruangan: 'A', nama_ruangan: 'A', jenis_ruangan: 'x'.repeat(30), keterangan_kondisi: 'y'.repeat(200) });
+    expect(await validate(pas)).toHaveLength(0);
   });
 });

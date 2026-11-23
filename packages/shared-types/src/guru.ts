@@ -1,3 +1,4 @@
+import type { Fase } from './kelas';
 // Modul guru (Bayu): /guru, /staf, /pegawai (F2-04). Tabel `guru` dan `staf` per jenjang (`erd.md` §3.1).
 // Akun login ada di schema_yayasan.users; satu orang = satu `id_user`, dibuat bersamaan dengan baris guru atau staf.
 import type { Jenjang, Role } from './tenant';
@@ -27,13 +28,30 @@ export interface Guru {
   status_kepegawaian: string | null;
   no_hp: string | null;
   email: string | null;
+  /**
+   * Fase yang diajar, diturunkan otomatis dari pengampu aktif di semester aktif (pengampu -> rombel -> kelas -> fase), baca saja (PRM-19).
+   * Kosong sampai guru punya pengampu. Seorang guru bisa mengajar beberapa fase ("C, D").
+   */
+  fase: Fase[];
   is_active: boolean;
   created_at: string;
   updated_at: string;
 }
 
-// GET /guru?q=&is_active=&page=&limit= (AJ, TU). `q` mencari nama, NIP, NUPTK.
-export interface ListGuruQuery {
+/** Filter bersama `GET /guru` dan `GET /staf` (PRM-18). `ada_nip`: true = hanya yang punya NIP, false = hanya yang belum. */
+export interface FilterPegawai {
+  jabatan?: string;
+  status_kepegawaian?: string;
+  ada_nip?: boolean;
+}
+
+// GET /guru?q=&is_active=&jabatan=&status_kepegawaian=&ada_nip=&id_mata_pelajaran=&fase=&page=&limit= (AJ, TU). `q` mencari nama, NIP, NUPTK.
+export interface ListGuruQuery extends FilterPegawai {
+  /** Hanya `GET /guru`: guru yang mengampu mapel itu (pengampu aktif, semester aktif), atau mengajar fase itu. */
+  id_mata_pelajaran?: string;
+  fase?: Fase;
+  /** Hanya `GET /staf`. */
+  bagian?: string;
   q?: string;
   is_active?: boolean;
   page?: number;

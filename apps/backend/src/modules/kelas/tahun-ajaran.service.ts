@@ -4,10 +4,11 @@ import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type { CreateSemesterDto, CreateTahunAjaranDto, ListSemesterQueryDto, ListTahunAjaranQueryDto } from './kelas.dto';
-import { bentrokUnik, keTanggal, parseTanggal } from './tanggal';
+import { beririsan, bentrokUnik, keTanggal, parseTanggal } from './tanggal';
 
 type BarisTa = Prisma.TahunAjaranGetPayload<object>;
-type BarisSem = Prisma.SemesterGetPayload<object>;
+type BarisSem = Prisma.SemesterGetPayload<{ include: { tahun_ajaran: { select: { kode: true } } } }>;
+const DENGAN_TA = { tahun_ajaran: { select: { kode: true } } } as const;
 
 const keTahunAjaran = (t: BarisTa): TahunAjaran => ({
   id: t.id,
@@ -22,6 +23,7 @@ const keTahunAjaran = (t: BarisTa): TahunAjaran => ({
 const keSemester = (s: BarisSem): Semester => ({
   id: s.id,
   id_tahun_ajaran: s.id_tahun_ajaran,
+  kode_tahun_ajaran: s.tahun_ajaran.kode,
   semester_ke: s.semester_ke as 1 | 2,
   nama: s.nama,
   tgl_mulai: keTanggal(s.tgl_mulai),
@@ -64,8 +66,13 @@ export class TahunAjaranService {
   async buatTahunAjaran(dto: CreateTahunAjaranDto, aktor: Aktor) {
     const { mulai, selesai } = periode(dto.tgl_mulai, dto.tgl_selesai, 'tahun ajaran');
     try {
-      const row = await this.tenant.transaksi(aktor, (tx) =>
-        tx.tahunAjaran.create({ data: { kode: dto.kode, nama: dto.nama, tgl_mulai: mulai, tgl_selesai: selesai } }));
+      const row = await this.tenant.transaksi(aktor, async (tx) => {
+        // BUG-069: rentang tahun ajaran tidak boleh beririsan dengan tahun ajaran lain (trigger database menjaga hal yang sama).
+        const lain = await tx.tahunAjaran.findMany({ select: { kode: true, tgl_mulai: true, tgl_selesai: true } });
+        const tumpang = lain.find((t) => beririsan({ mulai, selesai }, { mulai: t.tgl_mulai, selesai: t.tgl_selesai }));
+        if (tumpang) throw new ConflictException(`Rentang tanggal bertumpang tindih dengan tahun ajaran ${tumpang.kode} (${keTanggal(tumpang.tgl_mulai)} s.d. ${keTanggal(tumpang.tgl_selesai)})`);
+        return tx.tahunAjaran.create({ data: { kode: dto.kode, nama: dto.nama, tgl_mulai: mulai, tgl_selesai: selesai } });
+      });
       return ok(keTahunAjaran(row), 'Tahun ajaran dibuat');
     } catch (e) {
       if (bentrokUnik(e)) throw new ConflictException('Kode tahun ajaran sudah dipakai');
@@ -101,7 +108,7 @@ export class TahunAjaranService {
     const where: Prisma.SemesterWhereInput = q.id_tahun_ajaran ? { id_tahun_ajaran: q.id_tahun_ajaran } : {};
     const db = this.tenant.db;
     const [rows, total] = await Promise.all([
-      db.semester.findMany({ where, orderBy: [{ tgl_mulai: 'desc' }, { semester_ke: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      db.semester.findMany({ where, include: DENGAN_TA, orderBy: [{ tgl_mulai: 'desc' }, { semester_ke: 'asc' }], skip: (page - 1) * limit, take: limit }),
       db.semester.count({ where }),
     ]);
     return paged(rows.map(keSemester), page, limit, total);
@@ -116,8 +123,16 @@ export class TahunAjaranService {
         if (mulai < ta.tgl_mulai || selesai > ta.tgl_selesai) {
           throw new UnprocessableEntityException('Periode semester harus berada di dalam periode tahun ajaran');
         }
+        // BUG-069: tidak beririsan dengan semester lain, dan Genap mulai setelah Ganjil selesai (trigger database menjaga hal yang sama).
+        const lain = await tx.semester.findMany({ select: { id_tahun_ajaran: true, semester_ke: true, tgl_mulai: true, tgl_selesai: true, tahun_ajaran: { select: { kode: true } } } });
+        const tumpang = lain.find((x) => beririsan({ mulai, selesai }, { mulai: x.tgl_mulai, selesai: x.tgl_selesai }));
+        if (tumpang) throw new ConflictException(`Rentang tanggal bertumpang tindih dengan semester ${tumpang.semester_ke === 1 ? 'Ganjil' : 'Genap'} ${tumpang.tahun_ajaran.kode}`);
+        const saudara = lain.find((x) => x.id_tahun_ajaran === dto.id_tahun_ajaran && x.semester_ke !== dto.semester_ke);
+        if (saudara && dto.semester_ke === 2 && mulai <= saudara.tgl_selesai) throw new UnprocessableEntityException('Semester Genap harus mulai setelah semester Ganjil selesai');
+        if (saudara && dto.semester_ke === 1 && selesai >= saudara.tgl_mulai) throw new UnprocessableEntityException('Semester Ganjil harus selesai sebelum semester Genap mulai');
         return tx.semester.create({
           data: { id_tahun_ajaran: dto.id_tahun_ajaran, semester_ke: dto.semester_ke, nama: dto.nama, tgl_mulai: mulai, tgl_selesai: selesai },
+          include: DENGAN_TA,
         });
       });
       return ok(keSemester(row), 'Semester dibuat');
@@ -135,7 +150,7 @@ export class TahunAjaranService {
       if (!sem) throw new NotFoundException('Semester tidak ditemukan');
       if (!sem.tahun_ajaran.is_active) throw new ConflictException('Aktifkan tahun ajaran semester ini terlebih dahulu');
       await tx.semester.updateMany({ where: { is_active: true, id: { not: id } }, data: { is_active: false } });
-      return tx.semester.update({ where: { id }, data: { is_active: true } });
+      return tx.semester.update({ where: { id }, data: { is_active: true }, include: DENGAN_TA });
     });
     return ok(keSemester(row), 'Semester diaktifkan');
   }

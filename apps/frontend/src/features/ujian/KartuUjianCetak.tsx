@@ -8,7 +8,9 @@ const LOGO = `${import.meta.env.BASE_URL}logo-bintar.png`;
 function IsiKartuUjian({ data, jamak = false }: { data: KartuUjian; jamak?: boolean }) {
   const unit = host.jenjang ? NAMA_UNIT[host.jenjang] : 'Yayasan';
   const sementara = data.kartu.jenis_desain_kartu === 'KARTU_SEMENTARA';
-  const info = infoTemplateKartu(data.periode.jenis_ujian, data.periode.tgl_mulai);
+  // BUG-064: tahun pelajaran dari relasi semester (kode tahun ajaran), bukan tebakan dari tanggal; tanggal hanya cadangan.
+  const dasar = infoTemplateKartu(data.periode.jenis_ujian, data.periode.tgl_mulai);
+  const info = { ...dasar, tahunPelajaran: data.periode.tahun_ajaran ?? dasar.tahunPelajaran };
   const ruang = data.peserta.ruang ? data.peserta.ruang.nama_ruangan : null;
   const kelasRuang = [data.siswa.nama_rombel, ruang].filter(Boolean).join(' / ') || '-';
   const tanggal = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });

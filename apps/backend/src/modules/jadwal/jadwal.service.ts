@@ -1,12 +1,13 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { HARI_NAMA, type Hari, type JadwalPelajaran, type JadwalSaya, type JenisSlot, type SlotJam } from '@siakad/shared-types';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
+import { HARI_NAMA, JENJANG_LIST, type Hari, type JadwalPelajaran, type JadwalSaya, type JenisSlot, type SalinJadwalHasil, type SalinSlotJamHasil, type SlotJam } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
+import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type {
-  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto,
-  UpdateJadwalPelajaranDto, UpdateSlotJamDto,
+  CreateJadwalPelajaranDto, CreateSlotJamDto, JadwalSayaQueryDto, ListJadwalPelajaranQueryDto, ListSlotJamQueryDto, SalinJadwalDto, SalinSlotJamDto,
+  SimpanSusunanHariDto, TukarJadwalDto, UpdateJadwalPelajaranDto, UpdateSlotJamDto,
 } from './jadwal.dto';
 
 type Db = Prisma.TransactionClient;
@@ -26,7 +27,7 @@ type BarisJadwal = Prisma.JadwalPelajaranGetPayload<{ include: typeof sertakanJa
 type BarisSlot = Prisma.SlotJamGetPayload<{ include: { _count: { select: { jadwal_pelajaran: true } } } }>;
 
 export const keSlot = (s: BarisSlot): SlotJam => ({
-  id: s.id, hari: s.hari as Hari, jam_ke: s.jam_ke, jam_mulai: keJam(s.jam_mulai), jam_selesai: keJam(s.jam_selesai),
+  id: s.id, id_semester: s.id_semester, hari: s.hari as Hari, jam_ke: s.jam_ke, jam_mulai: keJam(s.jam_mulai), jam_selesai: keJam(s.jam_selesai),
   jenis: s.jenis as JenisSlot, dipakai: s._count.jadwal_pelajaran,
 });
 
@@ -50,13 +51,17 @@ export const ROLE_PENYUSUN = ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'] as const;
  */
 @Injectable()
 export class JadwalService {
-  constructor(private readonly tenant: TenantPrisma) {}
+  /** `manager` dipakai untuk membaca jadwal guru yang sama di jenjang lain (BUG-094); tanpa itu pemeriksaan lintas jenjang dilewati. */
+  constructor(private readonly tenant: TenantPrisma, @Optional() private readonly manager?: PrismaManager) {}
 
   // ─── Slot jam ─────────────────────────────────────────────────────────────────────────────────
 
+  /** Jam bel milik satu semester (BUG-098): `id_semester`, atau semester aktif. */
   async listSlot(q: ListSlotJamQueryDto) {
-    const rows = await this.tenant.db.slotJam.findMany({
-      where: q.hari ? { hari: q.hari } : {},
+    const db = this.tenant.db;
+    const idSemester = q.id_semester ?? (await this.semesterAktif(db)).id;
+    const rows = await db.slotJam.findMany({
+      where: { id_semester: idSemester, ...(q.hari ? { hari: q.hari } : {}) },
       include: { _count: { select: { jadwal_pelajaran: true } } },
       orderBy: [{ hari: 'asc' }, { jam_ke: 'asc' }],
     });
@@ -66,10 +71,12 @@ export class JadwalService {
   async buatSlot(dto: CreateSlotJamDto, aktor: Aktor) {
     periksaRentang(dto.jam_mulai, dto.jam_selesai);
     const row = await this.tenant.transaksi(aktor, async (tx) => {
-      await this.periksaJamKe(tx, dto.hari, dto.jam_ke);
+      const idSemester = dto.id_semester ?? (await this.semesterAktif(tx)).id;
+      if (!(await tx.semester.findUnique({ where: { id: idSemester }, select: { id: true } }))) throw new NotFoundException('Semester tidak ditemukan');
+      await this.periksaJamKe(tx, idSemester, dto.hari, dto.jam_ke);
       // Rentang bertumpuk ditolak trigger trg_slot_tumpang_tindih (BT409).
       return tx.slotJam.create({
-        data: { hari: dto.hari, jam_ke: dto.jam_ke, jam_mulai: dariJam(dto.jam_mulai), jam_selesai: dariJam(dto.jam_selesai), jenis: dto.jenis },
+        data: { id_semester: idSemester, hari: dto.hari, jam_ke: dto.jam_ke, jam_mulai: dariJam(dto.jam_mulai), jam_selesai: dariJam(dto.jam_selesai), jenis: dto.jenis },
         include: { _count: { select: { jadwal_pelajaran: true } } },
       });
     });
@@ -81,7 +88,7 @@ export class JadwalService {
       const lama = await tx.slotJam.findUnique({ where: { id }, include: { _count: { select: { jadwal_pelajaran: true } } } });
       if (!lama) throw new NotFoundException('Jam pelajaran tidak ditemukan');
       periksaRentang(dto.jam_mulai ?? keJam(lama.jam_mulai), dto.jam_selesai ?? keJam(lama.jam_selesai));
-      if (dto.jam_ke !== undefined && dto.jam_ke !== lama.jam_ke) await this.periksaJamKe(tx, lama.hari, dto.jam_ke);
+      if (dto.jam_ke !== undefined && dto.jam_ke !== lama.jam_ke) await this.periksaJamKe(tx, lama.id_semester, lama.hari, dto.jam_ke);
       if (dto.jenis === 'ISTIRAHAT' && lama._count.jadwal_pelajaran > 0) {
         throw new ConflictException(`Slot ini dipakai ${lama._count.jadwal_pelajaran} jadwal pelajaran, kosongkan dulu sebelum dijadikan istirahat`);
       }
@@ -112,18 +119,73 @@ export class JadwalService {
     return ok(null, 'Jam pelajaran dihapus');
   }
 
-  private async periksaJamKe(tx: Db, hari: number, jamKe: number) {
-    if (await tx.slotJam.findFirst({ where: { hari, jam_ke: jamKe }, select: { id: true } })) {
+  private async periksaJamKe(tx: Db, idSemester: string, hari: number, jamKe: number) {
+    if (await tx.slotJam.findFirst({ where: { id_semester: idSemester, hari, jam_ke: jamKe }, select: { id: true } })) {
       throw new ConflictException(`Jam ke-${jamKe} hari ${HARI_NAMA[hari as Hari]} sudah ada`);
     }
   }
 
+  /**
+   * BUG-097: simpan susunan jam bel satu hari secara atomik lewat `sp_simpan_susunan_hari`. Slot ber-id dipertahankan (jadwal dan presensi
+   * yang memakainya ikut berpindah jam), yang tanpa id dibuat, yang tidak disebut dibuang (409 bila terpakai).
+   */
+  async simpanSusunanHari(dto: SimpanSusunanHariDto, aktor: Aktor) {
+    for (const s of dto.slot) periksaRentang(s.jam_mulai, s.jam_selesai);
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      const idSemester = dto.id_semester ?? (await this.semesterAktif(tx)).id;
+      const json = JSON.stringify(dto.slot.map((s) => ({ id: s.id ?? null, jam_ke: s.jam_ke, jam_mulai: s.jam_mulai, jam_selesai: s.jam_selesai, jenis: s.jenis })));
+      await tx.$queryRaw`SELECT id FROM sp_simpan_susunan_hari(${idSemester}::uuid, ${dto.hari}::int, ${json}::jsonb)`;
+      return tx.slotJam.findMany({
+        where: { id_semester: idSemester, hari: dto.hari },
+        include: { _count: { select: { jadwal_pelajaran: true } } },
+        orderBy: [{ jam_ke: 'asc' }],
+      });
+    });
+    return ok(hasil.map(keSlot), `Susunan ${HARI_NAMA[dto.hari]} disimpan (${hasil.length} jam)`);
+  }
+
+  /** BUG-098: menyalin jam bel antar semester (hanya yang belum ada di tujuan). */
+  async salinSlot(dto: SalinSlotJamDto, aktor: Aktor) {
+    if (dto.id_semester_asal === dto.id_semester_tujuan) throw new UnprocessableEntityException('Semester asal dan tujuan tidak boleh sama');
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      for (const id of [dto.id_semester_asal, dto.id_semester_tujuan]) {
+        if (!(await tx.semester.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Semester tidak ditemukan');
+      }
+      const [r] = await tx.$queryRaw<{ n: number }[]>`SELECT sp_salin_slot_semester(${dto.id_semester_asal}::uuid, ${dto.id_semester_tujuan}::uuid) AS n`;
+      return { slot: Number(r?.n ?? 0) } satisfies SalinSlotJamHasil;
+    });
+    return ok(hasil, hasil.slot > 0 ? `${hasil.slot} jam bel tersalin` : 'Tidak ada jam bel baru yang perlu disalin');
+  }
+
+  /** BUG-096: menukar jam dua jadwal dalam satu transaksi (`sp_tukar_jadwal`). Bentrok guru, rombel, ruang, atau lintas jenjang = 409. */
+  async tukarJadwal(dto: TukarJadwalDto, aktor: Aktor) {
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      const [a, b] = await Promise.all([
+        tx.jadwalPelajaran.findUnique({ where: { id: dto.id_a }, select: { id_guru: true, id_slot_jam: true, id_semester: true } }),
+        tx.jadwalPelajaran.findUnique({ where: { id: dto.id_b }, select: { id_guru: true, id_slot_jam: true, id_semester: true } }),
+      ]);
+      if (!a || !b) throw new NotFoundException('Jadwal tidak ditemukan');
+      // Guru A pindah ke jam B dan sebaliknya; jam yang dilepas bukan bentrok, jadi hanya tujuan yang diperiksa ke jenjang lain.
+      await this.periksaLintasJenjang(tx, a.id_guru, b.id_slot_jam, a.id_semester);
+      await this.periksaLintasJenjang(tx, b.id_guru, a.id_slot_jam, b.id_semester);
+      await tx.$queryRaw`SELECT id FROM sp_tukar_jadwal(${dto.id_a}::uuid, ${dto.id_b}::uuid)`;
+      return tx.jadwalPelajaran.findMany({ where: { id: { in: [dto.id_a, dto.id_b] } }, include: sertakanJadwal });
+    });
+    return ok(hasil.map(keJadwal), 'Jadwal ditukar');
+  }
+
   // ─── Jadwal pelajaran ─────────────────────────────────────────────────────────────────────────
 
-  async listPelajaran(q: ListJadwalPelajaranQueryDto) {
+  async listPelajaran(q: ListJadwalPelajaranQueryDto, user: AuthUser) {
     const filter = [q.id_rombel && 'id_rombel', q.id_guru && 'id_guru', q.id_ruangan && 'id_ruangan'].filter(Boolean);
     if (filter.length !== 1) throw new BadRequestException('Isi tepat satu filter: id_rombel, id_guru, atau id_ruangan');
     const db = this.tenant.db;
+    // BUG-081: wali kelas (yang bukan pengelola) hanya boleh membaca jadwal rombel yang ia walikan.
+    if (!hasRole(user, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH', 'STAF_TU'], this.tenant.jenjang)) {
+      if (!q.id_rombel) throw new ForbiddenException('Wali kelas hanya dapat melihat jadwal rombel yang diwalikannya');
+      const wali = await db.rombel.findFirst({ where: { id: q.id_rombel, wali_kelas: { id_user: user.sub } }, select: { id: true } });
+      if (!wali) throw new ForbiddenException('Wali kelas hanya dapat melihat jadwal rombel yang diwalikannya');
+    }
     const idSemester = q.id_semester ?? (await this.semesterAktif(db)).id;
     const rows = await db.jadwalPelajaran.findMany({
       where: {
@@ -136,6 +198,16 @@ export class JadwalService {
       orderBy: [...urutJadwal],
     });
     return rows.map(keJadwal);
+  }
+
+  /** BUG-082: menyalin jadwal semester asal ke semester tujuan (rombel padanan menurut kelas dan nama). Aman diulang. */
+  async salinJadwal(dto: SalinJadwalDto, aktor: Aktor) {
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      const [r] = await tx.$queryRaw<{ hasil: SalinJadwalHasil }[]>`
+        SELECT sp_salin_jadwal_semester(${dto.id_semester_asal}::uuid, ${dto.id_semester_tujuan}::uuid) AS hasil`;
+      return r!.hasil;
+    });
+    return ok(hasil, hasil.jadwal > 0 ? `${hasil.jadwal} jadwal tersalin untuk ${hasil.rombel} rombel` : 'Tidak ada jadwal baru yang perlu disalin');
   }
 
   async buatPelajaran(dto: CreateJadwalPelajaranDto, aktor: Aktor) {
@@ -179,6 +251,7 @@ export class JadwalService {
       select: { id_guru: true, id_rombel: true, id_semester: true, rombel: { select: { id_ruangan: true } } },
     });
     if (!pm) return;
+    await this.periksaLintasJenjang(tx, pm.id_guru, p.id_slot_jam, pm.id_semester);
     const idRuangan = p.id_ruangan ?? pm.rombel.id_ruangan;
     const lain = await tx.jadwalPelajaran.findMany({
       where: {
@@ -196,6 +269,51 @@ export class JadwalService {
     if (rombel) throw new ConflictException(`Rombel sudah punya pelajaran pada jam ini: ${isi(rombel)}`);
     const ruang = lain.find((j) => idRuangan && j.id_ruangan === idRuangan);
     if (ruang) throw new ConflictException(`Ruangan ${ruang.ruangan?.nama_ruangan ?? ''} sudah dipakai pada jam ini: ${isi(ruang)}`);
+  }
+
+  /**
+   * BUG-094: orang yang sama (guru.id_user) tidak boleh mengajar di dua jenjang pada jam yang beririsan. Jadwal guru yang sama di jenjang
+   * lain (semester yang rentangnya beririsan) dibaca lewat klien jenjang itu. Hanya membaca; jenjang yang gagal dibaca dilewati
+   * supaya jenjang lain yang sedang bermasalah tidak menghentikan penyusunan jadwal di sini.
+   */
+  private async periksaLintasJenjang(tx: Db, idGuru: string, idSlot: string, idSemester: string) {
+    if (!this.manager) return;
+    const [guru, slot, sem] = await Promise.all([
+      tx.guru.findUnique({ where: { id: idGuru }, select: { id_user: true } }),
+      tx.slotJam.findUnique({ where: { id: idSlot }, select: { hari: true, jam_mulai: true, jam_selesai: true } }),
+      tx.semester.findUnique({ where: { id: idSemester }, select: { tgl_mulai: true, tgl_selesai: true } }),
+    ]);
+    if (!guru || !slot || !sem) return;
+    const mulai = keJam(slot.jam_mulai);
+    const selesai = keJam(slot.jam_selesai);
+    const sekarang = this.tenant.jenjang;
+    for (const j of JENJANG_LIST) {
+      if (j === sekarang) continue;
+      let bentrok: { nama_mapel: string; nama_rombel: string; jam_ke: number; jam_mulai: Date; jam_selesai: Date }[] = [];
+      try {
+        bentrok = await this.manager.jenjang(j).$queryRaw`
+          SELECT mp.nama_mapel, r.nama_rombel, s.jam_ke, s.jam_mulai, s.jam_selesai
+          FROM jadwal_pelajaran jp
+          JOIN guru g ON g.id = jp.id_guru AND g.deleted_at IS NULL
+          JOIN semester sm ON sm.id = jp.id_semester
+          JOIN slot_jam s ON s.id = jp.id_slot_jam
+          JOIN pengampu_mapel pm ON pm.id = jp.id_pengampu
+          JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+          JOIN rombel r ON r.id = jp.id_rombel
+          WHERE g.id_user = ${guru.id_user}::uuid AND s.hari = ${slot.hari}::int
+            AND s.jam_mulai < ${selesai}::time AND s.jam_selesai > ${mulai}::time
+            AND sm.tgl_mulai <= ${sem.tgl_selesai}::date AND sm.tgl_selesai >= ${sem.tgl_mulai}::date
+          LIMIT 1`;
+      } catch {
+        continue;
+      }
+      const x = bentrok[0];
+      if (x) {
+        throw new ConflictException(
+          `Guru ini sudah mengajar di ${j} pada jam yang beririsan: ${x.nama_mapel} · ${x.nama_rombel} (${HARI_NAMA[slot.hari as Hari]} jam ke-${x.jam_ke}, ${keJam(x.jam_mulai)}-${keJam(x.jam_selesai)})`,
+        );
+      }
+    }
   }
 
   // ─── Jadwal saya ──────────────────────────────────────────────────────────────────────────────

@@ -110,8 +110,8 @@ export class RombelController {
 
   /** GURU dan WALI_KELAS hanya melihat rombel yang mereka walikan atau ajar (disaring di service); KS, WK, BK membaca semua (BUG-027). */
   @ApiOperation({ summary: 'GET /rombel (list)', description: 'SQL: rombel, kelas, guru, pengampuMapel (saringan GURU/WALI_KELAS; KS, WK, BK baca semua).' })
-  // BENDAHARA (GAP-04): pemilih rombel di Generate Tagihan (KSR-05), baca saja.
-  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'GURU', 'WALI_KELAS', 'BENDAHARA') @Get()
+  // BENDAHARA (GAP-04): pemilih rombel di Generate Tagihan (KSR-05), baca saja. STAF_TU (BUG-077): menempatkan siswa baru ke rombel.
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'GURU', 'WALI_KELAS', 'BENDAHARA', 'STAF_TU') @Get()
   list(@Query() q: ListRombelQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.list(q, user);
   }
@@ -139,7 +139,7 @@ export class RombelController {
     summary: 'GET /rombel/:id (detail)',
     description: 'SQL: rombel, kelas, guru, pengampuMapel. GURU/WALI_KELAS hanya rombel yang diwalikan atau diajar; selain itu 404 (USL-025).',
   })
-  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get(':id')
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS', 'STAF_TU') @Get(':id')
   detail(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.svc.detail(id, user);
   }
@@ -157,13 +157,16 @@ export class RombelController {
     summary: 'GET /rombel/:id/siswa (anggota)',
     description: 'SQL: penempatanSiswa, siswa, rombel. Bawaan hanya penempatan AKTIF (isi awal "Ubah anggota"), urut nomor_urut lalu nama (USL-025).',
   })
-  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Get(':id/siswa')
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS', 'STAF_TU') @Get(':id/siswa')
   anggota(@Param('id', ParseUUIDPipe) id: string, @Query() q: AnggotaRombelQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.anggota(id, q, user);
   }
 
-  @ApiOperation({ summary: 'PUT /rombel/:id/siswa (setSiswa)', description: 'SQL: rombel, kelas, siswa (FOR UPDATE), penempatanSiswa.' })
-  @Roles('ADMIN_JENJANG') @Put(':id/siswa')
+  @ApiOperation({
+    summary: 'PUT /rombel/:id/siswa (setSiswa)',
+    description: 'SQL: rombel, kelas, siswa (FOR UPDATE), penempatanSiswa. STAF_TU boleh menempatkan siswa baru (BUG-077, keputusan ACC-3).',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Put(':id/siswa')
   setSiswa(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetPenempatanDto, @Aktor() aktor: AktorDb) {
     return this.svc.setSiswa(id, dto, aktor);
   }

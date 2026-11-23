@@ -1,4 +1,4 @@
-import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import { KurikulumService } from './kurikulum.service';
 
@@ -208,5 +208,40 @@ describe('KurikulumService.buatPengampu (BUG-080, BUG-107)', () => {
     const t = tabel();
     t.t.rombel.findUnique = async () => ({ id_semester: 's-lain', kelas: { tingkat: '1', program_keahlian: null } });
     await expect(layanan('SD', t.t).svc.buatPengampu(dto, aktor)).rejects.toThrow('Rombel bukan milik semester itu');
+  });
+});
+
+describe('KurikulumService.gantiGuruPengampu (BUG-079)', () => {
+  const baris = { id: 'p-1', id_guru: 'g-baru', id_mata_pelajaran: 'm-1', id_rombel: 'r-1', id_semester: 's-1', is_active: true, created_at: tgl,
+    guru: { nama_lengkap: 'Bu Baru' }, mata_pelajaran: { kode_mapel: 'MTK', nama_mapel: 'Matematika' }, rombel: { nama_rombel: '1-A' } };
+
+  function siap(o: { lama?: { id_guru: string } | null; guru?: { is_active: boolean } | null } = {}) {
+    const diubah: Baris[] = [];
+    const tx = {
+      $executeRaw: async () => 0,
+      $queryRaw: async () => (o.lama === null ? [] : [o.lama ?? { id_guru: 'g-lama' }]),
+      guru: { findFirst: async () => (o.guru === undefined ? { is_active: true } : o.guru) },
+      pengampuMapel: {
+        update: async (a: Baris) => { diubah.push(a); return {}; },
+        findUniqueOrThrow: async () => baris,
+      },
+    };
+    const t = { jenjang: 'SD' as Jenjang, db: tx, transaksi: async (_a: unknown, fn: (x: Baris) => Promise<unknown>) => fn(tx) };
+    return { svc: new KurikulumService(t as never), diubah };
+  }
+
+  it('mengganti id_guru lewat update dan mengembalikan baris dengan nama guru baru', async () => {
+    const { svc, diubah } = siap();
+    const r = await svc.gantiGuruPengampu('p-1', { id_guru: 'g-baru' }, aktor);
+    expect(diubah[0]).toEqual({ where: { id: 'p-1' }, data: { id_guru: 'g-baru' } });
+    expect(r.data).toMatchObject({ id: 'p-1', id_guru: 'g-baru', nama_guru: 'Bu Baru' });
+    expect(r.message).toBe('Guru pengampu diganti');
+  });
+
+  it('guru yang sama = 409; pengampu tidak ada = 404; guru tidak ada = 422; guru nonaktif = 409', async () => {
+    await expect(siap({ lama: { id_guru: 'g-baru' } }).svc.gantiGuruPengampu('p-1', { id_guru: 'g-baru' }, aktor)).rejects.toBeInstanceOf(ConflictException);
+    await expect(siap({ lama: null }).svc.gantiGuruPengampu('p-x', { id_guru: 'g-baru' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(siap({ guru: null }).svc.gantiGuruPengampu('p-1', { id_guru: 'g-baru' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(siap({ guru: { is_active: false } }).svc.gantiGuruPengampu('p-1', { id_guru: 'g-baru' }, aktor)).rejects.toBeInstanceOf(ConflictException);
   });
 });

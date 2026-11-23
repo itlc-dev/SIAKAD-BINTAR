@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bebanPengampu, daftarHari, petaSel, rentangJam, sedangBerlangsung, sekarangWib, susunGrid } from './grid';
 
 const slot = (hari: number, jam_ke: number, jam_mulai: string, jam_selesai: string, jenis: SlotJam['jenis'] = 'PELAJARAN'): SlotJam => ({
-  id: `s-${hari}-${jam_ke}`, hari: hari as SlotJam['hari'], jam_ke, jam_mulai, jam_selesai, jenis, dipakai: 0,
+  id: `s-${hari}-${jam_ke}`, hari: hari as SlotJam['hari'], jam_ke, jam_mulai, jam_selesai, jenis, id_semester: 'sem', dipakai: 0,
 });
 const jadwal = (s: SlotJam, o: Partial<JadwalPelajaran> = {}): JadwalPelajaran => ({
   id: `j-${s.id}`, id_semester: 'sem', id_pengampu: 'pm-1', id_guru: 'g-1', id_rombel: 'r-1', id_slot_jam: s.id, id_ruangan: null,

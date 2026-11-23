@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateKategoriAsetDto } from './kategori.dto';
@@ -90,5 +90,40 @@ describe('DTO kategori aset', () => {
     expect(await cek({ kode_kategori: '  ', nama_kategori: 'x' })).toContain('kode_kategori');
     expect(await cek({ kode_kategori: 'K'.repeat(21), nama_kategori: 'x' })).toContain('kode_kategori');
     expect(await cek({ kode_kategori: 'A', nama_kategori: 'x', id: 'x' })).toContain('id');
+  });
+});
+
+describe('KategoriAsetService.ubah dan hapus (BUG-088)', () => {
+  function siap(o: { ada?: boolean; kodeLain?: boolean; aset?: number } = {}) {
+    const dicatat: Baris = {};
+    const tx = {
+      kategoriAset: {
+        findUnique: async () => (o.ada === false ? null : { id: 'k-1' }),
+        findFirst: async () => (o.kodeLain ? { id: 'k-9' } : null),
+        update: async (a: Baris) => { dicatat.update = a; return { id: 'k-1', created_at: tgl, kode_kategori: 'ELK', nama_kategori: 'Elektronik', ...a.data }; },
+        delete: async (a: Baris) => { dicatat.delete = a; },
+      },
+      inventarisAset: { count: async () => o.aset ?? 0 },
+    };
+    const tenant = { db: tx, transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx) };
+    return { svc: new KategoriAsetService(tenant as never), dicatat };
+  }
+
+  it('ubah: kolom yang dikirim saja; tanpa perubahan 400; tidak ada 404; kode ganda 409', async () => {
+    const { svc, dicatat } = siap();
+    await svc.ubah('k-1', { nama_kategori: 'Alat Elektronik' }, aktor);
+    expect(dicatat.update).toEqual({ where: { id: 'k-1' }, data: { nama_kategori: 'Alat Elektronik' } });
+    await expect(siap().svc.ubah('k-1', {}, aktor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(siap({ ada: false }).svc.ubah('k-x', { nama_kategori: 'X' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(siap({ kodeLain: true }).svc.ubah('k-1', { kode_kategori: 'MBL' }, aktor)).rejects.toThrow('Kode kategori sudah dipakai');
+  });
+
+  it('hapus: kategori kosong dihapus; yang masih dipakai aset 409', async () => {
+    const { svc, dicatat } = siap();
+    await svc.hapus('k-1', aktor);
+    expect(dicatat.delete).toEqual({ where: { id: 'k-1' } });
+    const dipakai = siap({ aset: 3 });
+    await expect(dipakai.svc.hapus('k-1', aktor)).rejects.toThrow('Kategori masih dipakai 3 aset');
+    expect(dipakai.dicatat.delete).toBeUndefined();
   });
 });

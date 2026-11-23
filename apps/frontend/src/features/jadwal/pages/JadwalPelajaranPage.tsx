@@ -1,7 +1,7 @@
 import {
   CAlert, CBadge, CButton, CCol, CFormLabel, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CRow, CSpinner,
 } from '@coreui/react';
-import type { JadwalPelajaran, MataPelajaran, Pengampu, SlotJam } from '@siakad/shared-types';
+import { labelSemester, type JadwalPelajaran, type MataPelajaran, type Pengampu, type SlotJam } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { host } from '../../../app/host';
@@ -13,7 +13,7 @@ import { ambilSemua } from '../../master/semua';
 import { useSesi } from '../../auth/sesi';
 import { daftarSemester } from '../../kelas/api';
 import type { Rombel, Ruangan, Semester } from '../../master/tipe';
-import { buatJadwal, daftarJadwal, daftarSlot, hapusJadwal, ubahJadwal } from '../api';
+import { buatJadwal, daftarJadwal, daftarSlot, hapusJadwal, salinJadwal, tukarJadwal, ubahJadwal } from '../api';
 import { bebanPengampu, namaHari, petaSel, rentangJam, susunGrid } from '../grid';
 import { judulPanelJadwal, sedangEditJadwal, type ModeTampilanJadwal as Mode } from '../mode-edit';
 import { GridJadwal } from './GridJadwal';
@@ -46,7 +46,8 @@ export function JadwalPelajaranPage() {
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const semester: Semester[] = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
   const idSemester = pilihSemester || semester.find((s) => s.is_active)?.id || semester[0]?.id || '';
-  const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot'], queryFn: daftarSlot });
+  // Jam bel per semester (BUG-098): slot yang tampil dan dipilih selalu milik semester yang dipilih.
+  const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot', idSemester], queryFn: () => daftarSlot(idSemester), enabled: idSemester !== '' });
   const rombelQ = useQuery({
     queryKey: [jenjang, 'rombel', 'pilihan', idSemester],
     queryFn: () => ambilSemua<Rombel>('/rombel', { id_semester: idSemester }),
@@ -121,6 +122,32 @@ export function JadwalPelajaranPage() {
     onSuccess: (r) => segarkan(r.message),
     onError: (e) => setGalatDialog(pesanGalat(e)),
   });
+  // BUG-082: rombel semester Genap tidak otomatis berjadwal bila dibuat dengan cara lain; admin menyalin dari semester sebelumnya.
+  const salin = useMutation({
+    mutationFn: (asal: string) => salinJadwal({ id_semester_asal: asal, id_semester_tujuan: idSemester }),
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: [jenjang, 'jadwal'] });
+      dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+  async function klikSalin() {
+    const asal = semester.filter((s) => s.id !== idSemester).sort((a, b) => b.tgl_mulai.localeCompare(a.tgl_mulai)).find((s) => s.tgl_mulai < (semester.find((x) => x.id === idSemester)?.tgl_mulai ?? ''));
+    if (!asal) { dialog.gagal('Tidak ada semester sebelumnya untuk disalin.'); return; }
+    const tujuan = semester.find((s) => s.id === idSemester);
+    const ya = await dialog.konfirmasi({
+      pesan: `Salin jadwal pelajaran dari ${labelSemester(asal)} ke ${tujuan ? labelSemester(tujuan) : 'semester ini'}? Rombel dipadankan menurut kelas dan nama; jadwal yang sudah ada tidak ditimpa.`,
+      tombol: 'Ya, Salin!',
+    });
+    if (ya) salin.mutate(asal.id);
+  }
+  // BUG-096: tukar jam dengan pelajaran lain di rombel yang sama dalam satu transaksi.
+  const [formTukar, setFormTukar] = useState('');
+  const tukar = useMutation({
+    mutationFn: (p: { a: string; b: string }) => tukarJadwal({ id_a: p.a, id_b: p.b }),
+    onSuccess: (r) => { setFormTukar(''); return segarkan(r.message); },
+    onError: (e) => setGalatDialog(pesanGalat(e)),
+  });
   const hapus = useMutation({
     mutationFn: (id: string) => hapusJadwal(id),
     onSuccess: (r) => segarkan(r.message),
@@ -151,7 +178,7 @@ export function JadwalPelajaranPage() {
         <label className="d-flex align-items-center gap-2">
           Semester:
           <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilihSemester(e.target.value)} style={{ width: 'auto' }}>
-            {semester.map((s) => <option key={s.id} value={s.id}>{s.nama}{s.is_active ? ' (aktif)' : ''}</option>)}
+            {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
           </CFormSelect>
         </label>
         <label className="d-flex align-items-center gap-2">
@@ -167,7 +194,12 @@ export function JadwalPelajaranPage() {
           {opsi.map((o) => <option key={o.nilai} value={o.nilai}>{o.label}</option>)}
         </CFormSelect>
       </div>
-      {semesterTerpilih && !semesterTerpilih.is_active && <CAlert color="warning">Anda sedang melihat {semesterTerpilih.nama}, bukan semester aktif.</CAlert>}
+      {bolehUbah && (
+        <div className="mb-3 d-print-none">
+          <CButton size="sm" color="secondary" variant="outline" disabled={salin.isPending} onClick={() => void klikSalin()}>Salin jadwal semester sebelumnya</CButton>
+        </div>
+      )}
+      {semesterTerpilih && !semesterTerpilih.is_active && <CAlert color="warning">Anda sedang melihat {labelSemester(semesterTerpilih)}, bukan semester aktif.</CAlert>}
       {sedangEdit && (
         <CAlert color="info" className="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 d-print-none">
           <span>Mode edit jadwal aktif. Klik sel kosong untuk mengisi atau sel terisi untuk memindahkan/menghapus.</span>
@@ -244,6 +276,20 @@ export function JadwalPelajaranPage() {
               </CFormSelect>
             </>
           ) : null}
+          {aktif?.jenis === 'ubah' && (
+            <>
+              <CFormLabel htmlFor="tukar">Atau tukar dengan pelajaran lain</CFormLabel>
+              <div className="d-flex gap-2 mb-2">
+                <CFormSelect id="tukar" value={formTukar} onChange={(e) => setFormTukar(e.target.value)}>
+                  <option value="">Pilih pelajaran…</option>
+                  {jadwal.filter((j) => j.id !== aktif.sel.id).map((j) => (
+                    <option key={j.id} value={j.id}>{j.nama_mapel} · {namaHari(j.hari)} jam ke-{j.jam_ke} ({j.nama_guru})</option>
+                  ))}
+                </CFormSelect>
+                <CButton color="primary" variant="outline" disabled={formTukar === '' || tukar.isPending} onClick={() => tukar.mutate({ a: aktif.sel.id, b: formTukar })}>Tukar</CButton>
+              </div>
+            </>
+          )}
           <CFormLabel htmlFor="ruang">Ruangan</CFormLabel>
           <CFormSelect id="ruang" value={formRuang} onChange={(e) => setFormRuang(e.target.value)}>
             <option value="">{aktif?.jenis === 'ubah' ? `Tetap (${aktif.sel.nama_ruangan ?? 'ruang belum ditentukan'})` : 'Ruang induk rombel'}</option>

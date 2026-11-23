@@ -37,7 +37,8 @@ const ROLE_TULIS_SEMUA = ['SUPER_ADMIN', 'ADMIN_JENJANG'] as const;
 interface OpsiAkses { baca: boolean; sekretaris: boolean }
 
 interface JadwalMuat {
-  id: string;
+  /** null = sesi riwayat (tanpa jadwal yang berlaku, BUG-095). */
+  id: string | null;
   id_pengampu: string;
   id_rombel: string;
   id_slot_jam: string;
@@ -277,7 +278,7 @@ export class AbsensiService {
     const semua = hasRole(user, [...ROLE_TULIS_SEMUA], this.tenant.jenjang);
     const hari = hariIso(q.tanggal);
     if (hari === 7) return [];
-    const rows = await db.$queryRaw<(Omit<SesiAbsensiMapel, 'jumlah_peserta' | 'jumlah_terisi'> & { jumlah_peserta: number; jumlah_terisi: number })[]>`
+    const rows = await db.$queryRaw<(Omit<SesiAbsensiMapel, 'jumlah_peserta' | 'jumlah_terisi' | 'riwayat'> & { jumlah_peserta: number; jumlah_terisi: number })[]>`
       SELECT j.id AS id_jadwal, j.id_pengampu, j.id_rombel, r.nama_rombel, j.id_slot_jam, sj.jam_ke::int AS jam_ke,
              to_char(sj.jam_mulai, 'HH24:MI') AS jam_mulai, to_char(sj.jam_selesai, 'HH24:MI') AS jam_selesai,
              mp.kode_mapel, mp.nama_mapel, g.nama_lengkap AS nama_guru,
@@ -296,12 +297,38 @@ export class AbsensiService {
       WHERE sj.hari = ${hari}::int AND ${q.tanggal}::date BETWEEN sm.tgl_mulai AND sm.tgl_selesai
         AND (${semua}::boolean OR g.id_user = ${user.sub}::uuid)
       ORDER BY sj.jam_ke, r.nama_rombel`;
-    return rows.map((r) => ({ ...r, jam_ke: Number(r.jam_ke), jumlah_peserta: Number(r.jumlah_peserta), jumlah_terisi: Number(r.jumlah_terisi) }));
+    // BUG-095: presensi yang tercatat pada tanggal ini tetapi jam itu sudah tidak ada di jadwal (jadwal dipindah atau dihapus) tetap tampil
+    // sebagai sesi RIWAYAT supaya bisa dilihat dan dikoreksi. Dibaca dari absensi_mapel, bukan dari jadwal yang berlaku sekarang.
+    const riwayat = await db.$queryRaw<(Omit<SesiAbsensiMapel, 'jumlah_peserta' | 'jumlah_terisi' | 'id_jadwal' | 'riwayat'> & { jumlah_peserta: number; jumlah_terisi: number })[]>`
+      SELECT am.id_pengampu, am.id_rombel, r.nama_rombel, am.id_slot_jam, sj.jam_ke::int AS jam_ke,
+             to_char(sj.jam_mulai, 'HH24:MI') AS jam_mulai, to_char(sj.jam_selesai, 'HH24:MI') AS jam_selesai,
+             mp.kode_mapel, mp.nama_mapel, g.nama_lengkap AS nama_guru,
+             (SELECT count(*) FROM penempatan_siswa ps JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+              WHERE ps.id_rombel = am.id_rombel AND ps.status = 'AKTIF'
+                AND (mp.untuk_agama IS NULL OR s.agama = mp.untuk_agama))::int AS jumlah_peserta,
+             count(*)::int AS jumlah_terisi
+      FROM absensi_mapel am
+      JOIN slot_jam sj       ON sj.id = am.id_slot_jam
+      JOIN pengampu_mapel pm ON pm.id = am.id_pengampu
+      JOIN semester sm       ON sm.id = pm.id_semester AND sm.is_active
+      JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+      JOIN guru g            ON g.id = pm.id_guru
+      JOIN rombel r          ON r.id = am.id_rombel
+      WHERE am.tanggal = ${q.tanggal}::date
+        AND NOT EXISTS (SELECT 1 FROM jadwal_pelajaran j WHERE j.id_pengampu = am.id_pengampu AND j.id_slot_jam = am.id_slot_jam)
+        AND (${semua}::boolean OR g.id_user = ${user.sub}::uuid)
+      GROUP BY am.id_pengampu, am.id_rombel, r.nama_rombel, am.id_slot_jam, sj.jam_ke, sj.jam_mulai, sj.jam_selesai, mp.kode_mapel, mp.nama_mapel, mp.untuk_agama, g.nama_lengkap
+      ORDER BY sj.jam_ke, r.nama_rombel`;
+    const sesi: SesiAbsensiMapel[] = [
+      ...rows.map((r) => ({ ...r, riwayat: false, jam_ke: Number(r.jam_ke), jumlah_peserta: Number(r.jumlah_peserta), jumlah_terisi: Number(r.jumlah_terisi) })),
+      ...riwayat.map((r) => ({ ...r, id_jadwal: null, riwayat: true, jam_ke: Number(r.jam_ke), jumlah_peserta: Number(r.jumlah_peserta), jumlah_terisi: Number(r.jumlah_terisi) })),
+    ];
+    return sesi.sort((a, b) => a.jam_ke - b.jam_ke || a.nama_rombel.localeCompare(b.nama_rombel, 'id'));
   }
 
   async mapel(q: AbsensiMapelQueryDto, user: AuthUser): Promise<AbsensiMapel> {
     const db = this.tenant.db;
-    const j = await this.jadwalBoleh(db, q.id_jadwal, user, true);
+    const j = await this.jadwalBoleh(db, q, user, true);
     await this.periksaTanggalMapel(db, j, q.tanggal, false);
     const peserta = await this.pesertaMapel(db, j);
     const isian = await db.absensiMapel.findMany({
@@ -336,7 +363,7 @@ export class AbsensiService {
     if (new Set(ids).size !== ids.length) throw new UnprocessableEntityException('Satu siswa muncul lebih dari sekali');
 
     const disimpan = await this.tenant.transaksi(aktor, async (tx) => {
-      const j = await this.jadwalBoleh(tx, q.id_jadwal, user, false);
+      const j = await this.jadwalBoleh(tx, q, user, false);
       await this.periksaTanggalMapel(tx, j, q.tanggal, true);
       const peserta = new Set((await this.pesertaMapel(tx, j)).map((p) => p.id_siswa));
       const asing = ids.filter((id) => !peserta.has(id)).length;
@@ -430,8 +457,14 @@ export class AbsensiService {
    * Jadwal boleh diakses: menulis = guru pengampu jadwal itu atau AJ. Membaca juga KS/BK dan wali kelas rombel itu.
    * Hanya jadwal semester aktif yang dimuat lengkap; selain itu 422.
    */
-  private async jadwalBoleh(db: Db, idJadwal: string, user: AuthUser, baca: boolean): Promise<JadwalMuat> {
-    const [j] = await db.$queryRaw<(JadwalMuat & { aktif: boolean })[]>`
+  private async jadwalBoleh(db: Db, ref: { id_jadwal?: string; id_pengampu?: string; id_slot_jam?: string }, user: AuthUser, baca: boolean): Promise<JadwalMuat> {
+    if (!ref.id_jadwal && !(ref.id_pengampu && ref.id_slot_jam)) {
+      throw new BadRequestException('Isi id_jadwal, atau id_pengampu dan id_slot_jam untuk sesi riwayat');
+    }
+    const idJadwal = ref.id_jadwal ?? null;
+    // BUG-095: sesi riwayat (jam yang jadwalnya sudah dipindah). Hanya pasangan pengampu + slot yang masih punya jadwal atau punya presensi
+    // yang bisa dibuka, supaya tidak menjadi jalan menulis presensi untuk jam yang tidak pernah ada.
+    const [j] = idJadwal ? await db.$queryRaw<(JadwalMuat & { aktif: boolean })[]>`
       SELECT j.id, j.id_pengampu, j.id_rombel, j.id_slot_jam, j.id_semester, pm.id_mata_pelajaran, mp.untuk_agama,
              sj.hari::int AS hari, sj.jam_ke::int AS jam_ke, to_char(sj.jam_mulai, 'HH24:MI') AS jam_mulai, to_char(sj.jam_selesai, 'HH24:MI') AS jam_selesai,
              mp.kode_mapel, mp.nama_mapel, g.nama_lengkap AS nama_guru, g.id_user AS id_user_guru, r.nama_rombel,
@@ -444,8 +477,22 @@ export class AbsensiService {
       JOIN rombel r          ON r.id = j.id_rombel
       JOIN semester sm       ON sm.id = j.id_semester
       LEFT JOIN guru w       ON w.id = r.id_wali_kelas
-      WHERE j.id = ${idJadwal}::uuid`;
-    if (!j) throw new NotFoundException('Jadwal tidak ditemukan');
+      WHERE j.id = ${idJadwal}::uuid` : await db.$queryRaw<(JadwalMuat & { aktif: boolean })[]>`
+      SELECT NULL::uuid AS id, pm.id AS id_pengampu, pm.id_rombel, sj.id AS id_slot_jam, pm.id_semester, pm.id_mata_pelajaran, mp.untuk_agama,
+             sj.hari::int AS hari, sj.jam_ke::int AS jam_ke, to_char(sj.jam_mulai, 'HH24:MI') AS jam_mulai, to_char(sj.jam_selesai, 'HH24:MI') AS jam_selesai,
+             mp.kode_mapel, mp.nama_mapel, g.nama_lengkap AS nama_guru, g.id_user AS id_user_guru, r.nama_rombel,
+             w.id_user AS id_user_wali, sm.is_active AS aktif
+      FROM pengampu_mapel pm
+      JOIN slot_jam sj       ON sj.id = ${ref.id_slot_jam ?? null}::uuid AND sj.id_semester = pm.id_semester
+      JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+      JOIN guru g            ON g.id = pm.id_guru
+      JOIN rombel r          ON r.id = pm.id_rombel
+      JOIN semester sm       ON sm.id = pm.id_semester
+      LEFT JOIN guru w       ON w.id = r.id_wali_kelas
+      WHERE pm.id = ${ref.id_pengampu ?? null}::uuid
+        AND (EXISTS (SELECT 1 FROM jadwal_pelajaran jp WHERE jp.id_pengampu = pm.id AND jp.id_slot_jam = sj.id)
+             OR EXISTS (SELECT 1 FROM absensi_mapel am WHERE am.id_pengampu = pm.id AND am.id_slot_jam = sj.id))`;
+    if (!j) throw new NotFoundException(idJadwal ? 'Jadwal tidak ditemukan' : 'Jam pelajaran ini tidak ada di jadwal maupun riwayat presensi');
     const jenjang = this.tenant.jenjang;
     const boleh = hasRole(user, baca ? [...ROLE_LIHAT_SEMUA] : [...ROLE_TULIS_SEMUA], jenjang)
       || j.id_user_guru === user.sub
@@ -499,7 +546,7 @@ export class AbsensiService {
 
   private keSesi(j: JadwalMuat, jumlahPeserta: number, jumlahTerisi: number): SesiAbsensiMapel {
     return {
-      id_jadwal: j.id, id_pengampu: j.id_pengampu, id_rombel: j.id_rombel, nama_rombel: j.nama_rombel, id_slot_jam: j.id_slot_jam,
+      id_jadwal: j.id, riwayat: j.id === null, id_pengampu: j.id_pengampu, id_rombel: j.id_rombel, nama_rombel: j.nama_rombel, id_slot_jam: j.id_slot_jam,
       jam_ke: j.jam_ke, jam_mulai: j.jam_mulai, jam_selesai: j.jam_selesai, kode_mapel: j.kode_mapel, nama_mapel: j.nama_mapel,
       nama_guru: j.nama_guru, jumlah_peserta: jumlahPeserta, jumlah_terisi: jumlahTerisi,
     };

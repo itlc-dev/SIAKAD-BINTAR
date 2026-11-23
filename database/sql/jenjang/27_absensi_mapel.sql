@@ -35,6 +35,9 @@ BEGIN
   IF v_slot.jenis <> 'PELAJARAN' THEN
     RAISE EXCEPTION 'Slot istirahat tidak punya presensi mapel' USING ERRCODE = 'BT422';
   END IF;
+  IF v_slot.id_semester <> v_pm.id_semester THEN
+    RAISE EXCEPTION 'Slot jam bukan milik semester pengampu ini' USING ERRCODE = 'BT422';
+  END IF;
   -- slot_jam.hari: 1 = Senin ... 6 = Sabtu, sama dengan ISODOW.
   IF EXTRACT(ISODOW FROM NEW.tanggal)::int <> v_slot.hari THEN
     RAISE EXCEPTION 'Tanggal % tidak jatuh pada hari jam pelajaran ini', NEW.tanggal USING ERRCODE = 'BT422';
