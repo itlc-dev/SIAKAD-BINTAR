@@ -1,9 +1,10 @@
-import { CAlert, CButton, CCard, CCardBody, CCardHeader, CCol, CFormFeedback, CFormInput, CFormLabel, CRow, CSpinner } from '@coreui/react';
+import { CAlert, CButton, CCard, CCardBody, CCardHeader, CCol, CFormFeedback, CFormLabel, CRow, CSpinner } from '@coreui/react';
 import { SANDI_MIN_PANJANG, type Guru, type SiswaDetail } from '@siakad/shared-types';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { host } from '../../../app/host';
 import { AvatarPengguna } from '../../../components/ui/AvatarPengguna';
+import { InputSandi } from '../../../components/ui/InputSandi';
 import { ApiError } from '../../../lib/api-client';
 import { NAMA_ROLE, NAMA_UNIT } from '../../../lib/enums';
 import { tanggalIndonesia } from '../../../lib/format';
@@ -125,8 +126,8 @@ function KartuKeamanan() {
   const isian = (id: FieldSandi, label: string, nilai: string, ubah: (v: string) => void, auto: string) => (
     <div className="mb-3">
       <CFormLabel htmlFor={`profil-${id}`}>{label}</CFormLabel>
-      <CFormInput id={`profil-${id}`} type="password" autoComplete={auto} value={nilai} invalid={!!galat[id]} onChange={(e) => ubah(e.target.value)} />
-      {galat[id] && <CFormFeedback invalid>{galat[id]}</CFormFeedback>}
+      <InputSandi id={`profil-${id}`} autoComplete={auto} value={nilai} invalid={!!galat[id]} onChange={ubah} />
+      {galat[id] && <CFormFeedback invalid className="d-block">{galat[id]}</CFormFeedback>}
     </div>
   );
 

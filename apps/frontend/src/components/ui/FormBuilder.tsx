@@ -1,5 +1,6 @@
 import { CAlert, CCol, CFormFeedback, CFormInput, CFormLabel, CFormSelect, CFormSwitch, CFormTextarea, CRow } from '@coreui/react';
 import type { ApiFieldError } from '@siakad/shared-types';
+import { InputSandi } from './InputSandi';
 
 /**
  * Form dari skema field (PLAN frontend §8). Nama field sama dengan field API (snake_case) supaya `errors[].field` dari envelope
@@ -106,6 +107,14 @@ export function FormBuilder({ fields, nilai, onUbah, errors, bacaSaja }: FormBui
                 <CFormTextarea {...umum} rows={3} maxLength={f.maxLength} placeholder={f.placeholder} value={teks} onChange={(e) => onUbah(f.nama, e.target.value)} />
               ) : f.tipe === 'switch' ? (
                 <CFormSwitch id={id} disabled={bacaSaja || f.dikunci} checked={v === true} onChange={(e) => onUbah(f.nama, e.target.checked)} />
+              ) : f.tipe === 'password' ? (
+                <InputSandi
+                  {...umum}
+                  maxLength={f.maxLength}
+                  placeholder={f.placeholder}
+                  value={teks}
+                  onChange={(val) => onUbah(f.nama, val)}
+                />
               ) : (
                 <CFormInput
                   {...umum}
