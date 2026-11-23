@@ -1,6 +1,6 @@
 import type {
-  BayarHasil, BayarRequest, BukaShiftRequest, GenerateTagihanHasil, GenerateTagihanRequest, JenisTagihan, PratinjauGenerateTagihan, Rombel, Semester,
-  ShiftAktif, ShiftKasir, SiswaKasir, StatusTagihan, TagihanBaris, TagihanSaya, TutupShiftRequest,
+  BayarHasil, BayarRequest, BukaShiftRequest, GenerateTagihanHasil, GenerateTagihanRequest, JenisTagihan, KwitansiPembayaran,
+  PratinjauGenerateTagihan, Rombel, Semester, ShiftAktif, ShiftKasir, SiswaKasir, StatusTagihan, TagihanBaris, TagihanSaya, TutupShiftRequest,
 } from '@siakad/shared-types';
 import { ambil, kirim } from '../../lib/api-client';
 import { ambilSemua } from '../master/semua';
@@ -18,6 +18,8 @@ export const tagihanSaya = (id_semester?: string) => ambil<TagihanSaya>('/keuang
 
 /** `key` dibuat sekali per percobaan bayar (`buatPenyimpanKey`): kirim ulang setelah timeout memakai key yang sama. */
 export const bayarTagihan = (body: BayarRequest, key: string) => kirim<BayarHasil>('/kasir/pembayaran', body, opsiIdempotency(key));
+/** Data kwitansi pembayaran untuk cetak 1 halaman dan cetak ulang (BUG-073). */
+export const ambilKwitansi = (id: string) => ambil<KwitansiPembayaran>(`/kasir/pembayaran/${id}/kwitansi`);
 
 // ── Jenis tagihan dan generate tagihan massal (F4-02, KSR-04, KSR-05) ──
 export const daftarJenisAktif = () => ambil<JenisTagihan[]>('/keuangan/jenis-tagihan', { params: { aktif: true, limit: 100 } });

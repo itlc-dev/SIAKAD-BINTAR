@@ -2,7 +2,7 @@ import {
   CAlert, CBadge, CButton, CCard, CCardBody, CCardHeader, CFormCheck, CFormInput, CFormLabel, CFormSelect, CListGroup, CListGroupItem, CModal,
   CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable,
 } from '@coreui/react';
-import { METODE_PEMBAYARAN_LIST, type BayarHasil, type MetodePembayaran, type SiswaKasir } from '@siakad/shared-types';
+import { METODE_PEMBAYARAN_LIST, type BayarHasil, type KwitansiPembayaran, type MetodePembayaran, type SiswaKasir } from '@siakad/shared-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -10,7 +10,8 @@ import { host } from '../../../app/host';
 import { tanggalIndonesia } from '../../../lib/format';
 import { ApiError } from '../../../lib/api-client';
 import { buatPenyimpanKey } from '../../../lib/idempotency';
-import { bayarTagihan, cariSiswaKasir, daftarTagihan, shiftAktif } from '../api';
+import { ambilKwitansi, bayarTagihan, cariSiswaKasir, daftarTagihan, shiftAktif } from '../api';
+import { ModalKwitansiCetak } from '../KwitansiCetak';
 import { namaBulan, rupiah, tagihanBisaDibayar, totalBayar, validasiBayar, type PilihanBayar } from '../keuangan';
 
 
@@ -35,7 +36,22 @@ export function PembayaranPage() {
   const [kirim, setKirim] = useState<'diam' | 'proses' | 'belum-pasti'>('diam');
   const [galat, setGalat] = useState<string | null>(null);
   const [hasil, setHasil] = useState<BayarHasil | null>(null);
+  const [kwitansi, setKwitansi] = useState<KwitansiPembayaran[] | null>(null);
+  const [muatKwitansi, setMuatKwitansi] = useState(false);
   const penyimpan = useRef(buatPenyimpanKey());
+
+  const bukaKwitansi = async (ids: string[]) => {
+    setMuatKwitansi(true);
+    setGalat(null);
+    try {
+      const daftar = await Promise.all(ids.map((id) => ambilKwitansi(id).then((r) => r.data)));
+      setKwitansi(daftar);
+    } catch (e) {
+      setGalat(e instanceof ApiError ? e.message : 'Gagal memuat data kwitansi');
+    } finally {
+      setMuatKwitansi(false);
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => setTunda(kata.trim()), 300);
@@ -93,6 +109,7 @@ export function PembayaranPage() {
 
   return (
     <>
+      <div className="d-print-none">
       <h4 className="mb-3">Pembayaran</h4>
       {galat && <CAlert color="danger" dismissible onClose={() => setGalat(null)}>{galat}</CAlert>}
 
@@ -100,13 +117,18 @@ export function PembayaranPage() {
         <CCard className="mb-3 border-success">
           <CCardHeader className="d-flex justify-content-between align-items-center">
             <span>Pembayaran diterima: {rupiah(hasil.total)}</span>
-            <CButton size="sm" color="secondary" variant="outline" onClick={() => window.print()}>Cetak Kwitansi</CButton>
+            <CButton size="sm" color="primary" disabled={muatKwitansi} onClick={() => void bukaKwitansi(hasil.pembayaran.map((p) => p.id))}>
+              {muatKwitansi ? 'Memuat kwitansi…' : 'Cetak Kwitansi'}
+            </CButton>
           </CCardHeader>
           <CCardBody>
             <CTable small className="mb-0">
-              <thead><tr><th>No. kwitansi</th><th>Siswa</th><th>Bulan</th><th className="text-end">Nominal</th></tr></thead>
+              <thead><tr><th>No. kwitansi</th><th>Siswa</th><th>Bulan</th><th className="text-end">Nominal</th><th /></tr></thead>
               <tbody>{hasil.pembayaran.map((p) => (
-                <tr key={p.id}><td>{p.no_kwitansi}</td><td>{p.nama_siswa}</td><td>{namaBulan(p.bulan)}</td><td className="text-end">{rupiah(p.nominal_bayar)}</td></tr>
+                <tr key={p.id}>
+                  <td>{p.no_kwitansi}</td><td>{p.nama_siswa}</td><td>{namaBulan(p.bulan)}</td><td className="text-end">{rupiah(p.nominal_bayar)}</td>
+                  <td className="text-end"><CButton size="sm" color="secondary" variant="ghost" disabled={muatKwitansi} onClick={() => void bukaKwitansi([p.id])}>Cetak</CButton></td>
+                </tr>
               ))}</tbody>
             </CTable>
           </CCardBody>
@@ -218,6 +240,8 @@ export function PembayaranPage() {
           </CButton>
         </CModalFooter>
       </CModal>
+      </div>
+      <ModalKwitansiCetak items={kwitansi} onClose={() => setKwitansi(null)} />
     </>
   );
 }
