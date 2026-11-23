@@ -99,6 +99,21 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG'],
     menu: { grup: 'Pengguna', label: 'Manajemen User', ikon: cilLockLocked },
   },
+  // ── PRM-01 (K-02) & PRM-09 (K-03): Audit Log lintas jenjang (DEVELOPER & SUPER_ADMIN) dan Bulk Generate Akun (khusus DEVELOPER). ──
+  {
+    kode: 'ADM-56',
+    path: '/admin/audit-log',
+    portal: 'admin',
+    roles: ['DEVELOPER', 'SUPER_ADMIN'],
+    menu: { grup: 'Pengguna', label: 'Audit Log', ikon: cilNotes },
+  },
+  {
+    kode: 'ADM-57',
+    path: '/admin/users/bulk-generate',
+    portal: 'admin',
+    roles: ['DEVELOPER'],
+    menu: { grup: 'Pengguna', label: 'Bulk Generate Akun', ikon: cilUserPlus },
+  },
   {
     kode: 'ADM-08',
     path: '/admin/guru',
@@ -433,6 +448,22 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['GURU', 'WALI_KELAS'],
     menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
+  },
+
+  // ── Portal Yayasan (PRM-01 / PRM-09): Audit Log dan Bulk Generate sebelum route terkunci agar menjadi halaman awal portal yayasan. ──
+  {
+    kode: 'YAY-06',
+    path: '/yayasan/audit-log',
+    portal: 'yayasan',
+    roles: ['DEVELOPER', 'SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Audit Log', ikon: cilNotes },
+  },
+  {
+    kode: 'YAY-07',
+    path: '/yayasan/bulk-generate',
+    portal: 'yayasan',
+    roles: ['DEVELOPER'],
+    menu: { grup: 'Yayasan', label: 'Bulk Generate Akun', ikon: cilUserPlus },
   },
 
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──
