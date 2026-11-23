@@ -9,8 +9,12 @@ import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
+import { daftarSlot } from '../../jadwal/api';
 import { sekarangWib } from '../../jadwal/grid';
-import { bolehBukti, dariServer, jumlahBerubah, keBody, LABEL_STATUS, labelJam, periksaBerkasBukti, ringkasan, selisihHari, tandaiSemuaHadir, type PetaIsian } from '../absensi';
+import {
+  alasanHariLibur, bolehBukti, dariServer, jumlahBerubah, keBody, LABEL_STATUS, labelJam, periksaBerkasBukti, ringkasan, selisihHari,
+  tandaiSemuaHadir, type PetaIsian,
+} from '../absensi';
 import { absensiHarian, konflikAbsensi, lihatBukti, simpanAbsensi, unggahBukti } from '../api';
 import { usePilihanRombel } from '../pilihan-rombel';
 
@@ -51,6 +55,13 @@ export function AbsensiHarianPage() {
     enabled: idRombel !== '' && !sekretaris && !pilihan.memuat,
     retry: false,
   });
+  const slotQ = useQuery({
+    queryKey: [jenjang, 'jadwal', 'slot'],
+    queryFn: daftarSlot,
+    enabled: !sekretaris && !pilihan.memuat,
+    retry: false,
+  });
+  const alasanLibur = alasanHariLibur(tanggal, slotQ.isSuccess ? slotQ.data.data : undefined);
   const server = useMemo(() => q.data?.data.baris ?? [], [q.data]);
   useEffect(() => setIsian(dariServer(server)), [server]);
 
@@ -112,11 +123,12 @@ export function AbsensiHarianPage() {
         <CAlert color="info">Anda bukan wali kelas atau sekretaris rombel mana pun pada semester aktif. Absensi harian diisi oleh wali kelas atau sekretaris kelas.</CAlert>
       )}
       {lampau < -7 && <CAlert color="warning">Anda mengubah absensi {-lampau} hari yang lalu.</CAlert>}
+      {alasanLibur && <CAlert color="warning">{alasanLibur}</CAlert>}
 
       {idRombel && (
         <PanelCard
           judul={q.data ? `${q.data.data.nama_rombel} · ${tanggal}` : 'Daftar siswa'}
-          aksi={<CButton size="sm" color="success" variant="outline" disabled={r.belum === 0} onClick={() => setIsian(tandaiSemuaHadir(isian))}>Tandai semua hadir</CButton>}
+          aksi={<CButton size="sm" color="success" variant="outline" disabled={r.belum === 0 || alasanLibur !== null} onClick={() => setIsian(tandaiSemuaHadir(isian))}>Tandai semua hadir</CButton>}
         >
           {q.isLoading ? <CSpinner size="sm" /> : q.isError ? <p className="text-danger mb-0">{pesanGalat(q.error)}</p> : (
             <>
@@ -173,7 +185,7 @@ export function AbsensiHarianPage() {
                   {STATUS_KEHADIRAN_LIST.map((s) => <CBadge key={s} color={LABEL_STATUS[s].warna}>{s} {r[s]}</CBadge>)}
                   <CBadge color="secondary">Belum diisi {r.belum}</CBadge>
                 </div>
-                <CButton color="primary" disabled={simpan.isPending || lampau > 0 || keBody(isian).length === 0} onClick={() => simpan.mutate()}>
+                <CButton color="primary" disabled={simpan.isPending || lampau > 0 || alasanLibur !== null || keBody(isian).length === 0} onClick={() => simpan.mutate()}>
                   Simpan{berubah > 0 ? ` (${berubah} berubah)` : ''}
                 </CButton>
               </div>

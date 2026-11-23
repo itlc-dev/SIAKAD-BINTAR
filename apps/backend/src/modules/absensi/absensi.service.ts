@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, StreamableFile, UnprocessableEntityException } from '@nestjs/common';
-import type {
-  AbsensiHarian, AbsensiMapel, BuktiAbsensiHasil, HitungRekapHasil, Jenjang, KonflikAbsensi, RekapAbsensi, RombelAbsensiSaya, SesiAbsensiMapel,
-  SimpanAbsensiHasil, SimpanAbsensiMapelHasil, StatusKehadiran,
+import {
+  HARI_NAMA, type AbsensiHarian, type AbsensiMapel, type BuktiAbsensiHasil, type Hari, type HitungRekapHasil, type Jenjang, type KonflikAbsensi,
+  type RekapAbsensi, type RombelAbsensiSaya, type SesiAbsensiMapel, type SimpanAbsensiHasil, type SimpanAbsensiMapelHasil, type StatusKehadiran,
 } from '@siakad/shared-types';
 import type { Request } from 'express';
 import { ok } from '../../common/api-result';
@@ -455,14 +455,21 @@ export class AbsensiService {
     return { ...j, hari: Number(j.hari), jam_ke: Number(j.jam_ke) };
   }
 
-  /** Tanggal wajib di dalam semester rombel, dan semester itu harus aktif. Menulis: tidak boleh di masa depan (WIB). */
+  /** Tanggal wajib di dalam semester rombel, dan semester itu harus aktif. Menulis: tidak boleh masa depan (WIB), Minggu, atau hari tanpa jam pelajaran (BUG-118). */
   private async periksaTanggal(db: Db, idSemester: string, tanggal: string, tulis: boolean) {
     const s = await db.semester.findUnique({ where: { id: idSemester }, select: { nama: true, is_active: true, tgl_mulai: true, tgl_selesai: true } });
     if (!s?.is_active) throw new UnprocessableEntityException('Absensi hanya untuk rombel semester aktif');
     const mulai = keTanggal(s.tgl_mulai);
     const selesai = keTanggal(s.tgl_selesai);
     if (tanggal < mulai || tanggal > selesai) throw new UnprocessableEntityException(`Tanggal di luar semester aktif (${mulai} s.d. ${selesai})`);
-    if (tulis && tanggal > hariIniWib()) throw new UnprocessableEntityException('Absensi tidak bisa diisi untuk tanggal yang akan datang');
+    if (!tulis) return;
+    if (tanggal > hariIniWib()) throw new UnprocessableEntityException('Absensi tidak bisa diisi untuk tanggal yang akan datang');
+    const hari = hariIso(tanggal);
+    if (hari === 7) throw new UnprocessableEntityException('Presensi tidak bisa diisi pada hari Minggu');
+    const adaJam = await db.slotJam.count({ where: { hari, jenis: 'PELAJARAN' } });
+    if (adaJam === 0) {
+      throw new UnprocessableEntityException(`Presensi tidak bisa diisi pada hari ${HARI_NAMA[hari as Hari] ?? tanggal}: tidak ada jam pelajaran`);
+    }
   }
 
   /** Aturan buku harian ditambah: tanggal harus jatuh pada hari jam pelajaran itu (roster). Trigger 27_absensi_mapel.sql menjaga hal yang sama. */

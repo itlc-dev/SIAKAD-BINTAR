@@ -1,4 +1,7 @@
-import type { AbsensiHarianBaris, AbsensiMapelBaris, RekapAbsensi, SimpanAbsensiItem, SimpanAbsensiMapelItem, StatusKehadiran } from '@siakad/shared-types';
+import {
+  HARI_NAMA, type AbsensiHarianBaris, type AbsensiMapelBaris, type Hari, type RekapAbsensi, type SimpanAbsensiItem, type SimpanAbsensiMapelItem,
+  type SlotJam, type StatusKehadiran,
+} from '@siakad/shared-types';
 
 /**
  * Logika murni ADM-25 dan ADM-26 (tanpa React, tanpa `window`). Isian lokal = peta id_siswa → status + keterangan.
@@ -146,3 +149,49 @@ export const barisKosongMapel = (baris: AbsensiMapelBaris[]): AbsensiMapelBaris[
 /** Body PUT untuk "Semua Hadir": hanya baris yang belum diisi, semuanya HADIR tanpa alasan. */
 export const bodySemuaHadir = (baris: AbsensiMapelBaris[]): SimpanAbsensiMapelItem[] =>
   barisKosongMapel(baris).map((b) => ({ id_siswa: b.id_siswa, status_kehadiran: 'HADIR' as const, alasan: null }));
+
+// ─── Penjaga hari libur (BUG-118) & ringkasan presensi siswa (BUG-092) ──────────────────────────
+
+/** Hari ISO untuk tanggal `YYYY-MM-DD`: 1 = Senin ... 7 = Minggu. */
+export function hariIsoTanggal(tanggal: string): number {
+  const d = new Date(`${tanggal}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+/** Alasan presensi tidak bisa diisi (Minggu atau hari tanpa jam pelajaran); null jika hari sekolah. */
+export function alasanHariLibur(tanggal: string, slot: Pick<SlotJam, 'hari' | 'jenis'>[] | undefined): string | null {
+  const hari = hariIsoTanggal(tanggal);
+  if (hari === 7) return 'Hari Minggu bukan hari sekolah. Presensi tidak bisa diisi pada hari Minggu.';
+  if (slot !== undefined && !slot.some((s) => s.hari === hari && s.jenis === 'PELAJARAN')) {
+    return `Tidak ada jam pelajaran pada hari ${HARI_NAMA[hari as Hari] ?? tanggal}. Presensi tidak bisa diisi.`;
+  }
+  return null;
+}
+
+export interface RingkasanPresensiSiswa {
+  hadir: number;
+  sakit: number;
+  izin: number;
+  alpha: number;
+  hariEfektif: number;
+  persentase: number;
+}
+
+/** Menggabungkan rekap bulanan siswa (bisa > 1 baris jika siswa pindah rombel pada bulan yang sama). */
+export function ringkasRekapSiswa(data: RekapAbsensi[]): RingkasanPresensiSiswa | null {
+  if (data.length === 0) return null;
+  let hadir = 0;
+  let sakit = 0;
+  let izin = 0;
+  let alpha = 0;
+  let hariEfektif = 0;
+  for (const r of data) {
+    hadir += r.total_hadir;
+    sakit += r.total_sakit;
+    izin += r.total_izin;
+    alpha += r.total_alpha;
+    hariEfektif += r.total_hari_efektif;
+  }
+  const persentase = hariEfektif > 0 ? Math.round((hadir / hariEfektif) * 10000) / 100 : 0;
+  return { hadir, sakit, izin, alpha, hariEfektif, persentase };
+}

@@ -237,6 +237,14 @@ export const ROUTES: RouteDef[] = [
     roles: ['SISWA'],
     menu: { grup: 'Akademik', label: 'Jadwal', ikon: cilCalendar },
   },
+  // SO-05: rekap presensi bulanan siswa (BUG-092, R13).
+  {
+    kode: 'SO-05',
+    path: '/presensi',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Akademik', label: 'Presensi', ikon: cilCalendarCheck },
+  },
 
   // ── Putaran 3 (F5-02 nilai). Tulis: guru pengampu sendiri (dan AJ); baca juga wali kelas, KS, WK. Hitung rapor: GM, WLK, AJ. ──
   {
