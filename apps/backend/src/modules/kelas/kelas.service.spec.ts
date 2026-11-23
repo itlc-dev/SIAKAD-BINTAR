@@ -196,8 +196,8 @@ describe('RombelService', () => {
   });
 
   describe('setSiswa', () => {
-    const buat = (o: { kapasitas?: number | null; siswa?: Baris[]; bentrok?: number; ada?: Baris[]; ganda?: Baris[] } = {}) => {
-      const catatan: Baris = { dihapus: [], dibuat: [], diubah: [], jumlah: undefined, sql: [] };
+    const buat = (o: { kapasitas?: number | null; siswa?: Baris[]; bentrok?: number; ada?: Baris[]; ganda?: Baris[]; selesai?: Date; disetujui?: number } = {}) => {
+      const catatan: Baris = { dihapus: [], dikeluarkan: [], statusKeluar: undefined, dibuat: [], diubah: [], jumlah: undefined, sql: [], cekRapor: undefined };
       const svc = new RombelService(tenant('SD', {
         // Tiga query mentah dibedakan dari teks SQL-nya: kunci rombel, kunci siswa (BUG-015), cek nomor urut ganda (BUG-015).
         $queryRaw: async (sql: TemplateStringsArray) => {
@@ -209,10 +209,13 @@ describe('RombelService', () => {
           return [];
         },
         kelas: { findUniqueOrThrow: async () => ({ kapasitas: o.kapasitas === undefined ? 36 : o.kapasitas }) },
+        semester: { findUnique: async () => ({ tgl_selesai: o.selesai ?? new Date('2099-12-31T00:00:00.000Z') }) },
+        raporCatatan: { count: async (a: Baris) => { catatan.cekRapor = a.where; return o.disetujui ?? 0; } },
         penempatanSiswa: {
           count: async (a: Baris) => (a.where.status === 'AKTIF' && a.where.id_rombel === 'r-1' ? 2 : o.bentrok ?? 0),
           findMany: async () => o.ada ?? [],
           deleteMany: async (a: Baris) => { catatan.dihapus.push(...a.where.id.in); },
+          updateMany: async (a: Baris) => { catatan.dikeluarkan.push(...a.where.id.in); catatan.statusKeluar = a.data.status; },
           createMany: async (a: Baris) => { catatan.dibuat.push(...a.data.map((d: Baris) => d.id_siswa)); },
           update: async (a: Baris) => { catatan.diubah.push(a.where.id); },
         },
@@ -242,7 +245,7 @@ describe('RombelService', () => {
         .rejects.toThrow('sudah ditempatkan di rombel lain');
     });
 
-    it('menambah yang baru, mengubah nomor urut, mengeluarkan yang tidak ada di daftar, dan menghitung ulang jumlah', async () => {
+    it('menambah yang baru, mengubah nomor urut, mengeluarkan yang tidak ada di daftar (status KELUAR, bukan dihapus), dan menghitung ulang jumlah', async () => {
       const { svc, catatan } = buat({
         siswa: [{ id: a, status_siswa: 'AKTIF' }, { id: b, status_siswa: 'AKTIF' }],
         ada: [
@@ -251,11 +254,58 @@ describe('RombelService', () => {
         ],
       });
       const r = await svc.setSiswa('r-1', { siswa: [{ id_siswa: a, nomor_urut: 5 }, { id_siswa: b, nomor_urut: 6 }] }, aktor);
-      expect(catatan.dihapus).toEqual(['p-x']);
+      expect(catatan.dikeluarkan).toEqual(['p-x']);
+      expect(catatan.statusKeluar).toBe('KELUAR');
+      expect(catatan.dihapus).toEqual([]);
       expect(catatan.dibuat).toEqual([b]);
       expect(catatan.diubah).toEqual(['p-a']);
       expect(r.data).toEqual({ id_rombel: 'r-1', jumlah_siswa: 2, ditambah: 1, diubah: 1, dikeluarkan: 1 });
       expect(catatan.jumlah).toBe(2);
+    });
+
+    it('BUG-078: riwayat penempatan tidak pernah dihapus: tidak ada deleteMany walau semua siswa dikeluarkan', async () => {
+      const { svc, catatan } = buat({
+        ada: [{ id: 'p-a', id_siswa: a, status: 'AKTIF', nomor_urut: 1 }, { id: 'p-b', id_siswa: b, status: 'AKTIF', nomor_urut: 2 }],
+      });
+      const r = await svc.setSiswa('r-1', { siswa: [] }, aktor);
+      expect(catatan.dihapus).toEqual([]);
+      expect(catatan.dikeluarkan.sort()).toEqual(['p-a', 'p-b']);
+      expect(catatan.statusKeluar).toBe('KELUAR');
+      expect(r.data.dikeluarkan).toBe(2);
+    });
+
+    it('BUG-078: siswa yang pernah KELUAR lalu dimasukkan lagi memakai baris lama dan menjadi AKTIF kembali (bukan baris ganda)', async () => {
+      const { svc, catatan } = buat({
+        siswa: [{ id: a, status_siswa: 'AKTIF' }],
+        ada: [{ id: 'p-a', id_siswa: a, status: 'KELUAR', nomor_urut: 3 }],
+      });
+      await svc.setSiswa('r-1', { siswa: [{ id_siswa: a }] }, aktor);
+      expect(catatan.dibuat).toEqual([]);
+      expect(catatan.diubah).toEqual(['p-a']);
+    });
+
+    it('BUG-078: rombel semester yang sudah berakhir dikunci (409), semester yang berakhir hari ini atau mendatang masih boleh', async () => {
+      const lampau = buat({ selesai: new Date(Date.now() - 10 * 24 * 3600 * 1000), ada: [{ id: 'p-a', id_siswa: a, status: 'AKTIF', nomor_urut: 1 }] });
+      await expect(lampau.svc.setSiswa('r-1', { siswa: [] }, aktor)).rejects.toThrow(/sudah berakhir; daftar anggotanya adalah riwayat/);
+      expect(lampau.catatan.dikeluarkan).toEqual([]);
+      const hariIni = buat({ selesai: new Date(), ada: [{ id: 'p-a', id_siswa: a, status: 'AKTIF', nomor_urut: 1 }] });
+      await expect(hariIni.svc.setSiswa('r-1', { siswa: [] }, aktor)).resolves.toBeDefined();
+    });
+
+    it('BUG-078: siswa yang dikeluarkan tetapi sudah punya rapor DISETUJUI di rombel ini ditolak 409, dicek hanya untuk yang dikeluarkan', async () => {
+      const { svc, catatan } = buat({
+        siswa: [{ id: a, status_siswa: 'AKTIF' }], disetujui: 1,
+        ada: [{ id: 'p-a', id_siswa: a, status: 'AKTIF', nomor_urut: 1 }, { id: 'p-x', id_siswa: 'cccccccc-cccc-cccc-cccc-cccccccccccc', status: 'AKTIF', nomor_urut: 2 }],
+      });
+      await expect(svc.setSiswa('r-1', { siswa: [{ id_siswa: a }] }, aktor)).rejects.toThrow(/1 siswa yang dikeluarkan sudah punya rapor DISETUJUI/);
+      expect(catatan.cekRapor).toEqual({ id_rombel: 'r-1', id_siswa: { in: ['cccccccc-cccc-cccc-cccc-cccccccccccc'] }, status_rapor: 'DISETUJUI' });
+      expect(catatan.dikeluarkan).toEqual([]);
+    });
+
+    it('BUG-078: tanpa siswa yang dikeluarkan, rapor tidak diperiksa sama sekali', async () => {
+      const { svc, catatan } = buat({ siswa: [{ id: a, status_siswa: 'AKTIF' }], ada: [{ id: 'p-a', id_siswa: a, status: 'AKTIF', nomor_urut: 1 }] });
+      await svc.setSiswa('r-1', { siswa: [{ id_siswa: a }] }, aktor);
+      expect(catatan.cekRapor).toBeUndefined();
     });
 
     it('rombel tidak ada = 404', async () => {
