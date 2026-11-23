@@ -137,13 +137,14 @@ export class UserService {
     // ADMIN_JENJANG yang membuat user otomatis memberi akses ke jenjangnya, kalau tidak user baru tidak terlihat olehnya.
     const unit = scope ? await db.unitJenjang.findMany({ where: { kode_jenjang: { in: scope } }, select: { id: true } }) : [];
     try {
-      const u = await db.user.create({
-        data: {
-          username: dto.username, nama_lengkap: dto.nama_lengkap, email, no_hp: dto.no_hp, password_hash,
-          user_jenjang_access: { create: unit.map((x, i) => ({ id_unit_jenjang: x.id, is_primary: i === 0 })) },
-        },
-        include: INCLUDE,
-      });
+      const u = await this.txYayasan(actor, (tx) =>
+        tx.user.create({
+          data: {
+            username: dto.username, nama_lengkap: dto.nama_lengkap, email, no_hp: dto.no_hp, password_hash,
+            user_jenjang_access: { create: unit.map((x, i) => ({ id_unit_jenjang: x.id, is_primary: i === 0 })) },
+          },
+          include: INCLUDE,
+        }));
       return ok(keRingkas(u), 'User dibuat');
     } catch (e) {
       if (bentrok(e)) throw new ConflictException('Username atau email sudah dipakai');
@@ -160,11 +161,12 @@ export class UserService {
       throw new ConflictException('Email sudah dipakai');
     }
     try {
-      const u = await db.user.update({
-        where: { id },
-        data: { nama_lengkap: dto.nama_lengkap, email, no_hp: dto.no_hp, is_active: dto.is_active },
-        include: INCLUDE,
-      });
+      const u = await this.txYayasan(actor, (tx) =>
+        tx.user.update({
+          where: { id },
+          data: { nama_lengkap: dto.nama_lengkap, email, no_hp: dto.no_hp, is_active: dto.is_active },
+          include: INCLUDE,
+        }));
       if (dto.is_active === false) await this.cabutSesi(id);
       return ok(keRingkas(u));
     } catch (e) {
@@ -177,11 +179,10 @@ export class UserService {
   async remove(id: string, actor: AuthUser) {
     if (id === actor.sub) throw new BadRequestException('Tidak bisa menghapus akun sendiri');
     await this.muatDanPeriksa(id, actor);
-    const db = this.tenant.yayasan;
-    await db.$transaction([
-      db.user.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } }),
-      db.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } }),
-    ]);
+    await this.txYayasan(actor, async (tx) => {
+      await tx.user.update({ where: { id }, data: { deleted_at: new Date(), is_active: false } });
+      await tx.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } });
+    });
     this.statusAkun?.lupakan(id); // BUG-043
     return ok(null, 'User dihapus');
   }
@@ -199,11 +200,11 @@ export class UserService {
     ]);
     if (roles.length !== idRole.length) throw new BadRequestException('id_role tidak dikenal');
     if (units.length !== idUnit.length) throw new BadRequestException('id_unit_jenjang tidak dikenal');
-    await db.$transaction([
-      db.userRole.deleteMany({ where: { id_user: id } }),
-      db.userRole.createMany({ data: unik.map((r) => ({ id_user: id, id_role: r.id_role, id_unit_jenjang: r.id_unit_jenjang ?? null })) }),
-      db.userJenjangAccess.createMany({ data: idUnit.map((u) => ({ id_user: id, id_unit_jenjang: u })), skipDuplicates: true }),
-    ]);
+    await this.txYayasan(actor, async (tx) => {
+      await tx.userRole.deleteMany({ where: { id_user: id } });
+      await tx.userRole.createMany({ data: unik.map((r) => ({ id_user: id, id_role: r.id_role, id_unit_jenjang: r.id_unit_jenjang ?? null })) });
+      await tx.userJenjangAccess.createMany({ data: idUnit.map((u) => ({ id_user: id, id_unit_jenjang: u })), skipDuplicates: true });
+    });
     return ok(keRingkas(await this.muatDanPeriksa(id, actor)), 'Role diperbarui');
   }
 
@@ -245,12 +246,11 @@ export class UserService {
       throw new UnprocessableEntityException('Tanggal lahir pemilik akun belum tercatat di data siswa atau guru. Lengkapi tanggal lahirnya dulu, lalu reset');
     }
     const password_hash = await this.password.hash(sandiAwal(lahir));
-    const db = this.tenant.yayasan;
-    await db.$transaction([
-      db.user.update({ where: { id }, data: { password_hash, activated_at: null } }),
-      db.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } }),
-      db.riwayatResetSandi.create({ data: { id_user_target: id, id_admin: actor.sub, alasan: dto.alasan as AlasanResetSandi, catatan: dto.catatan?.trim() || null } }),
-    ]);
+    await this.txYayasan(actor, async (tx) => {
+      await tx.user.update({ where: { id }, data: { password_hash, activated_at: null } });
+      await tx.refreshToken.updateMany({ where: { id_user: id, is_revoked: false }, data: { is_revoked: true } });
+      await tx.riwayatResetSandi.create({ data: { id_user_target: id, id_admin: actor.sub, alasan: dto.alasan as AlasanResetSandi, catatan: dto.catatan?.trim() || null } });
+    });
     this.statusAkun?.lupakan(id); // BUG-043: token lama (akses penuh) langsung ditolak di proses ini
     return ok(null, 'Sandi direset ke sandi awal (tanggal lahir ddmmyyyy). Pemilik akun wajib mengganti sandi saat login berikutnya');
   }
@@ -303,6 +303,13 @@ export class UserService {
       if (g?.tanggal_lahir) return g.tanggal_lahir;
     }
     return null;
+  }
+
+  private txYayasan<T>(actor: AuthUser, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    if (typeof this.tenant.transaksiYayasan === 'function') {
+      return this.tenant.transaksiYayasan({ id: actor.sub, roles: actor.roles.map((r) => r.role) }, fn);
+    }
+    return fn(this.tenant.yayasan as unknown as Prisma.TransactionClient);
   }
 
   private cabutSesi(id: string) {

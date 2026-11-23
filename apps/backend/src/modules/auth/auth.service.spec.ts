@@ -48,13 +48,15 @@ function buat() {
   };
   const manager = { jenjang: () => ({ siswa: { findFirst: async () => state.siswa }, guru: { findFirst: async () => null } }) };
   const lampir: string[] = [];
+  const auditLog: Baris[] = [];
   const storage = {
     upload: async () => ({ id: ID_FOTO_BARU }),
     attachStorage: async (_tx: unknown, id: string) => { lampir.push(id); },
     buka: async () => ({ stream: Readable.from(['x']), mime: 'image/png', nama: 'f.png', ukuran: 1 }),
   };
-  const svc = new AuthService({ yayasan } as never, manager as never, password, tokens, limiter, storage as never);
-  return { svc, tokens, password, limiter, rt, state, sql, lampir };
+  const audit = { catat: async (e: Baris) => { auditLog.push(e); } };
+  const svc = new AuthService({ yayasan } as never, manager as never, password, tokens, limiter, storage as never, audit as never);
+  return { svc, tokens, password, limiter, rt, state, sql, lampir, auditLog };
 }
 
 describe('susunProfil', () => {
@@ -74,8 +76,8 @@ describe('susunProfil', () => {
 });
 
 describe('AuthService', () => {
-  it('login sukses: pasangan token, profil, dan yang disimpan HASH refresh token (bukan tokennya)', async () => {
-    const { svc, password, rt, state, tokens } = buat();
+  it('login sukses: pasangan token, profil, HASH refresh token, dan audit LOGIN_BERHASIL tanpa sandi', async () => {
+    const { svc, password, rt, state, tokens, auditLog } = buat();
     state.user = userDb({ password_hash: await password.hash('rahasia123') });
     const r = await svc.login('  BUDI ', 'rahasia123', '1.1.1.1', 'jest');
     expect(r.user.username).toBe('budi');
@@ -83,10 +85,15 @@ describe('AuthService', () => {
     expect(rt).toHaveLength(1);
     expect(rt[0].token_hash).toBe(tokens.hashRefresh(r.refresh_token));
     expect(JSON.stringify(rt[0])).not.toContain(r.refresh_token);
+    expect(auditLog).toEqual([expect.objectContaining({
+      id_user: 'u-1', aksi: 'LOGIN_BERHASIL', modul: 'auth', tabel_target: 'users', id_record_target: 'u-1',
+      data_sesudah: { username: 'budi' }, ip_address: '1.1.1.1', user_agent: 'jest',
+    })]);
+    expect(JSON.stringify(auditLog)).not.toContain('rahasia123');
   });
 
-  it('pesan salah-password, user-tidak-ada, dan akun nonaktif sama', async () => {
-    const { svc, password, state } = buat();
+  it('pesan salah-password, user-tidak-ada, dan akun nonaktif sama, dan semuanya dicatat LOGIN_GAGAL di audit', async () => {
+    const { svc, password, state, auditLog } = buat();
     state.user = userDb({ password_hash: await password.hash('benar-benar') });
     const e1 = await svc.login('budi', 'salah', '1.1.1.1', undefined).catch((e) => e);
     state.user = null;
@@ -96,6 +103,13 @@ describe('AuthService', () => {
     for (const e of [e1, e2, e3]) expect(e).toBeInstanceOf(UnauthorizedException);
     expect(e1.message).toBe(e2.message);
     expect(e1.message).toBe(e3.message);
+    expect(auditLog.map((a) => [a.aksi, a.id_user, a.data_sesudah])).toEqual([
+      ['LOGIN_GAGAL', 'u-1', { username: 'budi', alasan: 'SANDI_SALAH' }],
+      ['LOGIN_GAGAL', null, { username: 'hantu', alasan: 'USER_TIDAK_ADA' }],
+      ['LOGIN_GAGAL', 'u-1', { username: 'budi', alasan: 'AKUN_NONAKTIF' }],
+    ]);
+    expect(JSON.stringify(auditLog)).not.toContain('benar-benar');
+    expect(JSON.stringify(auditLog)).not.toContain('salah');
   });
 
   it('percobaan ke-6 dalam semenit mendapat 429', async () => {
