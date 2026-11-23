@@ -169,8 +169,9 @@ export class RombelService {
   }
 
   /**
-   * Menggantikan seluruh siswa AKTIF di rombel: yang tidak ada di daftar dihapus dari rombel ini, yang baru ditambah, nomor
-   * urut yang berubah diperbarui. Satu transaksi dengan rombel dikunci (`FOR UPDATE`), jadi dua operator tidak saling menimpa.
+   * Menggantikan seluruh siswa AKTIF di rombel: yang tidak ada di daftar dikeluarkan dari rombel ini (status KELUAR, baris riwayat tidak
+   * dihapus; BUG-078), yang baru ditambah, nomor urut yang berubah diperbarui. Rombel semester yang sudah berakhir dikunci, dan siswa yang
+   * sudah punya rapor DISETUJUI di rombel ini tidak bisa dikeluarkan (buka persetujuannya dulu). Satu transaksi dengan rombel dikunci (`FOR UPDATE`), jadi dua operator tidak saling menimpa.
    * Tolak bila melebihi `kelas.kapasitas`, bila siswa tidak aktif atau tidak ada, atau sudah AKTIF di rombel lain pada semester yang sama.
    * Baris siswa juga dikunci (urut `id`, BUG-015), jadi dua operator yang menempatkan siswa yang sama ke dua rombel berbeda
    * bersamaan tidak sama-sama lolos: yang kedua menunggu, lalu cek bentrok melihat penempatan yang pertama.
@@ -186,6 +187,11 @@ export class RombelService {
       const [r] = await tx.$queryRaw<{ id_kelas: string; id_semester: string }[]>`
         SELECT id_kelas, id_semester FROM rombel WHERE id = ${id}::uuid FOR UPDATE`;
       if (!r) throw new NotFoundException('Rombel tidak ditemukan');
+      // Rombel semester lampau adalah riwayat: anggotanya tidak diubah lagi (BUG-078). Semester mendatang boleh disiapkan.
+      const semester = await tx.semester.findUnique({ where: { id: r.id_semester }, select: { tgl_selesai: true } });
+      if (semester && semester.tgl_selesai.getTime() < Date.now() - 24 * 3600 * 1000) {
+        throw new ConflictException('Semester rombel ini sudah berakhir; daftar anggotanya adalah riwayat dan tidak dapat diubah');
+      }
       const kelas = await tx.kelas.findUniqueOrThrow({ where: { id: r.id_kelas }, select: { kapasitas: true } });
       if (kelas.kapasitas !== null && daftar.length > kelas.kapasitas) {
         throw new ConflictException(`Jumlah siswa (${daftar.length}) melebihi kapasitas kelas (${kelas.kapasitas})`);
@@ -208,7 +214,12 @@ export class RombelService {
       const ada = await tx.penempatanSiswa.findMany({ where: { id_rombel: id } });
       const dikenal = new Map(ada.map((p) => [p.id_siswa, p]));
       const keluar = ada.filter((p) => p.status === 'AKTIF' && !ids.includes(p.id_siswa));
-      if (keluar.length) await tx.penempatanSiswa.deleteMany({ where: { id: { in: keluar.map((p) => p.id) } } });
+      if (keluar.length) {
+        const disetujui = await tx.raporCatatan.count({ where: { id_rombel: id, id_siswa: { in: keluar.map((p) => p.id_siswa) }, status_rapor: 'DISETUJUI' } });
+        if (disetujui) throw new ConflictException(`${disetujui} siswa yang dikeluarkan sudah punya rapor DISETUJUI di rombel ini; buka persetujuan rapornya dulu`);
+        // Status KELUAR, bukan dihapus: absensi, nilai, dan riwayat penempatan siswa tetap terbaca, dan siswa yang masuk lagi memakai baris yang sama.
+        await tx.penempatanSiswa.updateMany({ where: { id: { in: keluar.map((p) => p.id) } }, data: { status: 'KELUAR' } });
+      }
 
       const baru = daftar.filter((s) => !dikenal.has(s.id_siswa));
       if (baru.length) {
