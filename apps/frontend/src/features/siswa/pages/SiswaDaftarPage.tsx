@@ -1,7 +1,7 @@
 import { CBadge, CButton, CSpinner } from '@coreui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { DataTable, type Kolom } from '../../../components/ui/DataTable';
 import { ImportWizard } from '../../../components/ui/ImportWizard';
@@ -66,19 +66,24 @@ export function SiswaDaftarPage() {
 
   const kolom: Kolom<Siswa>[] = [
     { judul: 'NIS / NISN', sel: (s) => `${s.nis} / ${s.nisn ?? '-'}` },
-    { judul: 'Nama Lengkap', sel: (s) => <Link to={`/admin/siswa/${s.id}`}>{s.nama_lengkap}</Link> },
+    { judul: 'Nama Lengkap', sel: (s) => s.nama_lengkap },
     { judul: 'L/P', rata: 'tengah', sel: (s) => s.jenis_kelamin },
     { judul: 'Tahun Masuk', rata: 'kanan', sel: (s) => s.tahun_masuk ?? '-' },
     { judul: 'Status', sel: (s) => <CBadge color={WARNA_STATUS[s.status_siswa] ?? 'secondary'}>{s.status_siswa}</CBadge> },
     {
       judul: 'Aksi',
       rata: 'tengah',
-      sel: (s) =>
-        bolehUbah ? (
-          <CButton size="sm" color="danger" disabled={hapus.isPending} onClick={() => void konfirmasiHapus(s)}>Hapus</CButton>
-        ) : (
-          <span className="text-body-secondary">-</span>
-        ),
+      sel: (s) => (
+        <span className="d-inline-flex gap-1">
+          <CButton size="sm" color="info" variant="outline" onClick={() => void navigate(`/admin/siswa/${s.id}`)}>Lihat</CButton>
+          {bolehUbah && (
+            <>
+              <CButton size="sm" color="warning" variant="outline" onClick={() => void navigate(`/admin/siswa/${s.id}/ubah`)}>Edit</CButton>
+              <CButton size="sm" color="danger" disabled={hapus.isPending} onClick={() => void konfirmasiHapus(s)}>Hapus</CButton>
+            </>
+          )}
+        </span>
+      ),
     },
   ];
 
