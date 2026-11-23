@@ -50,6 +50,8 @@ export const HALAMAN: Record<string, Halaman> = {
   'KSR-04A': () => import('../features/keuangan/pages/JenisTagihanPage').then((m) => ({ default: m.JenisTagihanPage })),
   'KSR-05': () => import('../features/keuangan/pages/GenerateTagihanPage').then((m) => ({ default: m.GenerateTagihanPage })),
   'KSR-05A': () => import('../features/keuangan/pages/GenerateTagihanPage').then((m) => ({ default: m.GenerateTagihanPage })),
+  'KSR-10': () => import('../features/guru/pages/GuruStafPage').then((m) => ({ default: m.GuruStafPage })),
+  'KSR-10A': () => import('../features/guru/pages/GuruStafPage').then((m) => ({ default: m.GuruStafPage })),
   'SO-03': () => import('../features/keuangan/pages/TagihanSayaPage').then((m) => ({ default: m.TagihanSayaPage })),
   'SO-04': () => import('../features/ujian/pages/KartuUjianSayaPage').then((m) => ({ default: m.KartuUjianSayaPage })),
   'ADM-37': () => import('../features/ujian/pages/PeriodeUjianPage').then((m) => ({ default: m.PeriodeUjianPage })),

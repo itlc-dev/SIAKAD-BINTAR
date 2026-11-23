@@ -1,5 +1,5 @@
 import { CBadge, CNav, CNavItem, CNavLink } from '@coreui/react';
-import { ROLE_STAF_LIST } from '@siakad/shared-types';
+import type { RoleStaf } from '@siakad/shared-types';
 import { useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
@@ -9,11 +9,13 @@ import { NAMA_ROLE } from '../../../lib/enums';
 import { useSesi } from '../../auth/sesi';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import { STATUS_KEPEGAWAIAN, opsi, type Guru, type Staf } from '../../master/tipe';
-import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, dariStaf, periksaAkunBaru } from '../payload';
+import { bodyGuru, bodyStaf, bolehKelolaStaf, dariGuru, dariStaf, peranStafDiizinkan, periksaAkunBaru } from '../payload';
 
 const CATATAN = 'Perubahan hanya berlaku untuk jenjang ini.';
 const CATATAN_AKUN = `${CATATAN} Akun login dibuat bersamaan: isi username atau email, dan kata sandi awal. `
   + 'Yang dinonaktifkan kehilangan role dan sesi login di jenjang ini sampai diaktifkan kembali, jadi alihkan dulu tugas wali kelas dan pengampunya.';
+const CATATAN_KASIR = `${CATATAN} Akun baru dibuat sebagai Kasir: isi username atau email, dan kata sandi awal. `
+  + 'Yang dinonaktifkan kehilangan role dan sesi login di jenjang ini sampai diaktifkan kembali.';
 const PESAN_HAPUS =
   'Data tidak akan tampil lagi. Guru yang menjadi wali kelas atau pengampu aktif sebaiknya dinonaktifkan, bukan dihapus.';
 
@@ -62,11 +64,16 @@ const GURU: MasterConfig<Guru> = {
   catatanForm: CATATAN_AKUN,
 };
 
-/** Peran keuangan (KASIR, BENDAHARA) hanya boleh diberikan AJ: TU tidak melihat field peran dan akunnya tetap STAF_TU. */
-function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
+/**
+ * Kewenangan peran staf (BUG-074 / K-05): AJ/TU hanya STAF_TU, BENDAHARA hanya KASIR, SUPER_ADMIN semua.
+ * Dropdown peran hanya tampil bila pengguna punya lebih dari satu peran yang boleh diberikan.
+ */
+function buatStaf(peranDiizinkan: readonly RoleStaf[]): MasterConfig<Staf> {
+  const pilihPeran = peranDiizinkan.length > 1;
+  const peranTunggal = peranDiizinkan.length === 1 ? peranDiizinkan[0] : undefined;
   return {
-    judul: 'Data Staf',
-    item: 'Staf',
+    judul: peranTunggal === 'KASIR' ? 'Data Staf Kasir' : 'Data Staf',
+    item: peranTunggal === 'KASIR' ? 'Staf Kasir' : 'Staf',
     kunci: 'staf',
     path: '/staf',
     kolom: [
@@ -83,7 +90,7 @@ function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
     fields: (_nilai, mode) => [
       { nama: 'nama_lengkap', label: 'Nama Lengkap', wajib: true, maxLength: 150 },
       ...(mode === 'tambah' ? fieldAkun() : [{ nama: 'email', label: 'Email', maxLength: 255 }]),
-      ...(bolehPeran ? [{ nama: 'role', label: 'Peran', tipe: 'select' as const, pilihan: ROLE_STAF_LIST.map((r) => ({ nilai: r, label: NAMA_ROLE[r] })) }] : []),
+      ...(pilihPeran ? [{ nama: 'role', label: 'Peran', tipe: 'select' as const, pilihan: peranDiizinkan.map((r) => ({ nilai: r, label: NAMA_ROLE[r] })) }] : []),
       { nama: 'nip', label: 'NIP', maxLength: 30 },
       { nama: 'jabatan', label: 'Jabatan', maxLength: 100 },
       { nama: 'bagian', label: 'Bagian', maxLength: 100 },
@@ -91,33 +98,52 @@ function buatStaf(bolehPeran: boolean): MasterConfig<Staf> {
       { nama: 'no_hp', label: 'No HP', maxLength: 20 },
       ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Akun Aktif', tipe: 'switch' as const }] : []),
     ],
-    awal: { nama_lengkap: '', username: '', email: '', password: '', role: '', nip: '', jabatan: '', bagian: '', status_kepegawaian: '', no_hp: '', is_active: true },
+    awal: { nama_lengkap: '', username: '', email: '', password: '', role: peranTunggal ?? '', nip: '', jabatan: '', bagian: '', status_kepegawaian: '', no_hp: '', is_active: true },
     periksa: periksaAkunBaru,
     keBody: (n, mode) => {
       const body = mode === 'tambah' ? { ...bodyStaf(n, 'tambah') } : { ...bodyStaf(n, 'ubah') };
-      // Tanpa hak mengatur peran, `role` tidak dikirim sama sekali (akun tetap STAF_TU / peran semula).
-      if (!bolehPeran) delete body.role;
+      // Pengguna dengan satu peran tidak memilih peran: mode tambah mengirim peran tunggalnya, mode ubah tidak mengubah peran.
+      if (!pilihPeran) {
+        if (mode === 'tambah' && peranTunggal) body.role = peranTunggal;
+        else delete body.role;
+      }
       return body;
     },
     dariBaris: dariStaf,
     hapus: { pesan: () => 'Data staf tidak akan tampil lagi. Jika ia masih dirujuk data lain, sebaiknya dinonaktifkan.' },
-    bolehKelolaBaris: (s) => bolehKelolaStaf(bolehPeran, s.role),
-    roleUbah: ['ADMIN_JENJANG', 'STAF_TU'],
-    catatanForm: CATATAN_AKUN,
+    bolehKelolaBaris: (s) => bolehKelolaStaf(peranDiizinkan, s.role),
+    roleUbah: ['ADMIN_JENJANG', 'STAF_TU', 'BENDAHARA'],
+    catatanForm: peranTunggal === 'KASIR' ? CATATAN_KASIR : CATATAN_AKUN,
   };
 }
 
 /**
- * ADM-08. Dua tab dalam satu halaman: `/admin/guru` dan `/admin/staf`. Tombol Import tidak ada: `POST /import/batch` hanya
- * mendukung jenis SISWA, jenis GURU belum ada di backend (BUG-007).
+ * ADM-08 (`/admin/guru`, `/admin/staf`) dan KSR-10/KSR-10A (`/kasir/staf`, `/admin/keuangan/staf`).
+ * Tombol Import tidak ada: `POST /import/batch` hanya mendukung jenis SISWA, jenis GURU belum ada di backend (BUG-007).
  */
 export function GuruStafPage() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const me = useSesi((s) => s.me);
-  const tabStaf = pathname.endsWith('/staf');
-  const bolehPeran = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
-  const STAF = useMemo(() => buatStaf(bolehPeran), [bolehPeran]);
+  const superAdmin = me !== null && hasRole(me, ['SUPER_ADMIN'], host.jenjang);
+  const bendahara = me !== null && hasRole(me, ['BENDAHARA'], host.jenjang);
+  const adminAtauTu = me !== null && hasRole(me, ['ADMIN_JENJANG', 'STAF_TU'], host.jenjang);
+  const peranDiizinkan = useMemo(
+    () => peranStafDiizinkan({ superAdmin, bendahara, adminAtauTu }),
+    [superAdmin, bendahara, adminAtauTu],
+  );
+  const halamanKhususStaf = !(superAdmin || adminAtauTu) || pathname.startsWith('/kasir/') || pathname.startsWith('/admin/keuangan/');
+  const tabStaf = halamanKhususStaf || pathname.endsWith('/staf');
+  const STAF = useMemo(() => buatStaf(peranDiizinkan), [peranDiizinkan]);
+
+  if (halamanKhususStaf) {
+    return (
+      <>
+        <h4 className="mb-3">Staf Kasir</h4>
+        <MasterCrud config={STAF} />
+      </>
+    );
+  }
 
   return (
     <>

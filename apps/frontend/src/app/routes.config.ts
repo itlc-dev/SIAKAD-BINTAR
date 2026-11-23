@@ -365,6 +365,21 @@ export const ROUTES: RouteDef[] = [
     roles: ['BENDAHARA', 'ADMIN_JENJANG'],
     menu: { grup: 'Keuangan', label: 'Generate Tagihan', ikon: cilSpreadsheet },
   },
+  // ── BUG-074 / K-05 (keputusan mitra 2026-11-23): pengelolaan akun KASIR diberikan ke BENDAHARA (bukan ADMIN_JENJANG). ──
+  {
+    kode: 'KSR-10',
+    path: '/kasir/staf',
+    portal: 'kasir',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Kasir', label: 'Staf Kasir', ikon: cilPeople },
+  },
+  {
+    kode: 'KSR-10A',
+    path: '/admin/keuangan/staf',
+    portal: 'admin',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Keuangan', label: 'Staf Kasir', ikon: cilPeople },
+  },
   // ── ADM-37: periode ujian (admin jenjang). Mengaktifkan periode menghitung status kartu seluruh siswa. ──
   {
     kode: 'ADM-37',

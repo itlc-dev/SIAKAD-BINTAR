@@ -72,10 +72,19 @@ describe('konfigurasi route', () => {
     expect(routeDikunci('/admin/mapel')).toBeUndefined();
   });
 
+  it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {
+    const ksr = ROUTES.find((r) => r.kode === 'KSR-10')!;
+    const adm = ROUTES.find((r) => r.kode === 'KSR-10A')!;
+    expect(ksr.roles).toEqual(['BENDAHARA']);
+    expect(adm.roles).toEqual(['BENDAHARA']);
+    expect(HALAMAN['KSR-10']).toBeDefined();
+    expect(HALAMAN['KSR-10A']).toBeDefined();
+  });
+
   it('PRM-03 / K-04: STAF_TU boleh melihat Daftar Tagihan (KSR-06A) tetapi tidak mengakses halaman transaksi/tulis keuangan', () => {
     const tagihan = ROUTES.find((r) => r.kode === 'KSR-06A')!;
     expect(tagihan.roles).toContain('STAF_TU');
-    for (const kode of ['KSR-01', 'KSR-02', 'KSR-03', 'KSR-04', 'KSR-04A', 'KSR-05', 'KSR-05A']) {
+    for (const kode of ['KSR-01', 'KSR-02', 'KSR-03', 'KSR-04', 'KSR-04A', 'KSR-05', 'KSR-05A', 'KSR-10', 'KSR-10A']) {
       expect(ROUTES.find((r) => r.kode === kode)?.roles, `${kode} tidak boleh memuat STAF_TU`).not.toContain('STAF_TU');
     }
   });
