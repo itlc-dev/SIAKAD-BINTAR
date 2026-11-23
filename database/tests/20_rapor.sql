@@ -167,8 +167,16 @@ SELECT pg_temp.cek('H1 periode HARIAN sudah ditutup: guru mengubah SLM ditolak B
 SELECT pg_temp.cek('H2 periode HARIAN tidak berlaku untuk SAS (jenis lain, tanpa periode = bebas)',
   pg_temp.galat(format('UPDATE penilaian_sumatif SET nilai = 96 WHERE id_pengampu = %L AND jenis_sumatif = ''SAS''', (SELECT pm FROM f))) = 'OK');
 SELECT set_config('app.actor_roles', 'ADMIN_JENJANG', true);
-SELECT pg_temp.cek('H3 aktor ADMIN_JENJANG menembus periode yang ditutup',
+SELECT pg_temp.cek('H3a BUG-117 (K-13): ADMIN_JENJANG menembus periode ditutup tanpa alasan ditolak BT422',
+  pg_temp.galat(format('UPDATE penilaian_sumatif SET nilai = 81 WHERE id_pengampu = %L AND jenis_sumatif = ''SLM''', (SELECT pm FROM f))) = 'BT422');
+SELECT set_config('app.alasan_override_periode', 'Koreksi salah ketik nilai SLM atas izin Wakasek', true);
+SELECT pg_temp.cek('H3b BUG-117 (K-13): ADMIN_JENJANG dengan alasan (3-500 kar) menembus periode yang ditutup',
   pg_temp.galat(format('UPDATE penilaian_sumatif SET nilai = 81 WHERE id_pengampu = %L AND jenis_sumatif = ''SLM''', (SELECT pm FROM f))) = 'OK');
+SELECT pg_temp.cek('H3c BUG-117 (K-13): override admin tercatat OVERRIDE_PERIODE di audit_log',
+  EXISTS (SELECT 1 FROM schema_yayasan.audit_log a
+          WHERE a.aksi = 'OVERRIDE_PERIODE' AND a.modul = current_schema() AND a.tabel_target = 'penilaian_sumatif'
+            AND a.data_sesudah ->> 'alasan' = 'Koreksi salah ketik nilai SLM atas izin Wakasek'));
+SELECT set_config('app.alasan_override_periode', '', true), set_config('app.override_periode_logged', '', true);
 SELECT set_config('app.actor_roles', 'GURU,WALI_KELAS', true);
 INSERT INTO periode_input_nilai (id_semester, id_rombel, jenis, mulai, selesai)
 SELECT sem, rombel, 'HARIAN', now() - interval '1 hour', now() + interval '1 day' FROM f;
@@ -177,6 +185,29 @@ SELECT pg_temp.cek('H4 ada periode yang sedang berlaku: guru boleh mengubah lagi
 SELECT pg_temp.cek('H5 periode tumpang tindih ditolak EXCLUDE (23P01)',
   pg_temp.galat(format('INSERT INTO periode_input_nilai (id_semester, id_rombel, jenis, mulai, selesai) VALUES (%L, %L, ''HARIAN'', now(), now() + interval ''2 days'')',
     (SELECT sem FROM f), (SELECT rombel FROM f))) = '23P01');
+-- BUG-117 (K-13): periode SAS dan KOKURIKULER yang ditutup memblokir hitung rapor, deskripsi custom, dan kokurikuler.
+INSERT INTO periode_input_nilai (id_semester, id_rombel, jenis, mulai, selesai)
+SELECT sem, rombel, 'SAS', now() - interval '10 days', now() - interval '1 day' FROM f
+UNION ALL
+SELECT sem, rombel, 'KOKURIKULER', now() - interval '10 days', now() - interval '1 day' FROM f;
+SELECT pg_temp.cek('H6 BUG-117: periode SAS ditutup memblokir guru untuk hitung rapor dan ubah deskripsi custom (BT423)',
+  pg_temp.galat(format('SELECT sp_hitung_rapor_rombel(%L, ''SAS'')', (SELECT pm FROM f))) = 'BT423'
+  AND pg_temp.galat(format('SELECT sp_hitung_rapor_mapel(%L, %L, ''SAS'')', (SELECT siswa FROM f), (SELECT pm FROM f))) = 'BT423'
+  AND pg_temp.galat(format('UPDATE rapor_intrakurikuler SET deskripsi_capaian_custom = ''blok'' WHERE id_pengampu = %L', (SELECT pm FROM f))) = 'BT423');
+SELECT pg_temp.cek('H7 BUG-117: periode KOKURIKULER ditutup memblokir insert rapor_kokurikuler oleh guru (BT423)',
+  pg_temp.galat(format('INSERT INTO rapor_kokurikuler (id_siswa, id_semester, id_rombel) VALUES (%L, %L, %L)',
+    (SELECT siswa FROM f), (SELECT sem FROM f), (SELECT rombel FROM f))) = 'BT423');
+SELECT set_config('app.actor_roles', 'ADMIN_JENJANG', true);
+SELECT pg_temp.cek('H8 BUG-117: admin tanpa alasan ditolak BT422 saat hitung rapor SAS tutup; dengan alasan berhasil',
+  pg_temp.galat(format('SELECT sp_hitung_rapor_rombel(%L, ''SAS'')', (SELECT pm FROM f))) = 'BT422');
+SELECT set_config('app.alasan_override_periode', 'Hitung ulang SAS susulan', true);
+SELECT pg_temp.cek('H8b BUG-117: admin dengan alasan berhasil hitung rapor SAS dan ubah deskripsi custom saat periode ditutup',
+  pg_temp.galat(format('SELECT sp_hitung_rapor_rombel(%L, ''SAS'')', (SELECT pm FROM f))) = 'OK'
+  AND pg_temp.galat(format('UPDATE rapor_intrakurikuler SET deskripsi_capaian_custom = ''koreksi admin'' WHERE id_pengampu = %L', (SELECT pm FROM f))) = 'OK');
+SELECT set_config('app.alasan_override_periode', '', true), set_config('app.override_periode_logged', '', true);
+SELECT set_config('app.actor_roles', 'GURU,WALI_KELAS', true);
+-- Buka kembali periode SAS agar bagian I dan J tetap menguji kasus lock & konfigurasi bobot seperti semula.
+DELETE FROM periode_input_nilai WHERE id_semester = (SELECT sem FROM f) AND id_rombel = (SELECT rombel FROM f) AND jenis IN ('SAS', 'KOKURIKULER');
 
 -- ─── I. Rapor terkunci (lock dipasang superuser seperti sp_setujui_rapor nanti) ──────────────────────────────────────
 RESET ROLE;

@@ -174,11 +174,9 @@ SELECT pg_temp.cek('D6 storage_objects: PENDING, immutable, modul RAPOR, menunju
   EXISTS (SELECT 1 FROM schema_yayasan.storage_objects o, st, rapor_catatan c, f
           WHERE o.id = st.id AND o.status_berkas = 'PENDING' AND o.is_immutable_signed_pdf AND o.modul_asal = 'RAPOR'
             AND o.mime_type = 'application/pdf' AND c.id = o.id_record_asal AND c.id_siswa = f.siswa[1] AND c.id_semester = f.sem));
-SELECT pg_temp.cek('D7 KEP-21: siswa pindah ke rombel semester genap, penempatan ganjil SELESAI (tanpa kode kenaikan di service)',
+SELECT pg_temp.cek('D7 K-14 Opsi 1 (BUG-053): siswa tetap AKTIF di rombel semester berjalan sampai Naik Semester',
   (SELECT count(*) FROM penempatan_siswa ps, f WHERE ps.id_siswa = f.siswa[1] AND ps.status = 'AKTIF') = 1
-  AND EXISTS (SELECT 1 FROM penempatan_siswa ps, awal a WHERE ps.id_siswa = a.id_siswa AND ps.id_rombel = a.rombel_ganjil AND ps.status = 'SELESAI' AND a.id_siswa = (SELECT siswa[1] FROM f))
-  AND EXISTS (SELECT 1 FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel JOIN semester s ON s.id = r.id_semester, f
-              WHERE ps.id_siswa = f.siswa[1] AND ps.status = 'AKTIF' AND s.semester_ke = 2));
+  AND EXISTS (SELECT 1 FROM penempatan_siswa ps, awal a WHERE ps.id_siswa = a.id_siswa AND ps.id_rombel = a.rombel_ganjil AND ps.status = 'AKTIF' AND a.id_siswa = (SELECT siswa[1] FROM f)));
 SELECT pg_temp.cek('D8 menyetujui lagi ditolak BT409',
   pg_temp.galat(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/y'')', (SELECT siswa[1] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) = 'BT409');
 
@@ -195,9 +193,9 @@ SELECT pg_temp.cek('E4 hapus nilai formatif sumber setelah terkunci: BT423',
 SELECT pg_temp.cek('E5 hitung ulang satu siswa yang rapornya terkunci: BT423',
   pg_temp.galat(format('SELECT sp_hitung_rapor_mapel(%L, %L, ''SAS'')', (SELECT siswa[1] FROM f),
      (SELECT p.id FROM pengampu_mapel p, f WHERE p.id_rombel = f.rombel AND p.id_semester = f.sem AND p.is_active ORDER BY p.id LIMIT 1))) = 'BT423');
--- Siswa 1 sudah pindah ke rombel genap (KEP-21), jadi hitung rombel lama tidak lagi menyentuhnya; siswa lain tetap dihitung.
-SELECT pg_temp.cek('E6 hitung rombel ganjil: siswa yang tersisa dihitung, rapor siswa 1 yang terkunci tidak berubah',
-  (SELECT (h ->> 'dihitung')::int >= 1 AND (h ->> 'terkunci')::int = 0
+-- Siswa 1 tetap AKTIF di rombel ganjil (K-14 Opsi 1), tetapi rapornya terkunci sehingga dilewati (terkunci >= 1); siswa lain tetap dihitung.
+SELECT pg_temp.cek('E6 hitung rombel ganjil: siswa yang tersisa dihitung, rapor siswa 1 yang terkunci dilewati tanpa berubah',
+  (SELECT (h ->> 'dihitung')::int >= 1 AND (h ->> 'terkunci')::int >= 1
    FROM (SELECT sp_hitung_rapor_rombel((SELECT p.id FROM pengampu_mapel p, f WHERE p.id_rombel = f.rombel AND p.id_semester = f.sem AND p.is_active ORDER BY p.id LIMIT 1), 'SAS') AS h) x)
   AND NOT EXISTS (SELECT 1 FROM rapor_intrakurikuler r, f WHERE r.id_siswa = f.siswa[1] AND r.id_semester = f.sem AND NOT r.is_locked));
 RESET ROLE;
@@ -261,21 +259,9 @@ SELECT pg_temp.cek('H2 alasan kosong ditolak BT422',
   pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''   '')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT422');
 SELECT pg_temp.cek('H3 status selain DISETUJUI ditolak BT409',
   pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT siswa[3] FROM f), (SELECT sem FROM f))) = 'BT409');
--- Bila siswa sudah punya absensi di rombel tujuan, pembukaan ditolak BT409.
-RESET ROLE;
-INSERT INTO absensi_harian (id_siswa, id_rombel, tanggal, status_kehadiran)
-SELECT f.siswa[1], ps.id_rombel, DATE '2099-01-15', 'HADIR'
-FROM f JOIN penempatan_siswa ps ON ps.id_siswa = f.siswa[1] AND ps.status = 'AKTIF' AND ps.id_rombel <> f.rombel;
-SET LOCAL ROLE siakad_app;
-SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
-SELECT pg_temp.cek('H4 siswa sudah punya absensi di rombel tujuan -> ditolak BT409',
-  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi'')', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT409');
-RESET ROLE;
-DELETE FROM absensi_harian WHERE id_siswa = (SELECT siswa[1] FROM f) AND tanggal = DATE '2099-01-15';
-SET LOCAL ROLE siakad_app;
-SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
-SELECT pg_temp.cek('H5 admin membuka persetujuan siswa 1: pemindahan dibatalkan',
-  (SELECT sp_buka_persetujuan_rapor(siswa[1], sem, 'Salah pilih keputusan') ->> 'pemindahan' FROM f) = 'DIBATALKAN');
+-- K-14 Opsi 1 (BUG-053): sebelum Naik Semester siswa 1 belum dipindahkan, sehingga pembukaan langsung mengembalikan DRAFT (pemindahan TIDAK_ADA).
+SELECT pg_temp.cek('H5 admin membuka persetujuan siswa 1 (sebelum Naik Semester): pemindahan TIDAK_ADA',
+  (SELECT sp_buka_persetujuan_rapor(siswa[1], sem, 'Salah pilih keputusan') ->> 'pemindahan' FROM f) = 'TIDAK_ADA');
 SELECT pg_temp.cek('H6 status kembali DRAFT, is_locked false, id PDF dilepas, penempatan kembali AKTIF di rombel asal',
   EXISTS (SELECT 1 FROM rapor_catatan c, f WHERE c.id_siswa = f.siswa[1] AND c.id_semester = f.sem AND c.status_rapor = 'DRAFT' AND NOT c.is_locked)
   AND NOT EXISTS (SELECT 1 FROM rapor_intrakurikuler r, f WHERE r.id_siswa = f.siswa[1] AND r.id_semester = f.sem AND (r.is_locked OR r.id_storage_object_pdf IS NOT NULL))
@@ -295,6 +281,14 @@ SELECT pg_temp.cek('H7 PDF lama tetap ATTACHED (immutable), audit_log BUKA_RAPOR
 --   siswa 3 (skenario A): Ganjil dan Genap sudah DISETUJUI, Genap berkeputusan LULUS, siswa berstatus LULUS.
 RESET ROLE;
 SET LOCAL session_replication_role = replica;
+-- Pastikan rombel genap padanan ada untuk fixture I (sejak K-14 Opsi 1, D4 tidak lagi membuat rombel genap secara dini).
+INSERT INTO rombel (id_kelas, id_semester, id_kurikulum, nama_rombel, is_active)
+SELECT r1.id_kelas, g.id, r1.id_kurikulum, r1.nama_rombel, true
+FROM f
+JOIN semester s1 ON s1.id = f.sem
+JOIN LATERAL (SELECT s2.id FROM semester s2 WHERE s2.tgl_mulai > s1.tgl_mulai ORDER BY s2.tgl_mulai LIMIT 1) g ON true
+JOIN rombel r1 ON r1.id = f.rombel
+WHERE NOT EXISTS (SELECT 1 FROM rombel rg WHERE rg.id_semester = g.id AND rg.id_kelas = r1.id_kelas AND rg.nama_rombel = r1.nama_rombel);
 CREATE TEMP TABLE i AS
 SELECT f.siswa[2] AS s_b, f.siswa[3] AS s_a, f.sem AS sem_ganjil, f.rombel AS rombel_ganjil,
        g.id AS sem_genap, rg.id AS rombel_genap,
@@ -305,7 +299,7 @@ JOIN LATERAL (SELECT s2.id FROM semester s2 WHERE s2.tgl_mulai > s1.tgl_mulai OR
 JOIN rombel r1 ON r1.id = f.rombel
 JOIN rombel rg ON rg.id_semester = g.id AND rg.id_kelas = r1.id_kelas AND rg.nama_rombel = r1.nama_rombel;
 GRANT SELECT ON i TO siakad_app;
-SELECT pg_temp.cek('I0 fixture: semester genap dan rombel genap ditemukan (dibuat KEP-21 pada D4)',
+SELECT pg_temp.cek('I0 fixture: semester genap dan rombel genap tersedia',
   (SELECT count(*) = 1 AND bool_and(sem_genap IS NOT NULL AND rombel_genap IS NOT NULL) FROM i));
 
 INSERT INTO tahun_ajaran (id, kode, nama, tgl_mulai, tgl_selesai, is_active)
@@ -393,5 +387,44 @@ SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
 SELECT pg_temp.cek('J4 BUG-052: sp_setujui_rapor menolak BT422 bila nilai sumber berubah saat DIAJUKAN',
   pg_temp.galat(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/basi'')',
     (SELECT siswa[1] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) = 'BT422');
+
+-- ─── L. BUG-117 (K-13): periode SAS ditutup memblokir catatan, deskripsi, hitung, dan ajukan; KS tetap bisa kembalikan & setujui ──
+RESET ROLE;
+INSERT INTO periode_input_nilai (id_semester, id_rombel, jenis, mulai, selesai)
+SELECT sem, rombel, 'SAS', now() - interval '10 days', now() - interval '1 day' FROM f;
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
+SELECT pg_temp.cek('L1 BUG-117: kepala sekolah tetap dapat mengembalikan rapor walau periode SAS ditutup',
+  (SELECT sp_kembalikan_rapor(siswa[1], sem, 'Kembalikan saat periode tutup') FROM f));
+SELECT pg_temp.aktor((SELECT user_wali FROM f), 'GURU,WALI_KELAS');
+SELECT pg_temp.cek('L2 BUG-117: periode SAS ditutup memblokir wali kelas untuk catatan, deskripsi, hitung, dan ajukan (BT423)',
+  pg_temp.galat(format('UPDATE rapor_catatan SET catatan_wali_kelas = ''coba'' WHERE id_siswa = %L AND id_semester = %L', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT423'
+  AND pg_temp.galat(format('UPDATE rapor_intrakurikuler SET deskripsi_capaian_custom = ''coba'' WHERE id_siswa = %L AND id_semester = %L', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT423'
+  AND pg_temp.galat(format('SELECT sp_hitung_rapor_rombel(%L, ''SAS'')', (SELECT pm FROM j_pm))) = 'BT423'
+  AND pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT423');
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('L3 BUG-117: admin tanpa alasan ditolak BT422 untuk catatan dan ajukan saat periode SAS ditutup',
+  pg_temp.galat(format('UPDATE rapor_catatan SET catatan_wali_kelas = ''tanpa alasan'' WHERE id_siswa = %L AND id_semester = %L', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT422'
+  AND pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT422');
+SELECT set_config('app.alasan_override_periode', 'Koreksi dan pengajuan susulan disetujui kepala sekolah', true);
+SELECT pg_temp.cek('L4 BUG-117: admin dengan alasan berhasil hitung ulang, ubah catatan, dan ajukan rapor saat periode SAS ditutup',
+  pg_temp.galat(format('SELECT sp_hitung_rapor_rombel(%L, ''SAS'')', (SELECT pm FROM j_pm))) = 'OK'
+  AND pg_temp.galat(format('UPDATE rapor_catatan SET catatan_wali_kelas = ''Catatan susulan'' WHERE id_siswa = %L AND id_semester = %L', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'OK'
+  AND (SELECT sp_ajukan_rapor(siswa[1], sem) > 0 FROM f));
+SELECT set_config('app.alasan_override_periode', '', true), set_config('app.override_periode_logged', '', true);
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
+SELECT pg_temp.cek('L5 BUG-117: kepala sekolah tetap dapat menyetujui rapor walau periode SAS sudah ditutup',
+  (SELECT sp_setujui_rapor(siswa[1], sem, user_kepsek, gen_random_uuid(), 'berkas', 'jnj/rapor/tutup') > 0 FROM f));
+
+-- ─── K. BUG-114: setelah semester berganti ke Genap, sp_buka_persetujuan_rapor pada semester lampau ditolak BT423 ────
+RESET ROLE;
+SELECT set_config('app.naik_semester', 'on', true);
+UPDATE semester SET is_active = false WHERE id = (SELECT sem FROM f);
+UPDATE semester SET is_active = true WHERE id = (SELECT sem_genap FROM i);
+SELECT set_config('app.naik_semester', '', true);
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'ADMIN_JENJANG');
+SELECT pg_temp.cek('K1 BUG-114: sp_buka_persetujuan_rapor pada semester lampau ditolak BT423',
+  pg_temp.galat(format('SELECT sp_buka_persetujuan_rapor(%L, %L, ''Koreksi terlambat'')', (SELECT s_b FROM i), (SELECT sem_ganjil FROM i))) = 'BT423');
 
 ROLLBACK;
