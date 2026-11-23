@@ -1,3 +1,6 @@
+import 'reflect-metadata';
+import { ROLES } from '../../common/guards/access';
+import { KeuanganController } from './keuangan.controller';
 import { KeuanganService } from './keuangan.service';
 
 // Baris tabel palsu di test: bentuknya sengaja longgar.
@@ -45,5 +48,22 @@ describe('KeuanganService.daftarTagihan: pencarian q', () => {
     await svc.daftarTagihan({ q: 'spp', status: 'LUNAS', id_siswa: 's-1' });
     expect(panggilan.count.where).toMatchObject({ id_siswa: 's-1', status_tagihan: 'LUNAS' });
     expect(panggilan.count.where.OR).toHaveLength(4);
+  });
+});
+
+describe('KeuanganController @Roles (PRM-03 / K-04)', () => {
+  const peran = (metode: keyof KeuanganController): string[] =>
+    Reflect.getMetadata(ROLES, KeuanganController.prototype[metode] as object) ?? [];
+
+  it('STAF_TU boleh membaca daftar tagihan dan jenis tagihan', () => {
+    expect(peran('daftarTagihan')).toContain('STAF_TU');
+    expect(peran('daftarJenis')).toContain('STAF_TU');
+  });
+
+  it('STAF_TU tidak boleh mengubah jenis tagihan atau men-generate tagihan', () => {
+    expect(peran('buatJenis')).not.toContain('STAF_TU');
+    expect(peran('ubahJenis')).not.toContain('STAF_TU');
+    expect(peran('pratinjauGenerate')).not.toContain('STAF_TU');
+    expect(peran('generate')).not.toContain('STAF_TU');
   });
 });

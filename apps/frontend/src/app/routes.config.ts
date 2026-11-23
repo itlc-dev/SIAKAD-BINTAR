@@ -311,7 +311,7 @@ export const ROUTES: RouteDef[] = [
     kode: 'KSR-06A',
     path: '/admin/keuangan/tagihan',
     portal: 'admin',
-    roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'STAF_TU'],
     menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
   },
   // ── KSR-03 dispensasi kartu ujian (kasir) dan KSR-09 riwayatnya (bendahara di portal kasir; AJ, KS, bendahara di portal admin). ──

@@ -28,14 +28,14 @@ export class KeuanganController {
     return this.svc.tagihanSaya(q, user);
   }
 
-  @ApiOperation({ summary: 'GET /keuangan/tagihan', description: 'SQL: tagihan_spp, siswa, jenis_tagihan. Filter id_siswa, id_semester, status; urut jatuh tempo.' })
-  @Roles('KASIR', 'BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH') @Get('tagihan')
+  @ApiOperation({ summary: 'GET /keuangan/tagihan', description: 'SQL: tagihan_spp, siswa, jenis_tagihan. Filter id_siswa, id_semester, status; urut jatuh tempo. K-04 (PRM-03): STAF_TU boleh melihat (baca saja).' })
+  @Roles('KASIR', 'BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'STAF_TU') @Get('tagihan')
   daftarTagihan(@Query() q: DaftarTagihanQueryDto) {
     return this.svc.daftarTagihan(q);
   }
 
-  @ApiOperation({ summary: 'GET /keuangan/jenis-tagihan', description: 'SQL: jenis_tagihan. KSR-04. Filter aktif, cari kode atau nama; urut aktif lalu kode.' })
-  @Roles('BENDAHARA', 'ADMIN_JENJANG', 'KASIR', 'KEPALA_SEKOLAH') @Get('jenis-tagihan')
+  @ApiOperation({ summary: 'GET /keuangan/jenis-tagihan', description: 'SQL: jenis_tagihan. KSR-04. Filter aktif, cari kode atau nama; urut aktif lalu kode. K-04 (PRM-03): STAF_TU boleh melihat (baca saja).' })
+  @Roles('BENDAHARA', 'ADMIN_JENJANG', 'KASIR', 'KEPALA_SEKOLAH', 'STAF_TU') @Get('jenis-tagihan')
   daftarJenis(@Query() q: DaftarJenisTagihanQueryDto) {
     return this.massal.daftarJenis(q);
   }
