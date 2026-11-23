@@ -107,20 +107,58 @@ describe('TahunAjaranService', () => {
       .rejects.toThrow(/di dalam periode tahun ajaran/);
   });
 
-  it('mengaktifkan tahun ajaran menonaktifkan yang lain dan semester aktif milik tahun lain', async () => {
-    const panggilan: Baris = {};
-    const svc = new TahunAjaranService(tenant('SD', {
+  /** Semester milik tahun ajaran yang diaktifkan, sebagaimana dibaca service (BUG-113). */
+  const semesterTa = (...s: Baris[]) => s.map((x, i) => ({ id: `s-${i}`, semester_ke: 1, is_active: false, ...x }));
+
+  function aktivasi(semester: Baris[]) {
+    const panggilan: Baris = { semUbah: [] };
+    const tabel = {
       tahunAjaran: {
-        findUnique: async () => ({ id: 'ta-2' }),
+        findUnique: async () => ({ id: 'ta-2', semester }),
         updateMany: async (a: Baris) => { panggilan.ta = a; },
         update: async (a: Baris) => ta({ id: a.where.id, is_active: a.data.is_active }),
       },
-      semester: { updateMany: async (a: Baris) => { panggilan.sem = a; } },
-    }) as never);
+      semester: {
+        updateMany: async (a: Baris) => { panggilan.sem = a; },
+        update: async (a: Baris) => { panggilan.semUbah.push(a); return a; },
+      },
+    };
+    return { panggilan, svc: new TahunAjaranService(tenant('SD', tabel) as never) };
+  }
+
+  it('mengaktifkan tahun ajaran menonaktifkan yang lain dan semester aktif milik tahun lain', async () => {
+    const { panggilan, svc } = aktivasi(semesterTa({ id: 's-ganjil', semester_ke: 1 }, { id: 's-genap', semester_ke: 2 }));
     const r = await svc.aktifkanTahunAjaran('ta-2', aktor);
     expect(panggilan.ta).toEqual({ where: { is_active: true, id: { not: 'ta-2' } }, data: { is_active: false } });
     expect(panggilan.sem).toEqual({ where: { is_active: true, id_tahun_ajaran: { not: 'ta-2' } }, data: { is_active: false } });
     expect(r.data).toMatchObject({ id: 'ta-2', is_active: true });
+  });
+
+  it('BUG-113: semester Ganjil tahun ajaran itu ikut diaktifkan, jadi tidak pernah ada nol semester aktif', async () => {
+    const { panggilan, svc } = aktivasi(semesterTa({ id: 's-genap', semester_ke: 2 }, { id: 's-ganjil', semester_ke: 1 }));
+    await svc.aktifkanTahunAjaran('ta-2', aktor);
+    expect(panggilan.semUbah).toEqual([{ where: { id: 's-ganjil' }, data: { is_active: true } }]);
+  });
+
+  it('BUG-113: tahun ajaran tanpa semester ditolak 409 dan tidak mengubah apa pun', async () => {
+    const { panggilan, svc } = aktivasi([]);
+    await expect(svc.aktifkanTahunAjaran('ta-2', aktor)).rejects.toBeInstanceOf(ConflictException);
+    await expect(svc.aktifkanTahunAjaran('ta-2', aktor)).rejects.toThrow(/belum punya semester Ganjil/);
+    expect(panggilan.ta).toBeUndefined();
+    expect(panggilan.sem).toBeUndefined();
+    expect(panggilan.semUbah).toHaveLength(0);
+  });
+
+  it('BUG-113: tahun ajaran yang hanya punya semester Genap juga ditolak 409', async () => {
+    const { panggilan, svc } = aktivasi(semesterTa({ id: 's-genap', semester_ke: 2 }));
+    await expect(svc.aktifkanTahunAjaran('ta-2', aktor)).rejects.toThrow(/belum punya semester Ganjil/);
+    expect(panggilan.ta).toBeUndefined();
+  });
+
+  it('BUG-113: semester yang sudah aktif (mis. Genap) tidak dikembalikan ke Ganjil saat tahun ajaran diaktifkan lagi', async () => {
+    const { panggilan, svc } = aktivasi(semesterTa({ id: 's-ganjil', semester_ke: 1 }, { id: 's-genap', semester_ke: 2, is_active: true }));
+    await svc.aktifkanTahunAjaran('ta-2', aktor);
+    expect(panggilan.semUbah).toHaveLength(0);
   });
 
   it('semester hanya bisa diaktifkan bila tahun ajarannya aktif', async () => {

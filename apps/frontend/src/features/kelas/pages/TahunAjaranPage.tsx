@@ -59,9 +59,9 @@ export function TahunAjaranPage() {
     mutationFn: async (p: { jenis: 'ta' | 'semester'; id: string }) => {
       await (p.jenis === 'ta' ? aktifkanTahunAjaran(p.id) : aktifkanSemester(p.id));
     },
-    onSuccess: async (_r, p) => {
+    onSuccess: async () => {
       await muatUlangSemua();
-      if (p.jenis === 'semester') setPengingat(true);
+      setPengingat(true); // tahun ajaran ikut mengaktifkan semester Ganjilnya (BUG-113), jadi rombel semester itu perlu disiapkan
       dialog.sukses('Berhasil diaktifkan');
     },
     onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
@@ -71,7 +71,7 @@ export function TahunAjaranPage() {
     const pesan =
       jenis === 'semester'
         ? 'Semester aktif saat ini akan dinonaktifkan. Semua layar akan memakai semester ini sebagai default.'
-        : 'Tahun ajaran aktif saat ini akan dinonaktifkan.';
+        : 'Tahun ajaran dan semester aktif saat ini akan dinonaktifkan. Semester Ganjil tahun ajaran ini ikut diaktifkan (bila belum ada semesternya yang aktif); semua layar akan memakainya sebagai default.';
     if (await dialog.konfirmasi({ pesan, tombol: 'Ya, Aktifkan!' })) aktifkan.mutate({ jenis, id });
   }
 
