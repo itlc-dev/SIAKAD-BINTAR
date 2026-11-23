@@ -6,7 +6,7 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
   AnggotaRombelQueryDto, CreateKelasDto, CreateRombelDto, CreateSemesterDto, CreateTahunAjaranDto, ListKelasQueryDto, ListRombelQueryDto,
-  ListSemesterQueryDto, ListTahunAjaranQueryDto, SetPenempatanDto, UpdateKelasDto, UpdateRombelDto,
+  ListSemesterQueryDto, ListTahunAjaranQueryDto, NaikSemesterDto, SetPenempatanDto, UpdateKelasDto, UpdateRombelDto,
 } from './kelas.dto';
 import { KelasService } from './kelas.service';
 import { RombelService } from './rombel.service';
@@ -60,7 +60,26 @@ export class SemesterController {
     return this.svc.buatSemester(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /semester/:id/aktifkan (aktifkan)', description: 'SQL: semester.' })
+  /** Sebelum `:id` supaya tidak tertangkap ParseUUIDPipe. */
+  @ApiOperation({
+    summary: 'GET /semester/kesiapan-naik (daftar periksa K-14 / PRM-16)',
+    description: 'SQL: fn_kesiapan_naik_semester(). Memeriksa semester berikutnya, kelengkapan persetujuan rapor, kurikulum, interval, rombel, dan jadwal.',
+  })
+  @Roles('ADMIN_JENJANG') @Get('kesiapan-naik')
+  kesiapanNaik() {
+    return this.svc.kesiapanNaikSemester();
+  }
+
+  @ApiOperation({
+    summary: 'POST /semester/naik (naik semester satu arah, K-14 / BUG-053 / BUG-112 / BUG-114 / PRM-16)',
+    description: 'SQL: sp_naik_semester(uuid), sp_kenaikan_otomatis(uuid), audit_log. Memverifikasi kata sandi dan ketikan nama semester, memindahkan seluruh siswa serentak, mengalihkan semester aktif satu arah, dan mengunci semester lampau.',
+  })
+  @Roles('ADMIN_JENJANG') @Post('naik') @HttpCode(200)
+  naik(@Body() dto: NaikSemesterDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.naikSemester(dto, user, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /semester/:id/aktifkan (aktifkan awal; perpindahan selanjutnya lewat POST /semester/naik)', description: 'SQL: semester.' })
   @Roles('ADMIN_JENJANG') @Patch(':id/aktifkan')
   aktifkan(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
     return this.svc.aktifkanSemester(id, aktor);

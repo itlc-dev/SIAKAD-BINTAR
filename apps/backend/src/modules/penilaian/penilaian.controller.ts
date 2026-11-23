@@ -32,7 +32,7 @@ export class PenilaianController {
 
   @ApiOperation({
     summary: 'PUT /penilaian/sumatif/grid (simpan sel)',
-    description: 'SQL: penilaian_sumatif (SELECT FOR UPDATE, UPDATE/INSERT/DELETE, trg_naikkan_versi, trg_a_periode_input, trg_z_audit). Versi usang = 409 dengan errors[] per sel; periode ditutup = 423; nilai di luar 0-100 = 400.',
+    description: 'SQL: penilaian_sumatif (SELECT FOR UPDATE, UPDATE/INSERT/DELETE, trg_naikkan_versi, trg_a_periode_input, trg_z_audit). Versi usang = 409 dengan errors[] per sel; periode ditutup = 423 (admin wajib alasan_override 3-500 karakter, 422 bila kosong); nilai di luar 0-100 = 400.',
   })
   @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Put('sumatif/grid')
   simpanSumatif(@Query() q: GridQueryDto, @Body() dto: SimpanSumatifDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
@@ -65,7 +65,7 @@ export class PenilaianController {
 
   @ApiOperation({
     summary: 'POST /penilaian/periode-input',
-    description: 'SQL: periode_input_nilai (EXCLUDE ex_periode_input_tumpang: tumpang tindih = 409). Selama ada periode, nilai di luar rentang ditolak fn_guard_periode_input (423), kecuali AJ.',
+    description: 'SQL: periode_input_nilai (EXCLUDE ex_periode_input_tumpang: tumpang tindih = 409). Selama ada periode, nilai dan aksi rapor di luar rentang ditolak fn_cek_periode_input (423); admin wajib alasan_override (dicatat OVERRIDE_PERIODE di audit_log).',
   })
   @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('periode-input')
   buatPeriode(@Body() dto: CreatePeriodeInputDto, @Aktor() aktor: AktorDb) {

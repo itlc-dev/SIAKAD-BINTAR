@@ -5,6 +5,7 @@ import { JENIS_RAPOR_LIST, KEPUTUSAN_RAPOR_LIST, type JenisRapor, type Keputusan
 export class HitungRaporDto {
   @IsUUID() id_pengampu!: string;
   @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
 /** `POST /rapor/intrakurikuler/hitung-rombel`. */
@@ -12,6 +13,7 @@ export class HitungRombelDto {
   @IsUUID() id_rombel!: string;
   @IsUUID() id_semester!: string;
   @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
 /** `GET /rapor/intrakurikuler`: siswa x mapel satu rombel (±500 baris), jadi `limit` boleh sampai 1000. */
@@ -33,11 +35,13 @@ export class CatatanQueryDto {
 export class SegarkanAbsensiDto {
   @IsUUID() id_rombel!: string;
   @IsUUID() id_semester!: string;
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
 export class UbahDeskripsiDto {
   @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000)
   deskripsi_capaian_custom!: string | null; // null = kembali ke deskripsi otomatis
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
 export class SimpanCatatanDto {
@@ -48,12 +52,18 @@ export class SimpanCatatanDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(366) izin?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(366) alpha?: number;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(KEPUTUSAN_RAPOR_LIST) keputusan?: KeputusanRapor | null;
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
-/** `POST /rapor/ajukan` dan `POST /rapor/setujui`. Satu transaksi per siswa; maksimal 100 siswa per permintaan. */
+/** `POST /rapor/setujui`. Satu transaksi per siswa; maksimal 100 siswa per permintaan. */
 export class AksiRaporDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) id_siswa!: string[];
   @IsUUID() id_semester!: string;
+}
+
+/** `POST /rapor/ajukan`. Admin wajib menyertakan `alasan_override` bila periode SAS sudah ditutup (K-13, BUG-117). */
+export class AjukanRaporDto extends AksiRaporDto {
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 
 export class KembalikanRaporDto extends AksiRaporDto {

@@ -9,6 +9,7 @@ const hasil = { dihitung: 20, belum_lengkap: 3, terkunci: 1, dilewati_agama: 0 }
 function tenant(pm: unknown, sql: string[] = []) {
   const tx = {
     pengampuMapel: { findUnique: async () => pm },
+    $executeRaw: async (s: string[], ...v: unknown[]) => { sql.push(`EXEC:${s.join('?')}|${v.join(',')}`); return 1; },
     $queryRaw: async (s: string[], ...v: unknown[]) => { sql.push(`${s.join('?')}|${v.join(',')}`); return [{ hasil }]; },
   };
   return { jenjang: 'SMP' as Jenjang, transaksi: async (_a: unknown, fn: (t: typeof tx) => Promise<unknown>) => fn(tx) };
@@ -22,6 +23,14 @@ describe('RaporService.hitung', () => {
     expect(r.data).toEqual(hasil);
     expect(sql[0]).toContain('sp_hitung_rapor_rombel');
     expect(sql[0]).toContain('pm-1,SAS');
+  });
+
+  it('BUG-117 (K-13): alasan_override diteruskan ke transaksi saat hitung dan ajukan rapor', async () => {
+    const sql: string[] = [];
+    const svc = new RaporService(tenant(pm, sql) as never);
+    await svc.hitung({ id_pengampu: 'pm-1', alasan_override: 'Koreksi pasca tutup periode' }, user('ADMIN_JENJANG', 'u-admin'), { id: 'u-admin', roles: ['ADMIN_JENJANG'] });
+    await svc.ajukan({ id_siswa: ['s-1'], id_semester: 'sem-1', alasan_override: 'Pengajuan susulan disetujui KS' }, { id: 'u-admin', roles: ['ADMIN_JENJANG'] });
+    expect(sql.filter((q) => q.includes("set_config('app.alasan_override_periode'"))).toHaveLength(2);
   });
 
   it('wali kelas rombel dan admin jenjang boleh; guru lain 403; pengampu tidak ada 404', async () => {

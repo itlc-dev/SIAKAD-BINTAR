@@ -13,6 +13,8 @@ export interface HitungRaporRequest {
   id_pengampu: string;
   /** Bawaan SAS. */
   jenis_rapor?: JenisRapor;
+  /** Wajib (3-500 karakter) bila admin menghitung rapor saat periode input ditutup (K-13, BUG-117). */
+  alasan_override?: string;
 }
 
 export interface HitungRaporHasil {
@@ -94,9 +96,10 @@ export interface RaporBarisIntrakurikuler {
   total_lm_terdaftar?: number | null;
 }
 
-/** `PATCH /rapor/intrakurikuler/:id/deskripsi`. `null` = kembali memakai deskripsi otomatis. 423 bila rapor terkunci. */
+/** `PATCH /rapor/intrakurikuler/:id/deskripsi`. `null` = kembali memakai deskripsi otomatis. 423 bila rapor terkunci atau periode ditutup. */
 export interface UbahDeskripsiRaporRequest {
   deskripsi_capaian_custom: string | null;
+  alasan_override?: string;
 }
 
 /**
@@ -142,13 +145,14 @@ export interface RaporCatatanSiswa {
 export interface SegarkanAbsensiRaporRequest {
   id_rombel: string;
   id_semester: string;
+  alasan_override?: string;
 }
 
 export interface SegarkanAbsensiRaporHasil {
   diperbarui: number;
 }
 
-/** `PUT /rapor/catatan` (WLK rombel itu, AJ). Hanya kolom isian; status dan kunci berubah lewat ajukan/setujui. 423 bila terkunci. */
+/** `PUT /rapor/catatan` (WLK rombel itu, AJ). Hanya kolom isian; status dan kunci berubah lewat ajukan/setujui. 423 bila terkunci atau periode SAS ditutup. */
 export interface SimpanCatatanRaporRequest {
   id_siswa: string;
   id_semester: string;
@@ -157,12 +161,14 @@ export interface SimpanCatatanRaporRequest {
   izin?: number;
   alpha?: number;
   keputusan?: KeputusanRapor | null;
+  alasan_override?: string;
 }
 
 /** `POST /rapor/ajukan` (WLK, AJ) dan `POST /rapor/setujui` (KS). */
 export interface AjukanRaporRequest {
   id_siswa: string[];
   id_semester: string;
+  alasan_override?: string;
 }
 
 /** `POST /rapor/kembalikan` (KS). Catatan wajib; status kembali DRAFT. */
@@ -210,6 +216,7 @@ export interface HitungRaporRombelRequest {
   id_semester: string;
   /** Bawaan SAS. */
   jenis_rapor?: JenisRapor;
+  alasan_override?: string;
 }
 
 export interface HitungRaporRombelHasil {

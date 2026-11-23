@@ -1,9 +1,11 @@
-import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { Semester, TahunAjaran } from '@siakad/shared-types';
+import { ConflictException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
+import { labelSemester, type HasilNaikSemester, type KesiapanNaikSemester, type Semester, type TahunAjaran } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
+import type { AuthUser } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import type { CreateSemesterDto, CreateTahunAjaranDto, ListSemesterQueryDto, ListTahunAjaranQueryDto } from './kelas.dto';
+import { PasswordService } from '../auth/password.service';
+import type { CreateSemesterDto, CreateTahunAjaranDto, ListSemesterQueryDto, ListTahunAjaranQueryDto, NaikSemesterDto } from './kelas.dto';
 import { beririsan, bentrokUnik, keTanggal, parseTanggal } from './tanggal';
 
 type BarisTa = Prisma.TahunAjaranGetPayload<object>;
@@ -43,7 +45,10 @@ function periode(mulai: string, selesai: string, nama: string): { mulai: Date; s
 
 @Injectable()
 export class TahunAjaranService {
-  constructor(private readonly tenant: TenantPrisma) {}
+  constructor(
+    private readonly tenant: TenantPrisma,
+    @Optional() private readonly password?: PasswordService,
+  ) {}
 
   /** Satu aktif per jenjang tidak dijaga indeks unik di database, jadi pengaktifan diserialkan lewat advisory lock per schema. */
   private async kunciAktivasi(tx: Prisma.TransactionClient) {
@@ -81,15 +86,28 @@ export class TahunAjaranService {
   }
 
   /**
-   * Menjadikan satu tahun ajaran aktif. Yang lain nonaktif, begitu juga semester aktif milik tahun ajaran lain.
-   * Semester aktif tidak boleh hilang (BUG-113): tahun ajaran wajib punya semester Ganjil, dan bila belum ada semesternya yang aktif,
-   * semester Ganjil diaktifkan dalam transaksi yang sama. Semester yang sudah aktif (mis. Genap) tidak dikembalikan ke Ganjil.
+   * Aktivasi tahun ajaran perdana (ketika belum ada tahun ajaran aktif).
+   * K-14 (BUG-112): begitu sudah ada tahun ajaran aktif, perpindahan ke tahun ajaran lain tidak boleh dilakukan lewat endpoint ini:
+   * mundur ke tahun ajaran lampau ditolak 409, dan naik ke tahun ajaran baru harus melalui `POST /semester/naik` (satu arah, setelah
+   * seluruh rapor disetujui). Mengaktifkan ulang tahun ajaran yang sudah aktif tetap idempoten (BUG-113).
    */
   async aktifkanTahunAjaran(id: string, aktor: Aktor) {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       await this.kunciAktivasi(tx);
-      const ta = await tx.tahunAjaran.findUnique({ where: { id }, select: { id: true, semester: { select: { id: true, semester_ke: true, is_active: true } } } });
+      const ta = await tx.tahunAjaran.findUnique({
+        where: { id },
+        select: { id: true, tgl_mulai: true, is_active: true, semester: { select: { id: true, semester_ke: true, is_active: true } } },
+      });
       if (!ta) throw new NotFoundException('Tahun ajaran tidak ditemukan');
+      const aktifLain = tx.tahunAjaran.findFirst
+        ? await tx.tahunAjaran.findFirst({ where: { is_active: true, id: { not: id } }, select: { id: true, tgl_mulai: true } })
+        : null;
+      if (aktifLain) {
+        if (ta.tgl_mulai && aktifLain.tgl_mulai && ta.tgl_mulai < aktifLain.tgl_mulai) {
+          throw new ConflictException('Tidak dapat mundur ke tahun ajaran sebelumnya; perpindahan semester bersifat satu arah');
+        }
+        throw new ConflictException('Gunakan alur Naik Semester untuk berpindah ke tahun ajaran dan semester berikutnya setelah seluruh rapor selesai');
+      }
       const ganjil = ta.semester.find((s) => s.semester_ke === 1);
       if (!ganjil) throw new ConflictException('Tahun ajaran belum punya semester Ganjil; buat semester terlebih dahulu agar ada semester aktif');
       await tx.tahunAjaran.updateMany({ where: { is_active: true, id: { not: id } }, data: { is_active: false } });
@@ -142,16 +160,79 @@ export class TahunAjaranService {
     }
   }
 
-  /** Semester hanya bisa diaktifkan bila tahun ajarannya sudah aktif; semester aktif lain dinonaktifkan. */
+  /**
+   * Aktivasi semester perdana (ketika belum ada semester aktif).
+   * K-14 (BUG-112): bila sudah ada semester aktif, mundur ditolak 409 dan naik semester wajib lewat `POST /semester/naik`.
+   */
   async aktifkanSemester(id: string, aktor: Aktor) {
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       await this.kunciAktivasi(tx);
       const sem = await tx.semester.findUnique({ where: { id }, include: { tahun_ajaran: { select: { is_active: true } } } });
       if (!sem) throw new NotFoundException('Semester tidak ditemukan');
+      const aktifLain = tx.semester.findFirst
+        ? await tx.semester.findFirst({ where: { is_active: true, id: { not: id } }, select: { id: true, tgl_mulai: true } })
+        : null;
+      if (aktifLain) {
+        if (sem.tgl_mulai && aktifLain.tgl_mulai && sem.tgl_mulai < aktifLain.tgl_mulai) {
+          throw new ConflictException('Tidak dapat mundur ke semester sebelumnya; perpindahan semester bersifat satu arah');
+        }
+        throw new ConflictException('Gunakan alur Naik Semester untuk berpindah ke semester tepat berikutnya setelah seluruh rapor selesai');
+      }
       if (!sem.tahun_ajaran.is_active) throw new ConflictException('Aktifkan tahun ajaran semester ini terlebih dahulu');
       await tx.semester.updateMany({ where: { is_active: true, id: { not: id } }, data: { is_active: false } });
       return tx.semester.update({ where: { id }, data: { is_active: true }, include: DENGAN_TA });
     });
     return ok(keSemester(row), 'Semester diaktifkan');
+  }
+
+  /** Daftar periksa kesiapan Naik Semester untuk layar ADM-10 (K-14: BUG-053, BUG-112, PRM-16). */
+  async kesiapanNaikSemester() {
+    type RawKesiapan = Omit<KesiapanNaikSemester, 'alasan_belum_siap'>;
+    const [baris] = await this.tenant.db.$queryRaw<{ hasil: RawKesiapan }[]>`SELECT fn_kesiapan_naik_semester() AS hasil`;
+    const r = baris!.hasil;
+    const alasan: string[] = [];
+    if (!r.semester_aktif) alasan.push('Belum ada semester aktif');
+    else if (!r.semester_berikutnya) alasan.push('Semester berikutnya belum dibuat');
+    if (r.rapor_belum_selesai > 0) {
+      alasan.push(`Masih ada ${r.rapor_belum_selesai} dari ${r.siswa_aktif_berrombel} siswa aktif yang rapornya belum disetujui`);
+    }
+    const data: KesiapanNaikSemester = { ...r, alasan_belum_siap: alasan };
+    return ok(data);
+  }
+
+  /**
+   * Naik Semester satu arah dengan konfirmasi tingkat tinggi (K-14: BUG-053, BUG-112, BUG-114, PRM-16).
+   * Memverifikasi kata sandi aktor dan ketikan nama semester tujuan, lalu menjalankan `sp_naik_semester` dalam satu transaksi:
+   * memindahkan seluruh siswa serentak, mengalihkan semester/tahun ajaran aktif, mengunci semester lama baca saja, dan mencatat audit.
+   */
+  async naikSemester(dto: NaikSemesterDto, user: AuthUser, aktor: Aktor) {
+    // 1. Verifikasi kata sandi aktor (422 agar tidak memicu interceptor logout 401 di frontend).
+    const akun = await this.tenant.yayasan.user.findUnique({
+      where: { id: user.sub },
+      select: { password_hash: true, is_active: true, deleted_at: true },
+    });
+    const sandiCocok = akun?.is_active && !akun.deleted_at && akun.password_hash && this.password
+      ? await this.password.verify(dto.kata_sandi, akun.password_hash)
+      : false;
+    if (!sandiCocok) {
+      throw new UnprocessableEntityException([{ field: 'kata_sandi', message: 'Kata sandi konfirmasi salah' }]);
+    }
+
+    // 2. Verifikasi ketikan label semester tujuan (mis. "2026/2027 · Genap").
+    const tujuan = await this.tenant.db.semester.findUnique({ where: { id: dto.id_semester_tujuan }, include: DENGAN_TA });
+    if (!tujuan) throw new NotFoundException('Semester tujuan tidak ditemukan');
+    const diharapkan = labelSemester({ kode_tahun_ajaran: tujuan.tahun_ajaran.kode, semester_ke: tujuan.semester_ke });
+    if (dto.konfirmasi_nama.trim().toLowerCase() !== diharapkan.toLowerCase()) {
+      throw new UnprocessableEntityException([{ field: 'konfirmasi_nama', message: `Ketik persis "${diharapkan}" untuk konfirmasi` }]);
+    }
+
+    // 3. Jalankan perpindahan satu arah & kenaikan siswa serentak di database.
+    const hasil = await this.tenant.transaksi(aktor, async (tx): Promise<HasilNaikSemester> => {
+      const [row] = await tx.$queryRaw<{ hasil: { id_semester_lama: string | null; id_semester_baru: string; kenaikan: Record<string, number> } }[]>`
+        SELECT sp_naik_semester(${dto.id_semester_tujuan}::uuid) AS hasil`;
+      const semBaru = await tx.semester.findUniqueOrThrow({ where: { id: dto.id_semester_tujuan }, include: DENGAN_TA });
+      return { ...row!.hasil, semester: keSemester(semBaru) };
+    });
+    return ok(hasil, `Berhasil naik ke ${diharapkan}`);
   }
 }
