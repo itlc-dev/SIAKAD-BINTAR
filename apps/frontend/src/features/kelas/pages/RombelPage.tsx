@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
 import { ambil } from '../../../lib/api-client';
+import { ambilSemua } from '../../master/semua';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { Guru, Kelas, Rombel, Semester } from '../../master/tipe';
 import { keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
@@ -27,8 +28,8 @@ export function RombelPage() {
   const daftarSemesterRombel: Semester[] = useMemo(() => semester.data?.data ?? [], [semester.data]);
   const idSemester = pilihan || daftarSemesterRombel.find((s) => s.is_active)?.id || daftarSemesterRombel[0]?.id || '';
 
-  const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambil<Guru[]>('/guru', { params: { limit: 100 } }), retry: false });
-  const kelas = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambil<Kelas[]>('/kelas', { params: { limit: 100 } }), retry: false });
+  const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
+  const kelas = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambilSemua<Kelas>('/kelas'), retry: false });
   const sekretaris = useQuery({
     queryKey: [jenjang, 'rombel', 'kandidat-sekretaris'],
     queryFn: () => ambil<KandidatSekretaris[]>('/rombel/kandidat-sekretaris'),

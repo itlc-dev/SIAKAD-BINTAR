@@ -8,6 +8,7 @@ import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { hasRole } from '../../../lib/access';
 import { ambil, ApiError, taruh } from '../../../lib/api-client';
+import { ambilSemua } from '../../master/semua';
 import { useSesi } from '../../auth/sesi';
 import type { Guru, Kelas, Rombel } from '../../master/tipe';
 import { daftarSemester } from '../api';
@@ -33,8 +34,8 @@ export function RombelAnggotaPage() {
 
   const rombelQ = useQuery({ queryKey: [jenjang, 'rombel', 'detail', id], queryFn: () => ambil<Rombel>(`/rombel/${id}`), enabled: id !== '' });
   const rombel = rombelQ.data?.data;
-  const kelasQ = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambil<Kelas[]>('/kelas', { params: { limit: 100 } }), retry: false });
-  const guruQ = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambil<Guru[]>('/guru', { params: { limit: 100 } }), retry: false });
+  const kelasQ = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambilSemua<Kelas>('/kelas'), retry: false });
+  const guruQ = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const anggotaQ = useQuery({ queryKey: [jenjang, 'rombel-anggota', id], queryFn: () => ambil<AnggotaRombel[]>(`/rombel/${id}/siswa`), enabled: id !== '' });
 

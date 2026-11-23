@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { host } from '../../../app/host';
 import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
-import { ambil } from '../../../lib/api-client';
+import { ambilSemua } from '../../master/semua';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { Kelas, Ruangan } from '../../master/tipe';
 import { angkaNullable, angkaOpsional, keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
@@ -31,7 +31,7 @@ export function KelasPage() {
   // Ruangan dari tabel `ruangan` (PR #114, GET /inventaris/ruangan). Kegagalan memuat tidak memblokir form: pilihan kosong.
   const ruangan = useQuery({
     queryKey: [jenjang ?? 'YAYASAN', 'ruangan', 'pilihan'],
-    queryFn: () => ambil<Ruangan[]>('/inventaris/ruangan', { params: { limit: 100 } }),
+    queryFn: () => ambilSemua<Ruangan>('/inventaris/ruangan'),
   });
   const daftarRuangan = ruangan.data?.data;
 

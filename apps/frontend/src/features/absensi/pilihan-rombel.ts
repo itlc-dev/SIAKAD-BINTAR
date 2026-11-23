@@ -2,7 +2,7 @@ import type { PeranAbsensiHarian, Role } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { host } from '../../app/host';
 import { hasRole } from '../../lib/access';
-import { ambil } from '../../lib/api-client';
+import { ambilSemua } from '../master/semua';
 import { useSesi } from '../auth/sesi';
 import { daftarSemester } from '../kelas/api';
 import type { Rombel } from '../master/tipe';
@@ -21,7 +21,7 @@ export function usePilihanRombel(roleBebas: Role[]) {
   const idSemester = semQ.data?.data.find((s) => s.is_active)?.id ?? '';
   const rombelQ = useQuery({
     queryKey: [jenjang, 'rombel', 'pilihan', idSemester],
-    queryFn: () => ambil<Rombel[]>('/rombel', { params: { limit: 100, id_semester: idSemester } }),
+    queryFn: () => ambilSemua<Rombel>('/rombel', { id_semester: idSemester }),
     enabled: bebas && idSemester !== '',
   });
   const waliQ = useQuery({ queryKey: [jenjang, 'absensi', 'rombel-saya'], queryFn: rombelAbsensiSaya, enabled: !bebas, retry: false });
