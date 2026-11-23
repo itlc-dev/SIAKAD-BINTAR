@@ -17,48 +17,50 @@ export function GridJadwal(p: {
 }) {
   const sel = petaSel(p.jadwal);
   return (
-    <CTable bordered small responsive className="mb-0 align-middle" style={{ tableLayout: 'fixed', minWidth: 120 + p.grid.hari.length * 140 }}>
-      <CTableHead>
-        <CTableRow>
-          <CTableHeaderCell style={{ width: 90 }}>Jam ke</CTableHeaderCell>
-          {p.grid.hari.map((h) => <CTableHeaderCell key={h} className="text-center">{namaHari(h)}</CTableHeaderCell>)}
-        </CTableRow>
-      </CTableHead>
-      <CTableBody>
-        {p.grid.baris.map((b) => (
-          <CTableRow key={b.jam_ke}>
-            <CTableHeaderCell className="small">{b.istirahat ? 'Istirahat' : b.jam_ke}</CTableHeaderCell>
-            {p.grid.hari.map((h) => {
-              const s = b.slot[h];
-              if (!s) return <CTableDataCell key={h} className="bg-body-secondary" />;
-              if (s.jenis === 'ISTIRAHAT') {
-                return <CTableDataCell key={h} className="bg-body-tertiary text-body-secondary small text-center">{rentangJam(s)}</CTableDataCell>;
-              }
-              const isi = sel.get(s.id);
-              const klik = p.bisaKlik && p.onKlik ? () => p.onKlik?.(s, isi) : undefined;
-              return (
-                <CTableDataCell
-                  key={h}
-                  className={`small ${isi && p.sorot?.(isi) ? 'table-success' : ''}`}
-                  onClick={klik}
-                  style={{ cursor: klik ? 'pointer' : undefined, height: 64 }}
-                  title={rentangJam(s)}
-                >
-                  {isi ? (
-                    <>
-                      <div className="fw-semibold text-truncate">{isi.nama_mapel}</div>
-                      <div className="text-truncate">{p.sudut === 'rombel' ? isi.nama_guru : p.sudut === 'guru' ? isi.nama_rombel : `${isi.nama_rombel} · ${isi.nama_guru}`}</div>
-                      <div className="text-body-secondary text-truncate">{isi.nama_ruangan ?? 'Ruang belum ditentukan'}</div>
-                    </>
-                  ) : (
-                    <span className="text-body-secondary">{klik ? '+ isi' : ''}</span>
-                  )}
-                </CTableDataCell>
-              );
-            })}
+    <div className="cetak-lanskap">
+      <CTable bordered small responsive className="grid-jadwal mb-0 align-middle" style={{ tableLayout: 'fixed', minWidth: 120 + p.grid.hari.length * 140 }}>
+        <CTableHead>
+          <CTableRow>
+            <CTableHeaderCell className="grid-jadwal-jam" style={{ width: 90 }}>Jam ke</CTableHeaderCell>
+            {p.grid.hari.map((h) => <CTableHeaderCell key={h} className="text-center">{namaHari(h)}</CTableHeaderCell>)}
           </CTableRow>
-        ))}
-      </CTableBody>
-    </CTable>
+        </CTableHead>
+        <CTableBody>
+          {p.grid.baris.map((b) => (
+            <CTableRow key={b.jam_ke}>
+              <CTableHeaderCell className="small">{b.istirahat ? 'Istirahat' : b.jam_ke}</CTableHeaderCell>
+              {p.grid.hari.map((h) => {
+                const s = b.slot[h];
+                if (!s) return <CTableDataCell key={h} className="bg-body-secondary" />;
+                if (s.jenis === 'ISTIRAHAT') {
+                  return <CTableDataCell key={h} className="bg-body-tertiary text-body-secondary small text-center">{rentangJam(s)}</CTableDataCell>;
+                }
+                const isi = sel.get(s.id);
+                const klik = p.bisaKlik && p.onKlik ? () => p.onKlik?.(s, isi) : undefined;
+                return (
+                  <CTableDataCell
+                    key={h}
+                    className={`small ${isi && p.sorot?.(isi) ? 'table-success' : ''}`}
+                    onClick={klik}
+                    style={{ cursor: klik ? 'pointer' : undefined, height: 64 }}
+                    title={rentangJam(s)}
+                  >
+                    {isi ? (
+                      <>
+                        <div className="fw-semibold text-truncate">{isi.nama_mapel}</div>
+                        <div className="text-truncate">{p.sudut === 'rombel' ? isi.nama_guru : p.sudut === 'guru' ? isi.nama_rombel : `${isi.nama_rombel} · ${isi.nama_guru}`}</div>
+                        <div className="text-body-secondary text-truncate">{isi.nama_ruangan ?? 'Ruang belum ditentukan'}</div>
+                      </>
+                    ) : (
+                      <span className="text-body-secondary">{klik ? '+ isi' : ''}</span>
+                    )}
+                  </CTableDataCell>
+                );
+              })}
+            </CTableRow>
+          ))}
+        </CTableBody>
+      </CTable>
+    </div>
   );
 }
