@@ -9,3 +9,12 @@ export function normalisasiHostLokal(urlDb: string): string {
   if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
   return url.toString();
 }
+
+/** Membaca batas koneksi pool Prisma dari env (bilangan bulat 1..maks). Kosong/tidak sah jatuh ke bawaan. */
+export function bacaUkuranPool(nilai: string | undefined, bawaan: number, maks: number): number {
+  const teks = nilai?.trim();
+  if (!teks) return bawaan;
+  const n = Number(teks);
+  if (!Number.isInteger(n) || n < 1) return bawaan;
+  return Math.min(n, maks);
+}

@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { setupSwagger } from './common/swagger';
-import { validateEnv } from './config/env';
+import { bacaCorsOrigins, validateEnv } from './config/env';
 
 export const validationPipe = new ValidationPipe({
   whitelist: true,
@@ -18,9 +18,9 @@ export const validationPipe = new ValidationPipe({
 export async function bootstrap() {
   validateEnv();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  app.set('trust proxy', 1); // Tepat satu hop: Nginx VPS 1 (DEPLOYMENT.md §2 no. 4)
+  app.set('trust proxy', 1); // Tepat satu hop: Nginx VPS Edge (real_ip_header CF-Connecting-IP diselesaikan di Nginx)
   app.enableCors({
-    origin: process.env.CORS_ORIGINS?.split(',') ?? false,
+    origin: bacaCorsOrigins(process.env.CORS_ORIGINS),
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Jenjang', 'Idempotency-Key'],
     maxAge: 600,
   });

@@ -1,4 +1,4 @@
-import { validateEnv } from './env';
+import { bacaCorsOrigins, validateEnv } from './env';
 
 describe('validateEnv', () => {
   it('menyebut nama variabel yang kosong', () => {
@@ -24,5 +24,21 @@ describe('validateEnv', () => {
 
   it('lolos jika lengkap', () => {
     expect(() => validateEnv({ DATABASE_URL: 'postgresql://a:b@h:5432/d' })).not.toThrow();
+  });
+});
+
+describe('bacaCorsOrigins', () => {
+  it('mengembalikan false bila env kosong atau hanya spasi/koma', () => {
+    expect(bacaCorsOrigins(undefined)).toBe(false);
+    expect(bacaCorsOrigins('')).toBe(false);
+    expect(bacaCorsOrigins(' ,  , ')).toBe(false);
+  });
+
+  it('memangkas spasi di sekitar koma dan membuang entri kosong', () => {
+    expect(bacaCorsOrigins(' https://sd.contoh.id , https://smktr.contoh.id, ,https://admin.contoh.id ')).toEqual([
+      'https://sd.contoh.id',
+      'https://smktr.contoh.id',
+      'https://admin.contoh.id',
+    ]);
   });
 });
