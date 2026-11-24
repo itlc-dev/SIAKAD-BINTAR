@@ -25,7 +25,7 @@ export function PublikasiPage() {
     onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Gagal mempublikasikan situs'),
   });
 
-  const previewUrl = import.meta.env.VITE_CMS_SITE_PREVIEW_URL || '/index.html';
+  const previewUrl = import.meta.env.DEV ? import.meta.env.VITE_CMS_SITE_PREVIEW_URL || '/index.html' : '/';
 
   return (
     <>
