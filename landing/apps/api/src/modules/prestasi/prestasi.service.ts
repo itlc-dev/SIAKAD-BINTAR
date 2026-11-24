@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import type { JenjangSlug, PrestasiItem, StatusKonten, TingkatPrestasi } from '@bintar-cms/types';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import type { CmsUserMe, JenjangSlug, PrestasiItem, StatusKonten, TingkatPrestasi } from '@bintar-cms/types';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PublikasiService } from '../publikasi/publikasi.service';
 import type { CreatePrestasiDto, PrestasiQueryDto, UpdatePrestasiDto } from './prestasi.dto';
 
 const KODE_BY_SLUG: Record<JenjangSlug, string> = {
@@ -14,7 +15,10 @@ const KODE_BY_SLUG: Record<JenjangSlug, string> = {
 
 @Injectable()
 export class PrestasiService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly publikasi?: PublikasiService,
+  ) {}
 
   private mapRow(row: {
     id: string;
@@ -69,7 +73,7 @@ export class PrestasiService {
     return { items: rows.map((r) => this.mapRow(r)), total };
   }
 
-  async buat(dto: CreatePrestasiDto): Promise<PrestasiItem> {
+  async buat(dto: CreatePrestasiDto, actor?: CmsUserMe): Promise<PrestasiItem> {
     const [created] = await this.prisma.$transaction([
       this.prisma.prestasi.create({
         data: {
@@ -87,10 +91,11 @@ export class PrestasiService {
       }),
       this.prisma.pengaturanSekolah.updateMany({ where: { id: 1 }, data: { perlu_publikasi: true } }),
     ]);
+    await this.publikasi?.publikasiOtomatis(actor);
     return this.mapRow(created);
   }
 
-  async ubah(id: string, dto: UpdatePrestasiDto): Promise<PrestasiItem> {
+  async ubah(id: string, dto: UpdatePrestasiDto, actor?: CmsUserMe): Promise<PrestasiItem> {
     const existing = await this.prisma.prestasi.findFirst({ where: { id, deleted_at: null } });
     if (!existing) throw new NotFoundException('Prestasi tidak ditemukan');
 
@@ -114,15 +119,17 @@ export class PrestasiService {
       this.prisma.prestasi.update({ where: { id }, data }),
       this.prisma.pengaturanSekolah.updateMany({ where: { id: 1 }, data: { perlu_publikasi: true } }),
     ]);
+    await this.publikasi?.publikasiOtomatis(actor);
     return this.mapRow(updated);
   }
 
-  async hapus(id: string): Promise<void> {
+  async hapus(id: string, actor?: CmsUserMe): Promise<void> {
     const existing = await this.prisma.prestasi.findFirst({ where: { id, deleted_at: null } });
     if (!existing) throw new NotFoundException('Prestasi tidak ditemukan');
     await this.prisma.$transaction([
       this.prisma.prestasi.update({ where: { id }, data: { deleted_at: new Date(), status: 'ARSIP' } }),
       this.prisma.pengaturanSekolah.updateMany({ where: { id: 1 }, data: { perlu_publikasi: true } }),
     ]);
+    await this.publikasi?.publikasiOtomatis(actor);
   }
 }

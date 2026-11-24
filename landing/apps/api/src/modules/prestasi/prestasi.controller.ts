@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import type { CmsUserMe } from '@bintar-cms/types';
 import { ok, paged } from '../../common/api-result';
-import { Roles } from '../../common/guards/auth.guard';
+import { CurrentUser, Roles } from '../../common/guards/auth.guard';
 import { CreatePrestasiDto, PrestasiQueryDto, UpdatePrestasiDto } from './prestasi.dto';
 import { PrestasiService } from './prestasi.service';
 
@@ -17,20 +18,20 @@ export class PrestasiController {
 
   @Roles('SUPER_ADMIN', 'EDITOR')
   @Post()
-  async buat(@Body() dto: CreatePrestasiDto) {
-    return ok(await this.service.buat(dto), 'Prestasi berhasil ditambahkan');
+  async buat(@Body() dto: CreatePrestasiDto, @CurrentUser() user: CmsUserMe) {
+    return ok(await this.service.buat(dto, user), 'Prestasi berhasil ditambahkan');
   }
 
   @Roles('SUPER_ADMIN', 'EDITOR')
   @Patch(':id')
-  async ubah(@Param('id') id: string, @Body() dto: UpdatePrestasiDto) {
-    return ok(await this.service.ubah(id, dto), 'Prestasi berhasil diperbarui');
+  async ubah(@Param('id') id: string, @Body() dto: UpdatePrestasiDto, @CurrentUser() user: CmsUserMe) {
+    return ok(await this.service.ubah(id, dto, user), 'Prestasi berhasil diperbarui');
   }
 
   @Roles('SUPER_ADMIN', 'EDITOR')
   @Delete(':id')
-  async hapus(@Param('id') id: string) {
-    await this.service.hapus(id);
+  async hapus(@Param('id') id: string, @CurrentUser() user: CmsUserMe) {
+    await this.service.hapus(id, user);
     return ok(null, 'Prestasi berhasil dihapus');
   }
 }

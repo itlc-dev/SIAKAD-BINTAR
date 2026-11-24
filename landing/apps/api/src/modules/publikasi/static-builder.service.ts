@@ -89,6 +89,69 @@ function formatTanggalId(iso: string | null): string {
   }).format(d);
 }
 
+const PROGRAM_HERO_FOTO: Partial<Record<string, string>> = {
+  sd: 'assets/program-hero-sd.jpg',
+  smp: 'assets/program-hero-smp.jpg',
+  mts: 'assets/program-hero-mts.jpg',
+};
+
+function logoProgramAsset(slug: string): string {
+  if (slug === 'smk-tr' || slug === 'smk-bm') return 'assets/logo-program-smk.png';
+  if (slug === 'sd' || slug === 'smp' || slug === 'mts' || slug === 'sma') {
+    return `assets/logo-program-${slug}.png`;
+  }
+  return 'assets/logo-program-sd.png';
+}
+
+const PH_WAVES_KIRI = `<svg class="ph__waves" viewBox="0 0 320 320" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <path d="M-20 -10 C 80 60, 120 140, 20 330" />
+    <path d="M-5 -10 C 95 65, 132 145, 34 330" />
+    <path d="M10 -10 C 110 70, 144 150, 48 330" />
+    <path d="M25 -10 C 125 75, 156 155, 62 330" />
+    <path d="M40 -10 C 140 80, 168 160, 76 330" />
+    <path d="M55 -10 C 155 85, 180 165, 90 330" />
+    <path d="M70 -10 C 170 90, 192 170, 104 330" />
+    <path d="M85 -10 C 185 95, 204 175, 118 330" />
+  </g>
+</svg>`;
+
+const PH_WAVES_KANAN = `<svg class="ph__dekor-waves" viewBox="0 0 420 320" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <g fill="none" stroke="currentColor" stroke-width="1.2">
+    <path d="M440 -10 C 310 50, 260 150, 380 330" />
+    <path d="M420 -10 C 290 55, 240 155, 360 330" />
+    <path d="M400 -10 C 270 60, 220 160, 340 330" />
+    <path d="M380 -10 C 250 65, 200 165, 320 330" />
+    <path d="M360 -10 C 230 70, 180 170, 300 330" />
+    <path d="M340 -10 C 210 75, 160 175, 280 330" />
+  </g>
+</svg>`;
+
+const PETA_DEFAULT_SHARE_URL = 'https://maps.app.goo.gl/e5EGvTbeK5DwYzcR6';
+const PETA_DEFAULT_EMBED_URL = 'https://www.google.com/maps?q=3.7029396,98.6587225&hl=id&z=17&output=embed';
+
+function resolvePetaLokasi(rawUrl: string | null | undefined): { embedUrl: string; openUrl: string } | null {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return null;
+  if (trimmed === PETA_DEFAULT_SHARE_URL) {
+    return { embedUrl: PETA_DEFAULT_EMBED_URL, openUrl: PETA_DEFAULT_SHARE_URL };
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    if (/\/maps\/embed|output=embed/i.test(trimmed)) {
+      return { embedUrl: trimmed, openUrl: trimmed.replace(/[?&]output=embed/i, '') };
+    }
+    const coordMatch = trimmed.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (coordMatch) {
+      return {
+        embedUrl: `https://www.google.com/maps?q=${coordMatch[1]},${coordMatch[2]}&hl=id&z=17&output=embed`,
+        openUrl: trimmed,
+      };
+    }
+    return { embedUrl: '', openUrl: trimmed };
+  }
+  return null;
+}
+
 function renderMediaAtauPenanda(
   url: string | null | undefined,
   alt: string,
@@ -106,6 +169,13 @@ function renderMediaAtauPenanda(
   return `<div class="foto ${opsi.muda ? 'foto--muda' : ''} ${opsi.className ?? ''}" role="img" aria-label="${escapeHtml(alt)}"${styleAttr}>${ic('gambar')}<span>${escapeHtml(alt)}</span></div>`;
 }
 
+function sorotJudulHero(judul: string): string {
+  return escapeHtml(judul).replace(
+    /\b(SD|SMP|MTs|SMA|SMK(?:-TR|-BM)?)\b/g,
+    '<span class="sorot">$1</span>',
+  );
+}
+
 function renderHeader(
   pengaturan: PengaturanSekolah,
   programs: ProgramJenjang[],
@@ -115,7 +185,7 @@ function renderHeader(
   const linkProgram = programs
     .map(
       (p) =>
-        `<li><a href="${prefix}program/${escapeHtml(p.slug)}.html"><b>${escapeHtml(p.kode)}</b><span>${escapeHtml(p.nama)}</span></a></li>`,
+        `<li><a href="${prefix}program/${escapeHtml(p.slug)}.html"><b>${escapeHtml(p.kode)}</b></a></li>`,
     )
     .join('');
 
@@ -169,6 +239,18 @@ function renderHeader(
 }
 
 function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[], prefix: string): string {
+  const kontakFooter = [
+    pengaturan.email.trim()
+      ? `<a href="mailto:${escapeHtml(pengaturan.email)}">${escapeHtml(pengaturan.email)}</a>`
+      : '',
+    pengaturan.nomor_admin.trim()
+      ? `<a href="${waLink(pengaturan.nomor_admin)}">${escapeHtml(pengaturan.nomor_admin)}</a>`
+      : '',
+    pengaturan.alamat.trim() ? `<span class="ft__al">${escapeHtml(pengaturan.alamat)}</span>` : '',
+  ]
+    .filter(Boolean)
+    .join('');
+
   return `<footer class="ft">
     <div class="wadah">
       <div>
@@ -190,9 +272,7 @@ function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[],
       </div>
       <div>
         <b>Hubungi Kami</b>
-        <a href="mailto:${escapeHtml(pengaturan.email)}">${escapeHtml(pengaturan.email)}</a>
-        <a href="${waLink(pengaturan.nomor_admin)}">${escapeHtml(pengaturan.nomor_admin)}</a>
-        <span class="ft__al">${escapeHtml(pengaturan.alamat)}</span>
+        ${kontakFooter || '<span class="ft__al">Kontak sekolah belum diatur di CMS.</span>'}
       </div>
       <div class="c">© ${escapeHtml(pengaturan.nama_yayasan)}</div>
     </div>
@@ -218,6 +298,9 @@ function bungkusHtml(opsi: {
   <title>${escapeHtml(opsi.judul)} | ${escapeHtml(opsi.pengaturan.nama_singkat)}</title>
   <meta name="description" content="${escapeHtml(opsi.deskripsi)}" />
   <link rel="icon" type="image/png" href="${safeUrl(opsi.pengaturan.logo_url, opsi.prefix)}" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="${opsi.prefix}assets/tokens.css" />
   <link rel="stylesheet" href="${opsi.prefix}assets/landing.css" />
   <script src="${opsi.prefix}assets/landing.js" defer></script>
@@ -297,9 +380,9 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       <img class="hero__bg" src="${safeUrl(pengaturan.hero_foto_url)}" alt="Gedung ${escapeHtml(pengaturan.nama_singkat)}" />
       <div class="wadah">
         <div class="hero__t">
-          <h1>${escapeHtml(pengaturan.hero_judul)}</h1>
+          <h1>${sorotJudulHero(pengaturan.hero_judul)}</h1>
           <p>${escapeHtml(pengaturan.hero_subjudul)}</p>
-          ${pengaturan.tampil_ppdb ? `<div class="ak"><a class="bt-btn bt-btn--putih" href="${safeUrl(pengaturan.url_ppdb)}">Daftar PPDB ${ic('panahKanan')}</a></div>` : ''}
+          ${pengaturan.tampil_ppdb ? `<div class="ak"><a class="bt-btn bt-btn--cta" href="${safeUrl(pengaturan.url_ppdb)}">Daftar PPDB ${ic('panahKanan')}</a></div>` : ''}
         </div>
       </div>
     </section>
@@ -359,12 +442,16 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
           <p class="faq__s">Tidak menemukan jawaban? <a href="kontak.html">Hubungi Kami</a>.</p>
         </div>
         <div class="faq">
-          ${pengaturan.faq
-            .map(
-              (item) =>
-                `<details><summary>${escapeHtml(item.pertanyaan)}${ic('panahBawah')}</summary><p>${escapeHtml(item.jawaban)}</p></details>`,
-            )
-            .join('')}
+          ${
+            pengaturan.faq.length > 0
+              ? pengaturan.faq
+                  .map(
+                    (item) =>
+                      `<details><summary>${escapeHtml(item.pertanyaan)}${ic('panahBawah')}</summary><p>${escapeHtml(item.jawaban)}</p></details>`,
+                  )
+                  .join('')
+              : `<div class="kosong">${ic('kotak')}<span>Belum ada pertanyaan yang ditambahkan</span></div>`
+          }
         </div>
       </div>
     </section>
@@ -405,10 +492,12 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
     const prev = programs[(idx + programs.length - 1) % programs.length];
     const next = programs[(idx + 1) % programs.length];
     const hubungi = waLink(prog.operator_wa);
-    const kodeBulat =
-      prog.kode.length > 3 && prog.kode.includes('-')
-        ? `<span style="text-align:center;line-height:1.05">${escapeHtml(prog.kode.split('-')[0])}<br />${escapeHtml(prog.kode.split('-')[1])}</span>`
-        : escapeHtml(prog.kode);
+    const logoAsset = logoProgramAsset(prog.slug);
+    const heroFotoUrl = PROGRAM_HERO_FOTO[prog.slug] ?? prog.galeri[0]?.url ?? null;
+
+    const phVisualHtml = heroFotoUrl
+      ? `<div class="ph__media" aria-hidden="true"><img src="${safeUrl(heroFotoUrl, '../')}" alt="" /></div>`
+      : `<div class="ph__dekor" aria-hidden="true">${PH_WAVES_KANAN}<img class="ph__dekor-logo" src="${safeUrl(logoAsset, '../')}" alt="" /></div>`;
 
     const galeriHtml = [0, 1, 2]
       .map((i) => {
@@ -427,14 +516,16 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
 
     const isiProgram = `<main class="prog">
       <section class="ph">
+        ${PH_WAVES_KIRI}
+        ${phVisualHtml}
         <div class="wadah">
           <nav class="cr" aria-label="Jejak halaman"><a href="../index.html">Beranda</a><span>/</span><span>Program</span><span>/</span><span aria-current="page">${escapeHtml(prog.kode)}</span></nav>
           <div class="ph__r">
-            <div class="kode" style="font-size:${prog.kode.length > 3 ? '1.5rem' : '2rem'}">${kodeBulat}</div>
+            <img class="ph__logo" src="${safeUrl(logoAsset, '../')}" alt="Logo ${escapeHtml(prog.kode)} ${escapeHtml(pengaturan.nama_singkat)}" />
             <div>
               <h1>${escapeHtml(prog.judul)}</h1>
               <p>${escapeHtml(prog.ringkas)}</p>
-              ${pengaturan.tampil_ppdb ? `<div class="ak"><a class="bt-btn bt-btn--putih" href="${safeUrl(pengaturan.url_ppdb, '../')}">Daftar PPDB ${escapeHtml(prog.kode)}</a></div>` : ''}
+              ${pengaturan.tampil_ppdb ? `<div class="ak"><a class="bt-btn bt-btn--putih ph__cta" href="${safeUrl(pengaturan.url_ppdb, '../')}">Daftar PPDB ${escapeHtml(prog.kode)} ${ic('panahKanan')}</a></div>` : ''}
             </div>
           </div>
         </div>
@@ -470,11 +561,15 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
           <div class="bt-card">
             <div class="bt-card__head"><strong>Kontak operator</strong></div>
             <div class="bt-card__body kop">
-              <b>${escapeHtml(prog.operator_nama)}</b>
-              <p>Menjawab pertanyaan tentang pendaftaran dan program ${escapeHtml(prog.kode)}.</p>
-              <a href="${telLink(prog.operator_wa)}">${ic('telepon')} ${escapeHtml(prog.operator_wa)}</a>
-              <a href="mailto:${escapeHtml(prog.operator_email)}">${ic('surel')} ${escapeHtml(prog.operator_email)}</a>
-              <a class="bt-btn bt-btn--primary bt-btn--penuh" href="${hubungi}" target="_blank" rel="noopener noreferrer">${ic('obrolan')}Hubungi Operator</a>
+              ${
+                prog.operator_nama.trim() || prog.operator_wa.trim() || prog.operator_email.trim()
+                  ? `${prog.operator_nama.trim() ? `<b>${escapeHtml(prog.operator_nama)}</b>` : ''}
+                     <p>Menjawab pertanyaan tentang pendaftaran dan program ${escapeHtml(prog.kode)}.</p>
+                     ${prog.operator_wa.trim() ? `<a href="${telLink(prog.operator_wa)}">${ic('telepon')} ${escapeHtml(prog.operator_wa)}</a>` : ''}
+                     ${prog.operator_email.trim() ? `<a href="mailto:${escapeHtml(prog.operator_email)}">${ic('surel')} ${escapeHtml(prog.operator_email)}</a>` : ''}
+                     ${prog.operator_wa.trim() ? `<a class="bt-btn bt-btn--primary bt-btn--penuh" href="${hubungi}" target="_blank" rel="noopener noreferrer">${ic('obrolan')}Hubungi Operator</a>` : ''}`
+                  : `<p>Kontak operator ${escapeHtml(prog.kode)} belum diatur di CMS.</p>`
+              }
             </div>
           </div>
         </aside>
@@ -488,7 +583,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       </div>
       <div class="mbar">
         ${pengaturan.tampil_ppdb ? `<a class="bt-btn bt-btn--primary" href="${safeUrl(pengaturan.url_ppdb, '../')}">Daftar PPDB</a>` : ''}
-        <a class="bt-btn bt-btn--outline-primary" href="${hubungi}" target="_blank" rel="noopener noreferrer">Hubungi Operator</a>
+        ${prog.operator_wa.trim() ? `<a class="bt-btn bt-btn--outline-primary" href="${hubungi}" target="_blank" rel="noopener noreferrer">Hubungi Operator</a>` : ''}
       </div>
     </main>`;
 
@@ -507,10 +602,10 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
     });
   });
 
-  // 3. Fasilitas (fasilitas.html)
+  // 3. Fasilitas (fasilitas.html) — satu daftar gabungan untuk seluruh yayasan
   const fasilitasCards = fasilitasAktif
     .map(
-      (f) => `<li class="fk-item" data-filter-target="fasilitas" data-filter-tags="${escapeHtml(f.jenjang_slugs.join(' '))}">
+      (f) => `<li class="fk-item">
         <button type="button" class="fk" data-lb-trigger data-lb-title="${escapeHtml(f.judul)}" data-lb-src="${f.gambar_url ? safeUrl(f.gambar_url) : ''}">
           ${renderMediaAtauPenanda(f.gambar_url, `Foto ${f.judul}`, '', { muda: true, ratio: '4/3' })}
           <h3>${escapeHtml(f.judul)}</h3>
@@ -520,17 +615,12 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
     .join('\n');
 
   const isiFasilitas = `<main>
-    <section class="kh"><div class="wadah"><h1>Fasilitas</h1><p>Ruang belajar dan sarana pendukung di ${escapeHtml(pengaturan.nama_singkat)}.</p></div></section>
+    <section class="kh"><div class="wadah"><h1>Fasilitas</h1><p>Ruang belajar dan sarana pendukung bersama di ${escapeHtml(pengaturan.nama_singkat)}.</p></div></section>
     <section class="seksi">
       <div class="wadah">
-        <div class="fil" role="group" aria-label="Pilih jenjang" data-filter-group="fasilitas">
-          <button type="button" class="on" data-filter="semua" aria-pressed="true">Semua</button>
-          ${programs.map((p) => `<button type="button" data-filter="${escapeHtml(p.slug)}" aria-pressed="false">${escapeHtml(p.kode)}</button>`).join('')}
-        </div>
         ${
           fasilitasAktif.length
-            ? `<ul class="fg">${fasilitasCards}</ul>
-               <div class="kosong" data-filter-empty="fasilitas" hidden>${ic('kotak')}<span>Tidak ada fasilitas untuk jenjang ini</span></div>`
+            ? `<ul class="fg">${fasilitasCards}</ul>`
             : `<div class="kosong">${ic('kotak')}<span>Tidak ada data yang ditampilkan</span></div>`
         }
       </div>
@@ -581,14 +671,18 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       <div class="wadah">
         <h2 class="sj" style="margin-bottom:24px">Sejarah sekolah</h2>
         <div class="sjr">
-          <ol class="tl">
-            ${pengaturan.sejarah
-              .map(
-                (s) =>
-                  `<li><span class="tl__th">${escapeHtml(s.tahun)}</span><h3>${escapeHtml(s.judul)}</h3><p>${escapeHtml(s.deskripsi)}</p></li>`,
-              )
-              .join('')}
-          </ol>
+          ${
+            pengaturan.sejarah.length > 0
+              ? `<ol class="tl">
+                  ${pengaturan.sejarah
+                    .map(
+                      (s) =>
+                        `<li><span class="tl__th">${escapeHtml(s.tahun)}</span><h3>${escapeHtml(s.judul)}</h3><p>${escapeHtml(s.deskripsi)}</p></li>`,
+                    )
+                    .join('')}
+                </ol>`
+              : `<div class="kosong">${ic('kotak')}<span>Belum ada data sejarah yang ditambahkan</span></div>`
+          }
           <div class="sjr__f">
             ${renderMediaAtauPenanda(pengaturan.sejarah_foto_url, 'Foto sejarah sekolah', '', { tinggi: 400 })}
           </div>
@@ -611,8 +705,18 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
   });
 
   // 5. Kontak (kontak.html)
-  const petaHtml = pengaturan.peta_embed_url
-    ? `<iframe class="peta-frame" src="${safeUrl(pengaturan.peta_embed_url)}" title="Peta lokasi sekolah" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`
+  const petaInfo = resolvePetaLokasi(pengaturan.peta_embed_url);
+  const petaHtml = petaInfo
+    ? `<div class="peta-box">
+        ${
+          petaInfo.embedUrl
+            ? `<iframe class="peta-frame" src="${safeUrl(petaInfo.embedUrl)}" title="Peta lokasi sekolah" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>`
+            : ''
+        }
+        <div class="peta-aksi">
+          <a class="bt-btn bt-btn--outline-primary" href="${safeUrl(petaInfo.openUrl)}" target="_blank" rel="noopener noreferrer">${ic('lokasi')}Buka di Google Maps</a>
+        </div>
+      </div>`
     : renderMediaAtauPenanda(null, 'Peta lokasi sekolah', '', { tinggi: 280 });
 
   const isiKontak = `<main>
@@ -620,12 +724,12 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
     <section class="seksi">
       <div class="wadah">
         <div class="kk">
-          <div class="bt-card"><div class="bt-card__body kc">${ic('surel')}<span class="kc__l">Email sekolah</span><a class="kc__v" href="mailto:${escapeHtml(pengaturan.email)}">${escapeHtml(pengaturan.email)}</a></div></div>
-          <div class="bt-card"><div class="bt-card__body kc">${ic('telepon')}<span class="kc__l">Nomor admin</span><a class="kc__v" href="${telLink(pengaturan.nomor_admin)}">${escapeHtml(pengaturan.nomor_admin)}</a><a class="bt-btn bt-btn--primary" href="${waLink(pengaturan.nomor_admin)}" target="_blank" rel="noopener noreferrer">${ic('obrolan')}Chat WhatsApp</a></div></div>
+          <div class="bt-card"><div class="bt-card__body kc">${ic('surel')}<span class="kc__l">Email sekolah</span>${pengaturan.email.trim() ? `<a class="kc__v" href="mailto:${escapeHtml(pengaturan.email)}">${escapeHtml(pengaturan.email)}</a>` : '<span class="kc__v">Belum diatur</span>'}</div></div>
+          <div class="bt-card"><div class="bt-card__body kc">${ic('telepon')}<span class="kc__l">Nomor admin</span>${pengaturan.nomor_admin.trim() ? `<a class="kc__v" href="${telLink(pengaturan.nomor_admin)}">${escapeHtml(pengaturan.nomor_admin)}</a><a class="bt-btn bt-btn--primary" href="${waLink(pengaturan.nomor_admin)}" target="_blank" rel="noopener noreferrer">${ic('obrolan')}Chat WhatsApp</a>` : '<span class="kc__v">Belum diatur</span>'}</div></div>
         </div>
         <div class="kt">
-          <div class="kt__i">${ic('lokasi')}<div><b>Alamat</b><p>${escapeHtml(pengaturan.alamat)}</p></div></div>
-          <div class="kt__i">${ic('jam')}<div><b>Jam layanan</b><p>${escapeHtml(pengaturan.jam_layanan)}</p></div></div>
+          <div class="kt__i">${ic('lokasi')}<div><b>Alamat</b><p>${escapeHtml(pengaturan.alamat.trim() || 'Belum diatur di CMS')}</p></div></div>
+          <div class="kt__i">${ic('jam')}<div><b>Jam layanan</b><p>${escapeHtml(pengaturan.jam_layanan.trim() || 'Belum diatur di CMS')}</p></div></div>
         </div>
         ${petaHtml}
       </div>
@@ -640,7 +744,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
               ${programs
                 .map(
                   (p) =>
-                    `<tr><td data-label="Jenjang"><a href="program/${escapeHtml(p.slug)}.html"><b>${escapeHtml(p.kode)}</b></a></td><td data-label="Operator">${escapeHtml(p.operator_nama)}</td><td data-label="Nomor"><a href="${waLink(p.operator_wa)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.operator_wa)}</a></td><td data-label="Email"><a href="mailto:${escapeHtml(p.operator_email)}">${escapeHtml(p.operator_email)}</a></td></tr>`,
+                    `<tr><td data-label="Jenjang"><a href="program/${escapeHtml(p.slug)}.html"><b>${escapeHtml(p.kode)}</b></a></td><td data-label="Operator">${escapeHtml(p.operator_nama.trim() || '—')}</td><td data-label="Nomor">${p.operator_wa.trim() ? `<a href="${waLink(p.operator_wa)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.operator_wa)}</a>` : '—'}</td><td data-label="Email">${p.operator_email.trim() ? `<a href="mailto:${escapeHtml(p.operator_email)}">${escapeHtml(p.operator_email)}</a>` : '—'}</td></tr>`,
                 )
                 .join('')}
             </tbody>

@@ -30,14 +30,14 @@ export class PosController {
 
   @Roles('SUPER_ADMIN', 'EDITOR')
   @Patch(':id')
-  async ubah(@Param('id') id: string, @Body() dto: UpdatePosDto) {
-    return ok(await this.service.ubah(id, dto), 'Pos berhasil diperbarui');
+  async ubah(@Param('id') id: string, @Body() dto: UpdatePosDto, @CurrentUser() user: CmsUserMe) {
+    return ok(await this.service.ubah(id, dto, user), 'Pos berhasil diperbarui');
   }
 
   @Roles('SUPER_ADMIN', 'EDITOR')
   @Delete(':id')
-  async hapus(@Param('id') id: string) {
-    await this.service.hapus(id);
+  async hapus(@Param('id') id: string, @CurrentUser() user: CmsUserMe) {
+    await this.service.hapus(id, user);
     return ok(null, 'Pos berhasil dihapus');
   }
 }

@@ -1,5 +1,5 @@
 import type { PengaturanSekolah, ProgramJenjang } from '@bintar-cms/types';
-import { LANDING_CSS } from './static-assets';
+import { LANDING_CSS, LANDING_JS, TOKENS_CSS } from './static-assets';
 import { escapeHtml, renderStaticSite, safeUrl } from './static-builder.service';
 
 const BASE_PENGATURAN: PengaturanSekolah = {
@@ -24,7 +24,7 @@ const BASE_PENGATURAN: PengaturanSekolah = {
   nomor_admin: '0812-0000-0000',
   alamat: 'Jl. Contoh',
   jam_layanan: '07.30 - 15.00',
-  peta_embed_url: null,
+  peta_embed_url: 'https://maps.app.goo.gl/e5EGvTbeK5DwYzcR6',
   tampil_ppdb: true,
   ppdb_teks_bilah: 'PPDB dibuka.',
   ppdb_judul_cta: 'Daftar sekarang',
@@ -126,19 +126,91 @@ describe('StaticBuilderService (renderStaticSite)', () => {
     expect(indexHtml).not.toContain('<script>alert(1)</script>');
     expect(indexHtml).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(indexHtml).toContain('Disematkan');
+    expect(indexHtml).toContain('<span class="sorot">SD</span>');
+    expect(indexHtml).toContain('<span class="sorot">SMK</span>');
+    expect(indexHtml).toContain('class="bt-btn bt-btn--cta"');
+    // Dropdown Program (desktop & mobile) hanya menampilkan singkatan (tanpa kepanjangan <span>)
+    const ddMatch = indexHtml.match(/id="nav-prog-menu"[^>]*>([\s\S]*?)<\/div>/);
+    expect(ddMatch?.[1]).toContain('<li><a href="program/sd.html"><b>SD</b></a></li>');
+    expect(ddMatch?.[1]).not.toContain('Sekolah Dasar');
+    const mobSubMatch = indexHtml.match(/id="mob-prog-sub"[^>]*>([\s\S]*?)<\/ul>/);
+    expect(mobSubMatch?.[1]).toContain('<li><a href="program/sd.html"><b>SD</b></a></li>');
+    expect(mobSubMatch?.[1]).not.toContain('Sekolah Dasar');
+
+    // Token warna, font Neo-Grotesque (Inter), & animasi sesuai revisi landing page
+    expect(TOKENS_CSS).toContain('--hijau-600: #144d2f;');
+    expect(TOKENS_CSS).toContain('--warna-sorot: #f5cd28;');
+    expect(TOKENS_CSS).toContain("--font-sans: 'Inter', 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif;");
+    expect(TOKENS_CSS).toContain('linear-gradient(');
+    expect(indexHtml).toContain('fonts.googleapis.com/css2?family=Inter');
+    expect(LANDING_CSS).toContain('[hidden] { display: none !important; }');
+    expect(LANDING_CSS).toContain('.kosong[hidden] { display: none; }');
+    expect(LANDING_CSS).toContain('@keyframes hero-zoom');
+    expect(LANDING_CSS).toContain('.rv-pita');
+    expect(LANDING_CSS).not.toContain('.pita li:first-child a { padding-left: 0; }');
+    expect(LANDING_JS).toContain('IntersectionObserver');
+
+    // Fasilitas digabung tanpa filter per jenjang
+    const fasilitasHtml = pages.find((p) => p.path === 'fasilitas.html')!.content;
+    expect(fasilitasHtml).not.toContain('data-filter-group="fasilitas"');
+
+    // Lokasi Google Maps pada Kontak
+    const kontakHtml = pages.find((p) => p.path === 'kontak.html')!.content;
+    expect(kontakHtml).toContain('output=embed');
+    expect(kontakHtml).toContain('3.7029396,98.6587225');
+    expect(kontakHtml).toContain('https://maps.app.goo.gl/e5EGvTbeK5DwYzcR6');
+    expect(kontakHtml).toContain('Buka di Google Maps');
 
     const smpHtml = pages.find((p) => p.path === 'program/smp.html')!.content;
     expect(smpHtml).toContain('data-jenjang="SMP"');
     expect(smpHtml).toContain('Brosur belum tersedia');
+    expect(smpHtml).toContain('../assets/logo-program-smp.png');
+    expect(smpHtml).toContain('../assets/program-hero-smp.jpg');
+
+    const sdHtml = pages.find((p) => p.path === 'program/sd.html')!.content;
+    expect(sdHtml).toContain('../assets/logo-program-sd.png');
+    expect(sdHtml).toContain('../assets/program-hero-sd.jpg');
+
+    const mtsHtml = pages.find((p) => p.path === 'program/mts.html')!.content;
+    expect(mtsHtml).toContain('../assets/logo-program-mts.png');
+    expect(mtsHtml).toContain('../assets/program-hero-mts.jpg');
+
+    const smaHtml = pages.find((p) => p.path === 'program/sma.html')!.content;
+    expect(smaHtml).toContain('../assets/logo-program-sma.png');
+    expect(smaHtml).toContain('class="ph__dekor"');
+
+    const smkTrHtml = pages.find((p) => p.path === 'program/smk-tr.html')!.content;
+    const smkBmHtml = pages.find((p) => p.path === 'program/smk-bm.html')!.content;
+    expect(smkTrHtml).toContain('../assets/logo-program-smk.png');
+    expect(smkBmHtml).toContain('../assets/logo-program-smk.png');
 
     const tanpaPpdb = renderStaticSite({
-      pengaturan: { ...BASE_PENGATURAN, tampil_ppdb: false },
-      programs: PROGRAMS,
+      pengaturan: {
+        ...BASE_PENGATURAN,
+        tampil_ppdb: false,
+        email: '',
+        nomor_admin: '',
+        alamat: '',
+        jam_layanan: '',
+        faq: [],
+        sejarah: [],
+      },
+      programs: PROGRAMS.map((p) => ({
+        ...p,
+        operator_nama: '',
+        operator_wa: '',
+        operator_email: '',
+      })),
       posTerbit: [],
       prestasiTerbit: [],
       fasilitasAktif: [],
     });
     const indexTanpaPpdb = tanpaPpdb.find((p) => p.path === 'index.html')!.content;
     expect(indexTanpaPpdb).not.toContain('id="bar-ppdb"');
+    expect(indexTanpaPpdb).toContain('Tidak ada data yang ditampilkan');
+    expect(indexTanpaPpdb).toContain('Belum ada pertanyaan yang ditambahkan');
+    const kontakKosong = tanpaPpdb.find((p) => p.path === 'kontak.html')!.content;
+    expect(kontakKosong).toContain('Belum diatur');
+    expect(kontakKosong).not.toContain('mailto:"');
   });
 });

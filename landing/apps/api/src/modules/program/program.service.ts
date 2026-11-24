@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
   CmsUserMe,
   ItemGaleri,
@@ -8,11 +8,15 @@ import type {
   TemaJenjang,
 } from '@bintar-cms/types';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PublikasiService } from '../publikasi/publikasi.service';
 import type { UpdateProgramDto } from './program.dto';
 
 @Injectable()
 export class ProgramService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly publikasi?: PublikasiService,
+  ) {}
 
   private bolehUbah(actor: CmsUserMe, slug: string): boolean {
     if (actor.role === 'SUPER_ADMIN') return true;
@@ -85,6 +89,7 @@ export class ProgramService {
       this.prisma.pengaturanSekolah.updateMany({ where: { id: 1 }, data: { perlu_publikasi: true } }),
     ]);
 
+    await this.publikasi?.publikasiOtomatis(actor);
     return this.mapRow(updated, actor);
   }
 }

@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -117,6 +118,7 @@ export class UpdatePengaturanDto {
   faq?: ItemFaqDto[];
 
   @IsOptional()
+  @ValidateIf((o: UpdatePengaturanDto) => Boolean(o.email?.trim()))
   @IsEmail()
   @MaxLength(120)
   email?: string;
