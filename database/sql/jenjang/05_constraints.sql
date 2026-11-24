@@ -30,6 +30,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_staf_nip ON staf (nip) WHERE deleted_at IS 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_tahun_ajaran_aktif ON tahun_ajaran (is_active) WHERE is_active;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_semester_aktif ON semester (is_active) WHERE is_active;
 
+-- ACC-3 (BUG-080, di-ACC Yosua 2026-11-24): satu mapel hanya boleh punya SATU pengampu aktif per rombel dan semester.
+-- Rapor menyimpan satu nilai akhir per (siswa, mapel, semester), jadi pengampu aktif kedua menimpa nilai pengampu pertama
+-- saat dihitung. Baris nonaktif (is_active = false) tidak menghalangi pengampu baru. Bila database lama memuat pengampu
+-- aktif kembar, deploy berhenti dengan pesan agar admin memilih pengampu yang dipertahankan (tidak dihapus diam-diam).
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pengampu_mapel WHERE is_active
+    GROUP BY id_mata_pelajaran, id_rombel, id_semester HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'pengampu_mapel memuat lebih dari satu pengampu aktif untuk (mapel, rombel, semester) yang sama. Nonaktifkan atau hapus pengampu ganda dulu, lalu jalankan ulang deploy';
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pengampu_mapel_aktif
+  ON pengampu_mapel (id_mata_pelajaran, id_rombel, id_semester) WHERE is_active;
+
 -- USL-014 butir (b): semester aktif harus milik tahun ajaran aktif. Diperiksa saat COMMIT (DEFERRABLE INITIALLY DEFERRED),
 -- jadi urutan langkah di dalam satu transaksi bebas, asalkan hasil akhirnya konsisten (alur aktifkanTahunAjaran #123 lolos).
 -- Tabel ini kecil (beberapa baris per jenjang), jadi pemeriksaan seluruh tabel per baris yang berubah murah.

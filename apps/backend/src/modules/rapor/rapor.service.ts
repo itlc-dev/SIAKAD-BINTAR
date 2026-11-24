@@ -207,16 +207,19 @@ export class RaporService {
       CROSS JOIN LATERAL fn_kelengkapan_rapor(ps.id_siswa, ${q.id_semester}::uuid) k
       -- BUG-052: mapel yang nilai sumbernya berubah setelah Hitung terakhir.
       LEFT JOIN LATERAL (SELECT count(*)::int AS n FROM fn_rapor_basi(ps.id_siswa, ${q.id_semester}::uuid)) bs ON true
-      -- BUG-056: mapel Merdeka yang jumlah LM bernilai kurang dari total LM terdaftar untuk tingkat rombel.
+      -- BUG-056: mapel Merdeka yang jumlah LM bernilai kurang dari LM yang dinilai di rombel (blokir)
+      -- atau kurang dari total LM terdaftar untuk tingkat rombel (peringatan).
       LEFT JOIN LATERAL (
         SELECT count(*)::int AS n
         FROM rapor_intrakurikuler ri
         JOIN rapor_detail_merdeka dm ON dm.id_rapor = ri.id
         WHERE ri.id_siswa = ps.id_siswa AND ri.id_semester = ${q.id_semester}::uuid AND ri.jenis_rapor = 'SAS'
-          AND ri.nilai_akhir_angka IS NOT NULL
-          AND COALESCE(dm.jumlah_lm, 0) < (
-            SELECT count(*)::int FROM lingkup_materi lm
-            WHERE lm.id_mata_pelajaran = ri.id_mata_pelajaran AND (lm.tingkat IS NULL OR lm.tingkat = kl.tingkat)
+          AND (
+            EXISTS (SELECT 1 FROM fn_lm_kurang_rapor(ps.id_siswa, ${q.id_semester}::uuid) lk WHERE lk.id_mata_pelajaran = ri.id_mata_pelajaran)
+            OR (ri.nilai_akhir_angka IS NOT NULL AND COALESCE(dm.jumlah_lm, 0) < (
+              SELECT count(*)::int FROM lingkup_materi lm
+              WHERE lm.id_mata_pelajaran = ri.id_mata_pelajaran AND (lm.tingkat IS NULL OR lm.tingkat = kl.tingkat)
+            ))
           )
       ) lmk ON true
       -- BUG-058: catatan pengembalian terakhir kepala sekolah di audit_log selama status masih DRAFT.

@@ -73,7 +73,7 @@ BEGIN
     'fn_rata_per_tp(uuid, uuid, uuid, character varying)',
     -- Putaran 4: 40_ttd_pdf.sql (F5-01, F5-06). Semua SECURITY DEFINER di berkasnya; fn_siapkan_pdf_ttd hanya dipanggil fungsi lain
     -- (tidak di-GRANT). Pembatasan aktor (BT403) ada di dalam fungsi.
-    'fn_kelengkapan_rapor(uuid, uuid)', 'fn_rapor_basi(uuid, uuid)', 'sp_ajukan_rapor(uuid, uuid)', 'sp_kembalikan_rapor(uuid, uuid, text)', 'sp_buka_persetujuan_rapor(uuid, uuid, text)',
+    'fn_kelengkapan_rapor(uuid, uuid)', 'fn_rapor_basi(uuid, uuid)', 'fn_lm_kurang_rapor(uuid, uuid)', 'sp_ajukan_rapor(uuid, uuid)', 'sp_kembalikan_rapor(uuid, uuid, text)', 'sp_buka_persetujuan_rapor(uuid, uuid, text)',
     'sp_setujui_rapor(uuid, uuid, uuid, uuid, character varying, character varying)',
     'sp_lampirkan_pdf_ttd(uuid, character varying, bigint)',
     -- Putaran 5: 10_kasir_kartu.sql (F4-01). Penulis uang SECURITY DEFINER di berkasnya; aktor diperiksa di dalam fungsi (BT403).

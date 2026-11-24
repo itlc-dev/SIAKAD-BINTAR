@@ -6,6 +6,7 @@ import {
 import {
   HASIL_SELEKSI_LIST, JENJANG_LIST, STATUS_PENDAFTARAN_LIST, STATUS_PERIODE_PPDB_LIST, STATUS_VERIFIKASI_BERKAS_LIST,
 } from '@siakad/shared-types';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const besar = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
@@ -39,14 +40,15 @@ export class CreatePeriodeDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PersyaratanDto) persyaratan?: PersyaratanDto[];
 }
 
+/** PATCH periode PPDB: seluruh kolom NOT NULL menolak `null` (BUG-037). */
 export class UpdatePeriodeDto {
-  @IsOptional() @Matches(/^\d{4}\/\d{4}$/, { message: 'tahun_ajaran berbentuk 2026/2027' }) tahun_ajaran?: string;
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama_periode?: string;
-  @IsOptional() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_buka?: string;
-  @IsOptional() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_tutup?: string;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) kuota?: number;
-  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PersyaratanDto) persyaratan?: PersyaratanDto[];
-  @IsOptional() @IsIn(STATUS_PERIODE_PPDB_LIST) status?: string;
+  @WajibBilaAda() @Matches(/^\d{4}\/\d{4}$/, { message: 'tahun_ajaran berbentuk 2026/2027' }) tahun_ajaran?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama_periode?: string;
+  @WajibBilaAda() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_buka?: string;
+  @WajibBilaAda() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_tutup?: string;
+  @WajibBilaAda() @Type(() => Number) @IsInt() @Min(0) @Max(100_000) kuota?: number;
+  @WajibBilaAda() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PersyaratanDto) persyaratan?: PersyaratanDto[];
+  @WajibBilaAda() @IsIn(STATUS_PERIODE_PPDB_LIST) status?: string;
 }
 
 export class ListPeriodePublikQueryDto {

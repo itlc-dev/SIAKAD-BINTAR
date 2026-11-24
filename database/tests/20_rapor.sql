@@ -237,6 +237,50 @@ DELETE FROM konfigurasi_bobot_nilai;
 SET LOCAL ROLE siakad_app;
 SELECT pg_temp.cek('J2 konfigurasi bobot tidak ada: BT422',
   pg_temp.galat(format('SELECT sp_hitung_rapor_rombel(%L)', (SELECT pm FROM f))) = 'BT422');
+
+-- ─── K. BUG-056 (LM kurang per rombel/semester) & BUG-080 (ux_pengampu_mapel_aktif) ─────────────────────────────────
 RESET ROLE;
+INSERT INTO konfigurasi_bobot_nilai (id_mata_pelajaran, bobot_sumatif_lm, bobot_sumatif_akhir, metode_nilai_akhir)
+SELECT mapel, 50, 50, 'RATA_LM_SAS' FROM f;
+-- Tambahkan LM3 di lingkup_materi yang TIDAK dinilai pada semester ini (simulasi LM semester lain): tidak boleh memblokir.
+INSERT INTO lingkup_materi (id, id_mata_pelajaran, kode_lm, nama_lingkup_materi, urutan, tingkat)
+SELECT gen_random_uuid(), mapel, 'LM3', 'Lingkup Materi 3 (semester lain)', 3, tingkat FROM f;
+-- Siswa kedua di rombel yang sama: hanya mengisi LM1 (100) + SAS (100), melewatkan LM2 yang sudah dinilai untuk siswa 1.
+CREATE TEMP TABLE s2 AS
+SELECT ps.id_siswa AS siswa FROM penempatan_siswa ps, f
+WHERE ps.id_rombel = f.rombel AND ps.status = 'AKTIF' AND ps.id_siswa <> f.siswa
+ORDER BY ps.nomor_urut LIMIT 1;
+GRANT SELECT ON s2 TO siakad_app;
+SET LOCAL ROLE siakad_app;
+INSERT INTO penilaian_sumatif (id_siswa, id_pengampu, id_semester, jenis_sumatif, id_tujuan_pembelajaran, teknik, nilai)
+SELECT s2.siswa, f.pm, f.sem, 'SLM', pg_temp.tp(1), 'TES', 100 FROM s2, f;
+INSERT INTO penilaian_sumatif (id_siswa, id_pengampu, id_semester, jenis_sumatif, teknik, nilai)
+SELECT s2.siswa, f.pm, f.sem, 'SAS', 'TES', 100 FROM s2, f;
+SELECT pg_temp.cek('K1 BUG-056: siswa 2 (1/2 LM rombel + SAS 100) tidak dihitung 100, nilai_akhir_angka NULL dan belum_lengkap',
+  (SELECT (sp_hitung_rapor_mapel(s2.siswa, f.pm, 'SAS')).nilai_akhir_angka IS NULL FROM s2, f)
+  AND EXISTS (SELECT 1 FROM fn_lm_kurang_rapor((SELECT siswa FROM s2), (SELECT sem FROM f)) l, f
+              WHERE l.id_mata_pelajaran = f.mapel AND l.lm_terisi = 1 AND l.lm_rombel = 2));
+SELECT pg_temp.cek('K2 BUG-056: siswa 1 (2/2 LM rombel, walau LM3 terdaftar untuk semester lain) tetap lengkap',
+  (SELECT (sp_hitung_rapor_mapel(f.siswa, f.pm, 'SAS')).nilai_akhir_angka IS NOT NULL FROM f)
+  AND NOT EXISTS (SELECT 1 FROM fn_lm_kurang_rapor((SELECT siswa FROM f), (SELECT sem FROM f)) l, f WHERE l.id_mata_pelajaran = f.mapel));
+-- Setelah siswa 2 mengisi LM2, nilai akhir langsung terhitung dan fn_lm_kurang_rapor kosong.
+INSERT INTO penilaian_sumatif (id_siswa, id_pengampu, id_semester, jenis_sumatif, id_tujuan_pembelajaran, teknik, nilai)
+SELECT s2.siswa, f.pm, f.sem, 'SLM', pg_temp.tp(6), 'TES', 80 FROM s2, f;
+SELECT pg_temp.cek('K3 BUG-056: setelah LM2 terisi, siswa 2 terhitung ((100 + 80 + 100) / 3 = 93,33)',
+  (SELECT (sp_hitung_rapor_mapel(s2.siswa, f.pm, 'SAS')).nilai_akhir_angka = 93.33 FROM s2, f)
+  AND NOT EXISTS (SELECT 1 FROM fn_lm_kurang_rapor((SELECT siswa FROM s2), (SELECT sem FROM f)) l, f WHERE l.id_mata_pelajaran = f.mapel));
+
+-- BUG-080 (ACC-3): indeks unik parsial ux_pengampu_mapel_aktif menolak pengampu aktif kedua pada (mapel, rombel, semester) sama.
+RESET ROLE;
+CREATE TEMP TABLE g2 AS
+SELECT id FROM guru WHERE id <> (SELECT guru FROM f) AND deleted_at IS NULL ORDER BY id LIMIT 1;
+SELECT pg_temp.cek('K4 BUG-080: pengampu aktif kedua (guru lain, mapel/rombel/semester sama) ditolak 23505',
+  pg_temp.galat(format('INSERT INTO pengampu_mapel (id_guru, id_mata_pelajaran, id_rombel, id_semester, is_active) VALUES (%L, %L, %L, %L, true)',
+    (SELECT id FROM g2), (SELECT mapel FROM f), (SELECT rombel FROM f), (SELECT sem FROM f))) = '23505');
+SELECT pg_temp.cek('K5 BUG-080: pengampu nonaktif (is_active = false) tetap boleh, tetapi mengaktifkannya saat ada aktif lain ditolak 23505',
+  pg_temp.galat(format('INSERT INTO pengampu_mapel (id_guru, id_mata_pelajaran, id_rombel, id_semester, is_active) VALUES (%L, %L, %L, %L, false)',
+    (SELECT id FROM g2), (SELECT mapel FROM f), (SELECT rombel FROM f), (SELECT sem FROM f))) = 'OK'
+  AND pg_temp.galat(format('UPDATE pengampu_mapel SET is_active = true WHERE id_guru = %L AND id_mata_pelajaran = %L AND id_rombel = %L AND id_semester = %L',
+    (SELECT id FROM g2), (SELECT mapel FROM f), (SELECT rombel FROM f), (SELECT sem FROM f))) = '23505');
 
 ROLLBACK;

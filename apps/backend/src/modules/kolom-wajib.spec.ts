@@ -1,11 +1,16 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { UpdateArsipDto } from './arsip/arsip.dto';
 import { UpdateGuruDto } from './guru/guru.dto';
 import { UpdateStafDto } from './guru/staf.dto';
-import { UpdateSlotJamDto } from './jadwal/jadwal.dto';
+import { UpdateAsetDto } from './inventaris/aset.dto';
+import { UpdateKategoriAsetDto } from './inventaris/kategori.dto';
+import { UpdateRuanganDto } from './inventaris/ruangan.dto';
+import { UpdateJadwalPelajaranDto, UpdateSlotJamDto } from './jadwal/jadwal.dto';
 import { UpdateKelasDto, UpdateRombelDto } from './kelas/kelas.dto';
 import { UpdateMapelDto } from './kurikulum/kurikulum.dto';
+import { UpdatePeriodeDto } from './ppdb/ppdb.dto';
 import { UpdateUserDto } from './user/user.dto';
 
 // BUG-037: kolom WAJIB (NOT NULL) tidak boleh `null` pada PATCH; kolom opsional (nullable) boleh `null` untuk mengosongkan.
@@ -13,10 +18,16 @@ const galat = async <T extends object>(kelas: new () => T, badan: object) =>
   (await validate(plainToInstance(kelas, badan))).map((e) => e.property);
 
 const WAJIB: [string, new () => object, string[]][] = [
+  ['UpdateArsipDto', UpdateArsipDto, ['judul', 'kategori']],
+  ['UpdateAsetDto', UpdateAsetDto, ['kode_aset', 'nama_aset', 'id_kategori', 'kondisi', 'status']],
+  ['UpdateKategoriAsetDto', UpdateKategoriAsetDto, ['kode_kategori', 'nama_kategori']],
+  ['UpdateRuanganDto', UpdateRuanganDto, ['kode_ruangan', 'nama_ruangan']],
   ['UpdateSlotJamDto', UpdateSlotJamDto, ['jam_ke', 'jam_mulai', 'jam_selesai', 'jenis']],
+  ['UpdateJadwalPelajaranDto', UpdateJadwalPelajaranDto, ['id_slot_jam']],
   ['UpdateKelasDto', UpdateKelasDto, ['nama_kelas', 'is_active']],
   ['UpdateRombelDto', UpdateRombelDto, ['nama_rombel', 'is_active']],
   ['UpdateMapelDto', UpdateMapelDto, ['nama_mapel', 'kelompok_mapel', 'urutan_rapor', 'is_muatan_lokal', 'is_active']],
+  ['UpdatePeriodeDto', UpdatePeriodeDto, ['tahun_ajaran', 'nama_periode', 'tgl_buka', 'tgl_tutup', 'kuota', 'persyaratan', 'status']],
   ['UpdateUserDto', UpdateUserDto, ['nama_lengkap', 'is_active']],
 ];
 
@@ -41,6 +52,12 @@ describe('kolom opsional boleh null untuk mengosongkan', () => {
   });
   it('user: email, no_hp', async () => {
     expect(await galat(UpdateUserDto, { email: null, no_hp: null })).toEqual([]);
+  });
+  it('ruangan, jadwal pelajaran, arsip, dan aset: kolom opsional boleh null', async () => {
+    expect(await galat(UpdateRuanganDto, { jenis_ruangan: null, kapasitas: null, lantai: null, kondisi: null, keterangan_kondisi: null })).toEqual([]);
+    expect(await galat(UpdateJadwalPelajaranDto, { id_ruangan: null })).toEqual([]);
+    expect(await galat(UpdateArsipDto, { nomor_dokumen: null, tahun: null, deskripsi: null })).toEqual([]);
+    expect(await galat(UpdateAsetDto, { id_ruangan: null, merk: null, tahun_perolehan: null, harga_perolehan: null, sumber_dana: null, catatan: null })).toEqual([]);
   });
 });
 

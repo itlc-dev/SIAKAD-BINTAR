@@ -55,7 +55,7 @@ DECLARE
   v_kelas kelas;
   v_rec record;
   v_cfg konfigurasi_bobot_nilai;
-  v_jumlah_lm numeric; v_n_lm int; v_rata_lm numeric; v_akhir_sem numeric;
+  v_jumlah_lm numeric; v_n_lm int; v_lm_rombel int; v_rata_lm numeric; v_akhir_sem numeric;
   v_p numeric; v_k numeric;
   v_akhir numeric;
 BEGIN
@@ -97,15 +97,20 @@ BEGIN
         SELECT AVG(ps.nilai) AS nilai_lm
         FROM penilaian_sumatif ps
         WHERE ps.id_siswa = p_id_siswa AND ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
-          AND ps.jenis_sumatif = 'SLM'
+          AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL
         GROUP BY ps.id_lingkup_materi
       ) lm;
+      SELECT COUNT(DISTINCT ps.id_lingkup_materi) INTO v_lm_rombel
+      FROM penilaian_sumatif ps
+      JOIN siswa sw ON sw.id = ps.id_siswa AND sw.deleted_at IS NULL
+      WHERE ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
+        AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL;
       SELECT AVG(ps.nilai) INTO v_akhir_sem
       FROM penilaian_sumatif ps
       WHERE ps.id_siswa = p_id_siswa AND ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
         AND ps.jenis_sumatif = 'SAS';
       v_akhir := CASE
-        WHEN v_akhir_sem IS NULL OR COALESCE(v_n_lm, 0) = 0 THEN NULL
+        WHEN v_akhir_sem IS NULL OR COALESCE(v_n_lm, 0) = 0 OR v_n_lm < v_lm_rombel THEN NULL
         WHEN v_cfg.metode_nilai_akhir = 'RATA_LM_SAS' THEN (v_jumlah_lm + v_akhir_sem) / (v_n_lm + 1)
         ELSE (v_rata_lm * v_cfg.bobot_sumatif_lm + v_akhir_sem * v_cfg.bobot_sumatif_akhir)
              / (v_cfg.bobot_sumatif_lm + v_cfg.bobot_sumatif_akhir)
@@ -133,6 +138,42 @@ BEGIN
   END LOOP;
 END $$;
 
+-- ─── 0c. Deteksi LM belum lengkap per rombel/semester (BUG-056): siswa kosong pada LM yang sudah dinilai untuk siswa lain
+--         pada pengampu dan semester yang sama. Aman untuk kurikulum multi-semester tanpa menambah kolom di lingkup_materi.
+CREATE OR REPLACE FUNCTION fn_lm_kurang_rapor(p_id_siswa uuid, p_id_semester uuid)
+RETURNS TABLE (id_mata_pelajaran uuid, nama_mapel varchar, lm_terisi integer, lm_rombel integer)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH ro AS (
+    SELECT r.id, ku.jenis_penilaian
+    FROM penempatan_siswa ps
+    JOIN rombel r ON r.id = ps.id_rombel
+    JOIN schema_yayasan.kurikulum ku ON ku.id = r.id_kurikulum
+    WHERE ps.id_siswa = p_id_siswa AND r.id_semester = p_id_semester
+    ORDER BY (ps.status = 'AKTIF') DESC, ps.created_at DESC LIMIT 1
+  ), per_mapel AS (
+    SELECT pm.id_mata_pelajaran,
+           COALESCE(mp.nama_rapor, mp.nama_mapel)::varchar AS nama_mapel,
+           (SELECT COUNT(DISTINCT ps.id_lingkup_materi)::integer
+            FROM penilaian_sumatif ps
+            WHERE ps.id_siswa = p_id_siswa AND ps.id_pengampu = pm.id AND ps.id_semester = p_id_semester
+              AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL) AS lm_terisi,
+           (SELECT COUNT(DISTINCT ps.id_lingkup_materi)::integer
+            FROM penilaian_sumatif ps
+            JOIN siswa sw ON sw.id = ps.id_siswa AND sw.deleted_at IS NULL
+            WHERE ps.id_pengampu = pm.id AND ps.id_semester = p_id_semester
+              AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL) AS lm_rombel
+    FROM ro
+    JOIN pengampu_mapel pm ON pm.id_rombel = ro.id AND pm.id_semester = p_id_semester AND pm.is_active
+    JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+    JOIN siswa s ON s.id = p_id_siswa
+    WHERE ro.jenis_penilaian = 'MERDEKA'
+      AND (mp.untuk_agama IS NULL OR mp.untuk_agama IS NOT DISTINCT FROM s.agama)
+  )
+  SELECT id_mata_pelajaran, nama_mapel, lm_terisi, lm_rombel
+  FROM per_mapel
+  WHERE lm_rombel > 0 AND lm_terisi < lm_rombel
+$$;
+
 -- ─── 1. Penyiapan objek PDF bertanda tangan (PENDING + immutable) ──────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION fn_siapkan_pdf_ttd(p_id_storage uuid, p_bucket varchar, p_key varchar,
                                               p_filename varchar, p_modul varchar, p_id_record uuid) RETURNS void
@@ -149,6 +190,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   v_catatan rapor_catatan; v_k record; v_rombel rombel; v_genap boolean;
   v_basi_n integer; v_basi_mapel text;
+  v_lm_n integer; v_lm_mapel text;
 BEGIN
   IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG', 'WALI_KELAS') THEN
     RAISE EXCEPTION 'Hanya wali kelas atau admin yang dapat mengajukan rapor' USING ERRCODE = 'BT403';
@@ -182,6 +224,14 @@ BEGIN
     RAISE EXCEPTION 'Rapor berstatus %, hanya DRAFT yang dapat diajukan', v_catatan.status_rapor USING ERRCODE = 'BT409';
   END IF;
 
+  IF v_k.total > 0 AND EXISTS (SELECT 1 FROM rapor_intrakurikuler WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester AND jenis_rapor = 'SAS') THEN
+    SELECT count(*)::integer, string_agg(format('%s (%s/%s LM)', l.nama_mapel, l.lm_terisi, l.lm_rombel), ', ' ORDER BY l.nama_mapel)
+    INTO v_lm_n, v_lm_mapel
+    FROM fn_lm_kurang_rapor(p_id_siswa, p_id_semester) l;
+    IF v_lm_n > 0 THEN
+      RAISE EXCEPTION 'Lingkup materi belum lengkap (% mapel: %); lengkapi nilai SLM lalu hitung ulang', v_lm_n, v_lm_mapel USING ERRCODE = 'BT422';
+    END IF;
+  END IF;
   IF v_k.total = 0 OR v_k.lengkap < v_k.total THEN
     RAISE EXCEPTION 'Nilai rapor belum lengkap (% dari % mapel kosong)', v_k.total - v_k.lengkap, v_k.total USING ERRCODE = 'BT422';
   END IF;
@@ -238,6 +288,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   v_catatan rapor_catatan; v_k record; v_genap boolean;
   v_basi_n integer; v_basi_mapel text;
+  v_lm_n integer; v_lm_mapel text;
 BEGIN
   IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'KEPALA_SEKOLAH') THEN
     RAISE EXCEPTION 'Hanya kepala sekolah yang dapat menyetujui rapor' USING ERRCODE = 'BT403';
@@ -260,6 +311,14 @@ BEGIN
 
   PERFORM 1 FROM rapor_intrakurikuler WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester ORDER BY id FOR UPDATE;
   SELECT * INTO v_k FROM fn_kelengkapan_rapor(p_id_siswa, p_id_semester);
+  IF v_k.total > 0 AND EXISTS (SELECT 1 FROM rapor_intrakurikuler WHERE id_siswa = p_id_siswa AND id_semester = p_id_semester AND jenis_rapor = 'SAS') THEN
+    SELECT count(*)::integer, string_agg(format('%s (%s/%s LM)', l.nama_mapel, l.lm_terisi, l.lm_rombel), ', ' ORDER BY l.nama_mapel)
+    INTO v_lm_n, v_lm_mapel
+    FROM fn_lm_kurang_rapor(p_id_siswa, p_id_semester) l;
+    IF v_lm_n > 0 THEN
+      RAISE EXCEPTION 'Lingkup materi belum lengkap (% mapel: %); lengkapi nilai SLM lalu hitung ulang', v_lm_n, v_lm_mapel USING ERRCODE = 'BT422';
+    END IF;
+  END IF;
   IF v_k.total = 0 OR v_k.lengkap < v_k.total THEN
     RAISE EXCEPTION 'Nilai rapor belum lengkap (% dari % mapel kosong)', v_k.total - v_k.lengkap, v_k.total USING ERRCODE = 'BT422';
   END IF;

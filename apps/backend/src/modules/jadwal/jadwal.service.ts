@@ -235,9 +235,10 @@ export class JadwalService {
       if (!lama) throw new NotFoundException('Jadwal tidak ditemukan');
       if (lama.id_semester) await pastikanSemesterBelumLampau(tx, lama.id_semester);
       const idSlot = dto.id_slot_jam ?? lama.id_slot_jam;
-      await this.periksaBentrok(tx, { id_pengampu: lama.id_pengampu, id_slot_jam: idSlot, id_ruangan: dto.id_ruangan ?? lama.id_ruangan ?? undefined, kecuali: id });
+      const idRuangan = dto.id_ruangan === undefined ? lama.id_ruangan : dto.id_ruangan;
+      await this.periksaBentrok(tx, { id_pengampu: lama.id_pengampu, id_slot_jam: idSlot, id_ruangan: idRuangan ?? undefined, kecuali: id });
       await tx.$queryRaw`
-        SELECT id FROM sp_simpan_jadwal(${id}::uuid, ${lama.id_pengampu}::uuid, ${idSlot}::uuid, ${dto.id_ruangan ?? null}::uuid)`;
+        SELECT id FROM sp_simpan_jadwal(${id}::uuid, ${lama.id_pengampu}::uuid, ${idSlot}::uuid, ${idRuangan}::uuid)`;
       return tx.jadwalPelajaran.findUniqueOrThrow({ where: { id }, include: sertakanJadwal });
     });
     return ok(keJadwal(row), 'Jadwal dipindahkan');

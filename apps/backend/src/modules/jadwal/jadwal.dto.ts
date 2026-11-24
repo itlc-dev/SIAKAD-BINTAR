@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { HARI_LIST, JENIS_SLOT_LIST, POLA_JAM, type Hari, type JenisSlot } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
@@ -70,8 +70,8 @@ export class CreateJadwalPelajaranDto {
 }
 
 export class UpdateJadwalPelajaranDto {
-  @IsOptional() @IsUUID() id_slot_jam?: string;
-  @IsOptional() @IsUUID() id_ruangan?: string;
+  @WajibBilaAda() @IsUUID() id_slot_jam?: string;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() id_ruangan?: string | null;
 }
 
 /** `POST /jadwal/salin` (BUG-082): menyalin jadwal pelajaran semua rombel dari satu semester ke semester lain. */
