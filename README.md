@@ -2,9 +2,9 @@
 
 **Sistem Informasi Akademik Terpadu Yayasan Pendidikan Bina Taruna**
 
-SIAKAD-BINTAR adalah sistem informasi akademik berbasis web yang melayani lima jenjang pendidikan di bawah satu yayasan: SD, SMP, MTs, SMA, dan SMK. Sistem ini menyatukan administrasi akademik, keuangan, dan layanan informasi bagi pengelola sekolah, guru, siswa, orang tua, dan pengurus yayasan dalam satu platform, tanpa menghilangkan kemandirian pengelolaan setiap jenjang.
+SIAKAD-BINTAR adalah sistem informasi akademik berbasis web (dan aplikasi mobile Android pendamping) yang melayani enam satuan pendidikan di bawah satu yayasan: **SD, SMP, MTs, SMA, SMK-TR, dan SMK-BM**. Sistem ini menyatukan administrasi akademik, keuangan, dan layanan informasi bagi pengelola sekolah, guru, siswa, orang tua, dan pengurus yayasan dalam satu platform, tanpa menghilangkan kemandirian pengelolaan setiap jenjang.
 
-> Status: dalam pengembangan aktif (*active development*, versi 3.0). Fondasi sistem dan modul data master telah selesai; modul akun dan autentikasi sedang dikerjakan.
+> Status: versi 3.0 — modul inti MVP (akun & aktivasi, data master 6 jenjang, jadwal, absensi dua buku, penilaian multikurikulum, rapor PDF ber-QR & kenaikan kelas otomatis, kasir/SPP, kartu ujian, audit log) dan kit deploy produksi 3 VPS (Opsi B + CMS Landing Page terisolasi) telah siap dan memasuki tahap uji penerimaan serta persiapan *go-live*.
 
 ---
 
@@ -28,7 +28,7 @@ SIAKAD-BINTAR adalah sistem informasi akademik berbasis web yang melayani lima j
 
 ## Background
 
-Yayasan Pendidikan Bina Taruna menaungi lima satuan pendidikan dengan karakteristik berbeda. Setiap jenjang memiliki kurikulum, format rapor, aturan pembayaran, dan kebutuhan administrasi sendiri, sementara yayasan memerlukan pandangan menyeluruh atas seluruh satuan pendidikannya.
+Yayasan Pendidikan Bina Taruna menaungi enam satuan pendidikan (SD, SMP, MTs, SMA, SMK-TR, dan SMK-BM) dengan karakteristik berbeda. Setiap jenjang memiliki kurikulum, format rapor, aturan pembayaran, dan kebutuhan administrasi sendiri, sementara yayasan memerlukan pandangan menyeluruh atas seluruh satuan pendidikannya.
 
 Dalam praktik sebelumnya, data akademik dan keuangan tersebar di berbagai berkas lembar kerja yang dikelola terpisah oleh tiap jenjang. Kondisi ini menimbulkan beberapa masalah:
 
@@ -41,7 +41,7 @@ SIAKAD-BINTAR dirancang untuk menjawab masalah tersebut dengan satu sistem yang 
 
 ## Objectives
 
-1. Menyediakan **satu sumber data** akademik dan keuangan bagi kelima jenjang dan yayasan.
+1. Menyediakan **satu sumber data** akademik dan keuangan bagi keenam satuan pendidikan dan yayasan.
 2. Menjamin **ketepatan perhitungan** nilai rapor untuk lebih dari satu kurikulum yang berlaku bersamaan.
 3. Menjamin **integritas transaksi keuangan**, termasuk ketika beberapa kasir melayani pembayaran secara bersamaan.
 4. Memberikan **akses informasi yang sesuai peran** kepada guru, siswa, orang tua, dan pengurus yayasan.
@@ -91,56 +91,73 @@ Sistem menyediakan portal terpisah untuk setiap kelompok pengguna:
 
 ## Architecture
 
-Sistem disusun sebagai aplikasi web tiga lapis dengan layanan pendukung terpisah untuk pekerjaan berat:
+Sistem disusun dengan arsitektur **3-Tier Terpisah (Opsi B, USL-031)** pada tiga server virtual (VPS) di belakang **Cloudflare (Proxied + SSL Full Strict)** dan jaringan privat **WireGuard (`10.10.0.0/24`)**:
 
 ```text
-          Peramban (portal admin, kasir, siswa, orang tua, yayasan)
-                                   |
-                         Aplikasi web (SPA)
-                                   |
-                               API REST
-                    /              |               \
-          Basis data         Antrean tugas        Penyimpanan berkas
-          relasional               |              (object storage)
-                            Layanan PDF terpisah
+                       Internet (HTTPS)
+                              │
+                  Cloudflare (Proxied · Full Strict)
+                              │
+        ┌─────────────────────▼─────────────────────┐
+        │ Tier 1 · Edge (VPS 2C/2G)                 │
+        │  Nginx Reverse Proxy + SPA + Landing      │
+        │  + CMS Landing Page terisolasi (USL-013)  │
+        └─────────────────────┬─────────────────────┘
+                              │ WireGuard (10.10.0.0/24)
+        ┌─────────────────────▼─────────────────────┐
+        │ Tier 2 · App (VPS 4C/4G)                  │
+        │  NestJS API (PM2 cluster) + Redis lokal   │
+        │  PDF Worker (BullMQ + Puppeteer) + Berkas │
+        └─────────────────────┬─────────────────────┘
+                              │ WireGuard
+        ┌─────────────────────▼─────────────────────┐
+        │ Tier 3 · Dedicated DB (VPS 4C/4G)         │
+        │  PostgreSQL 16 Multi-Schema               │
+        │  Backup WAL-G (PITR) + pg_dump -> Wasabi  │
+        └───────────────────────────────────────────┘
 ```
 
-- **Aplikasi web** melayani seluruh portal dari satu basis kode; tampilan dan menu menyesuaikan jenjang dan peran pengguna.
-- **API** menangani autentikasi, otorisasi berbasis peran, validasi, dan dokumentasi antarmuka yang dihasilkan otomatis.
-- **Pekerjaan berat**, seperti pembuatan PDF rapor, dijalankan oleh layanan terpisah melalui antrean, sehingga tidak membebani pelayanan pengguna.
-- **Penerapan** direncanakan pada dua server virtual dengan kontainer, cadangan terjadwal, dan pemulihan ke titik waktu tertentu.
+- **Tier 1 (Edge)** menyajikan seluruh portal web SIAKAD (`sd`, `smp`, `mts`, `sma`, `smktr`, `smkbm`, `admin`), memulihkan IP asli pengguna via `CF-Connecting-IP`, serta menjalankan CMS Landing Page publik ([`ypbinataruna-landing`](https://github.com/albariqitarigan/ypbinataruna-landing)) dalam kontainer dan jaringan bridge terisolasi penuh dari WireGuard SIAKAD.
+- **Tier 2 (App)** menjalankan NestJS API (autentikasi, RBAC per jenjang, validasi, penyimpanan berkas lokal), Redis lokal, dan layanan `pdf-worker` terpisah melalui antrean BullMQ sehingga cetak rapor massal tidak mengganggu pengguna.
+- **Tier 3 (Dedicated DB)** didedikasikan 100% untuk PostgreSQL 16 multi-schema dengan cadangan otomatis *Point-in-Time Recovery* (WAL-G, RPO ≤ 5 menit) dan `pg_dump` harian ke S3 Wasabi.
 
-Rincian rancangan basis data dan logika internal tidak dipublikasikan di halaman ini.
+Panduan penerapan produksi tersedia di [`docs/01_panduan/DEPLOY_PRODUKSI_3_SERVER.md`](docs/01_panduan/DEPLOY_PRODUKSI_3_SERVER.md) dengan kit operasional pada repositori privat [`itlc-dev/siakad-deploy`](https://github.com/itlc-dev/siakad-deploy). Rincian rancangan basis data dan logika internal tidak dipublikasikan di halaman ini.
 
 ## Tech Stack
 
 | Layer | Technology |
 |---------|-----------|
-| Antarmuka | React, Vite, TypeScript, CoreUI |
-| API | NestJS, Node.js 20, TypeScript (mode ketat) |
-| Basis data | PostgreSQL 16 |
-| Akses data | Prisma |
+| Antarmuka web | React, Vite, TypeScript, CoreUI |
+| Aplikasi mobile | React Native / Expo (Android) |
+| API | NestJS 12, Node.js 20, TypeScript (mode ketat) |
+| Basis data | PostgreSQL 16 (multi-schema) |
+| Akses data | Prisma 6 |
 | Antrean tugas | BullMQ dan Redis 7 |
-| Dokumen | Puppeteer untuk PDF |
-| Penyimpanan berkas | Cloudflare R2 |
+| Dokumen | Puppeteer + Chromium untuk PDF ber-QR |
+| Reverse Proxy & CDN | Nginx + Cloudflare (Proxied, SSL Full Strict, Origin CA) |
+| Penyimpanan & backup | Disk lokal (Node App) + S3 Wasabi (`WAL-G` PITR, `pg_dump`, `rclone`) |
+| Landing Page & CMS | Repo terpisah [`ypbinataruna-landing`](https://github.com/albariqitarigan/ypbinataruna-landing) (NestJS + PostgreSQL 16 + SSG statis, terisolasi USL-013) |
 | Pengelolaan kode | Monorepo pnpm |
 | Integrasi berkelanjutan | GitHub Actions |
-| Kontainer | Docker dan Docker Compose |
+| Kontainer & jaringan | Docker, Docker Compose, WireGuard |
 
 ## Repository Structure
 
 ```text
 apps/
-  backend/        API
-  frontend/       Aplikasi web untuk seluruh portal
-  pdf-worker/     Layanan pembuat dokumen PDF
+  backend/          API NestJS (multi-schema Prisma, BullMQ producer)
+  frontend/         Aplikasi web React untuk seluruh portal & 6 jenjang
+  pdf-worker/       Layanan pembuat dokumen PDF (BullMQ + Puppeteer)
 packages/
-  shared-types/   Kontrak data bersama antara API dan aplikasi web
-database/         Skema, migrasi, data contoh, dan pengujian basis data
-deploy/           Berkas kontainer dan penerapan
-design/           Token warna, desain antarmuka, dan aset visual
-docs/             Dokumentasi pengembang
-scripts/          Utilitas pengembangan
+  shared-types/     Kontrak data bersama antara API dan aplikasi web
+database/           Skema Prisma, migrasi, SQL PL/pgSQL, seed, dan uji basis data
+deploy/
+  dev/              Skrip inisialisasi database pengembangan lokal
+  docker/           Dockerfile backend & migrator (kit produksi: repo privat siakad-deploy)
+design/             Token warna, desain antarmuka, dan aset visual
+docs/               Dokumentasi pengembang, arsitektur, QA, dan laporan MSBD
+proyek-terpisah/    Arsip prototipe landing page (repo CMS aktif: ypbinataruna-landing)
+scripts/            Utilitas pengembangan dan penjaga tracker/tautan
 ```
 
 ## Getting Started
