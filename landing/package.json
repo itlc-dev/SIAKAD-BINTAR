@@ -1,0 +1,29 @@
+{
+  "name": "ypbinataruna-landing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Landing Page Statis dan CMS Profil Yayasan Pendidikan Bina Taruna (proyek terpisah, USL-013)",
+  "packageManager": "pnpm@10.23.0",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "bootstrap": "pnpm --filter @bintar-cms/types build && pnpm --filter @bintar-cms/api prisma:generate",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "eslint apps packages",
+    "test": "pnpm -r --if-present test",
+    "db:migrate": "node --env-file=.env -e \"const { execSync } = require('node:child_process'); execSync('pnpm --filter @bintar-cms/api exec prisma migrate deploy --schema ../../database/prisma/schema.prisma', { stdio: 'inherit' });\"",
+    "db:seed": "node --env-file=.env database/seed.mjs",
+    "site:build": "pnpm --filter @bintar-cms/api site:build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@prisma/client": "6.19.3",
+    "eslint": "^9.39.5",
+    "eslint-plugin-import": "^2.32.0",
+    "prisma": "6.19.3",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.72.1"
+  }
+}

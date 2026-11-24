@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../apps/api/src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CMS_DATABASE_URL")
+}
+
+enum CmsRole {
+  SUPER_ADMIN
+  EDITOR
+  OPERATOR_JENJANG
+}
+
+enum TipePos {
+  BERITA
+  PENGUMUMAN
+  ARTIKEL
+}
+
+enum StatusKonten {
+  DRAFT
+  TERBIT
+  ARSIP
+}
+
+enum TingkatPrestasi {
+  KABUPATEN
+  PROVINSI
+  NASIONAL
+  INTERNASIONAL
+}
+
+enum KategoriMedia {
+  GAMBAR
+  BROSUR
+}
+
+enum StatusPublikasi {
+  SUKSES
+  GAGAL
+}
+
+model CmsUser {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username           String              @unique @db.VarChar(60)
+  email              String              @unique @db.VarChar(120)
+  nama_lengkap       String              @db.VarChar(120)
+  password_hash      String              @db.VarChar(255)
+  role               CmsRole
+  jenjang_slug       String?             @db.VarChar(20)
+  aktif              Boolean             @default(true)
+  created_at         DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime            @updatedAt @db.Timestamptz(6)
+  refresh_tokens     CmsRefreshToken[]
+  pos                Pos[]
+  media_files        MediaFile[]
+  riwayat_publikasi  RiwayatPublikasi[]
+
+  @@map("cms_users")
+}
+
+model CmsRefreshToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user    String    @db.Uuid
+  token_hash String    @unique @db.VarChar(128)
+  expires_at DateTime  @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  user       CmsUser   @relation(fields: [id_user], references: [id], onDelete: Cascade)
+
+  @@index([id_user])
+  @@map("cms_refresh_tokens")
+}
+
+model PengaturanSekolah {
+  id                 Int      @id @default(1)
+  nama_yayasan       String   @db.VarChar(150)
+  subjudul_yayasan   String   @db.VarChar(100)
+  nama_singkat       String   @db.VarChar(80)
+  tagline            String   @db.VarChar(160)
+  logo_url           String   @db.VarChar(255)
+  hero_judul         String   @db.VarChar(200)
+  hero_subjudul      String   @db.Text
+  hero_foto_url      String   @db.VarChar(255)
+  tentang_judul      String   @db.VarChar(150)
+  tentang_foto_url   String   @db.VarChar(255)
+  tentang_paragraf   Json
+  visi               String   @db.Text
+  misi               Json
+  sejarah            Json
+  sejarah_foto_url   String   @db.VarChar(255)
+  faq                Json
+  email              String   @db.VarChar(120)
+  nomor_admin        String   @db.VarChar(40)
+  alamat             String   @db.VarChar(255)
+  jam_layanan        String   @db.VarChar(120)
+  peta_embed_url     String?  @db.VarChar(500)
+  tampil_ppdb        Boolean  @default(true)
+  ppdb_teks_bilah    String   @db.VarChar(255)
+  ppdb_judul_cta     String   @db.VarChar(200)
+  ppdb_deskripsi_cta String   @db.Text
+  url_ppdb           String   @db.VarChar(255)
+  url_lacak_ppdb     String   @db.VarChar(255)
+  url_siakad         String   @db.VarChar(255)
+  perlu_publikasi    Boolean  @default(true)
+  updated_at         DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("pengaturan_sekolah")
+}
+
+model ProgramJenjang {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug               String   @unique @db.VarChar(20)
+  kode               String   @db.VarChar(20)
+  tema_jenjang       String   @db.VarChar(20)
+  nama               String   @db.VarChar(120)
+  judul              String   @db.VarChar(150)
+  ringkas            String   @db.Text
+  tujuan             String   @db.Text
+  butir_tujuan       Json
+  peminatan          Json
+  galeri             Json
+  brosur_url         String?  @db.VarChar(255)
+  brosur_nama        String?  @db.VarChar(150)
+  brosur_ukuran      String?  @db.VarChar(40)
+  brosur_preview_url String?  @db.VarChar(255)
+  operator_nama      String   @db.VarChar(120)
+  operator_wa        String   @db.VarChar(40)
+  operator_email     String   @db.VarChar(120)
+  urutan             Int
+  updated_at         DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("program_jenjang")
+}
+
+model Pos {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug            String       @unique @db.VarChar(180)
+  tipe            TipePos
+  judul           String       @db.VarChar(220)
+  ringkasan       String       @db.Text
+  isi             String       @db.Text
+  penulis         String       @db.VarChar(120)
+  waktu_baca      String?      @db.VarChar(40)
+  sampul_url      String?      @db.VarChar(255)
+  disematkan      Boolean      @default(false)
+  berlaku_sampai  DateTime?    @db.Date
+  status          StatusKonten @default(DRAFT)
+  published_at    DateTime?    @db.Timestamptz(6)
+  id_penulis_user String?      @db.Uuid
+  created_at      DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime     @updatedAt @db.Timestamptz(6)
+  deleted_at      DateTime?    @db.Timestamptz(6)
+  penulis_user    CmsUser?     @relation(fields: [id_penulis_user], references: [id], onDelete: SetNull)
+
+  @@index([tipe, status, deleted_at])
+  @@map("pos")
+}
+
+model Prestasi {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  judul        String          @db.VarChar(220)
+  nama_peraih  String          @db.VarChar(150)
+  slug_jenjang String          @db.VarChar(20)
+  kode_jenjang String          @db.VarChar(20)
+  tingkat      TingkatPrestasi
+  tahun        Int
+  tanggal      DateTime?       @db.Date
+  ringkasan    String          @default("") @db.Text
+  foto_url     String?         @db.VarChar(255)
+  status       StatusKonten    @default(TERBIT)
+  created_at   DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime        @updatedAt @db.Timestamptz(6)
+  deleted_at   DateTime?       @db.Timestamptz(6)
+
+  @@index([slug_jenjang, status, deleted_at])
+  @@map("prestasi")
+}
+
+model Fasilitas {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  judul         String    @db.VarChar(150)
+  gambar_url    String?   @db.VarChar(255)
+  jenjang_slugs String[]
+  urutan        Int       @default(0)
+  aktif         Boolean   @default(true)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @updatedAt @db.Timestamptz(6)
+  deleted_at    DateTime? @db.Timestamptz(6)
+
+  @@index([aktif, deleted_at, urutan])
+  @@map("fasilitas")
+}
+
+model MediaFile {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_asli     String        @db.VarChar(255)
+  nama_simpan   String        @unique @db.VarChar(255)
+  mime_type     String        @db.VarChar(100)
+  ukuran_byte   Int
+  kategori      KategoriMedia
+  url_publik    String        @db.VarChar(255)
+  id_pengunggah String?       @db.Uuid
+  created_at    DateTime      @default(now()) @db.Timestamptz(6)
+  pengunggah    CmsUser?      @relation(fields: [id_pengunggah], references: [id], onDelete: SetNull)
+
+  @@index([kategori, created_at])
+  @@map("media_files")
+}
+
+model RiwayatPublikasi {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_user        String?         @db.Uuid
+  nama_pemicu    String          @db.VarChar(120)
+  status         StatusPublikasi
+  jumlah_halaman Int
+  durasi_ms      Int
+  catatan        String?         @db.Text
+  created_at     DateTime        @default(now()) @db.Timestamptz(6)
+  user           CmsUser?        @relation(fields: [id_user], references: [id], onDelete: SetNull)
+
+  @@index([created_at])
+  @@map("riwayat_publikasi")
+}
