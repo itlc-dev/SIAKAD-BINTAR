@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { JENIS_RUANGAN_MAKS, KETERANGAN_KONDISI_MAKS, KONDISI_RUANGAN_LIST, type KondisiRuangan } from '@siakad/shared-types';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const kondisiBesar = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
@@ -24,10 +25,10 @@ export class CreateRuanganDto {
   @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(KETERANGAN_KONDISI_MAKS) keterangan_kondisi?: string;
 }
 
-/** PATCH: semua kolom opsional; kolom yang boleh kosong menerima `null`. Kode dan nama tidak boleh dikosongkan. */
+/** PATCH: semua kolom opsional; kolom yang boleh kosong menerima `null`. Kode dan nama menolak `null` (BUG-037). */
 export class UpdateRuanganDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode_ruangan?: string;
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama_ruangan?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode_ruangan?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama_ruangan?: string;
   @IsOptional() @ValidateIf((_, v) => v !== null) @Transform(trim) @IsString() @MinLength(1) @MaxLength(JENIS_RUANGAN_MAKS) jenis_ruangan?: string | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @Type(() => Number) @IsInt() @Min(1) @Max(1000) kapasitas?: number | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @Transform(trim) @IsString() @MinLength(1) @MaxLength(10) lantai?: string | null;

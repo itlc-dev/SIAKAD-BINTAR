@@ -388,6 +388,41 @@ SELECT pg_temp.cek('J4 BUG-052: sp_setujui_rapor menolak BT422 bila nilai sumber
   pg_temp.galat(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/basi'')',
     (SELECT siswa[1] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) = 'BT422');
 
+-- ─── J5-J8. BUG-056: menghapus satu LM siswa 1 (sementara siswa lain masih punya 4 LM) ditolak BT422 saat ajukan dan setujui ──
+-- Hapus satu LM milik siswa 1 di j_pm, lalu pulihkan nilai SLM itu agar bagian L tetap berjalan normal.
+RESET ROLE;
+CREATE TEMP TABLE j_slm_bak AS
+SELECT s.* FROM penilaian_sumatif s, f, j_pm
+WHERE s.id_siswa = f.siswa[1] AND s.id_pengampu = j_pm.pm AND s.id_semester = f.sem AND s.jenis_sumatif = 'SLM'
+  AND s.id_lingkup_materi = (
+    SELECT ps.id_lingkup_materi FROM penilaian_sumatif ps
+    WHERE ps.id_siswa = f.siswa[1] AND ps.id_pengampu = j_pm.pm AND ps.id_semester = f.sem AND ps.jenis_sumatif = 'SLM'
+    ORDER BY ps.id_lingkup_materi LIMIT 1
+  );
+GRANT SELECT ON j_slm_bak TO siakad_app;
+SET LOCAL ROLE siakad_app;
+SELECT pg_temp.aktor((SELECT user_kepsek FROM f), 'KEPALA_SEKOLAH');
+DELETE FROM penilaian_sumatif s USING j_slm_bak b WHERE s.id = b.id;
+SELECT pg_temp.cek('J5 BUG-056: sp_setujui_rapor menolak BT422 menyebut Lingkup materi saat satu LM siswa 1 kosong',
+  pg_temp.galat(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/lm'')',
+    (SELECT siswa[1] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) = 'BT422'
+  AND pg_temp.pesan(format('SELECT sp_setujui_rapor(%L, %L, %L, %L, ''berkas'', ''jnj/rapor/lm'')',
+    (SELECT siswa[1] FROM f), (SELECT sem FROM f), (SELECT user_kepsek FROM f), gen_random_uuid())) ILIKE '%Lingkup materi%');
+SELECT pg_temp.cek('J6 BUG-056: kembalikan lalu ajukan dengan LM kurang tetap ditolak BT422 menyebut Lingkup materi',
+  (SELECT sp_kembalikan_rapor(siswa[1], sem, 'Cek LM') FROM f));
+SELECT pg_temp.aktor((SELECT user_wali FROM f), 'GURU,WALI_KELAS');
+SELECT sp_hitung_rapor_rombel((SELECT pm FROM j_pm), 'SAS');
+SELECT pg_temp.cek('J7 BUG-056: setelah Hitung ulang, NA menjadi NULL dan sp_ajukan_rapor menolak BT422 menyebut Lingkup materi',
+  EXISTS (SELECT 1 FROM rapor_intrakurikuler r, f, j_pm WHERE r.id_siswa = f.siswa[1] AND r.id_mata_pelajaran = j_pm.mapel AND r.id_semester = f.sem AND r.jenis_rapor = 'SAS' AND r.nilai_akhir_angka IS NULL)
+  AND pg_temp.galat(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) = 'BT422'
+  AND pg_temp.pesan(format('SELECT sp_ajukan_rapor(%L, %L)', (SELECT siswa[1] FROM f), (SELECT sem FROM f))) ILIKE '%Lingkup materi%');
+-- Pulihkan SLM siswa 1, hitung ulang, dan ajukan lagi agar bagian L menerima siswa 1 dalam status DIAJUKAN seperti semula.
+INSERT INTO penilaian_sumatif (id, id_siswa, id_pengampu, id_lingkup_materi, id_tujuan_pembelajaran, id_semester, jenis_sumatif, teknik, nilai, tanggal_penilaian)
+SELECT id, id_siswa, id_pengampu, id_lingkup_materi, id_tujuan_pembelajaran, id_semester, jenis_sumatif, teknik, nilai, tanggal_penilaian FROM j_slm_bak;
+SELECT sp_hitung_rapor_rombel((SELECT pm FROM j_pm), 'SAS');
+SELECT pg_temp.cek('J8 BUG-056: setelah LM dipulihkan dan Hitung ulang, ajukan berhasil kembali',
+  (SELECT sp_ajukan_rapor(siswa[1], sem) > 0 FROM f));
+
 -- ─── L. BUG-117 (K-13): periode SAS ditutup memblokir catatan, deskripsi, hitung, dan ajukan; KS tetap bisa kembalikan & setujui ──
 RESET ROLE;
 INSERT INTO periode_input_nilai (id_semester, id_rombel, jenis, mulai, selesai)

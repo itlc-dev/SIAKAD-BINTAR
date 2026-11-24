@@ -98,7 +98,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   v_cfg konfigurasi_bobot_nilai;
   v_tpl template_deskripsi;
-  v_jumlah_lm numeric; v_n_lm int; v_rata_lm numeric; v_akhir_sem numeric; v_akhir numeric;
+  v_jumlah_lm numeric; v_n_lm int; v_lm_rombel int; v_rata_lm numeric; v_akhir_sem numeric; v_akhir numeric;
   v_tinggi_id uuid; v_tinggi_txt text; v_tinggi_n numeric;
   v_rendah_id uuid; v_rendah_txt text; v_rendah_n numeric;
   v_sapaan text; v_kalimat text;
@@ -112,9 +112,18 @@ BEGIN
     SELECT AVG(s.nilai) AS nilai_lm
     FROM penilaian_sumatif s
     WHERE s.id_siswa = p_siswa.id AND s.id_pengampu = p_pm.id AND s.id_semester = p_pm.id_semester
-      AND s.jenis_sumatif = 'SLM'
+      AND s.jenis_sumatif = 'SLM' AND s.id_lingkup_materi IS NOT NULL
     GROUP BY s.id_lingkup_materi
   ) lm;
+
+  -- BUG-056: jumlah LM yang sudah dinilai untuk siswa aktif mana pun pada pengampu & semester ini (aman multi-semester).
+  -- Bila siswa belum punya nilai pada salah satu LM yang sudah dinilai di rombelnya, nilai akhir dikosongkan agar tidak
+  -- melambung/jatuh atau lolos diajukan/disetujui.
+  SELECT COUNT(DISTINCT s.id_lingkup_materi) INTO v_lm_rombel
+  FROM penilaian_sumatif s
+  JOIN siswa sw ON sw.id = s.id_siswa AND sw.deleted_at IS NULL
+  WHERE s.id_pengampu = p_pm.id AND s.id_semester = p_pm.id_semester
+    AND s.jenis_sumatif = 'SLM' AND s.id_lingkup_materi IS NOT NULL;
 
   -- SAS untuk rapor akhir, STS untuk rapor tengah semester.
   -- SEMENTARA: KEP-19, rumus STS = rumus SAS dengan nilai STS. Konfirmasi ke sekolah.
@@ -124,7 +133,7 @@ BEGIN
     AND s.jenis_sumatif = CASE p_jenis_rapor WHEN 'STS' THEN 'STS' ELSE 'SAS' END;
 
   v_akhir := CASE
-    WHEN v_akhir_sem IS NULL OR v_n_lm = 0 THEN NULL   -- rapor belum bisa disetujui
+    WHEN v_akhir_sem IS NULL OR COALESCE(v_n_lm, 0) = 0 OR v_n_lm < v_lm_rombel THEN NULL   -- rapor belum bisa disetujui (BUG-056)
     WHEN v_cfg.metode_nilai_akhir = 'RATA_LM_SAS' THEN (v_jumlah_lm + v_akhir_sem) / (v_n_lm + 1)
     ELSE (v_rata_lm * v_cfg.bobot_sumatif_lm + v_akhir_sem * v_cfg.bobot_sumatif_akhir)
          / (v_cfg.bobot_sumatif_lm + v_cfg.bobot_sumatif_akhir)

@@ -135,6 +135,25 @@ describe('JadwalService.ubahPelajaran dan hapus', () => {
     await expect(svc.ubahPelajaran('j-1', { id_slot_jam: 's-2' }, aktor)).rejects.toBeInstanceOf(ConflictException);
     expect(where).toMatchObject({ id_slot_jam: 's-2', id: { not: 'j-1' } });
   });
+
+  it('BUG-036: id_ruangan undefined mempertahankan ruang lama; null mengosongkan ruang', async () => {
+    const dikirim: unknown[][] = [];
+    const buatSvc = () => new JadwalService(tenant(
+      {
+        pengampuMapel: { findUnique: async () => pm },
+        jadwalPelajaran: {
+          findUnique: async () => ({ id_pengampu: 'pm-1', id_slot_jam: 's-1', id_ruangan: 'ru-lama', id_semester: 'sem' }),
+          findMany: async () => [],
+          findUniqueOrThrow: async () => barisJadwal({ id: 'j-1' }),
+        },
+      },
+      { query: async (_s: unknown, ...args: unknown[]) => { dikirim.push(args); return [{ id: 'j-1' }]; } },
+    ) as never);
+    await buatSvc().ubahPelajaran('j-1', { id_slot_jam: 's-2' }, aktor);
+    await buatSvc().ubahPelajaran('j-1', { id_ruangan: null }, aktor);
+    expect(dikirim[0]?.[3]).toBe('ru-lama');
+    expect(dikirim[1]?.[3]).toBeNull();
+  });
 });
 
 describe('JadwalService slot jam', () => {

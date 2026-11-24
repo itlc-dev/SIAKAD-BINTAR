@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -9,10 +10,10 @@ export class ListKategoriAsetQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 
-/** PATCH /inventaris/kategori/:id (BUG-088). */
+/** PATCH /inventaris/kategori/:id (BUG-088). Kode dan nama menolak `null` (BUG-037). */
 export class UpdateKategoriAsetDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode_kategori?: string;
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama_kategori?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode_kategori?: string;
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama_kategori?: string;
 }
 
 /** Batas panjang mengikuti kolom `kategori_aset` (VarChar). */

@@ -96,10 +96,11 @@ export interface CreateJadwalPelajaranRequest {
   id_ruangan?: string;
 }
 
-// PATCH /jadwal/pelajaran/:id (AJ, WK). Pengampu tidak bisa diganti (hapus lalu buat). id_ruangan kosong = ruang tetap (GAP-32).
+// PATCH /jadwal/pelajaran/:id (AJ, WK). Pengampu tidak bisa diganti (hapus lalu buat).
+// id_ruangan tidak dikirim = ruang tetap; null = kosongkan ruang (BUG-036/037).
 export interface UpdateJadwalPelajaranRequest {
   id_slot_jam?: string;
-  id_ruangan?: string;
+  id_ruangan?: string | null;
 }
 
 // ─── Jadwal saya (ADM-44, SO-10) ────────────────────────────────────────────────────────────────

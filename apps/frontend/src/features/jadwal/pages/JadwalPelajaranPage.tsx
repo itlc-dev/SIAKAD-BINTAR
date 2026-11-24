@@ -145,7 +145,7 @@ export function JadwalPelajaranPage() {
   const simpan = useMutation({
     mutationFn: async () => {
       if (aktif?.jenis === 'isi') return buatJadwal({ id_pengampu: formPengampu, id_slot_jam: aktif.slot.id, id_ruangan: formRuang || undefined });
-      if (aktif?.jenis === 'ubah') return ubahJadwal(aktif.sel.id, { id_slot_jam: formSlot || undefined, id_ruangan: formRuang || undefined });
+      if (aktif?.jenis === 'ubah') return ubahJadwal(aktif.sel.id, { id_slot_jam: formSlot || undefined, id_ruangan: formRuang || null });
       throw new Error('tidak ada dialog');
     },
     onSuccess: (r) => segarkan(r.message),
