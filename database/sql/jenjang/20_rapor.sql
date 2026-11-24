@@ -348,3 +348,7 @@ REVOKE ALL ON FUNCTION fn_hitung_rapor_merdeka(pengampu_mapel, kelas, siswa, var
 REVOKE ALL ON FUNCTION fn_hitung_rapor_k13(pengampu_mapel, kelas, siswa, varchar) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_hitung_rapor_mapel(uuid, uuid, varchar) FROM PUBLIC;
 REVOKE ALL ON FUNCTION sp_hitung_rapor_rombel(uuid, varchar) FROM PUBLIC;
+
+-- Deskripsi capaian rapor tanpa sapaan nama siswa agar tidak ambigu pada nama depan sama (mis. "Muhammad ...").
+UPDATE template_deskripsi SET pakai_sapaan = false
+WHERE id_mata_pelajaran IS NULL AND jenis IN ('INTRA', 'KOKURIKULER') AND pakai_sapaan;

@@ -2,8 +2,8 @@ import {
   CAlert, CBadge, CButton, CCol, CFormLabel, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CRow, CSpinner,
 } from '@coreui/react';
 import { labelSemester, type JadwalPelajaran, type MataPelajaran, type Pengampu, type SlotJam } from '@siakad/shared-types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
@@ -16,7 +16,8 @@ import type { Rombel, Ruangan, Semester } from '../../master/tipe';
 import { buatJadwal, daftarJadwal, daftarSlot, hapusJadwal, salinJadwal, tukarJadwal, ubahJadwal } from '../api';
 import { bebanPengampu, namaHari, petaSel, rentangJam, susunGrid } from '../grid';
 import { judulPanelJadwal, sedangEditJadwal, type ModeTampilanJadwal as Mode } from '../mode-edit';
-import { GridJadwal } from './GridJadwal';
+import { evaluasiTujuanSeret, gabungJadwalTerkait, type EvaluasiSeret } from '../seret';
+import { GridJadwal, type HasilJatuhSeret } from './GridJadwal';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 type Dialog = { jenis: 'isi'; slot: SlotJam } | { jenis: 'ubah'; sel: JadwalPelajaran };
@@ -77,6 +78,34 @@ export function JadwalPelajaranPage() {
   const jadwal = useMemo(() => jadwalQ.data?.data ?? [], [jadwalQ.data]);
   const slot = useMemo(() => slotQ.data?.data ?? [], [slotQ.data]);
   const grid = useMemo(() => susunGrid(slot), [slot]);
+
+  // PRM-12: muat jadwal guru & ruangan rombel ini saat mode edit aktif agar sel bentrok langsung merah ketika digeser.
+  const guruIdsEdit = useMemo(
+    () => (sedangEdit ? [...new Set(jadwal.map((j) => j.id_guru))].sort() : []),
+    [sedangEdit, jadwal],
+  );
+  const ruangIdsEdit = useMemo(
+    () => (sedangEdit ? [...new Set(jadwal.map((j) => j.id_ruangan).filter((x): x is string => Boolean(x)))].sort() : []),
+    [sedangEdit, jadwal],
+  );
+  const jadwalLainEdit = useQueries({
+    queries: [
+      ...guruIdsEdit.map((idGuru) => ({
+        queryKey: [jenjang, 'jadwal', 'pelajaran', idSemester, 'guru', idGuru] as const,
+        queryFn: () => daftarJadwal({ id_semester: idSemester, id_guru: idGuru }),
+        enabled: sedangEdit && idSemester !== '',
+        staleTime: 30_000,
+      })),
+      ...ruangIdsEdit.map((idRuang) => ({
+        queryKey: [jenjang, 'jadwal', 'pelajaran', idSemester, 'ruang', idRuang] as const,
+        queryFn: () => daftarJadwal({ id_semester: idSemester, id_ruangan: idRuang }),
+        enabled: sedangEdit && idSemester !== '',
+        staleTime: 30_000,
+      })),
+    ],
+    combine: (hasil) => gabungJadwalTerkait(...hasil.map((q) => q.data?.data)),
+  });
+  const jadwalTerkait = useMemo(() => gabungJadwalTerkait(jadwal, jadwalLainEdit), [jadwal, jadwalLainEdit]);
 
   // Dialog isi: slot yang sudah dipakai guru pengampu terpilih (petunjuk, server tetap penentu).
   const guruForm = pengampu.find((p) => p.id === formPengampu)?.id_guru ?? '';
@@ -153,6 +182,45 @@ export function JadwalPelajaranPage() {
     onSuccess: (r) => segarkan(r.message),
     onError: (e) => setGalatDialog(pesanGalat(e)),
   });
+  // PRM-12: mutasi khusus seret-dan-lepas (pindah ke sel kosong atau tukar dua sel); galat server (termasuk lintas jenjang 409) tampil di dialog.
+  const pindahSeret = useMutation({
+    mutationFn: (p: { id: string; id_slot_jam: string }) => ubahJadwal(p.id, { id_slot_jam: p.id_slot_jam }),
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: [jenjang, 'jadwal'] });
+      dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+  const tukarSeret = useMutation({
+    mutationFn: (p: { a: string; b: string }) => tukarJadwal({ id_a: p.a, id_b: p.b }),
+    onSuccess: async (r) => {
+      await qc.invalidateQueries({ queryKey: [jenjang, 'jadwal'] });
+      dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+  const sedangMenyimpanSeret = pindahSeret.isPending || tukarSeret.isPending;
+
+  const evaluasiSeret = useCallback(
+    (sumber: JadwalPelajaran, slotTujuan: SlotJam, isiTujuan: JadwalPelajaran | undefined): EvaluasiSeret =>
+      evaluasiTujuanSeret(sumber, slotTujuan, isiTujuan, jadwalTerkait),
+    [jadwalTerkait],
+  );
+  const tanganiJatuhSeret = useCallback(
+    ({ sumber, slotTujuan, isiTujuan, evaluasi }: HasilJatuhSeret) => {
+      if (sedangMenyimpanSeret) return;
+      if (evaluasi.status === 'bentrok') {
+        dialog.gagal(evaluasi.alasan ?? 'Jadwal bentrok pada jam tujuan.');
+        return;
+      }
+      if (evaluasi.status === 'pindah') {
+        pindahSeret.mutate({ id: sumber.id, id_slot_jam: slotTujuan.id });
+      } else if (evaluasi.status === 'tukar' && isiTujuan) {
+        tukarSeret.mutate({ a: sumber.id, b: isiTujuan.id });
+      }
+    },
+    [dialog, pindahSeret, sedangMenyimpanSeret, tukarSeret],
+  );
 
   const bukaSel = (s: SlotJam, sel: JadwalPelajaran | undefined) => {
     if (!sedangEdit) return;
@@ -202,7 +270,10 @@ export function JadwalPelajaranPage() {
       {semesterTerpilih && !semesterTerpilih.is_active && <CAlert color="warning">Anda sedang melihat {labelSemester(semesterTerpilih)}, bukan semester aktif.</CAlert>}
       {sedangEdit && (
         <CAlert color="info" className="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 d-print-none">
-          <span>Mode edit jadwal aktif. Klik sel kosong untuk mengisi atau sel terisi untuk memindahkan/menghapus.</span>
+          <span className="d-flex align-items-center gap-2">
+            {sedangMenyimpanSeret && <CSpinner size="sm" />}
+            Mode edit jadwal aktif. Geser pelajaran ke sel kosong untuk memindahkan atau ke pelajaran lain untuk menukar (sel merah = bentrok). Klik sel untuk mengisi, mengganti ruang, atau menghapus.
+          </span>
           <CButton size="sm" color="primary" variant="outline" onClick={() => { setModeEdit(false); tutup(); }}>Selesai</CButton>
         </CAlert>
       )}
@@ -224,7 +295,17 @@ export function JadwalPelajaranPage() {
             ) : grid.hari.length === 0 ? (
               <p className="text-body-secondary">Belum ada jam pelajaran. Atur dulu di menu Jam Pelajaran.</p>
             ) : (
-              <GridJadwal grid={grid} jadwal={jadwal} sudut={mode} bisaKlik={sedangEdit} onKlik={bukaSel} />
+              <GridJadwal
+                grid={grid}
+                jadwal={jadwal}
+                sudut={mode}
+                bisaKlik={sedangEdit}
+                onKlik={bukaSel}
+                bisaSeret={sedangEdit}
+                evaluasiSeret={evaluasiSeret}
+                onJatuhSeret={tanganiJatuhSeret}
+                sedangMenyimpan={sedangMenyimpanSeret}
+              />
             )}
           </PanelCard>
         </CCol>

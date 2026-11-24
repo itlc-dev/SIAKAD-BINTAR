@@ -79,6 +79,85 @@ body { background: var(--warna-kanvas); }
   box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--warna-aksen) 25%, transparent);
 }
 
+/* Seret-dan-lepas jadwal pelajaran (PRM-12): Pointer Events tanpa library baru. */
+body.sedang-seret-jadwal {
+  user-select: none;
+  cursor: grabbing !important;
+}
+
+.grid-jadwal td.sel-jadwal-bisa-seret {
+  position: relative;
+  cursor: grab;
+}
+
+.grid-jadwal td.sel-jadwal-bisa-seret:active {
+  cursor: grabbing;
+}
+
+.grid-jadwal .grid-jadwal-pegangan {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 0.75rem;
+  line-height: 1;
+  padding: 2px 3px;
+  border-radius: 3px;
+  color: var(--cui-secondary-color);
+  opacity: 0.55;
+  touch-action: none;
+  cursor: grab;
+}
+
+.grid-jadwal td.sel-jadwal-bisa-seret:hover .grid-jadwal-pegangan {
+  opacity: 1;
+}
+
+.grid-jadwal td.sel-jadwal-asal {
+  opacity: 0.45;
+  outline: 2px dashed var(--warna-aksen);
+  outline-offset: -2px;
+}
+
+.grid-jadwal td.sel-jadwal-bentrok {
+  outline: 1px solid var(--cui-danger);
+  outline-offset: -1px;
+}
+
+.grid-jadwal td.sel-jadwal-tujuan-pindah {
+  outline: 2px solid var(--warna-aksen);
+  outline-offset: -2px;
+}
+
+.grid-jadwal td.sel-jadwal-tujuan-tukar {
+  outline: 2px solid var(--cui-info);
+  outline-offset: -2px;
+}
+
+.grid-jadwal td.sel-jadwal-tujuan-bentrok {
+  outline: 2px solid var(--cui-danger);
+  outline-offset: -2px;
+}
+
+.grid-jadwal-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1080;
+  width: 236px;
+  background: var(--cui-body-bg);
+  border: 2px solid var(--warna-aksen);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.22);
+  padding: 0.5rem 0.65rem;
+}
+
+.grid-jadwal-ghost-bentrok {
+  border-color: var(--cui-danger);
+}
+
+.grid-jadwal-ghost-tukar {
+  border-color: var(--cui-info);
+}
+
 /* Aturan cetak global (BUG-072): hilangkan scroll horizontal tabel dan chrome navigasi; jadwal pelajaran memakai A4 landscape. */
 @page {
   size: A4;

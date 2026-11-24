@@ -1,3 +1,5 @@
+import { cilLockLocked } from '@coreui/icons';
+import CIcon from '@coreui/icons-react';
 import { CFormInput, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react';
 import type { SelNilai } from '@siakad/shared-types';
 import type { KeyboardEvent, ReactNode } from 'react';
@@ -65,7 +67,11 @@ export function GridNilai(p: {
             <CTableDataCell>{b.nomor_urut ?? i + 1}</CTableDataCell>
             <CTableDataCell>
               {b.nama_lengkap}
-              {b.terkunci && <span className="ms-1" title="Rapor sudah disahkan: nilai tidak dapat diubah">🔒</span>}
+              {b.terkunci && (
+                <span className="ms-1 text-body-secondary align-middle" title="Rapor sudah disahkan: nilai tidak dapat diubah" aria-label="Terkunci">
+                  <CIcon icon={cilLockLocked} size="sm" />
+                </span>
+              )}
               {b.nis && <div className="small text-body-secondary">{b.nis}</div>}
             </CTableDataCell>
             {p.kolom.map((c, j) => {

@@ -182,7 +182,7 @@ export function NilaiSumatifPage() {
                     const l = lengkap[grid.baris.findIndex((x) => x.id_siswa === b.id_siswa)];
                     if (!l) return null;
                     return l.lengkap
-                      ? <CBadge color="success">✓ Lengkap</CBadge>
+                      ? <CBadge color="success">Lengkap</CBadge>
                       : <span className="small text-danger">Belum: {[l.slm === 0 && 'SLM', !l.sas && 'SAS'].filter(Boolean).join(', ')}</span>;
                   },
                 }]}

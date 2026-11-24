@@ -90,9 +90,10 @@ SELECT pg_temp.cek('A4 TP tertinggi = TP2 (seri 99 TP2/TP4/TP6, urutan terkecil)
   EXISTS (SELECT 1 FROM rapor_detail_merdeka d JOIN rapor_intrakurikuler r ON r.id = d.id_rapor, f
           WHERE r.id_siswa = f.siswa AND r.id_mata_pelajaran = f.mapel
             AND d.id_tp_tertinggi = pg_temp.tp(2) AND d.id_tp_terendah = pg_temp.tp(8)));
-SELECT pg_temp.cek('A5 deskripsi dua kalimat diawali sapaan, menyebut TP2 lalu TP8',
+SELECT pg_temp.cek('A5 deskripsi dua kalimat tanpa nama siswa (diawali huruf kapital), menyebut TP2 lalu TP8',
   EXISTS (SELECT 1 FROM v_rapor_intrakurikuler v, f WHERE v.id_siswa = f.siswa AND v.id_mata_pelajaran = f.mapel
-          AND v.deskripsi_capaian LIKE 'Ananda %' AND v.deskripsi_capaian LIKE '%nomor 2.' || E'\n' || '%nomor 8.'),
+          AND v.deskripsi_capaian NOT LIKE 'Ananda %'
+          AND v.deskripsi_capaian LIKE 'Menunjukkan %nomor 2.' || E'\n' || 'Sudah %nomor 8.'),
   (SELECT v.deskripsi_capaian FROM v_rapor_intrakurikuler v, f WHERE v.id_siswa = f.siswa AND v.id_mata_pelajaran = f.mapel));
 
 -- ─── B. Hitung ulang tidak menyentuh deskripsi custom; idempoten ───────────────────────────────────────────────────────
