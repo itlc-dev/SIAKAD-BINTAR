@@ -1,4 +1,4 @@
-import { normalisasiHostLokal } from './db-url';
+import { bacaUkuranPool, normalisasiHostLokal } from './db-url';
 
 describe('normalisasiHostLokal (BUG-048)', () => {
   it('mengganti localhost menjadi 127.0.0.1 dan mempertahankan kredensial, port, database, dan parameter', () => {
@@ -22,5 +22,21 @@ describe('normalisasiHostLokal (BUG-048)', () => {
     expect(hasil.hostname).toBe('db.contoh.id');
     expect(hasil.username).toBe('localhost');
     expect(hasil.pathname).toBe('/localhost');
+  });
+});
+
+describe('bacaUkuranPool', () => {
+  it('menggunakan bawaan bila kosong atau tidak sah', () => {
+    expect(bacaUkuranPool(undefined, 3, 20)).toBe(3);
+    expect(bacaUkuranPool('  ', 3, 20)).toBe(3);
+    expect(bacaUkuranPool('0', 3, 20)).toBe(3);
+    expect(bacaUkuranPool('-2', 3, 20)).toBe(3);
+    expect(bacaUkuranPool('3.5', 3, 20)).toBe(3);
+    expect(bacaUkuranPool('abc', 3, 20)).toBe(3);
+  });
+
+  it('menerima bilangan bulat valid dan membatasinya sampai maks', () => {
+    expect(bacaUkuranPool(' 5 ', 3, 20)).toBe(5);
+    expect(bacaUkuranPool('50', 3, 20)).toBe(20);
   });
 });

@@ -15,3 +15,9 @@ export function validateEnv(env: NodeJS.ProcessEnv = process.env): void {
     throw new Error('DATABASE_URL bukan URL yang valid. Contoh: postgresql://siakad:siakad_dev@localhost:5432/siakad_dev');
   }
 }
+
+/** Mengurai CORS_ORIGINS dipisah koma, memangkas spasi, dan membuang entri kosong. */
+export function bacaCorsOrigins(raw: string | undefined): string[] | false {
+  const daftar = (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return daftar.length ? daftar : false;
+}
