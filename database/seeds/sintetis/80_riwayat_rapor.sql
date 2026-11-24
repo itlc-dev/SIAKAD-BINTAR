@@ -289,20 +289,20 @@ SELECT pt.id_rapor, pt.id_siswa, pt.id_mata_pelajaran, pt.id_semester, pt.id_rom
        CASE
          WHEN pt.jenis_kurikulum = 'MERDEKA' AND tp_hi.id IS NOT NULL AND tp_lo.id IS NOT NULL AND tp_hi.id <> tp_lo.id THEN
            fn_kalimat(
-             CASE WHEN coalesce(tpl.pakai_sapaan, true)
+             CASE WHEN coalesce(tpl.pakai_sapaan, false)
                   THEN coalesce(tpl.sapaan, 'Ananda') || ' ' || coalesce(nullif(btrim(pt.nama_panggilan), ''), split_part(pt.nama_lengkap, ' ', 1)) || ' '
                   ELSE '' END,
              coalesce(tpl.frasa_tertinggi, 'menunjukkan penguasaan dalam'), tp_hi.deskripsi_tp
            ) || E'\n' ||
            fn_kalimat(
-             CASE WHEN coalesce(tpl.pakai_sapaan, true)
+             CASE WHEN coalesce(tpl.pakai_sapaan, false)
                   THEN coalesce(tpl.sapaan, 'Ananda') || ' ' || coalesce(nullif(btrim(pt.nama_panggilan), ''), split_part(pt.nama_lengkap, ' ', 1)) || ' '
                   ELSE '' END,
              coalesce(tpl.frasa_terendah, 'sudah berkembang dalam'), tp_lo.deskripsi_tp
            )
          WHEN pt.jenis_kurikulum = 'MERDEKA' AND tp_hi.id IS NOT NULL THEN
            fn_kalimat(
-             CASE WHEN coalesce(tpl.pakai_sapaan, true)
+             CASE WHEN coalesce(tpl.pakai_sapaan, false)
                   THEN coalesce(tpl.sapaan, 'Ananda') || ' ' || coalesce(nullif(btrim(pt.nama_panggilan), ''), split_part(pt.nama_lengkap, ' ', 1)) || ' '
                   ELSE '' END,
              coalesce(tpl.frasa_tertinggi, 'menunjukkan penguasaan dalam'), tp_hi.deskripsi_tp
