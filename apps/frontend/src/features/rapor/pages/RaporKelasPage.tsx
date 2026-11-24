@@ -321,7 +321,7 @@ export function RaporKelasPage() {
                       {adaNilaiBasi(b) && <div className="small text-danger">{b.mapel_basi} mapel berubah sejak dihitung</div>}
                       {adaLmKurang(b) && <div className="small text-warning-emphasis fw-normal">{b.mapel_lm_kurang} mapel LM belum penuh</div>}
                     </CTableDataCell>
-                    <CTableDataCell>{b.catatan_wali_kelas?.trim() ? '✓' : <span className="text-body-secondary">-</span>}</CTableDataCell>
+                    <CTableDataCell>{b.catatan_wali_kelas?.trim() ? <CBadge color="success">Ada</CBadge> : <span className="text-body-secondary">-</span>}</CTableDataCell>
                     <CTableDataCell className={kurangKeputusan(b, genap) ? 'text-danger' : ''}>
                       {b.keputusan ?? (genap ? 'belum diisi' : '-')}
                       {peringatanKeputusan(b, b.keputusan) && (

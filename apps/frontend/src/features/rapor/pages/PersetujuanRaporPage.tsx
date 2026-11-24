@@ -222,7 +222,7 @@ export function PersetujuanRaporPage() {
                       {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">-</span>}
                     </CTableDataCell>
                     <CTableDataCell className="text-end">
-                      <CButton size="sm" color="secondary" variant="ghost" onClick={() => setPratinjau(b)}>Pratinjau</CButton>
+                      <CButton size="sm" color="secondary" onClick={() => setPratinjau(b)}>Pratinjau</CButton>
                     </CTableDataCell>
                   </CTableRow>
                 );
