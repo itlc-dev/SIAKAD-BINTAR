@@ -53,6 +53,7 @@ const PROGRAMS: ProgramJenjang[] = (
   nama,
   judul: `${nama} Bina Taruna`,
   ringkas: `Ringkas ${kode}`,
+  hero_foto_url: null,
   tujuan: `Tujuan ${kode}`,
   butir_tujuan: ['Butir 1'],
   peminatan: slug === 'sma' ? [{ nama: 'IPA', keterangan: 'Sains' }] : [],
@@ -165,24 +166,40 @@ describe('StaticBuilderService (renderStaticSite)', () => {
     expect(smpHtml).toContain('data-jenjang="SMP"');
     expect(smpHtml).toContain('Brosur belum tersedia');
     expect(smpHtml).toContain('../assets/logo-program-smp.png');
-    expect(smpHtml).toContain('../assets/program-hero-smp.jpg');
+    expect(smpHtml).toContain('class="ph__dekor"');
+    expect(smpHtml).not.toContain('class="ph__media"');
+    expect(smpHtml).not.toContain('class="cr"');
 
     const sdHtml = pages.find((p) => p.path === 'program/sd.html')!.content;
     expect(sdHtml).toContain('../assets/logo-program-sd.png');
-    expect(sdHtml).toContain('../assets/program-hero-sd.jpg');
+    expect(sdHtml).toContain('class="ph__dekor"');
+    expect(sdHtml).not.toContain('class="ph__media"');
+    expect(sdHtml).not.toContain('class="cr"');
 
     const mtsHtml = pages.find((p) => p.path === 'program/mts.html')!.content;
     expect(mtsHtml).toContain('../assets/logo-program-mts.png');
-    expect(mtsHtml).toContain('../assets/program-hero-mts.jpg');
+    expect(mtsHtml).toContain('class="ph__dekor"');
+    expect(mtsHtml).not.toContain('class="ph__media"');
+    expect(mtsHtml).not.toContain('class="cr"');
 
     const smaHtml = pages.find((p) => p.path === 'program/sma.html')!.content;
     expect(smaHtml).toContain('../assets/logo-program-sma.png');
     expect(smaHtml).toContain('class="ph__dekor"');
+    expect(smaHtml).not.toContain('class="ph__media"');
+    expect(smaHtml).not.toContain('class="cr"');
 
     const smkTrHtml = pages.find((p) => p.path === 'program/smk-tr.html')!.content;
     const smkBmHtml = pages.find((p) => p.path === 'program/smk-bm.html')!.content;
     expect(smkTrHtml).toContain('../assets/logo-program-smk.png');
+    expect(smkTrHtml).toContain('class="ph__dekor"');
+    expect(smkTrHtml).not.toContain('class="cr"');
     expect(smkBmHtml).toContain('../assets/logo-program-smk.png');
+    expect(smkBmHtml).toContain('class="ph__dekor"');
+    expect(smkBmHtml).not.toContain('class="cr"');
+
+    // Hero halaman program: ukuran konsisten & posisi foto sedikit turun ke bawah
+    expect(LANDING_CSS).toContain('min-height: 320px;');
+    expect(LANDING_CSS).toContain('object-position: center 35%;');
 
     const tanpaPpdb = renderStaticSite({
       pengaturan: {
@@ -212,5 +229,27 @@ describe('StaticBuilderService (renderStaticSite)', () => {
     const kontakKosong = tanpaPpdb.find((p) => p.path === 'kontak.html')!.content;
     expect(kontakKosong).toContain('Belum diatur');
     expect(kontakKosong).not.toContain('mailto:"');
+
+    // Gambar hero program dikendalikan dari CMS (hero_foto_url): dapat diganti atau dikosongkan ke dekorasi bawaan
+    const customHeroPages = renderStaticSite({
+      pengaturan: BASE_PENGATURAN,
+      programs: PROGRAMS.map((p) =>
+        p.slug === 'smk-tr'
+          ? { ...p, hero_foto_url: '/uploads/hero-smk-tr.jpg' }
+          : p.slug === 'sd'
+            ? { ...p, hero_foto_url: null }
+            : p,
+      ),
+      posTerbit: [],
+      prestasiTerbit: [],
+      fasilitasAktif: [],
+    });
+    const smkCustom = customHeroPages.find((p) => p.path === 'program/smk-tr.html')!.content;
+    expect(smkCustom).toContain('class="ph__media"');
+    expect(smkCustom).toContain('src="/uploads/hero-smk-tr.jpg"');
+    expect(smkCustom).not.toContain('class="ph__dekor"');
+    const sdKosong = customHeroPages.find((p) => p.path === 'program/sd.html')!.content;
+    expect(sdKosong).toContain('class="ph__dekor"');
+    expect(sdKosong).not.toContain('class="ph__media"');
   });
 });

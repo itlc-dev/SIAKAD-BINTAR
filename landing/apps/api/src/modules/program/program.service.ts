@@ -33,6 +33,7 @@ export class ProgramService {
       nama: string;
       judul: string;
       ringkas: string;
+      hero_foto_url: string | null;
       tujuan: string;
       butir_tujuan: unknown;
       peminatan: unknown;
