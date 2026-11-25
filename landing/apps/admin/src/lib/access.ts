@@ -82,8 +82,12 @@ export function resolveMediaUrl(url: string | null | undefined): string {
   if (!url) return '';
   if (/^https?:\/\//i.test(url) || url.startsWith('/')) return url;
   if (url.startsWith('assets/')) {
-    const nama = url.slice('assets/'.length);
-    return `/admin/${nama}`;
+    if (!import.meta.env.DEV) return `/${url}`;
+    const previewBase = import.meta.env.VITE_CMS_SITE_PREVIEW_URL;
+    if (previewBase) {
+      return `${previewBase.replace(/\/index\.html$/i, '').replace(/\/$/, '')}/${url}`;
+    }
+    return `/admin/${url.slice('assets/'.length)}`;
   }
   return url;
 }
