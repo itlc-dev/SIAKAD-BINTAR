@@ -1,11 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import type { ItemFaq, PengaturanSekolah as PengaturanDtoType, TonggakSejarah } from '@bintar-cms/types';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import type { CmsUserMe, ItemFaq, PengaturanSekolah as PengaturanDtoType, TonggakSejarah } from '@bintar-cms/types';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PublikasiService } from '../publikasi/publikasi.service';
 import type { UpdatePengaturanDto } from './pengaturan.dto';
 
 @Injectable()
 export class PengaturanService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly publikasi?: PublikasiService,
+  ) {}
 
   async ambil(): Promise<PengaturanDtoType> {
     const row = await this.prisma.pengaturanSekolah.findUnique({ where: { id: 1 } });
@@ -20,7 +24,7 @@ export class PengaturanService {
     };
   }
 
-  async ubah(dto: UpdatePengaturanDto): Promise<PengaturanDtoType> {
+  async ubah(dto: UpdatePengaturanDto, actor?: CmsUserMe): Promise<PengaturanDtoType> {
     const data: Record<string, unknown> = { perlu_publikasi: true };
     const entries = Object.entries(dto) as [string, unknown][];
     for (const [k, v] of entries) {
@@ -31,6 +35,7 @@ export class PengaturanService {
       where: { id: 1 },
       data,
     });
+    await this.publikasi?.publikasiOtomatis(actor);
     return {
       ...row,
       tentang_paragraf: (row.tentang_paragraf as string[]) ?? [],

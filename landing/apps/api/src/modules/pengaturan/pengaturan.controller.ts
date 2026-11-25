@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
+import type { CmsUserMe } from '@bintar-cms/types';
 import { ok } from '../../common/api-result';
-import { Roles } from '../../common/guards/auth.guard';
+import { CurrentUser, Roles } from '../../common/guards/auth.guard';
 import { UpdatePengaturanDto } from './pengaturan.dto';
 import { PengaturanService } from './pengaturan.service';
 
@@ -16,7 +17,7 @@ export class PengaturanController {
 
   @Roles('SUPER_ADMIN')
   @Patch()
-  async ubah(@Body() dto: UpdatePengaturanDto) {
-    return ok(await this.service.ubah(dto), 'Pengaturan sekolah berhasil disimpan');
+  async ubah(@Body() dto: UpdatePengaturanDto, @CurrentUser() user: CmsUserMe) {
+    return ok(await this.service.ubah(dto, user), 'Pengaturan sekolah berhasil disimpan');
   }
 }

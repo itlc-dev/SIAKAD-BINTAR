@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import type {
   CmsUserMe,
   FasilitasItem,
@@ -27,9 +27,36 @@ import { renderStaticSite } from './static-builder.service';
 
 @Injectable()
 export class PublikasiService {
+  private readonly logger = new Logger(PublikasiService.name);
   private sedangBuild = false;
+  private antreUlang = false;
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async publikasiOtomatis(actor?: CmsUserMe): Promise<void> {
+    if (this.sedangBuild) {
+      this.antreUlang = true;
+      return;
+    }
+    try {
+      await this.build(actor);
+    } catch (err) {
+      this.logger.error(
+        `Publikasi otomatis gagal: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    while (this.antreUlang) {
+      this.antreUlang = false;
+      try {
+        await this.build(actor);
+      } catch (err) {
+        this.logger.error(
+          `Publikasi otomatis ulang gagal: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        break;
+      }
+    }
+  }
 
   private tulisAtomik(tujuan: string, isi: string): void {
     mkdirSync(dirname(tujuan), { recursive: true });

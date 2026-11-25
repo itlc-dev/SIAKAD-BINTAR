@@ -29,7 +29,7 @@ export function setOnSesiBerakhir(cb: (() => void) | null): void {
   onSesiBerakhir = cb;
 }
 
-const baseURL = import.meta.env.VITE_CMS_API_BASE_URL || '/api/v1';
+const baseURL = import.meta.env.DEV ? import.meta.env.VITE_CMS_API_BASE_URL || '/api/v1' : '/api/v1';
 
 export const http = axios.create({ baseURL });
 

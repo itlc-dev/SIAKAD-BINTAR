@@ -1,12 +1,16 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { CmsUserMe, PosItem, StatusKonten, TipePos } from '@bintar-cms/types';
 import { buatSlug } from '../../common/utils/slug';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PublikasiService } from '../publikasi/publikasi.service';
 import type { CreatePosDto, PosQueryDto, UpdatePosDto } from './pos.dto';
 
 @Injectable()
 export class PosService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly publikasi?: PublikasiService,
+  ) { }
 
   private mapRow(row: {
     id: string;
@@ -105,10 +109,11 @@ export class PosService {
       }),
       this.prisma.pengaturanSekolah.updateMany({ where: { id: 1 }, data: { perlu_publikasi: true } }),
     ]);
+    await this.publikasi?.publikasiOtomatis(actor);
     return this.mapRow(created);
   }
 
-  async ubah(id: string, dto: UpdatePosDto): Promise<PosItem> {
+  async ubah(id: string, dto: UpdatePosDto, actor?: CmsUserMe): Promise<PosItem> {
     const existing = await this.prisma.pos.findFirst({ where: { id, deleted_at: null } });
     if (!existing) throw new NotFoundException('Pos tidak ditemukan');
 
@@ -138,15 +143,17 @@ export class PosService {
       this.prisma.pos.update({ where: { id }, data }),
       this.prisma.pengaturanSekolah.updateMany({ where: { id: 1 }, data: { perlu_publikasi: true } }),
     ]);
+    await this.publikasi?.publikasiOtomatis(actor);
     return this.mapRow(updated);
   }
 
-  async hapus(id: string): Promise<void> {
+  async hapus(id: string, actor?: CmsUserMe): Promise<void> {
     const existing = await this.prisma.pos.findFirst({ where: { id, deleted_at: null } });
     if (!existing) throw new NotFoundException('Pos tidak ditemukan');
     await this.prisma.$transaction([
       this.prisma.pos.update({ where: { id }, data: { deleted_at: new Date(), status: 'ARSIP' } }),
       this.prisma.pengaturanSekolah.updateMany({ where: { id: 1 }, data: { perlu_publikasi: true } }),
     ]);
+    await this.publikasi?.publikasiOtomatis(actor);
   }
 }

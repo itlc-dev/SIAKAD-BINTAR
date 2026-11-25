@@ -49,7 +49,7 @@ export function AppShell({ def, children }: { def: RouteDef; children: ReactNode
 
   const menu = ROUTES.filter((r) => r.menu && bolehBuka(user, r.roles));
   const grup = [...new Set(menu.map((r) => r.menu!.grup))];
-  const previewUrl = import.meta.env.VITE_CMS_SITE_PREVIEW_URL || '/index.html';
+  const previewUrl = import.meta.env.DEV ? import.meta.env.VITE_CMS_SITE_PREVIEW_URL || '/index.html' : '/';
 
   useEffect(() => {
     if (!sidebarTampil) return;

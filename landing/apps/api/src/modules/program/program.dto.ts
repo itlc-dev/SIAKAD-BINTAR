@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsEmail, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { IsArray, IsEmail, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
 
 export class ItemPeminatanDto {
   @IsString()
@@ -90,6 +90,7 @@ export class UpdateProgramDto {
   operator_wa?: string;
 
   @IsOptional()
+  @ValidateIf((o: UpdateProgramDto) => Boolean(o.operator_email?.trim()))
   @IsEmail()
   @MaxLength(120)
   operator_email?: string;

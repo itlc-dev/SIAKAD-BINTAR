@@ -416,14 +416,14 @@ export function PengaturanPage() {
               <CCol sm={5}>
                 <CFormInput
                   type="email"
-                  required
+                  placeholder="info@sekolah.sch.id"
                   value={draft.email}
                   onChange={(e) => setDraft({ ...draft, email: e.target.value })}
                 />
               </CCol>
               <CCol sm={4}>
                 <CFormInput
-                  required
+                  placeholder="08xx-xxxx-xxxx"
                   value={draft.nomor_admin}
                   onChange={(e) => setDraft({ ...draft, nomor_admin: e.target.value })}
                 />
@@ -433,16 +433,26 @@ export function PengaturanPage() {
               <CFormLabel className="col-sm-3 col-form-label">Alamat &amp; Jam Layanan</CFormLabel>
               <CCol sm={5}>
                 <CFormInput
-                  required
+                  placeholder="Alamat lengkap sekolah"
                   value={draft.alamat}
                   onChange={(e) => setDraft({ ...draft, alamat: e.target.value })}
                 />
               </CCol>
               <CCol sm={4}>
                 <CFormInput
-                  required
+                  placeholder="Senin - Jumat, 07.30 - 15.00"
                   value={draft.jam_layanan}
                   onChange={(e) => setDraft({ ...draft, jam_layanan: e.target.value })}
+                />
+              </CCol>
+            </CRow>
+            <CRow className="mb-3">
+              <CFormLabel className="col-sm-3 col-form-label">Lokasi Google Maps</CFormLabel>
+              <CCol sm={9}>
+                <CFormInput
+                  placeholder="https://maps.app.goo.gl/..."
+                  value={draft.peta_embed_url ?? ''}
+                  onChange={(e) => setDraft({ ...draft, peta_embed_url: e.target.value })}
                 />
               </CCol>
             </CRow>

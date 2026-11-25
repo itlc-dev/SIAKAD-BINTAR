@@ -24,9 +24,10 @@ export class CreateFasilitasDto {
   @MaxLength(255)
   gambar_url?: string | null;
 
+  @IsOptional()
   @IsArray()
   @IsIn(JENJANG_SLUG_LIST, { each: true })
-  jenjang_slugs!: JenjangSlug[];
+  jenjang_slugs?: JenjangSlug[];
 
   @IsOptional()
   @Type(() => Number)

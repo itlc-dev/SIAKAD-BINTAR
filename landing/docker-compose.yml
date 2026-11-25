@@ -6,7 +6,7 @@ services:
       POSTGRES_DB: bintar_cms
       POSTGRES_USER: cms_app
       POSTGRES_PASSWORD: ${CMS_DB_PASSWORD:-cms_dev_sandi_aman}
-    command: ['postgres', '-c', 'max_connections=10', '-c', 'shared_buffers=32MB']
+    command: ['postgres', '-c', 'max_connections=20', '-c', 'shared_buffers=32MB']
     ports:
       - '5435:5432'
     volumes:
@@ -32,7 +32,7 @@ services:
     environment:
       NODE_ENV: production
       CMS_PORT: 3100
-      CMS_DATABASE_URL: postgresql://cms_app:${CMS_DB_PASSWORD:-cms_dev_sandi_aman}@db:5432/bintar_cms
+      CMS_DATABASE_URL: postgresql://cms_app:${CMS_DB_PASSWORD:-cms_dev_sandi_aman}@db:5432/bintar_cms?connection_limit=5&pool_timeout=10
       CMS_JWT_SECRET: ${CMS_JWT_SECRET:-ganti-secret-produksi-minimal-32-karakter-01}
       CMS_JWT_REFRESH_SECRET: ${CMS_JWT_REFRESH_SECRET:-ganti-refresh-produksi-minimal-32-karakter-02}
       CMS_JWT_EXPIRES_IN: 15m

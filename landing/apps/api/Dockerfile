@@ -2,7 +2,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.23.0 --activate
 
-COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/cms-types/package.json packages/cms-types/tsconfig.json packages/cms-types/
 COPY apps/api/package.json apps/api/tsconfig.json apps/api/
 COPY database/prisma/ database/prisma/
@@ -10,6 +10,7 @@ COPY database/prisma/ database/prisma/
 RUN pnpm install --frozen-lockfile || pnpm install
 COPY packages/cms-types/src/ packages/cms-types/src/
 COPY apps/api/src/ apps/api/src/
+COPY apps/api/scripts/ apps/api/scripts/
 RUN pnpm --filter @bintar-cms/api build
 
 FROM node:20-alpine
