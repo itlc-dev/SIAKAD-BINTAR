@@ -119,6 +119,7 @@ model ProgramJenjang {
   nama               String   @db.VarChar(120)
   judul              String   @db.VarChar(150)
   ringkas            String   @db.Text
+  hero_foto_url      String?  @db.VarChar(255)
   tujuan             String   @db.Text
   butir_tujuan       Json
   peminatan          Json

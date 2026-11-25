@@ -18,6 +18,7 @@ export interface ProgramJenjang {
   nama: string;
   judul: string;
   ringkas: string;
+  hero_foto_url: string | null;
   tujuan: string;
   butir_tujuan: string[];
   peminatan: ItemPeminatan[];
