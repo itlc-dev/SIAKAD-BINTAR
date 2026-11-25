@@ -428,10 +428,11 @@ button { font-family: inherit; }
 
 .ph {
   position: relative; isolation: isolate; overflow: hidden;
+  display: flex; align-items: center;
   background: linear-gradient(105deg, var(--warna-ph-dari) 0%, var(--warna-ph-tengah) 52%, var(--warna-ph-akhir) 100%);
-  color: var(--warna-di-aksen); padding: 28px 0 44px; min-height: 292px;
+  color: var(--warna-di-aksen); padding: 36px 0; min-height: 320px;
 }
-.ph .wadah { position: relative; z-index: 2; }
+.ph .wadah { position: relative; z-index: 2; width: 100%; }
 .ph__waves {
   position: absolute; left: 0; top: 0; height: 100%; width: 320px;
   z-index: 0; pointer-events: none; opacity: 0.22; color: var(--warna-putih);
@@ -442,7 +443,7 @@ button { font-family: inherit; }
 }
 .ph__media img {
   display: block; width: 100%; height: 100%;
-  object-fit: cover; object-position: center 22%;
+  object-fit: cover; object-position: center 35%;
 }
 .ph__media::after {
   content: ''; position: absolute; inset: 0;
@@ -475,7 +476,7 @@ button { font-family: inherit; }
 .cr a:hover { color: var(--warna-putih); text-decoration: none; }
 .ph__r { display: flex; gap: 28px; align-items: center; max-width: 68%; }
 .ph__logo {
-  width: 124px; height: auto; flex: none; object-fit: contain;
+  width: 124px; height: 154px; flex: none; object-fit: contain;
   filter: drop-shadow(0 4px 12px var(--warna-ph-shadow));
 }
 .ph h1 {
@@ -648,9 +649,9 @@ button { font-family: inherit; }
   .brt { grid-template-columns: 1fr; }
   .fg { grid-template-columns: repeat(2, 1fr); gap: 16px; }
   .fk h3 { font-size: 0.9375rem; }
-  .ph { min-height: 0; padding: 24px 0 36px; }
+  .ph { min-height: 380px; padding: 28px 0; }
   .ph__r { max-width: 100%; flex-direction: column; align-items: flex-start; gap: 16px; }
-  .ph__logo { width: 92px; }
+  .ph__logo { width: 92px; height: 114px; }
   .ph__media { width: 100%; opacity: 0.22; }
   .ph__media::after { background: linear-gradient(180deg, color-mix(in srgb, var(--warna-ph-dari) 60%, transparent), var(--warna-ph-tengah)); }
   .ph__dekor { width: 65%; opacity: 0.7; }

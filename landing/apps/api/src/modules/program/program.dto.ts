@@ -39,6 +39,11 @@ export class UpdateProgramDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
+  hero_foto_url?: string | null;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(2000)
   tujuan?: string;
 

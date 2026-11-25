@@ -55,6 +55,7 @@ export function ProgramPage() {
         nama: d.nama,
         judul: d.judul,
         ringkas: d.ringkas,
+        hero_foto_url: d.hero_foto_url?.trim() || null,
         tujuan: d.tujuan,
         butir_tujuan: d.butir_tujuan.filter((x) => x.trim()),
         peminatan: d.peminatan.filter((x) => x.nama.trim()),
@@ -138,6 +139,52 @@ export function ProgramPage() {
                       value={draft.ringkas}
                       onChange={(e) => setDraft({ ...draft, ringkas: e.target.value })}
                     />
+                  </CCol>
+                </CRow>
+
+                <CRow className="mb-3">
+                  <CFormLabel className="col-sm-3 col-form-label">Foto Header (Kanan)</CFormLabel>
+                  <CCol sm={9}>
+                    <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
+                      <CFormInput
+                        placeholder="Kosongkan untuk latar dekoratif bawaan, atau unggah gambar"
+                        value={draft.hero_foto_url ?? ''}
+                        style={{ flex: 1 }}
+                        onChange={(e) =>
+                          setDraft({ ...draft, hero_foto_url: e.target.value.trim() ? e.target.value : null })
+                        }
+                      />
+                      {bolehEdit && (
+                        <FileUploader
+                          terima="GAMBAR"
+                          label={draft.hero_foto_url ? 'Ganti Foto' : 'Unggah Foto'}
+                          onSelesai={(m) => setDraft({ ...draft, hero_foto_url: m.url_publik })}
+                        />
+                      )}
+                      {bolehEdit && draft.hero_foto_url && (
+                        <CButton
+                          type="button"
+                          size="sm"
+                          color="danger"
+                          variant="outline"
+                          onClick={() => setDraft({ ...draft, hero_foto_url: null })}
+                        >
+                          Hapus Foto
+                        </CButton>
+                      )}
+                    </div>
+                    {draft.hero_foto_url ? (
+                      <img
+                        src={resolveMediaUrl(draft.hero_foto_url)}
+                        alt={`Foto header ${draft.kode}`}
+                        className="cms-thumb"
+                        style={{ maxWidth: 280, maxHeight: 160, objectFit: 'cover', objectPosition: 'center 35%' }}
+                      />
+                    ) : (
+                      <small className="text-body-secondary d-block">
+                        Belum ada foto. Sisi kanan header halaman program akan menampilkan latar dekoratif warna jenjang.
+                      </small>
+                    )}
                   </CCol>
                 </CRow>
 
@@ -365,7 +412,6 @@ export function ProgramPage() {
                   <CFormLabel className="col-sm-3 col-form-label">Kontak Operator</CFormLabel>
                   <CCol sm={9} className="d-grid gap-2">
                     <CFormInput
-                      required
                       placeholder="Nama operator"
                       value={draft.operator_nama}
                       onChange={(e) => setDraft({ ...draft, operator_nama: e.target.value })}
@@ -373,7 +419,6 @@ export function ProgramPage() {
                     <CRow className="g-2">
                       <CCol sm={6}>
                         <CFormInput
-                          required
                           placeholder="Nomor WhatsApp"
                           value={draft.operator_wa}
                           onChange={(e) => setDraft({ ...draft, operator_wa: e.target.value })}
@@ -381,7 +426,6 @@ export function ProgramPage() {
                       </CCol>
                       <CCol sm={6}>
                         <CFormInput
-                          required
                           type="email"
                           placeholder="Email operator"
                           value={draft.operator_email}

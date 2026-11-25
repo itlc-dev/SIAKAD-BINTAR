@@ -1,6 +1,6 @@
 import type { CmsUserMe } from '@bintar-cms/types';
 import { describe, expect, it } from 'vitest';
-import { bolehBuka, temaUntukUser } from './access';
+import { bolehBuka, resolveMediaUrl, temaUntukUser } from './access';
 
 describe('CMS RBAC & Tema Jenjang', () => {
   const opSd: CmsUserMe = {
@@ -23,5 +23,12 @@ describe('CMS RBAC & Tema Jenjang', () => {
     expect(bolehBuka(opSd, ['SUPER_ADMIN', 'OPERATOR_JENJANG'])).toBe(true);
     expect(bolehBuka(opSd, ['SUPER_ADMIN'])).toBe(false);
     expect(bolehBuka({ ...opSd, aktif: false }, ['OPERATOR_JENJANG'])).toBe(false);
+  });
+
+  it('menyelesaikan URL media unggahan, eksternal, dan aset bawaan', () => {
+    expect(resolveMediaUrl(null)).toBe('');
+    expect(resolveMediaUrl('/uploads/foto.jpg')).toBe('/uploads/foto.jpg');
+    expect(resolveMediaUrl('https://contoh.sch.id/a.jpg')).toBe('https://contoh.sch.id/a.jpg');
+    expect(resolveMediaUrl('assets/foto-gerbang.jpeg')).toContain('foto-gerbang.jpeg');
   });
 });

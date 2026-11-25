@@ -89,12 +89,6 @@ function formatTanggalId(iso: string | null): string {
   }).format(d);
 }
 
-const PROGRAM_HERO_FOTO: Partial<Record<string, string>> = {
-  sd: 'assets/program-hero-sd.jpg',
-  smp: 'assets/program-hero-smp.jpg',
-  mts: 'assets/program-hero-mts.jpg',
-};
-
 function logoProgramAsset(slug: string): string {
   if (slug === 'smk-tr' || slug === 'smk-bm') return 'assets/logo-program-smk.png';
   if (slug === 'sd' || slug === 'smp' || slug === 'mts' || slug === 'sma') {
@@ -493,7 +487,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
     const next = programs[(idx + 1) % programs.length];
     const hubungi = waLink(prog.operator_wa);
     const logoAsset = logoProgramAsset(prog.slug);
-    const heroFotoUrl = PROGRAM_HERO_FOTO[prog.slug] ?? prog.galeri[0]?.url ?? null;
+    const heroFotoUrl = prog.hero_foto_url?.trim() || null;
 
     const phVisualHtml = heroFotoUrl
       ? `<div class="ph__media" aria-hidden="true"><img src="${safeUrl(heroFotoUrl, '../')}" alt="" /></div>`
@@ -519,7 +513,6 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
         ${PH_WAVES_KIRI}
         ${phVisualHtml}
         <div class="wadah">
-          <nav class="cr" aria-label="Jejak halaman"><a href="../index.html">Beranda</a><span>/</span><span>Program</span><span>/</span><span aria-current="page">${escapeHtml(prog.kode)}</span></nav>
           <div class="ph__r">
             <img class="ph__logo" src="${safeUrl(logoAsset, '../')}" alt="Logo ${escapeHtml(prog.kode)} ${escapeHtml(pengaturan.nama_singkat)}" />
             <div>

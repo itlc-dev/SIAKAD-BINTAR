@@ -113,6 +113,7 @@ async function main() {
       nama: 'Sekolah Dasar',
       judul: 'Sekolah Dasar Bina Taruna',
       ringkas: 'Membangun dasar membaca, menulis, berhitung, dan kebiasaan baik di usia emas.',
+      hero_foto_url: null,
       tujuan:
         'Pada usia emas, anak belajar paling cepat dari kebiasaan sehari-hari. SD Bina Taruna menata pembelajaran agar anak lancar membaca, menulis, dan berhitung, serta terbiasa beribadah, jujur, dan disiplin.',
       butir_tujuan: [
@@ -137,6 +138,7 @@ async function main() {
       nama: 'Sekolah Menengah Pertama',
       judul: 'Sekolah Menengah Pertama Bina Taruna',
       ringkas: 'Menguatkan kemampuan akademik dan membantu siswa mengenali minat dan bakat.',
+      hero_foto_url: null,
       tujuan:
         'Di masa remaja awal, siswa mulai menentukan cara belajar dan pergaulan. SMP Bina Taruna memperkuat pelajaran inti dan memberi ruang bagi siswa untuk mencoba berbagai kegiatan sampai menemukan minatnya.',
       butir_tujuan: [
@@ -161,6 +163,7 @@ async function main() {
       nama: 'Madrasah Tsanawiyah',
       judul: 'Madrasah Tsanawiyah Bina Taruna',
       ringkas: 'Memadukan pelajaran umum dan pendidikan agama agar siswa kuat ilmu dan akhlak.',
+      hero_foto_url: null,
       tujuan:
         'MTs Bina Taruna memadukan kurikulum pelajaran umum dengan pendidikan agama. Siswa belajar memahami ibadah dan akhlak sambil tetap mengikuti pelajaran umum setara jenjang menengah pertama.',
       butir_tujuan: [
@@ -185,6 +188,7 @@ async function main() {
       nama: 'Sekolah Menengah Atas',
       judul: 'Sekolah Menengah Atas Bina Taruna',
       ringkas: 'Mempersiapkan siswa menuju perguruan tinggi dan dunia kerja.',
+      hero_foto_url: null,
       tujuan:
         'SMA Bina Taruna menyiapkan siswa melanjutkan ke perguruan tinggi maupun dunia kerja. Siswa memilih peminatan sesuai minat dan dibimbing sejak kelas awal dalam merencanakan langkah setelah lulus.',
       butir_tujuan: [
@@ -209,6 +213,7 @@ async function main() {
       nama: 'Sekolah Menengah Kejuruan',
       judul: 'SMK-TR Bina Taruna',
       ringkas: 'Membekali siswa dengan keterampilan teknis lewat praktik dan magang.',
+      hero_foto_url: null,
       tujuan:
         'SMK-TR Bina Taruna membekali siswa dengan keterampilan teknis yang dipelajari lewat praktik di bengkel dan laboratorium, dilanjutkan dengan praktik kerja di dunia usaha.',
       butir_tujuan: [
@@ -233,6 +238,7 @@ async function main() {
       nama: 'Sekolah Menengah Kejuruan',
       judul: 'SMK-BM Bina Taruna',
       ringkas: 'Membekali siswa dengan keterampilan usaha dan pengelolaan lewat praktik dan magang.',
+      hero_foto_url: null,
       tujuan:
         'SMK-BM Bina Taruna membekali siswa dengan keterampilan usaha dan pengelolaan yang dipelajari lewat praktik, dilanjutkan dengan praktik kerja di dunia usaha.',
       butir_tujuan: [
