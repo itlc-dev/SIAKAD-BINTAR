@@ -496,21 +496,6 @@
   color: var(--login-error);
 }
 
-.login-bintar-help {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--login-muted);
-}
-
-.login-bintar-help code {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  color: #9d174d;
-  background: transparent;
-  padding: 0;
-}
-
 /* Tombol utama */
 .login-bintar-submit {
   display: flex;
@@ -616,7 +601,7 @@
 }
 
 .login-bintar-itlc img {
-  width: 136px;
+  width: 144px;
   height: 69px;
   object-fit: contain;
   display: block;
@@ -819,15 +804,6 @@
   .login-bintar-pw-toggle {
     min-width: 104px;
     font-size: 13.5px;
-  }
-
-  .login-bintar-help {
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  .login-bintar-help code {
-    font-size: 12px;
   }
 
   .login-bintar-footnote {

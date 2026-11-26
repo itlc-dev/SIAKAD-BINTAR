@@ -258,9 +258,6 @@ export function LoginPage() {
                 />
               </div>
               {kosong.username && <p role="alert" className="login-bintar-err">{kosong.username}</p>}
-              <p className="login-bintar-help">
-                Username adalah bagian depan email sekolah Anda, mis. <code>yosua</code> untuk <code>yosua@&lt;domain&gt;</code>.
-              </p>
             </div>
 
             <div className="login-bintar-group">
@@ -328,7 +325,7 @@ export function LoginPage() {
 
             <div className="login-bintar-footnote">
               {/* BUG-035 (GAP-02): reset dilakukan admin lewat Manajemen User (POST /users/:id/reset-sandi), tanpa email. */}
-              Lupa password? Hubungi admin jenjang atau tata usaha. Setelah direset, masuk dengan tanggal lahir (ddmmyyyy) lalu buat sandi baru.
+              Lupa password? Hubungi admin jenjang atau tata usaha.
               {host.mode === 'jenjang' && HALAMAN['PUB-02'] && (
                 <div>
                   <Link to="/ppdb" className="login-bintar-ppdb-link">Informasi PPDB</Link>
@@ -339,7 +336,7 @@ export function LoginPage() {
         </div>
 
         <div className="login-bintar-itlc">
-          <img src={`${baseUrl}login/powered-by-itlc.png`} alt="Powered by ITLC, Create Beyond" width={136} height={69} />
+          <img src={`${baseUrl}login/powered-by-itlc.png`} alt="Powered by ITLC, Create Beyond" width={144} height={69} />
         </div>
 
         <footer className="login-bintar-footer">© 2026 Yayasan Pendidikan Bina Taruna Jaya</footer>

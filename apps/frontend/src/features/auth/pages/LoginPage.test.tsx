@@ -34,5 +34,8 @@ describe('LoginPage (PUB-01)', () => {
     expect(html).toContain('powered-by-itlc.png');
     expect(html).toContain('Selamat Datang di SIAKAD Bina Taruna Medan Jaya');
     expect(html).toContain('© 2026 Yayasan Pendidikan Bina Taruna Jaya');
+    expect(html).toContain('Lupa password? Hubungi admin jenjang atau tata usaha.');
+    expect(html).not.toContain('Username adalah bagian depan email sekolah Anda');
+    expect(html).not.toContain('Setelah direset, masuk dengan tanggal lahir');
   });
 });
