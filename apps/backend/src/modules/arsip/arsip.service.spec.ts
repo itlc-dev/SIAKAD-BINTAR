@@ -1,7 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, StreamableFile } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateArsipDto, ListArsipQueryDto, UpdateArsipDto } from './arsip.dto';
+import { Readable } from 'node:stream';
+import { BerkasArsipQueryDto, CreateArsipDto, ListArsipQueryDto, UpdateArsipDto } from './arsip.dto';
 import { ArsipService, validasiBidang } from './arsip.service';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -54,6 +55,20 @@ function buat(o: Opsi = {}, bidang: Record<string, string> = { judul: 'SK Kepala
       return 'SMKTR';
     },
     db: { arsipDokumen },
+    yayasan: {
+      user: {
+        findMany: async (a: Baris) => {
+          panggilan.users = a;
+          return [{ id: 'u-1', nama_lengkap: 'Staf TU 1 SMKTR' }];
+        },
+      },
+      storageObject: {
+        findMany: async (a: Baris) => {
+          panggilan.storageObjects = a;
+          return [{ id: OBJEK, original_filename: 'sk kepala sekolah.pdf', mime_type: 'application/pdf', size_bytes: 2048n }];
+        },
+      },
+    },
     transaksi: async (a: unknown, fn: (t: Baris) => Promise<unknown>) => {
       dipakai.push(a);
       return fn(tx);
@@ -72,6 +87,10 @@ function buat(o: Opsi = {}, bidang: Record<string, string> = { judul: 'SK Kepala
       panggilan.urutan.push('attach');
       panggilan.attach = { tx: t, id, modul, idRecord };
     },
+    buka: async (id: string) => {
+      panggilan.buka = id;
+      return { stream: Readable.from(Buffer.from('%PDF')), mime: 'application/pdf', nama: 'sk kepala sekolah.pdf', ukuran: 4 };
+    },
   };
   return { svc: new ArsipService(tenant as never, storage as never), dipakai, panggilan };
 }
@@ -82,7 +101,10 @@ describe('ArsipService.list', () => {
     const r = await svc.list({ page: 3, limit: 10 });
     expect(r.meta).toEqual({ page: 3, limit: 10, total: 41, total_pages: 5 });
     expect(panggilan.findMany).toMatchObject({ where: { deleted_at: null }, skip: 20, take: 10, orderBy: [{ created_at: 'desc' }, { id: 'asc' }] });
-    expect(r.data[0]).toMatchObject({ judul: 'SK Kepala Sekolah', id_storage_object: OBJEK, created_at: '2026-11-04T00:00:00.000Z' });
+    expect(r.data[0]).toMatchObject({
+      judul: 'SK Kepala Sekolah', id_storage_object: OBJEK, created_at: '2026-11-04T00:00:00.000Z',
+      nama_uploader: 'Staf TU 1 SMKTR', nama_berkas: 'sk kepala sekolah.pdf', mime_type: 'application/pdf', ukuran_berkas: 2048,
+    });
   });
 
   it('filter kategori, tahun, dan q (judul atau nomor dokumen, tanpa beda huruf besar)', async () => {
@@ -95,14 +117,51 @@ describe('ArsipService.list', () => {
       OR: [{ judul: { contains: 'kepala', mode: 'insensitive' } }, { nomor_dokumen: { contains: 'kepala', mode: 'insensitive' } }],
     });
   });
+
+  it('pengurutan dinamis sort_by dan sort_order dengan tie-breaker id asc', async () => {
+    const { svc, panggilan } = buat();
+    await svc.list({ sort_by: 'judul' });
+    expect(panggilan.findMany.orderBy).toEqual([{ judul: 'asc' }, { id: 'asc' }]);
+    await svc.list({ sort_by: 'tahun' });
+    expect(panggilan.findMany.orderBy).toEqual([{ tahun: 'desc' }, { id: 'asc' }]);
+    await svc.list({ sort_by: 'kategori', sort_order: 'desc' });
+    expect(panggilan.findMany.orderBy).toEqual([{ kategori: 'desc' }, { id: 'asc' }]);
+  });
 });
 
 describe('ArsipService.get', () => {
-  it('mengembalikan arsip yang belum dihapus; tidak ada atau sudah dihapus: 404', async () => {
+  it('mengembalikan arsip yang belum dihapus beserta metadata; tidak ada atau sudah dihapus: 404', async () => {
     const a = buat();
-    expect((await a.svc.get('r-1')).data).toMatchObject({ id: 'r-1' });
+    expect((await a.svc.get('r-1')).data).toMatchObject({ id: 'r-1', nama_uploader: 'Staf TU 1 SMKTR', mime_type: 'application/pdf' });
     expect(a.panggilan.findFirst.where).toEqual({ id: 'r-1', deleted_at: null });
     await expect(buat({ ada: false }).svc.get('r-9')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('ArsipService.bukaBerkas', () => {
+  it('mengalirkan berkas inline untuk pratinjau dan attachment bila unduh=true', async () => {
+    const { svc, panggilan } = buat();
+    const pratinjau = await svc.bukaBerkas('r-1');
+    expect(pratinjau).toBeInstanceOf(StreamableFile);
+    expect(panggilan.buka).toBe(OBJEK);
+    expect(pratinjau.getHeaders()).toMatchObject({
+      type: 'application/pdf',
+      disposition: "inline; filename*=UTF-8''sk%20kepala%20sekolah.pdf",
+      length: 4,
+    });
+
+    const unduh = await svc.bukaBerkas('r-1', true);
+    expect(unduh.getHeaders()).toMatchObject({
+      type: 'application/pdf',
+      disposition: "attachment; filename*=UTF-8''sk%20kepala%20sekolah.pdf",
+      length: 4,
+    });
+  });
+
+  it('arsip tidak ada atau sudah dihapus: 404 tanpa memanggil storage.buka', async () => {
+    const { svc, panggilan } = buat({ ada: false });
+    await expect(svc.bukaBerkas('r-9')).rejects.toBeInstanceOf(NotFoundException);
+    expect(panggilan.buka).toBeUndefined();
   });
 });
 
@@ -217,6 +276,10 @@ describe('DTO arsip', () => {
     expect(await cek(CreateArsipDto, { judul: 'x', kategori: 'SK', deleted_at: null })).toContain('deleted_at');
     expect(await cek(ListArsipQueryDto, { limit: '101' })).toContain('limit');
     expect(await cek(ListArsipQueryDto, { tahun: 'abcd' })).toContain('tahun');
+    expect(await cek(ListArsipQueryDto, { sort_by: 'deleted_at', sort_order: 'acak' })).toEqual(expect.arrayContaining(['sort_by', 'sort_order']));
+    expect(await cek(ListArsipQueryDto, { sort_by: 'judul', sort_order: 'asc' })).toEqual([]);
+    expect(await cek(BerkasArsipQueryDto, { unduh: 'true' })).toEqual([]);
+    expect(await cek(BerkasArsipQueryDto, { unduh: 'bukan-bool' })).toContain('unduh');
   });
 
   it('PATCH: null boleh untuk kolom opsional, ditolak untuk judul dan kategori', async () => {

@@ -1,5 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { ArsipDokumen } from '@siakad/shared-types';
+import { BadRequestException, Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
+import type { ArsipDokumen, ArsipSortBy, ArsipSortOrder } from '@siakad/shared-types';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { Request } from 'express';
@@ -11,8 +11,13 @@ import { StorageService } from '../storage/storage.service';
 import { CreateArsipDto, type ListArsipQueryDto, type UpdateArsipDto } from './arsip.dto';
 
 type Baris = Prisma.ArsipDokumenGetPayload<object>;
+interface InfoBerkas {
+  original_filename: string;
+  mime_type: string;
+  size_bytes: bigint | number | null;
+}
 
-const keArsip = (a: Baris): ArsipDokumen => ({
+const keArsip = (a: Baris, namaUploader: string | null = null, berkas: InfoBerkas | null = null): ArsipDokumen => ({
   id: a.id,
   judul: a.judul,
   kategori: a.kategori,
@@ -21,6 +26,10 @@ const keArsip = (a: Baris): ArsipDokumen => ({
   tahun: a.tahun,
   id_storage_object: a.id_storage_object,
   id_uploader: a.id_uploader,
+  nama_uploader: namaUploader,
+  nama_berkas: berkas?.original_filename ?? null,
+  mime_type: berkas?.mime_type ?? null,
+  ukuran_berkas: berkas?.size_bytes === undefined || berkas.size_bytes === null ? null : Number(berkas.size_bytes),
   created_at: a.created_at.toISOString(),
   updated_at: a.updated_at.toISOString(),
 });
@@ -48,10 +57,29 @@ export async function validasiBidang(bidang: Readonly<Record<string, string>>): 
 export class ArsipService {
   constructor(private readonly tenant: TenantPrisma, private readonly storage: StorageService) {}
 
+  /** Melengkapi nama pengunggah & metadata berkas dari schema_yayasan dalam satu batch (CLAUDE.md §2.4). */
+  private async perkaya(rows: Baris[]): Promise<ArsipDokumen[]> {
+    if (!rows.length) return [];
+    const uploaderIds = [...new Set(rows.map((r) => r.id_uploader))];
+    const storageIds = [...new Set(rows.map((r) => r.id_storage_object))];
+    const [pengguna, berkas] = await Promise.all([
+      this.tenant.yayasan.user.findMany({ where: { id: { in: uploaderIds } }, select: { id: true, nama_lengkap: true } }),
+      this.tenant.yayasan.storageObject.findMany({
+        where: { id: { in: storageIds } },
+        select: { id: true, original_filename: true, mime_type: true, size_bytes: true },
+      }),
+    ]);
+    const petaUploader = new Map(pengguna.map((u) => [u.id, u.nama_lengkap]));
+    const petaBerkas = new Map(berkas.map((b) => [b.id, b]));
+    return rows.map((r) => keArsip(r, petaUploader.get(r.id_uploader) ?? null, petaBerkas.get(r.id_storage_object) ?? null));
+  }
+
   /** `arsip_dokumen` tanpa RLS, jadi bacaan boleh lewat `tenant.db`. Arsip yang sudah dihapus (soft delete) tidak ikut. */
   async list(q: ListArsipQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
+    const kolomUrut: ArsipSortBy = q.sort_by ?? 'created_at';
+    const arahUrut: ArsipSortOrder = q.sort_order ?? (kolomUrut === 'created_at' || kolomUrut === 'tahun' ? 'desc' : 'asc');
     const where: Prisma.ArsipDokumenWhereInput = {
       deleted_at: null,
       ...(q.kategori ? { kategori: { equals: q.kategori, mode: 'insensitive' } } : {}),
@@ -62,16 +90,29 @@ export class ArsipService {
     };
     const db = this.tenant.db;
     const [rows, total] = await Promise.all([
-      db.arsipDokumen.findMany({ where, orderBy: [{ created_at: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      db.arsipDokumen.findMany({ where, orderBy: [{ [kolomUrut]: arahUrut }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
       db.arsipDokumen.count({ where }),
     ]);
-    return paged(rows.map(keArsip), page, limit, total);
+    return paged(await this.perkaya(rows), page, limit, total);
   }
 
   async get(id: string) {
     const row = await this.tenant.db.arsipDokumen.findFirst({ where: { id, deleted_at: null } });
     if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
-    return ok(keArsip(row));
+    const [arsip] = await this.perkaya([row]);
+    return ok(arsip!);
+  }
+
+  /** Mengalirkan berkas arsip dari penyimpanan (GAP-11). Bawaan `inline` untuk pratinjau; `unduh=true` memakai `attachment`. */
+  async bukaBerkas(id: string, unduh = false): Promise<StreamableFile> {
+    const row = await this.tenant.db.arsipDokumen.findFirst({ where: { id, deleted_at: null }, select: { id_storage_object: true } });
+    if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
+    const b = await this.storage.buka(row.id_storage_object);
+    return new StreamableFile(b.stream, {
+      type: b.mime,
+      disposition: `${unduh ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(b.nama)}`,
+      ...(b.ukuran !== null ? { length: b.ukuran } : {}),
+    });
   }
 
   /**
@@ -108,7 +149,8 @@ export class ArsipService {
         },
       });
     });
-    return ok(keArsip(row), 'Arsip dibuat');
+    const [arsip] = await this.perkaya([row]);
+    return ok(arsip!, 'Arsip dibuat');
   }
 
   /** Hanya metadata. Berkasnya tidak dapat diganti. */
@@ -127,7 +169,8 @@ export class ArsipService {
       }
       return tx.arsipDokumen.update({ where: { id }, data });
     });
-    return ok(keArsip(row), 'Arsip diperbarui');
+    const [arsip] = await this.perkaya([row]);
+    return ok(arsip!, 'Arsip diperbarui');
   }
 
   /** Soft delete. Berkas di penyimpanan tetap ada (kontrak), jadi `storage_objects` tidak disentuh. Menghapus dua kali dijawab 404. */
