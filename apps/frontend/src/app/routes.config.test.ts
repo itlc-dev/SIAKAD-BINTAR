@@ -98,4 +98,12 @@ describe('konfigurasi route', () => {
       expect(HALAMAN[kode], `${kode} wajib terdaftar di HALAMAN`).toBeDefined();
     }
   });
+
+  it('SO-02 portal siswa menggunakan rute /transkrip-nilai dengan label Transkrip Nilai', () => {
+    const so02 = ROUTES.find((r) => r.kode === 'SO-02')!;
+    expect(so02.path).toBe('/transkrip-nilai');
+    expect(so02.menu?.label).toBe('Transkrip Nilai');
+    expect(so02.roles).toEqual(['SISWA']);
+    expect(HALAMAN['SO-02']).toBeDefined();
+  });
 });

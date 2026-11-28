@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { createBrowserRouter, type RouteObject } from 'react-router-dom';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { HalamanSistemPage } from '../features/sistem/pages/HalamanSistemPage';
 import { VerifikasiDokumenPage } from '../features/verifikasi/pages/VerifikasiDokumenPage';
@@ -55,6 +55,8 @@ const rute: RouteObject[] =
             { path: '/', element: <Beranda /> },
             { path: '/pilih-portal', element: <HalamanSistemPage jenis="pilih-portal" /> },
             { path: '/belum-ada-halaman', element: <HalamanSistemPage jenis="belum-ada-halaman" /> },
+            // Rute lama rapor siswa dialihkan ke Transkrip Nilai (SO-02).
+            { path: '/rapor', element: <Navigate to="/transkrip-nilai" replace /> },
             ...halaman,
           ],
         },

@@ -1,4 +1,7 @@
-import { kalimatKeputusan, type HasilAksiRapor, type HitungRaporRombelHasil, type KeputusanRapor, type RaporBarisIntrakurikuler, type RaporCatatanSiswa, type StatusRapor } from '@siakad/shared-types';
+import {
+  kalimatKeputusan, type HasilAksiRapor, type HitungRaporRombelHasil, type KeputusanRapor, type RaporBarisIntrakurikuler,
+  type RaporCatatanSiswa, type StatusRapor, type TranskripSemesterItem,
+} from '@siakad/shared-types';
 
 /**
  * Logika murni layar rapor (ADM-20, ADM-22, SO-02; F5-05, F5-06). Dipisah dari komponen supaya bisa diuji Vitest tanpa DOM
@@ -142,6 +145,31 @@ export function labelRaporSiswa(status: StatusRapor, pdf: 'BELUM' | 'DIPROSES' |
   if (status !== 'DISETUJUI') return { teks: 'Rapor belum tersedia.', warna: 'secondary' };
   if (pdf === 'SIAP') return { teks: 'Rapor tersedia', warna: 'success' };
   return { teks: 'Rapor sedang disiapkan. Coba lagi beberapa menit lagi.', warna: 'info' };
+}
+
+/** Label status semester pada halaman Transkrip Nilai siswa (SO-02). */
+export function labelStatusTranskrip(status: StatusRapor): { teks: string; warna: 'success' | 'secondary' } {
+  return status === 'DISETUJUI'
+    ? { teks: 'Disetujui · Nilai tersedia', warna: 'success' }
+    : { teks: 'Menunggu persetujuan Kepala Sekolah', warna: 'secondary' };
+}
+
+/** Ringkasan kumulatif lintas semester yang sudah disetujui untuk kartu statistik Transkrip Nilai siswa. */
+export function ringkasTranskrip(
+  semesters: readonly Pick<TranskripSemesterItem, 'status_rapor' | 'mapel'>[],
+): { semesterDisetujui: number; totalMapel: number; rataKumulatif: number | null } {
+  const disetujui = semesters.filter((s) => s.status_rapor === 'DISETUJUI');
+  const nilai: number[] = [];
+  for (const s of disetujui) {
+    for (const m of s.mapel) {
+      if (m.nilai_akhir_angka !== null) nilai.push(m.nilai_akhir_angka);
+    }
+  }
+  return {
+    semesterDisetujui: disetujui.length,
+    totalMapel: nilai.length,
+    rataKumulatif: nilai.length > 0 ? Math.round((nilai.reduce((a, b) => a + b, 0) / nilai.length) * 100) / 100 : null,
+  };
 }
 
 /** Label opsi keputusan di dropdown, sama dengan kalimat PDF: "Naik ke kelas 11", "Tinggal di kelas 10", "Lulus" (BUG-084). */

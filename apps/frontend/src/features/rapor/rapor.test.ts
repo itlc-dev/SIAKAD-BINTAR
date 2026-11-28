@@ -2,8 +2,9 @@ import type { HasilAksiRapor, RaporCatatanSiswa } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
   absensiBerubah, adaLmKurang, adaNilaiBasi, BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, kurangKeputusan,
-  labelRaporSiswa, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanAjukan, peringatanKeputusan,
-  peringatanKkmAjukan, periksaIsianCatatan, labelKeputusan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel,
+  labelRaporSiswa, labelStatusTranskrip, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanAjukan,
+  peringatanKeputusan, peringatanKkmAjukan, periksaIsianCatatan, labelKeputusan, ringkasHitungRombel, ringkasStatus, ringkasTranskrip,
+  tampilanPdf, teksKelengkapan, teksLmMapel,
 } from './rapor';
 
 const baris = (o: Partial<RaporCatatanSiswa> = {}): RaporCatatanSiswa => ({
@@ -102,6 +103,20 @@ describe('label SO-02', () => {
     expect(labelRaporSiswa('DIAJUKAN', 'BELUM').teks).toBe('Rapor belum tersedia.');
     expect(labelRaporSiswa('DISETUJUI', 'DIPROSES').teks).toContain('sedang disiapkan');
     expect(labelRaporSiswa('DISETUJUI', 'SIAP')).toEqual({ teks: 'Rapor tersedia', warna: 'success' });
+  });
+
+  it('Transkrip Nilai hanya menghitung semester DISETUJUI dan memberi label status yang jelas', () => {
+    expect(labelStatusTranskrip('DISETUJUI')).toEqual({ teks: 'Disetujui · Nilai tersedia', warna: 'success' });
+    expect(labelStatusTranskrip('DRAFT').warna).toBe('secondary');
+    const mp = (n: number) => ({
+      id_mata_pelajaran: String(n), nama_mapel: `Mapel ${n}`, kelompok_mapel: 'UMUM', urutan_rapor: n,
+      jenis_kurikulum: 'MERDEKA' as const, nilai_akhir_angka: n, predikat: 'A', deskripsi_capaian: null,
+    });
+    expect(ringkasTranskrip([
+      { status_rapor: 'DISETUJUI', mapel: [mp(90), mp(80)] },
+      { status_rapor: 'DRAFT', mapel: [mp(50)] },
+    ])).toEqual({ semesterDisetujui: 1, totalMapel: 2, rataKumulatif: 85 });
+    expect(ringkasTranskrip([{ status_rapor: 'DRAFT', mapel: [] }])).toEqual({ semesterDisetujui: 0, totalMapel: 0, rataKumulatif: null });
   });
 });
 
