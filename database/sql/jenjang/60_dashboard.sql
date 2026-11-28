@@ -196,7 +196,7 @@ RETURNS TABLE (
 LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   WITH n AS (
     SELECT r.id_mata_pelajaran, r.nilai_akhir_angka::float8 AS v,
-           width_bucket(r.nilai_akhir_angka, 0, 100.0001, 10) AS kelas
+           LEAST(10, width_bucket(r.nilai_akhir_angka, 0, 100, 10)) AS kelas
     FROM rapor_intrakurikuler r
     WHERE r.id_semester = p_id_semester AND r.jenis_rapor = 'SAS' AND r.nilai_akhir_angka IS NOT NULL
   ),
