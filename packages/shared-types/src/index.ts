@@ -20,3 +20,4 @@ export * from './rapor';
 export * from './siswa';
 export * from './tenant';
 export * from './ujian';
+export * from './yayasan';
