@@ -110,7 +110,7 @@ export interface Aset {
   updated_at: string;
 }
 
-// GET /inventaris/aset?q=&id_kategori=&id_ruangan=&kondisi=&status=&page=&limit= (TU, AJ, KS). `q` mencari di kode dan nama.
+// GET /inventaris/aset?q=&id_kategori=&id_ruangan=&kondisi=&status=&page=&limit= dan GET /inventaris/aset/:id (TU, AJ, KS). `q` mencari di kode dan nama.
 export interface ListAsetQuery {
   q?: string;
   id_kategori?: string;
@@ -147,11 +147,18 @@ export type UpdateAsetRequest = Partial<Omit<CreateAsetRequest, 'id_ruangan' | '
   catatan?: string | null;
 };
 
+/** Ringkasan staf penanggung jawab pada baris pemeliharaan agar detail aset tidak perlu query kedua. */
+export interface PemeliharaanPenanggungJawabRingkas {
+  id: string;
+  nama_lengkap: string;
+}
+
 /** Baris riwayat pemeliharaan. Tabel `pemeliharaan_aset`. `tanggal` berformat YYYY-MM-DD. */
 export interface PemeliharaanAset {
   id: string;
   id_aset: string;
   id_penanggung_jawab: string | null;
+  penanggung_jawab: PemeliharaanPenanggungJawabRingkas | null;
   tanggal: string;
   jenis_pemeliharaan: string;
   deskripsi: string | null;

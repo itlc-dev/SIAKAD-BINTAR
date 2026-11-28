@@ -36,9 +36,10 @@ function buat(o: Opsi = {}) {
     },
     findFirst: async (a: Baris) => {
       (panggilan.findFirst ??= []).push(a);
-      // Pemeriksaan kode: ada `kode_aset` di where. Pemeriksaan keberadaan aset: hanya `id`.
+      // Pemeriksaan kode: ada `kode_aset` di where. Pemeriksaan keberadaan / detail aset: hanya `id`.
       if (a.where.kode_aset !== undefined) return (a.where.NOT ? o.kodeKembar : o.kodeAda) ? { id: 'a-0' } : null;
-      return o.asetAda === false ? null : { id: 'a-1' };
+      if (o.asetAda === false) return null;
+      return a.include ? barisAset() : { id: 'a-1' };
     },
     create: async (a: Baris) => {
       if (o.createError) throw o.createError;
@@ -96,6 +97,16 @@ describe('AsetService.list', () => {
     const { svc } = buat();
     const r = await svc.list({});
     expect(r.meta).toMatchObject({ page: 1, limit: 20 });
+  });
+});
+
+describe('AsetService.get', () => {
+  it('mengembalikan detail aset aktif beserta kategori dan ruangan; tidak ada atau dihapus: 404', async () => {
+    const a = buat();
+    const r = await a.svc.get('a-1');
+    expect(r.data).toMatchObject({ id: 'a-1', kode_aset: 'LPT-001', kategori: { kode_kategori: 'ELK' }, ruangan: { kode_ruangan: 'A1' } });
+    expect(a.panggilan.findFirst[0].where).toEqual({ id: 'a-1', deleted_at: null });
+    await expect(buat({ asetAda: false }).svc.get('a-9')).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

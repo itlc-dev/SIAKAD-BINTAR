@@ -6,12 +6,17 @@ import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type { CreatePemeliharaanDto, ListPemeliharaanQueryDto } from './pemeliharaan.dto';
 import { keTanggal, parseTanggal } from './tanggal';
 
-type Baris = Prisma.PemeliharaanAsetGetPayload<object>;
+const SERTAKAN = {
+  penanggung_jawab: { select: { id: true, nama_lengkap: true } },
+} satisfies Prisma.PemeliharaanAsetInclude;
+
+type Baris = Prisma.PemeliharaanAsetGetPayload<{ include: typeof SERTAKAN }>;
 
 const kePemeliharaan = (p: Baris): PemeliharaanAset => ({
   id: p.id,
   id_aset: p.id_aset,
   id_penanggung_jawab: p.id_penanggung_jawab,
+  penanggung_jawab: p.penanggung_jawab,
   tanggal: keTanggal(p.tanggal),
   jenis_pemeliharaan: p.jenis_pemeliharaan,
   deskripsi: p.deskripsi,
@@ -35,7 +40,7 @@ export class PemeliharaanService {
     }
     const where = { id_aset: idAset };
     const [rows, total] = await Promise.all([
-      db.pemeliharaanAset.findMany({ where, orderBy: [{ tanggal: 'desc' }, { created_at: 'desc' }], skip: (page - 1) * limit, take: limit }),
+      db.pemeliharaanAset.findMany({ where, include: SERTAKAN, orderBy: [{ tanggal: 'desc' }, { created_at: 'desc' }], skip: (page - 1) * limit, take: limit }),
       db.pemeliharaanAset.count({ where }),
     ]);
     return paged(rows.map(kePemeliharaan), page, limit, total);
@@ -60,6 +65,7 @@ export class PemeliharaanService {
           deskripsi: dto.deskripsi ?? null,
           biaya: dto.biaya ?? null,
         },
+        include: SERTAKAN,
       });
     });
     return ok(kePemeliharaan(row), 'Pemeliharaan dicatat');

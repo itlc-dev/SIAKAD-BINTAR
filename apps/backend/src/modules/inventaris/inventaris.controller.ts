@@ -1,4 +1,3 @@
-import { FiturDikunci } from '../../common/guards/fitur-dikunci.guard';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
@@ -54,39 +53,45 @@ export class InventarisController {
   }
 
   @ApiOperation({ summary: 'GET /inventaris/aset (list)', description: 'SQL: inventaris_aset, kategori_aset, ruangan.' })
-  @FiturDikunci() @Roles('STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH') @Get('aset')
+  @Roles('STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH') @Get('aset')
   listAset(@Query() q: ListAsetQueryDto) {
     return this.aset.list(q);
   }
 
+  @ApiOperation({ summary: 'GET /inventaris/aset/:id (get)', description: 'SQL: inventaris_aset, kategori_aset, ruangan.' })
+  @Roles('STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH') @Get('aset/:id')
+  getAset(@Param('id', ParseUUIDPipe) id: string) {
+    return this.aset.get(id);
+  }
+
   @ApiOperation({ summary: 'POST /inventaris/aset (create)', description: 'SQL: inventaris_aset, kategori_aset, ruangan.' })
-  @FiturDikunci() @Roles('STAF_TU', 'ADMIN_JENJANG') @Post('aset')
+  @Roles('STAF_TU', 'ADMIN_JENJANG') @Post('aset')
   createAset(@Body() dto: CreateAsetDto, @Aktor() aktor: AktorDb) {
     return this.aset.create(dto, aktor);
   }
 
   @ApiOperation({ summary: 'PATCH /inventaris/aset/:id (update)', description: 'SQL: inventaris_aset, kategori_aset, ruangan.' })
-  @FiturDikunci() @Roles('STAF_TU', 'ADMIN_JENJANG') @Patch('aset/:id')
+  @Roles('STAF_TU', 'ADMIN_JENJANG') @Patch('aset/:id')
   updateAset(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAsetDto, @Aktor() aktor: AktorDb) {
     return this.aset.update(id, dto, aktor);
   }
 
   @ApiOperation({ summary: 'DELETE /inventaris/aset/:id (remove)', description: 'SQL: inventaris_aset.' })
-  @FiturDikunci() @Roles('STAF_TU', 'ADMIN_JENJANG') @Delete('aset/:id') @HttpCode(200)
+  @Roles('STAF_TU', 'ADMIN_JENJANG') @Delete('aset/:id') @HttpCode(200)
   removeAset(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
     return this.aset.remove(id, aktor);
   }
 
   // ─── Pemeliharaan ──────────────────────────────────────────────────────────────────────────────
 
-  @ApiOperation({ summary: 'GET /inventaris/aset/:id/pemeliharaan (list)', description: 'SQL: pemeliharaan_aset, inventaris_aset.' })
-  @FiturDikunci() @Roles('STAF_TU', 'ADMIN_JENJANG') @Get('aset/:id/pemeliharaan')
+  @ApiOperation({ summary: 'GET /inventaris/aset/:id/pemeliharaan (list)', description: 'SQL: pemeliharaan_aset, inventaris_aset, staf.' })
+  @Roles('STAF_TU', 'ADMIN_JENJANG') @Get('aset/:id/pemeliharaan')
   listPemeliharaan(@Param('id', ParseUUIDPipe) id: string, @Query() q: ListPemeliharaanQueryDto) {
     return this.pemeliharaan.list(id, q);
   }
 
   @ApiOperation({ summary: 'POST /inventaris/aset/:id/pemeliharaan (create)', description: 'SQL: pemeliharaan_aset, inventaris_aset, staf.' })
-  @FiturDikunci() @Roles('STAF_TU', 'ADMIN_JENJANG') @Post('aset/:id/pemeliharaan')
+  @Roles('STAF_TU', 'ADMIN_JENJANG') @Post('aset/:id/pemeliharaan')
   createPemeliharaan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreatePemeliharaanDto, @Aktor() aktor: AktorDb) {
     return this.pemeliharaan.create(id, dto, aktor);
   }
