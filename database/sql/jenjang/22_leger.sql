@@ -76,3 +76,20 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   FROM tinggi t
   JOIN rendah r USING (id_siswa)
 $$;
+
+-- ─── Q4: Urutan mata pelajaran di rapor (induk -> anak) dengan CTE rekursif ────────────────────────────────────────
+CREATE OR REPLACE VIEW v_urutan_mapel_rapor AS
+WITH RECURSIVE pohon (id, id_induk, nama, kelompok_mapel, urutan_rapor, kedalaman) AS (
+  SELECT mp.id, mp.id_induk, COALESCE(mp.nama_rapor, mp.nama_mapel), mp.kelompok_mapel, mp.urutan_rapor, 1
+  FROM mata_pelajaran mp
+  WHERE mp.id_induk IS NULL AND mp.is_active
+  UNION ALL
+  SELECT c.id, c.id_induk, COALESCE(c.nama_rapor, c.nama_mapel), c.kelompok_mapel, c.urutan_rapor, p.kedalaman + 1
+  FROM mata_pelajaran c
+  JOIN pohon p ON c.id_induk = p.id
+  WHERE c.is_active
+) SEARCH DEPTH FIRST BY urutan_rapor, id SET urutan_pohon
+SELECT id, id_induk, nama, kelompok_mapel, kedalaman,
+       array_position(ARRAY['UMUM', 'PILIHAN', 'KEJURUAN', 'MULOK'], kelompok_mapel::text) AS urutan_kelompok,
+       urutan_pohon
+FROM pohon;
