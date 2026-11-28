@@ -166,6 +166,21 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   LEFT JOIN lm         ON lm.id_mata_pelajaran = pm.id_mata_pelajaran AND lm.tingkat = pm.tingkat
 $$;
 
+-- ─── Q7: Tren rata-rata nilai siswa antar semester (LAG) ───────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_tren_nilai_siswa(p_id_siswa uuid)
+RETURNS TABLE (id_semester uuid, semester text, rata numeric, selisih numeric)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  SELECT sm.id, ta.nama || ' ' || sm.nama,
+         ROUND(AVG(r.nilai_akhir_angka), 2),
+         ROUND(AVG(r.nilai_akhir_angka) - LAG(AVG(r.nilai_akhir_angka)) OVER (ORDER BY ta.tgl_mulai, sm.semester_ke), 2)
+  FROM rapor_intrakurikuler r
+  JOIN semester sm ON sm.id = r.id_semester
+  JOIN tahun_ajaran ta ON ta.id = sm.id_tahun_ajaran
+  WHERE r.id_siswa = p_id_siswa AND r.jenis_rapor = 'SAS' AND r.nilai_akhir_angka IS NOT NULL
+  GROUP BY sm.id, ta.nama, sm.nama, ta.tgl_mulai, sm.semester_ke
+  ORDER BY ta.tgl_mulai, sm.semester_ke
+$$;
+
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), sama dengan 70_import.sql dan 71_import_dapodik.sql.
 DO $grant$
 DECLARE s text := current_schema();
