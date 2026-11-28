@@ -19,10 +19,11 @@ function tenant(jenjang: Jenjang, tabel: Baris) {
 }
 
 describe('KelasService.buat', () => {
+  const templateKelas = { findMany: async () => [{ nama_template: 'A' }, { nama_template: 'B' }] };
   const kelasKosong = { findFirst: async () => null, create: async (a: Baris) => ({ id: 'k-1', created_at: tgl, updated_at: tgl, is_active: true, ...a.data }) };
 
   it('tingkat di luar jenjang ditolak 422', async () => {
-    const svc = new KelasService(tenant('SD', { kelas: kelasKosong }) as never);
+    const svc = new KelasService(tenant('SD', { kelas: kelasKosong, templateKelas }) as never);
     await expect(svc.buat({ nama_kelas: 'X', tingkat: '10' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
     await expect(svc.buat({ nama_kelas: 'X', tingkat: '10' }, aktor)).rejects.toThrow(/tidak berlaku untuk SD/);
   });
@@ -38,15 +39,15 @@ describe('KelasService.buat', () => {
   });
 
   it('fase diturunkan dari tingkat bila tidak diisi, kolom opsional menjadi null', async () => {
-    const svc = new KelasService(tenant('SMP', { kelas: kelasKosong }) as never);
-    const r = await svc.buat({ nama_kelas: 'Kelas 7', tingkat: '7' }, aktor);
+    const svc = new KelasService(tenant('SMP', { kelas: kelasKosong, templateKelas }) as never);
+    const r = await svc.buat({ nama_kelas: 'Kelas 7 A', tingkat: '7' }, aktor);
     expect(r.data).toMatchObject({ tingkat: '7', fase: 'D', program_keahlian: null, kapasitas: null, id_ruangan: null });
     expect(r.message).toBe('Kelas dibuat');
   });
 
   it('fase selalu dari tingkat, walau klien mengirim fase lain', async () => {
-    const svc = new KelasService(tenant('SMP', { kelas: kelasKosong }) as never);
-    const r = await svc.buat({ nama_kelas: 'Kelas 7', tingkat: '7', fase: 'A' } as never, aktor);
+    const svc = new KelasService(tenant('SMP', { kelas: kelasKosong, templateKelas }) as never);
+    const r = await svc.buat({ nama_kelas: 'Kelas 7 B', tingkat: '7', fase: 'A' } as never, aktor);
     expect(r.data).toMatchObject({ fase: 'D' });
   });
 
@@ -60,14 +61,45 @@ describe('KelasService.buat', () => {
     expect(data.fase).toBe('D');
   });
 
+  it('ubah: nama lama di luar template tidak dipaksa; nama yang diganti wajib mengikuti template', async () => {
+    const kelas = {
+      findUnique: async () => ({ id: 'k-1', tingkat: '7', nama_kelas: 'Kelas 7 Lama', program_keahlian: null }),
+      findFirst: async () => null,
+      update: async (a: Baris) => ({ id: 'k-1', created_at: tgl, updated_at: tgl, tingkat: '7', ...a.data }),
+    };
+    const svc = new KelasService(tenant('SMP', { kelas, templateKelas }) as never);
+    await expect(svc.ubah('k-1', { nama_kelas: 'Kelas 7 Lama', kapasitas: 30 }, aktor)).resolves.toBeDefined();
+    await expect(svc.ubah('k-1', { nama_kelas: 'Kelas 7 Z' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(svc.ubah('k-1', { nama_kelas: 'Kelas 7 B' }, aktor)).resolves.toBeDefined();
+  });
+
   it('nama, tingkat, dan program yang sama = 409', async () => {
-    const svc = new KelasService(tenant('SD', { kelas: { ...kelasKosong, findFirst: async () => ({ id: 'k-0' }) } }) as never);
-    await expect(svc.buat({ nama_kelas: 'Kelas 1', tingkat: '1' }, aktor)).rejects.toBeInstanceOf(ConflictException);
+    const svc = new KelasService(tenant('SD', { kelas: { ...kelasKosong, findFirst: async () => ({ id: 'k-0' }) }, templateKelas }) as never);
+    await expect(svc.buat({ nama_kelas: 'Kelas 1 A', tingkat: '1' }, aktor)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('ADM-11: nama kelas di luar template aktif = 422 dengan error pada field nama_kelas', async () => {
+    const svc = new KelasService(tenant('SD', { kelas: kelasKosong, templateKelas }) as never);
+    await expect(svc.buat({ nama_kelas: 'Kelas 1 Z', tingkat: '1' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(svc.buat({ nama_kelas: 'Kelas 1 Z', tingkat: '1' }, aktor)).rejects.toMatchObject({ response: { message: [{ field: 'nama_kelas' }] } });
+    // nama bebas yang dulu diterima juga ditolak
+    await expect(svc.buat({ nama_kelas: 'Kelas 1', tingkat: '1' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('ADM-11: tanpa template aktif, kelas tidak bisa dibuat (pesan menyuruh menambah template)', async () => {
+    const svc = new KelasService(tenant('SD', { kelas: kelasKosong, templateKelas: { findMany: async () => [] } }) as never);
+    await expect(svc.buat({ nama_kelas: 'Kelas 1 A', tingkat: '1' }, aktor)).rejects.toMatchObject({ response: { message: [{ field: 'nama_kelas', message: expect.stringMatching(/Belum ada template/) }] } });
+  });
+
+  it('ADM-11 SMK: nama memuat peminatan (Kelas 10 TKR 1) mengikuti template', async () => {
+    const svc = new KelasService(tenant('SMKTR', { kelas: kelasKosong, templateKelas: { findMany: async () => [{ nama_template: '1' }] } }) as never);
+    await expect(svc.buat({ nama_kelas: 'Kelas 10 TKR 1', tingkat: '10', program_keahlian: 'TKR' }, aktor)).resolves.toBeDefined();
+    await expect(svc.buat({ nama_kelas: 'Kelas 10 1', tingkat: '10', program_keahlian: 'TKR' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
   it('ruangan yang tidak ada = 422', async () => {
-    const svc = new KelasService(tenant('SD', { kelas: kelasKosong, ruangan: { findUnique: async () => null } }) as never);
-    await expect(svc.buat({ nama_kelas: 'Kelas 1', tingkat: '1', id_ruangan: 'r-x' }, aktor)).rejects.toThrow('Ruangan tidak ditemukan');
+    const svc = new KelasService(tenant('SD', { kelas: kelasKosong, templateKelas, ruangan: { findUnique: async () => null } }) as never);
+    await expect(svc.buat({ nama_kelas: 'Kelas 1 A', tingkat: '1', id_ruangan: 'r-x' }, aktor)).rejects.toThrow('Ruangan tidak ditemukan');
   });
 });
 

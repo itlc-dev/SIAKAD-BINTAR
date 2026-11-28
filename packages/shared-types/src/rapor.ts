@@ -230,6 +230,13 @@ export interface TranskripSemesterItem {
   tingkat: string | null;
   fase: string | null;
   status_rapor: StatusRapor;
+  /**
+   * Syarat tampil: SPP semester ini lunas (tidak ada tagihan kategori SPP berstatus BELUM_BAYAR/SEBAGIAN pada semester itu).
+   * `false` = nilai disembunyikan (`mapel: []`, ringkasan `null`) walau rapor sudah DISETUJUI.
+   */
+  spp_lunas: boolean;
+  /** Total sisa tagihan SPP semester ini (0 bila lunas atau belum ada tagihan). */
+  sisa_spp: number;
   mapel: TranskripMapelItem[];
   rata_rata: number | null;
   sakit: number | null;
