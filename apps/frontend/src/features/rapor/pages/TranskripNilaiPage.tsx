@@ -8,7 +8,7 @@ import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
 import { transkripSaya, unduhPdfTranskrip } from '../api';
-import { labelKeputusan, labelStatusTranskrip, ringkasTranskrip } from '../rapor';
+import { labelKeputusan, labelStatusTranskrip, ringkasTranskrip, rupiah, semesterTerbuka, tertahanSpp } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
@@ -22,7 +22,7 @@ const LABEL_KELOMPOK: Record<string, string> = {
 /**
  * SO-02 Transkrip Nilai (portal siswa, mobile-first).
  * Menggantikan unduh rapor resmi pada halaman siswa: nilai per mata pelajaran hanya tampil untuk semester yang sudah
- * berstatus `DISETUJUI` Kepala Sekolah, dilengkapi tombol unduh PDF Transkrip Nilai (desain non-rapor resmi).
+ * berstatus `DISETUJUI` Kepala Sekolah DAN SPP semester itu lunas, dilengkapi tombol unduh PDF Transkrip Nilai (desain non-rapor resmi).
  */
 export function TranskripNilaiPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -38,7 +38,8 @@ export function TranskripNilaiPage() {
   // Pilih otomatis semester pertama yang sudah disetujui (atau semester terbaru bila belum ada yang disetujui).
   const semAktif: TranskripSemesterItem | null =
     semuaSemester.find((s) => s.id_semester === idSemesterDipilih)
-    ?? semuaSemester.find((s) => s.status_rapor === 'DISETUJUI')
+    ?? semuaSemester.find(semesterTerbuka)
+    ?? semuaSemester.find(tertahanSpp)
     ?? semuaSemester[0]
     ?? null;
 
@@ -111,7 +112,7 @@ export function TranskripNilaiPage() {
 
           <CAlert color="info" className="py-2 small">
             Transkrip Nilai merupakan ringkasan capaian akademik untuk informasi siswa dan <strong>bukan pengganti Rapor resmi</strong>.
-            Nilai setiap semester baru ditampilkan setelah disetujui Kepala Sekolah.
+            Nilai setiap semester baru ditampilkan setelah disetujui Kepala Sekolah dan SPP semester tersebut lunas.
           </CAlert>
 
           {semuaSemester.length === 0 ? (
@@ -121,7 +122,8 @@ export function TranskripNilaiPage() {
               <CNav variant="pills" className="gap-2 mb-3 flex-wrap">
                 {semuaSemester.map((s) => {
                   const terpilih = semAktif?.id_semester === s.id_semester;
-                  const disetujui = s.status_rapor === 'DISETUJUI';
+                  const disetujui = semesterTerbuka(s);
+                  const tertahan = tertahanSpp(s);
                   return (
                     <CNavItem key={s.id_semester}>
                       <CNavLink
@@ -131,8 +133,8 @@ export function TranskripNilaiPage() {
                         className="d-flex align-items-center gap-2"
                       >
                         <span>{labelSemester(s)}</span>
-                        <CBadge color={disetujui ? (terpilih ? 'light' : 'success') : 'secondary'} textColor={disetujui && terpilih ? 'dark' : undefined}>
-                          {disetujui ? 'Disetujui' : 'Belum'}
+                        <CBadge color={disetujui ? (terpilih ? 'light' : 'success') : tertahan ? 'warning' : 'secondary'} textColor={(disetujui || tertahan) && terpilih ? 'dark' : undefined}>
+                          {disetujui ? 'Disetujui' : tertahan ? 'SPP belum lunas' : 'Belum'}
                         </CBadge>
                       </CNavLink>
                     </CNavItem>
@@ -154,7 +156,7 @@ export function TranskripNilaiPage() {
                       <CBadge color={labelStatusTranskrip(semAktif.status_rapor).warna}>
                         {labelStatusTranskrip(semAktif.status_rapor).teks}
                       </CBadge>
-                      {semAktif.status_rapor === 'DISETUJUI' && (
+                      {semesterTerbuka(semAktif) && (
                         <CButton
                           size="sm"
                           color="primary"
@@ -168,7 +170,12 @@ export function TranskripNilaiPage() {
                     </div>
                   </CCardHeader>
                   <CCardBody>
-                    {semAktif.status_rapor !== 'DISETUJUI' ? (
+                    {tertahanSpp(semAktif) ? (
+                      <CAlert color="warning" className="mb-0">
+                        Rapor <strong>{labelSemester(semAktif)}</strong> sudah disetujui, tetapi nilai belum dapat dibuka karena SPP semester ini belum lunas
+                        (sisa tagihan <strong>{rupiah(semAktif.sisa_spp)}</strong>). Silakan selesaikan pembayaran di kasir sekolah, lalu muat ulang halaman ini.
+                      </CAlert>
+                    ) : semAktif.status_rapor !== 'DISETUJUI' ? (
                       <CAlert color="secondary" className="mb-0">
                         Nilai untuk <strong>{labelSemester(semAktif)}</strong> belum tersedia karena rapor semester ini masih menunggu persetujuan Kepala Sekolah.
                       </CAlert>
