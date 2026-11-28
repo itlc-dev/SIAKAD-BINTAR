@@ -282,3 +282,30 @@ export interface HitungRaporRombelHasil {
   terkunci: number;
   gagal: { id_pengampu: string; pesan: string; status: number }[];
 }
+
+// ── Ekspor Rapor ZIP per Jenjang (ADM-53) ────────────────────────────────────────────────────────────────────────
+
+export interface EksporRaporZipRombelItem {
+  id_rombel: string;
+  nama_rombel: string;
+  total_siswa: number;
+  siap_unduh: number;
+  belum_siap: number;
+}
+
+export interface EksporRaporZipSemesterInfo {
+  id: string;
+  nama: string;
+  semester_ke: number;
+  kode_tahun_ajaran: string;
+  nama_tahun_ajaran: string;
+}
+
+/** Respons `GET /rapor/ekspor-zip/pratinjau?id_semester=&id_rombel=` (ADMIN_JENJANG; ADM-53). */
+export interface PratinjauEksporRaporZipResponse {
+  semester: EksporRaporZipSemesterInfo;
+  total_siswa: number;
+  siap_unduh: number;
+  belum_siap: number;
+  per_rombel: EksporRaporZipRombelItem[];
+}

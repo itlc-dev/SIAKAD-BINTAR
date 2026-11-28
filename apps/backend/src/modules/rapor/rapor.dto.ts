@@ -90,3 +90,9 @@ export class TranskripPdfQueryDto {
 export class RaporPdfQueryDto {
   @IsUUID() id_semester!: string;
 }
+
+/** `GET /rapor/ekspor-zip/pratinjau` dan `GET /rapor/ekspor-zip` (ADM-53, ADMIN_JENJANG). */
+export class EksporRaporZipQueryDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+  @IsOptional() @IsUUID() id_rombel?: string;
+}

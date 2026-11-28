@@ -275,3 +275,71 @@ export interface GenerateTagihanHasil {
   dilewati: number;
   periode_ujian_terdampak: PeriodeUjianTerdampak | null;
 }
+
+// ── Laporan Keuangan Unit (KSR-07A): harian per shift + ringkasan periode & tunggakan ──────────────────────────────
+// Nilai uang dikirim sebagai string desimal ("150000.00") agar presisi NUMERIC(15,2) terjaga tanpa drift float.
+
+export interface LaporanPerJenisItem {
+  jenis_tagihan: string;
+  /** Total penerimaan dalam format desimal (mis. "150000.00"). */
+  total: string;
+  jumlah_transaksi: number;
+}
+
+export interface LaporanHarianShiftItem {
+  id_shift: string;
+  nama_petugas: string;
+  waktu_buka: string;
+  waktu_tutup: string | null;
+  saldo_awal: string;
+  saldo_akhir: string | null;
+  total_penerimaan: string;
+  jumlah_transaksi: number;
+  status_shift: StatusShift;
+  catatan_penutupan: string | null;
+  /** `true` bila shift sudah ditutup dan terhitung di `ringkasan` & `per_jenis`; `false` bila masih BUKA. */
+  masuk_laporan: boolean;
+}
+
+export interface LaporanHarianRingkasan {
+  /** Total penerimaan dari shift yang sudah ditutup pada tanggal tersebut (string desimal). */
+  total_penerimaan: string;
+  jumlah_transaksi: number;
+  jumlah_shift_tutup: number;
+  jumlah_shift_buka: number;
+}
+
+/** Respons `GET /keuangan/laporan/harian?tanggal=YYYY-MM-DD` (BND, KS, AJ; KSR-07A). */
+export interface LaporanHarianResponse {
+  tanggal: string;
+  ringkasan: LaporanHarianRingkasan;
+  per_shift: LaporanHarianShiftItem[];
+  per_jenis: LaporanPerJenisItem[];
+  /** Peringatan saat ada shift berstatus BUKA yang belum masuk total laporan harian; null bila semua tutup. */
+  catatan_shift_terbuka: string | null;
+}
+
+export interface TunggakanSiswaItem {
+  id_siswa: string;
+  nama_siswa: string;
+  nis: string | null;
+  nama_rombel: string | null;
+  jumlah_tagihan: number;
+  /** Total sisa tagihan jatuh tempo yang belum lunas (string desimal). */
+  total_tunggakan: string;
+  /** Tanggal jatuh tempo tagihan tertua (`YYYY-MM-DD`). */
+  jatuh_tempo_terlama: string;
+}
+
+/** Respons `GET /keuangan/laporan/ringkasan?dari=YYYY-MM-DD&sampai=YYYY-MM-DD` (BND, KS, AJ; KSR-07A). */
+export interface LaporanRingkasanKeuanganResponse {
+  dari: string;
+  sampai: string;
+  total_penerimaan: string;
+  jumlah_transaksi: number;
+  total_tunggakan: string;
+  jumlah_siswa_menunggak: number;
+  jumlah_dispensasi_aktif: number;
+  per_jenis: LaporanPerJenisItem[];
+  tunggakan_terbesar: TunggakanSiswaItem[];
+}

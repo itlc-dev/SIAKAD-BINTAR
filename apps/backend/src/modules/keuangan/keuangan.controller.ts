@@ -5,19 +5,25 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import {
-  CreateJenisTagihanDto, DaftarJenisTagihanQueryDto, DaftarTagihanQueryDto, GenerateTagihanDto, TagihanSayaQueryDto, UpdateJenisTagihanDto,
+  CreateJenisTagihanDto, DaftarJenisTagihanQueryDto, DaftarTagihanQueryDto, GenerateTagihanDto, LaporanHarianQueryDto,
+  LaporanRingkasanQueryDto, TagihanSayaQueryDto, UpdateJenisTagihanDto,
 } from './keuangan.dto';
 import { KeuanganService } from './keuangan.service';
+import { LaporanKeuanganService } from './laporan-keuangan.service';
 import { TagihanMassalService } from './tagihan-massal.service';
 
-/** Route `/keuangan`: baca tagihan (F4-05 MVP), jenis tagihan dan generate tagihan massal (F4-02, KSR-04, KSR-05). Diskon menyusul. */
+/** Route `/keuangan`: baca tagihan (F4-05 MVP), jenis tagihan, generate tagihan massal (F4-02), dan laporan keuangan unit (KSR-07A). */
 @ApiTags('keuangan')
 @ApiBearerAuth(SKEMA_BEARER)
 @ApiSecurity(SKEMA_JENJANG)
 @Controller('keuangan')
 @JenjangScope()
 export class KeuanganController {
-  constructor(private readonly svc: KeuanganService, private readonly massal: TagihanMassalService) {}
+  constructor(
+    private readonly svc: KeuanganService,
+    private readonly massal: TagihanMassalService,
+    private readonly laporan: LaporanKeuanganService,
+  ) {}
 
   @ApiOperation({
     summary: 'GET /keuangan/tagihan/saya',
@@ -68,5 +74,23 @@ export class KeuanganController {
   @Roles('BENDAHARA', 'ADMIN_JENJANG') @Post('tagihan/generate')
   generate(@Body() dto: GenerateTagihanDto, @Aktor() aktor: AktorDb) {
     return this.massal.generate(dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /keuangan/laporan/harian',
+    description: 'SQL: laporan_keuangan_harian, shift_kasir, staf, pembayaran, tagihan_spp, jenis_tagihan. KSR-07A. Rekap penerimaan harian per shift (WIB) dan rincian per jenis tagihan; shift BUKA dipisahkan dari total laporan.',
+  })
+  @Roles('BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get('laporan/harian')
+  laporanHarian(@Query() q: LaporanHarianQueryDto) {
+    return this.laporan.laporanHarian(q);
+  }
+
+  @ApiOperation({
+    summary: 'GET /keuangan/laporan/ringkasan',
+    description: 'SQL: pembayaran, tagihan_spp, jenis_tagihan, hak_akses_kartu_ujian, periode_ujian, siswa. KSR-07A. Ringkasan penerimaan rentang tanggal WIB, tunggakan unit jatuh tempo, dispensasi aktif, dan daftar siswa tunggakan terbesar.',
+  })
+  @Roles('BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get('laporan/ringkasan')
+  laporanRingkasan(@Query() q: LaporanRingkasanQueryDto) {
+    return this.laporan.laporanRingkasan(q);
   }
 }
