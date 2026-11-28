@@ -219,6 +219,9 @@ CREATE INDEX IF NOT EXISTS ix_shift_kasir_waktu_buka ON shift_kasir (waktu_buka 
 -- Gelombang 1 (N3 KSR-07A): rekap dispensasi kartu ujian menurut periode waktu pencatatan.
 CREATE INDEX IF NOT EXISTS ix_override_kasir_created_at ON riwayat_override_kasir (created_at DESC)
   INCLUDE (id_hak_akses, id_petugas_kasir, nominal_tunggakan_saat_itu, berlaku_sampai);
+-- Gelombang 1 (N4 ADM-53 & N5 YAY-01): daftar rapor per semester, rombel, dan status (ekspor ZIP dan pantauan persetujuan).
+CREATE INDEX IF NOT EXISTS ix_rapor_catatan_sem_rombel_status ON rapor_catatan (id_semester, id_rombel, status_rapor)
+  INCLUDE (id_siswa, is_locked);
 
 -- ─── CHECK: jenis kelamin, tanggal, kapasitas ────────────────────────────────────────────────────────────────────
 ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_jk;
