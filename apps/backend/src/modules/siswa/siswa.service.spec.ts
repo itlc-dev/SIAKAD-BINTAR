@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import { AkunSiswaService } from './akun-siswa.service';
 import { OrangTuaService } from './orang-tua.service';
@@ -312,5 +312,98 @@ describe('OrangTuaService.ubah: hubungan (BUG-034)', () => {
     await svc.ubah('o-1', { hubungan: 'AYAH' }, aktor);
     expect(catat.sinkron).toEqual({ where: { id_orang_tua: 'o-1' }, data: { hubungan: 'AYAH' } });
     expect(catat.diubah).toBe(true);
+  });
+});
+
+describe('OrangTuaService NIK (F3-10)', () => {
+  const lamaEnc = process.env.NIK_ENCRYPTION_KEY;
+  const lamaHmac = process.env.NIK_HMAC_KEY;
+
+  afterEach(() => {
+    if (lamaEnc === undefined) delete process.env.NIK_ENCRYPTION_KEY;
+    else process.env.NIK_ENCRYPTION_KEY = lamaEnc;
+    if (lamaHmac === undefined) delete process.env.NIK_HMAC_KEY;
+    else process.env.NIK_HMAC_KEY = lamaHmac;
+  });
+
+  const baris = (extra: Baris = {}) => ({
+    id: 'o-1', id_user: null, nama_lengkap: 'Siti', hubungan: 'IBU', pekerjaan: null, pendidikan_terakhir: null,
+    no_hp: null, email: null, alamat: null, penghasilan_bulanan: null, nik_enc: null, nik_hash: null,
+    created_at: tgl, updated_at: tgl, siswa_ortu: [], ...extra,
+  });
+
+  it('list menandakan ada_nik tanpa membocorkan plaintext maupun ciphertext NIK', async () => {
+    const svc = new OrangTuaService(tenant({
+      orangTua: {
+        findMany: async () => [baris({ id: 'o-ada', nik_enc: Buffer.from('cipher') }), baris({ id: 'o-kosong', nik_enc: null })],
+        count: async () => 2,
+      },
+    }) as never);
+    const res = await svc.list({});
+    expect(res.data[0].ada_nik).toBe(true);
+    expect(res.data[1].ada_nik).toBe(false);
+    expect('nik' in res.data[0]).toBe(false);
+    expect('nik_enc' in res.data[0]).toBe(false);
+    expect('nik_hash' in res.data[0]).toBe(false);
+  });
+
+  it('simpanNik melempar 503 bila kunci NIK tidak ada tanpa memanggil database', async () => {
+    delete process.env.NIK_ENCRYPTION_KEY;
+    delete process.env.NIK_HMAC_KEY;
+    let dipanggil = false;
+    const svc = new OrangTuaService(tenant({
+      $executeRaw: async () => { dipanggil = true; return 1; },
+    }) as never);
+    await expect(svc.simpanNik('o-1', { nik: '1271010101010001' }, aktor)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(dipanggil).toBe(false);
+  });
+
+  it('simpanNik memanggil sp_simpan_nik_ortu dengan kunci & mengembalikan nik_tersamar', async () => {
+    process.env.NIK_ENCRYPTION_KEY = 'uji-enkripsi';
+    process.env.NIK_HMAC_KEY = 'uji-hmac';
+    let sql = '';
+    let argumen: unknown[] = [];
+    const svc = new OrangTuaService(tenant({
+      $executeRaw: async (tpl: TemplateStringsArray, ...vals: unknown[]) => {
+        sql = tpl.join('?');
+        argumen = vals;
+        return 1;
+      },
+    }) as never);
+    const res = await svc.simpanNik('o-1', { nik: '1271010101010001' }, aktor);
+    expect(sql).toContain('sp_simpan_nik_ortu');
+    expect(argumen).toEqual(['o-1', '1271010101010001', 'uji-enkripsi', 'uji-hmac']);
+    expect(res).toMatchObject({
+      data: { id: 'o-1', ada_nik: true, nik_tersamar: '1271********0001' },
+      message: 'NIK orang tua disimpan',
+      meta: null,
+    });
+  });
+
+  it('bacaNik melempar 503 bila kunci NIK tidak ada; bila ada memanggil fn_baca_nik_ortu', async () => {
+    delete process.env.NIK_ENCRYPTION_KEY;
+    delete process.env.NIK_HMAC_KEY;
+    let dipanggil = false;
+    const svc = new OrangTuaService(tenant({
+      $queryRaw: async () => { dipanggil = true; return []; },
+    }) as never);
+    await expect(svc.bacaNik('o-1', aktor)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(dipanggil).toBe(false);
+
+    process.env.NIK_ENCRYPTION_KEY = 'uji-enkripsi';
+    process.env.NIK_HMAC_KEY = 'uji-hmac';
+    let sql = '';
+    let argumen: unknown[] = [];
+    const svc2 = new OrangTuaService(tenant({
+      $queryRaw: async (tpl: TemplateStringsArray, ...vals: unknown[]) => {
+        sql = tpl.join('?');
+        argumen = vals;
+        return [{ nik: '1271010101010001' }];
+      },
+    }) as never);
+    const res = await svc2.bacaNik('o-1', aktor);
+    expect(sql).toContain('fn_baca_nik_ortu');
+    expect(argumen).toEqual(['o-1', 'uji-enkripsi']);
+    expect(res).toMatchObject({ data: { id: 'o-1', nik: '1271010101010001' }, message: 'OK', meta: null });
   });
 });

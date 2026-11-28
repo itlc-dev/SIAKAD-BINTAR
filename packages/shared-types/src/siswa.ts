@@ -76,6 +76,8 @@ export interface OrangTua {
   email: string | null;
   alamat: string | null;
   penghasilan_bulanan: number | null;
+  /** Penanda apakah NIK terenkripsi (`nik_enc`) sudah tersimpan; nilai NIK asli tidak pernah dikirim di daftar (F3-10). */
+  ada_nik?: boolean;
   /** Hanya di `GET /orang-tua` (BUG-040). Hubungan (AYAH/IBU/WALI) berlaku untuk semua anak: sumbernya `hubungan` di atas (BUG-034). */
   anak?: OrangTuaAnak[];
   created_at: string;
@@ -101,6 +103,22 @@ export interface SiswaOrtuInput {
   id_orang_tua: string;
   hubungan?: HubunganOrtu;
   is_wali_utama?: boolean;
+}
+
+/** Body `PUT /orang-tua/:id/nik` (F3-10). Terpisah dari `PATCH /orang-tua/:id` agar NIK hanya dikirim lewat jalur terenkripsi khusus. */
+export interface SimpanNikOrangTuaRequest {
+  nik: string;
+}
+
+export interface SimpanNikOrangTuaResult {
+  id: string;
+  ada_nik: boolean;
+  nik_tersamar: string;
+}
+
+export interface BacaNikOrangTuaResult {
+  id: string;
+  nik: string | null;
 }
 
 /**

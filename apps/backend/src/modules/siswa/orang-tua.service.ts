@@ -1,9 +1,10 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { OrangTua, OrangTuaAnak } from '@siakad/shared-types';
+import type { BacaNikOrangTuaResult, OrangTua, OrangTuaAnak, SimpanNikOrangTuaResult } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
+import { kunciNik, samarkanNik } from '../../common/nik';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
-import type { CreateOrangTuaDto, ListOrangTuaQueryDto, SetOrtuSiswaDto, UpdateOrangTuaDto } from './siswa.dto';
+import type { CreateOrangTuaDto, ListOrangTuaQueryDto, SetOrtuSiswaDto, SimpanNikOrangTuaDto, UpdateOrangTuaDto } from './siswa.dto';
 import { emailUbah } from './ubah-nilai';
 
 type Baris = Prisma.OrangTuaGetPayload<object>;
@@ -19,7 +20,7 @@ const sertakanAnak = {
   },
 } satisfies Prisma.OrangTuaInclude;
 
-/** NIK sengaja tidak dikembalikan: dienkripsi dan dikerjakan di F3-10 (`55_nik.sql`). */
+/** NIK tidak pernah dikembalikan sebagai plain/chipertext di daftar; hanya penanda boolean `ada_nik` (F3-10, `55_nik.sql`). */
 const keOrangTua = (o: Baris): OrangTua => ({
   id: o.id,
   id_user: o.id_user,
@@ -31,6 +32,7 @@ const keOrangTua = (o: Baris): OrangTua => ({
   email: o.email,
   alamat: o.alamat,
   penghasilan_bulanan: o.penghasilan_bulanan === null ? null : Number(o.penghasilan_bulanan),
+  ada_nik: o.nik_enc != null,
   created_at: o.created_at.toISOString(),
   updated_at: o.updated_at.toISOString(),
 });
@@ -160,5 +162,32 @@ export class OrangTuaService {
       return { id_siswa: idSiswa, jumlah: daftar.length, dilepas: lepas.length };
     });
     return ok(hasil, 'Daftar orang tua siswa diperbarui');
+  }
+
+  /** Menyimpan/mengganti NIK terenkripsi AES-256 + HMAC lewat `sp_simpan_nik_ortu` (`55_nik.sql`). Kunci tidak pernah masuk audit. */
+  async simpanNik(id: string, dto: SimpanNikOrangTuaDto, aktor: Aktor) {
+    const kunci = kunciNik();
+    await this.tenant.transaksi(aktor, (tx) =>
+      tx.$executeRaw`SELECT sp_simpan_nik_ortu(${id}::uuid, ${dto.nik}::text, ${kunci.enkripsi}::text, ${kunci.hmac}::text)`,
+    );
+    const data: SimpanNikOrangTuaResult = {
+      id,
+      ada_nik: true,
+      nik_tersamar: samarkanNik(dto.nik),
+    };
+    return ok(data, 'NIK orang tua disimpan');
+  }
+
+  /** Membaca NIK asli lewat `fn_baca_nik_ortu` (`55_nik.sql`) disertai pencatatan otomatis `BACA_NIK` di `audit_log`. */
+  async bacaNik(id: string, aktor: Aktor) {
+    const kunci = kunciNik();
+    const [baris] = await this.tenant.transaksi(aktor, (tx) =>
+      tx.$queryRaw<{ nik: string | null }[]>`SELECT fn_baca_nik_ortu(${id}::uuid, ${kunci.enkripsi}::text) AS nik`,
+    );
+    const data: BacaNikOrangTuaResult = {
+      id,
+      nik: baris?.nik ?? null,
+    };
+    return ok(data);
   }
 }
