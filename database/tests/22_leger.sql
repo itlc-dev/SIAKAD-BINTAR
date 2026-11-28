@@ -44,16 +44,23 @@ SELECT id_pm1, id_guru, id_mapel_1, id_rombel, id_sem, true FROM fx
 UNION ALL SELECT id_pm2, id_guru, id_mapel_2, id_rombel, id_sem, true FROM fx
 UNION ALL SELECT id_pm3, id_guru, id_mapel_3, id_rombel, id_sem, true FROM fx;
 
-CREATE TEMP TABLE sw (no int, id_siswa uuid, nis text, nama text, total_target numeric);
+CREATE TEMP TABLE sw (no int, id_user uuid, id_siswa uuid, nis text, nama text, total_target numeric);
 INSERT INTO sw VALUES
-  (1, gen_random_uuid(), 'UJI22-01', 'Siswa Satu 300',  300),
-  (2, gen_random_uuid(), 'UJI22-02', 'Siswa Dua 280',   280),
-  (3, gen_random_uuid(), 'UJI22-03', 'Siswa Tiga 280',  280),
-  (4, gen_random_uuid(), 'UJI22-04', 'Siswa Empat 250', 250),
-  (5, gen_random_uuid(), 'UJI22-05', 'Siswa Lima Null', NULL);
+  (1, gen_random_uuid(), gen_random_uuid(), 'UJI22-01', 'Siswa Satu 300',  300),
+  (2, gen_random_uuid(), gen_random_uuid(), 'UJI22-02', 'Siswa Dua 280',   280),
+  (3, gen_random_uuid(), gen_random_uuid(), 'UJI22-03', 'Siswa Tiga 280',  280),
+  (4, gen_random_uuid(), gen_random_uuid(), 'UJI22-04', 'Siswa Empat 250', 250),
+  (5, gen_random_uuid(), gen_random_uuid(), 'UJI22-05', 'Siswa Lima Null', NULL);
 
-INSERT INTO siswa (id, nis, nisn, nama_lengkap, jenis_kelamin, status_siswa, tahun_masuk)
-SELECT id_siswa, nis, '992200000' || no, nama, 'L', 'AKTIF', '2026' FROM sw;
+INSERT INTO schema_yayasan.users (id, username, nama_lengkap, auth_provider, is_active)
+SELECT id_user, 'uji22_' || current_schema() || '_' || no, nama, 'LOCAL', true FROM sw;
+
+INSERT INTO siswa (id, id_user, nis, nisn, nama_lengkap, jenis_kelamin, status_siswa, tahun_masuk)
+SELECT id_siswa, id_user, nis, '992200000' || no, nama, 'L', 'AKTIF', '2026' FROM sw;
+
+INSERT INTO periode_input_nilai (id_semester, id_rombel, jenis, mulai, selesai)
+SELECT id_sem, id_rombel, j.jenis, now() - interval '1 day', now() + interval '1 day'
+FROM fx, (VALUES ('HARIAN'), ('SAS')) AS j(jenis);
 
 INSERT INTO penempatan_siswa (id_siswa, id_rombel, nomor_urut, status)
 SELECT sw.id_siswa, fx.id_rombel, sw.no, 'AKTIF' FROM sw, fx;
