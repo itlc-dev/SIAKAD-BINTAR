@@ -222,6 +222,9 @@ CREATE INDEX IF NOT EXISTS ix_override_kasir_created_at ON riwayat_override_kasi
 -- Gelombang 1 (N4 ADM-53 & N5 YAY-01): daftar rapor per semester, rombel, dan status (ekspor ZIP dan pantauan persetujuan).
 CREATE INDEX IF NOT EXISTS ix_rapor_catatan_sem_rombel_status ON rapor_catatan (id_semester, id_rombel, status_rapor)
   INCLUDE (id_siswa, is_locked);
+-- Gelombang 1 (N4 ADM-53 & N5 YAY-01): daftar siswa aktif satu rombel (index-only scan untuk fn_dashboard_pen dan ekspor rombel).
+CREATE INDEX IF NOT EXISTS ix_penempatan_rombel_aktif ON penempatan_siswa (id_rombel, id_siswa)
+  WHERE status = 'AKTIF';
 
 -- ─── CHECK: jenis kelamin, tanggal, kapasitas ────────────────────────────────────────────────────────────────────
 ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_jk;
