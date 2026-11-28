@@ -250,6 +250,23 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   ORDER BY COUNT(*) DESC, MIN(tanggal)
 $$;
 
+-- ─── Q10: Kohort siswa per angkatan (ADM-01, YAY-01) ──────────────────────────────────────────────────────────────
+CREATE OR REPLACE VIEW v_kohort_angkatan AS
+WITH pernah_tinggal AS (
+  SELECT DISTINCT rc.id_siswa FROM rapor_catatan rc WHERE rc.keputusan = 'TINGGAL'
+)
+SELECT s.tahun_masuk AS angkatan,
+       COUNT(*)                                                                                   AS masuk,
+       COUNT(*) FILTER (WHERE s.status_siswa = 'AKTIF')                                           AS aktif,
+       COUNT(*) FILTER (WHERE s.status_siswa = 'LULUS')                                           AS lulus,
+       COUNT(*) FILTER (WHERE s.status_siswa IN ('PINDAH', 'KELUAR'))                             AS keluar,
+       COUNT(pt.id_siswa)                                                                         AS pernah_tinggal_kelas,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE s.status_siswa IN ('AKTIF', 'LULUS')) / NULLIF(COUNT(*), 0), 1) AS persen_bertahan
+FROM siswa s
+LEFT JOIN pernah_tinggal pt ON pt.id_siswa = s.id
+WHERE s.deleted_at IS NULL
+GROUP BY s.tahun_masuk;
+
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), sama dengan 70_import.sql dan 71_import_dapodik.sql.
 DO $grant$
 DECLARE s text := current_schema();
