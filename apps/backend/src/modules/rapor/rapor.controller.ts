@@ -5,17 +5,16 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AjukanRaporDto, AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, EksporRaporZipQueryDto, HitungRaporDto,
-  HitungRombelDto, KembalikanRaporDto, RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SimpanCatatanDto, TranskripPdfQueryDto,
-  UbahDeskripsiDto,
+  AjukanRaporDto, AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, EksporRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
+  RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SimpanCatatanDto, TranskripPdfQueryDto, UbahDeskripsiDto,
 } from './rapor.dto';
 import { RaporEksporService } from './rapor-ekspor.service';
 import { RaporPdfService } from './rapor-pdf.service';
 import { RaporService } from './rapor.service';
 
 /**
- * Route jenjang modul rapor (F5-05, F5-06, ADM-53). Putaran 3: hitung. Putaran 4: daftar, deskripsi, catatan, ajukan, kembalikan, setujui,
- * portal siswa, unduh PDF, dan ekspor rapor ZIP. Rute statis (`catatan`, `saya`, `ekspor-zip`, `intrakurikuler`) dideklarasikan sebelum rute berparameter.
+ * Route jenjang modul rapor (F5-05, F5-06). Putaran 3: hitung. Putaran 4: daftar, deskripsi, catatan, ajukan, kembalikan, setujui,
+ * portal siswa, dan unduh PDF. Rute statis (`catatan`, `saya`, `intrakurikuler`) dideklarasikan sebelum rute berparameter.
  */
 @ApiTags('rapor')
 @ApiBearerAuth(SKEMA_BEARER)
@@ -23,11 +22,7 @@ import { RaporService } from './rapor.service';
 @Controller('rapor')
 @JenjangScope()
 export class RaporController {
-  constructor(
-    private readonly svc: RaporService,
-    private readonly pdf: RaporPdfService,
-    private readonly ekspor: RaporEksporService,
-  ) {}
+  constructor(private readonly svc: RaporService, private readonly pdf: RaporPdfService, private readonly ekspor: RaporEksporService) {}
 
   @ApiOperation({
     summary: 'POST /rapor/intrakurikuler/hitung',
@@ -132,23 +127,22 @@ export class RaporController {
     return this.pdf.unduhPdfTranskrip(q, user);
   }
 
-  /** Sebelum `:id_siswa/pdf` supaya `ekspor-zip` tidak tertangkap ParseUUIDPipe. */
   @ApiOperation({
-    summary: 'GET /rapor/ekspor-zip/pratinjau',
-    description: 'SQL: semester, rombel, penempatan_siswa, siswa, rapor_catatan, rapor_intrakurikuler, storage_objects. ADM-53. Ringkasan jumlah siswa dan PDF rapor siap unduh per rombel.',
+    summary: 'GET /rapor/ekspor-zip/ringkasan',
+    description: 'SQL: semester, rombel, kelas, penempatan_siswa, siswa, rapor_catatan, storage_objects. Pratinjau kesiapan ekspor rapor PDF ZIP per jenjang/rombel (F5-16 / USL-020 / ADM-53).',
   })
-  @Roles('ADMIN_JENJANG') @Get('ekspor-zip/pratinjau')
-  pratinjauEksporZip(@Query() q: EksporRaporZipQueryDto) {
-    return this.ekspor.pratinjau(q);
+  @Roles('ADMIN_JENJANG') @Get('ekspor-zip/ringkasan')
+  ringkasanEksporZip(@Query() q: EksporRaporQueryDto) {
+    return this.ekspor.ringkasan(q);
   }
 
   @ApiOperation({
     summary: 'GET /rapor/ekspor-zip',
-    description: 'SQL: semester, rombel, penempatan_siswa, siswa, rapor_catatan, rapor_intrakurikuler, storage_objects. ADM-53. Mengalirkan arsip ZIP (Method 0 STORE, streaming O(1) RAM) berisi PDF rapor siap unduh + manifest.txt. 422 bila belum ada PDF siap.',
+    description: 'SQL: semester, rombel, kelas, penempatan_siswa, siswa, rapor_catatan, storage_objects, audit_log. Mengalirkan ZIP rapor PDF final tanpa kompresi ulang + _MANIFEST.csv + _RINGKASAN.txt (F5-16 / USL-020). Maks 1 ekspor serentak (409).',
   })
   @Roles('ADMIN_JENJANG') @Get('ekspor-zip')
-  eksporZip(@Query() q: EksporRaporZipQueryDto, @CurrentUser() user: AuthUser) {
-    return this.ekspor.eksporZip(q, user);
+  eksporZip(@Query() q: EksporRaporQueryDto, @Aktor() aktor: AktorDb) {
+    return this.ekspor.eksporZip(q, aktor);
   }
 
   @ApiOperation({

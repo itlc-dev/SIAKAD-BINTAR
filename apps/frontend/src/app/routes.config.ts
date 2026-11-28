@@ -198,6 +198,22 @@ export const ROUTES: RouteDef[] = [
     roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Ruangan & Kategori', ikon: cilBuilding },
   },
+  // ── Gelombang 1 · N2 Inventaris Aset & Pemeliharaan (ADM-34). Kelola: TU & AJ; Baca aset: + KS. ──
+  {
+    kode: 'ADM-34',
+    path: '/admin/inventaris',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Sarana', label: 'Aset', ikon: cilDevices },
+  },
+  {
+    kode: 'ADM-34D',
+    path: '/admin/inventaris/:id',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    judul: 'Detail Aset',
+    induk: 'ADM-34',
+  },
 
   // ── Putaran 2 (F4-08 jadwal, F3-03 absensi) ──
   {
@@ -488,8 +504,6 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Rapor', label: 'Ekspor Rapor ZIP', ikon: cilCloudDownload }, dikunci: { keterangan: 'Ekspor rapor PDF per jenjang dalam satu berkas ZIP.' } },
   { kode: 'KSR-07A', path: '/admin/keuangan/laporan', portal: 'admin', roles: ['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG'],
     menu: { grup: 'Keuangan', label: 'Laporan Keuangan', ikon: cilChartLine }, dikunci: { keterangan: 'Laporan harian, tunggakan, dan dispensasi. Pembayaran SPP tetap tersedia.' } },
-  { kode: 'ADM-34', path: '/admin/inventaris', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Sarana', label: 'Aset', ikon: cilDevices }, dikunci: { keterangan: 'Inventaris aset dan pemeliharaan. Data ruangan tetap tersedia.' } },
   { kode: 'ADM-31', path: '/admin/perpustakaan', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
   { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],

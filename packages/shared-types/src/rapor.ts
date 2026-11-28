@@ -283,29 +283,38 @@ export interface HitungRaporRombelHasil {
   gagal: { id_pengampu: string; pesan: string; status: number }[];
 }
 
-// ── Ekspor Rapor ZIP per Jenjang (ADM-53) ────────────────────────────────────────────────────────────────────────
+// ─── Gelombang 1 N4: Ekspor Rapor ZIP per Jenjang (F5-16 / USL-020 / ADM-53) ────────────────────────────────────
 
-export interface EksporRaporZipRombelItem {
+/** Query `GET /rapor/ekspor-zip/ringkasan` dan `GET /rapor/ekspor-zip` (ADMIN_JENJANG, SUPER_ADMIN). */
+export interface EksporRaporQuery {
+  id_semester: string;
+  /** Opsional: bila diisi hanya mengekspor satu rombel pada semester itu. */
+  id_rombel?: string;
+}
+
+export interface RingkasanEksporRaporRombel {
   id_rombel: string;
+  nama_kelas: string;
   nama_rombel: string;
   total_siswa: number;
-  siap_unduh: number;
-  belum_siap: number;
+  siap: number;
+  diproses: number;
+  belum_final: number;
 }
 
-export interface EksporRaporZipSemesterInfo {
-  id: string;
-  nama: string;
-  semester_ke: number;
+/** Pratinjau kesiapan ekspor rapor ZIP sebelum mengunduh (ADM-53). */
+export interface RingkasanEksporRapor {
+  jenjang: string;
+  id_semester: string;
   kode_tahun_ajaran: string;
   nama_tahun_ajaran: string;
-}
-
-/** Respons `GET /rapor/ekspor-zip/pratinjau?id_semester=&id_rombel=` (ADMIN_JENJANG; ADM-53). */
-export interface PratinjauEksporRaporZipResponse {
-  semester: EksporRaporZipSemesterInfo;
+  nama_semester: string;
+  id_rombel: string | null;
+  nama_rombel: string | null;
   total_siswa: number;
-  siap_unduh: number;
-  belum_siap: number;
-  per_rombel: EksporRaporZipRombelItem[];
+  total_siap: number;
+  total_diproses: number;
+  total_belum_final: number;
+  estimasi_ukuran_bytes: number;
+  rombel: RingkasanEksporRaporRombel[];
 }

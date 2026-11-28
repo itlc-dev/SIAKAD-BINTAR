@@ -8,10 +8,7 @@ import { RaporService } from './rapor.service';
 import { VerifikasiController } from './verifikasi.controller';
 
 // StorageService, AuditService, dan QueueService berasal dari modul @Global; PrismaManager dari PrismaModule.
-@Module({
-  controllers: [RaporController, PdfInternalController, VerifikasiController],
-  providers: [RaporService, RaporPdfService, RaporEksporService],
-})
+@Module({ controllers: [RaporController, PdfInternalController, VerifikasiController], providers: [RaporService, RaporPdfService, RaporEksporService] })
 export class RaporModule implements NestModule {
   /** GAP-21: peramban yang membuka QR lama (alamat API) dialihkan ke halaman PUB-05. */
   configure(consumer: MiddlewareConsumer) {
