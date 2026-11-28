@@ -1,7 +1,7 @@
 // database/seeds/seed.mjs (F2-01, Bayu dan Vasha). Runner seed referensi dan data sintetis.
 //
 //   pnpm db:seed                                    seed referensi saja (aman di mana pun)
-//   pnpm db:seed:sintetis --skala 1                 referensi + data sintetis 5 jenjang (hanya dev dan uji)
+//   pnpm db:seed:sintetis --skala 1                 referensi + data sintetis 6 jenjang (hanya dev dan uji)
 //   node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smktr --lingkungan uji
 //   node --env-file=.env database/seeds/seed.mjs --riwayat-rapor --pdf-sampel 0     tambah riwayat rapor 2 TA lalu saja
 //   node --env-file=.env database/seeds/seed.mjs --sintetis --riwayat-rapor         seed penuh + riwayat rapor 2 TA lalu
@@ -89,8 +89,8 @@ const SINTETIS_JENJANG_AKHIR = ['sintetis/50_penilaian.sql', 'sintetis/60_absens
   'sintetis/75_ujian.sql'];
 // Tambahan opsional: riwayat rapor 2 tahun ajaran sebelumnya (harus jalan SETELAH 75_ujian.sql atau di DB dev yang sudah terisi seed utama).
 const SINTETIS_RIWAYAT_RAPOR = ['sintetis/80_riwayat_rapor.sql'];
-// Setelah semua jenjang: status aktivasi akun demo (T2-04). Lihat sintetis/90_aktivasi_demo.sql.
-const SINTETIS_YAYASAN_AKHIR = ['sintetis/90_aktivasi_demo.sql'];
+// Setelah semua jenjang: akun demo multi-unit SSO (USL-033) dan status aktivasi akun demo (T2-04).
+const SINTETIS_YAYASAN_AKHIR = ['sintetis/85_multi_unit.sql', 'sintetis/90_aktivasi_demo.sql'];
 
 const rencana = [];
 const tambah = (schema, berkas) => berkas.forEach((b) => rencana.push({ schema, berkas: b }));

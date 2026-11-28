@@ -1,6 +1,6 @@
 # database/seeds: seed referensi dan data sintetis (F1-08)
 
-> **Status dokumen: AKTIF** · cara menjalankan seed (data dummy) · diperbarui 2026-11-08 · posisi proyek: [`STATUS.md`](../../docs/03_rencana/STATUS.md)
+> **Status dokumen: AKTIF** · cara menjalankan seed (data dummy) · diperbarui 2026-11-28 · posisi proyek: [`STATUS.md`](../../docs/03_rencana/STATUS.md)
 
 Pemilik: Bayu. Review: Vasha. Berkas di sini dijalankan sebagai `siakad_owner` (bukan `siakad_app`, yang tidak boleh menulis uang dan rapor). Runner: `seed.mjs` (F2-01).
 
@@ -9,10 +9,11 @@ seeds/
 ├── seed.mjs              runner (pnpm db:seed, pnpm db:seed:sintetis)
 ├── referensi/            data wajib, bukan dummy (boleh di produksi)
 │   ├── yayasan/          pada schema_yayasan:  10_kurikulum  20_dimensi_profil  30_wilayah (dihasilkan tools/)
-│   └── jenjang/          pada tiap schema jenjang: 10_template_deskripsi  20_interval_predikat
+│   └── jenjang/          pada tiap schema jenjang: 10_template_deskripsi  15_template_kelas  20_interval_predikat
 ├── sintetis/             data dummy bervolume, HANYA dev dan uji
-│   ├── 05_superadmin     pada schema_yayasan
-│   └── 10 … 70           pada tiap schema jenjang
+│   ├── 05_superadmin     pada schema_yayasan (akun global)
+│   ├── 10 … 80           pada tiap schema jenjang
+│   └── 85_multi_unit, 90_aktivasi_demo   pada schema_yayasan (akun multi-unit SSO & aktivasi)
 ├── tools/buat-wilayah-sql.mjs        membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
 ├── tools/bersihkan-semester-belum-berjalan.sql   membersihkan seed lama (BUG-023)
 └── tools/samakan-nama-seed.sql       memperbaiki NAMA data sintetis yang sudah ada tanpa menghapus data (BUG-042)
@@ -23,8 +24,8 @@ seeds/
 Sama seperti `pnpm db:deploy`: pakai `DATABASE_URL_DEPLOY` (role `siakad_owner`), jalankan setelah `db:deploy`, dan siapkan `.env` (`node --env-file=.env …`) atau variabelnya.
 
 ```bash
-pnpm db:seed                                   # referensi saja: kurikulum, dimensi, wilayah, template deskripsi (aman di mana pun)
-pnpm db:seed:sintetis --skala 1                # + data sintetis 5 jenjang (hanya dev dan uji)
+pnpm db:seed                                   # referensi saja: kurikulum, dimensi, wilayah, template deskripsi & kelas (aman di mana pun)
+pnpm db:seed:sintetis --skala 1                # + data sintetis 6 jenjang + akun multi-unit (hanya dev dan uji)
 node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smktr --lingkungan uji
 node --env-file=.env database/seeds/seed.mjs --riwayat-rapor                # tambah riwayat rapor 2 TA sebelumnya ke DB dev (tanpa reset)
 node --env-file=.env database/seeds/seed.mjs --riwayat-rapor --pdf-sampel 0 # sama, murni data DB tanpa antrean render PDF
@@ -52,7 +53,9 @@ Semua berkas idempoten (aman diulang). Jalankan setelah `pnpm db:deploy` di data
 |---|--------|--------|
 | 1 | `referensi/yayasan/10_kurikulum`, `20_dimensi_profil`, `30_wilayah` | `schema_yayasan` |
 | 2 | `sintetis/05_superadmin` | `schema_yayasan` |
-| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smktr`, `schema_smkbm`), berurutan: `referensi/jenjang/10_template_deskripsi`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `66_absensi_dua_buku`, `67_jadwal_sabtu`, `70_keuangan`, `75_ujian` | tiap jenjang |
+| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smktr`, `schema_smkbm`), berurutan: `referensi/jenjang/10_template_deskripsi`, `15_template_kelas`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `66_absensi_dua_buku`, `67_jadwal_sabtu`, `70_keuangan`, `75_ujian` | tiap jenjang |
+| 4 | `sintetis/85_multi_unit`, `sintetis/90_aktivasi_demo` | `schema_yayasan` |
+| 5 | `sintetis/80_riwayat_rapor` (opsional, `--riwayat-rapor`) | tiap jenjang |
 
 `referensi/jenjang/20_interval_predikat` butuh semester, jadi dijalankan setelah `sintetis/10_akademik`. Di produksi, jalankan ulang setiap semester baru dibuat.
 Berkas `referensi/` memakai nama tabel tanpa prefiks schema: arahkan koneksi ke schema yang dituju (`search_path` atau `?schema=`, sama seperti `deploy.mjs`). Berkas `sintetis/` menulis ke `schema_yayasan.*` dengan nama lengkap.
@@ -81,9 +84,9 @@ Setelah seed, jumlah id yang bukan UUID RFC 4122 harus **0**. Jalankan di tiap s
 ```sql
 -- schema jenjang (contoh: tabel siswa, rombel, penilaian_sumatif juga boleh)
 SELECT count(*) FROM siswa WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
--- schema_yayasan
+-- schema_yayasan (kecuali aktor SYSTEM bawaan 10_referensi_dasar)
 SELECT count(*) FROM schema_yayasan.users WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-  AND (username = 'superadmin' OR username ~ '^(sd|smp|mts|sma|smktr|smkbm)\.');
+  AND (username IN ('superadmin', 'guru.lintas', 'admin.smk', 'staf.lintas') OR username ~ '^(sd|smp|mts|sma|smktr|smkbm)\.');
 ```
 
 Seed dari database kosong. Menjalankan versi ini di database yang sudah berisi seed lama tidak mengganti id lama (`ON CONFLICT DO NOTHING`), jadi buat ulang database dev.
@@ -107,17 +110,31 @@ Waktu: skala 1 untuk 5 jenjang ±1 menit. Skala 10 untuk satu jenjang ±2 menit 
 
 Kata sandi semua akun: **`Siakad#Dev2026`** (bcrypt cost 10, nilai tetap). `<j>` = `sd`, `smp`, `mts`, `sma`, `smktr`, `smkbm`.
 
-| Username | Role |
-|----------|------|
-| `superadmin` | SUPER_ADMIN (global) |
-| `<j>.admin`, `<j>.kepsek`, `<j>.wakasek`, `<j>.bk` | ADMIN_JENJANG, KEPALA_SEKOLAH, WAKIL_KEPALA_SEKOLAH, GURU_BK |
-| `<j>.tu1`, `<j>.tu2`, `<j>.kasir1`, `<j>.kasir2`, `<j>.bendahara` | STAF_TU, KASIR, BENDAHARA (punya baris `staf`) |
-| `<j>.guru001` … | GURU; guru ke-n juga WALI_KELAS rombel ke-n |
-| `<j>.sekretaris1` | SEKRETARIS_KELAS (KEP-25), ditautkan ke rombel pertama semester aktif; mengisi absensi harian rombel itu saja |
-| `<j>.s0001` … | SISWA |
-| `<j>.ortu001` … `<j>.ortu005` | ORANG_TUA (ibu siswa 1-5) |
+### Akun 1 unit (uji auto-redirect `siakad.`)
 
-**Aktivasi (T2-04, `sintetis/90_aktivasi_demo.sql`):** semua akun aktif kecuali `<j>.s0001` s.d. `<j>.s0003`, yang sengaja **belum aktif**: login dengan sandi di atas langsung dipaksa ganti sandi. Seed ulang mengembalikan ketiganya ke belum aktif.
+Seluruh akun di bawah hanya memiliki 1 baris `user_jenjang_access` (`is_primary = true`), sehingga login lewat `sso.` → `siakad.` langsung diarahkan ke subdomain unitnya tanpa membuka `/pilih-unit`:
+
+| Username | Role | Keterangan |
+|----------|------|------------|
+| `<j>.admin`, `<j>.kepsek`, `<j>.wakasek`, `<j>.bk` | ADMIN_JENJANG, KEPALA_SEKOLAH, WAKIL_KEPALA_SEKOLAH, GURU_BK | 1 unit (`<j>.`) |
+| `<j>.tu1`, `<j>.tu2`, `<j>.kasir1`, `<j>.kasir2`, `<j>.bendahara` | STAF_TU, KASIR, BENDAHARA | 1 unit (`<j>.`, punya baris `staf`) |
+| `<j>.guru001` … | GURU; guru ke-n juga WALI_KELAS rombel ke-n | 1 unit (`<j>.`, punya baris `guru`) |
+| `<j>.sekretaris1` | SEKRETARIS_KELAS (KEP-25) | 1 unit (`<j>.`), ditautkan ke rombel pertama semester aktif untuk absensi harian rombel itu saja |
+| `<j>.s0001` … | SISWA | 1 unit (`<j>.`); `s0001`–`s0003` belum aktif (uji wajib ganti sandi), `s0004`+ aktif (auto-redirect) |
+| `<j>.ortu001` … `<j>.ortu005` | ORANG_TUA (ibu siswa 1-5) | Dipertahankan di DB/seed; portal `ORANG_TUA` dinonaktifkan sementara (Gelombang 0) |
+
+### Akun multi-unit & global (uji `/pilih-unit` di `siakad.` dan Pindah Unit)
+
+Seluruh akun di bawah memiliki akses > 1 unit sehingga login lewat `sso.` → `siakad.` membuka `/pilih-unit` dan menampilkan menu **Pindah Unit** di `AppShell` (`sintetis/05_superadmin.sql` & `sintetis/85_multi_unit.sql`, Gelombang 0 `USL-033`):
+
+| Username | Unit Akses (utama ditandai `*`) | Role per Unit | Tujuan Uji SSO |
+|----------|----------------------------------|---------------|----------------|
+| `superadmin` | Portal Yayasan (`admin.`) + semua 6 jenjang | `SUPER_ADMIN` (global, `jenjang = NULL`) | 7 kartu di `/pilih-unit` (Portal Yayasan + SD–SMKBM), akses global |
+| `guru.lintas` | `SMP*`, `SMA` | `GURU` di SMP & SMA (+ baris `guru` di kedua schema) | 2 kartu di `/pilih-unit`, tanpa `admin.`, `GET /guru/saya` di kedua unit, tampil di `GET /pegawai/lintas-jenjang` |
+| `admin.smk` | `SMKTR*`, `SMKBM` | `ADMIN_JENJANG` di SMKTR & SMKBM | 2 kartu SMK di `/pilih-unit`, uji penolakan `salah-jenjang` saat membuka `sd.`/`admin.` |
+| `staf.lintas` | `SD*`, `SMP`, `MTS` | `BENDAHARA` (SD), `KASIR` (SMP), `STAF_TU` (MTS) (+ baris `staf` di 3 schema) | 3 kartu dengan peran berbeda per unit di `/pilih-unit` & `AppShell` (Portal Kasir di SD/SMP, Portal Admin/TU di MTs) |
+
+**Aktivasi (T2-04, `sintetis/90_aktivasi_demo.sql`):** semua akun aktif (termasuk akun multi-unit di atas) kecuali `<j>.s0001` s.d. `<j>.s0003`, yang sengaja **belum aktif**: login dengan sandi di atas langsung dipaksa ganti sandi. Seed ulang mengembalikan ketiganya ke belum aktif.
 
 Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_app` berhasil, dengan role dan jenjang yang benar.
 
