@@ -147,4 +147,14 @@ describe('konfigurasi route', () => {
     expect(routeDikunci('/yayasan/dasbor')).toBeUndefined();
     expect(routeDikunci('/yayasan/keuangan')).toBeUndefined();
   });
+
+  it('Gelombang 1 · N3 (R5): KSR-07A Laporan Keuangan Unit aktif tanpa kunci untuk BND, KS, dan AJ', () => {
+    const r = ROUTES.find((x) => x.kode === 'KSR-07A')!;
+    expect(r.path).toBe('/admin/keuangan/laporan');
+    expect(r.portal).toBe('admin');
+    expect(r.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/keuangan/laporan')).toBeUndefined();
+    expect(r.roles).toEqual(['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG']);
+    expect(HALAMAN['KSR-07A']).toBeDefined();
+  });
 });
