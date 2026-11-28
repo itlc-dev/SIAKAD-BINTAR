@@ -216,6 +216,9 @@ CREATE INDEX IF NOT EXISTS ix_pembayaran_created_at ON pembayaran (created_at, m
 -- Gelombang 1 (N3 KSR-07A): rekap shift kasir menurut rentang waktu buka dan status shift.
 CREATE INDEX IF NOT EXISTS ix_shift_kasir_waktu_buka ON shift_kasir (waktu_buka DESC, status_shift)
   INCLUDE (id_petugas, total_penerimaan);
+-- Gelombang 1 (N3 KSR-07A): rekap dispensasi kartu ujian menurut periode waktu pencatatan.
+CREATE INDEX IF NOT EXISTS ix_override_kasir_created_at ON riwayat_override_kasir (created_at DESC)
+  INCLUDE (id_hak_akses, id_petugas_kasir, nominal_tunggakan_saat_itu, berlaku_sampai);
 
 -- ─── CHECK: jenis kelamin, tanggal, kapasitas ────────────────────────────────────────────────────────────────────
 ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_jk;
