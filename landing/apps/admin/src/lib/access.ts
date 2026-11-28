@@ -36,6 +36,7 @@ export const LABEL_TIPE_POS: Record<TipePos, string> = {
   BERITA: 'Berita',
   PENGUMUMAN: 'Pengumuman',
   ARTIKEL: 'Artikel',
+  PRESTASI: 'Prestasi',
 };
 
 export const LABEL_STATUS_KONTEN: Record<StatusKonten, { label: string; warna: string }> = {

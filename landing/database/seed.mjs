@@ -73,7 +73,7 @@ async function main() {
         'Bina Taruna menaungi lima jenjang dalam satu yayasan. Anak belajar dengan nilai dan lingkungan yang sama sejak kelas satu sampai lulus.',
       hero_foto_url: 'assets/foto-gerbang.jpeg',
       tentang_judul: 'Tentang Bina Taruna Jaya',
-      tentang_foto_url: 'assets/foto-sekolah.jpeg',
+      tentang_foto_url: 'assets/foto-bintar.jpeg',
       tentang_paragraf: [
         'Bina Taruna adalah lembaga pendidikan yang menaungi lima jenjang dalam satu yayasan: SD, SMP, MTs, SMA, dan SMK. Anak dapat belajar di lingkungan dan dengan nilai yang sama sejak kelas satu sampai lulus.',
         'Di setiap jenjang, guru mendampingi siswa lewat pembelajaran di kelas, kegiatan ekstrakurikuler, serta pembiasaan ibadah dan adab sehari-hari. Orang tua dapat memantau perkembangan anak, mulai dari absensi, nilai, sampai tagihan, lewat SIAKAD.',

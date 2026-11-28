@@ -65,6 +65,11 @@ export function PengaturanPage() {
         url_ppdb: d.url_ppdb,
         url_lacak_ppdb: d.url_lacak_ppdb,
         url_siakad: d.url_siakad,
+        sosial_whatsapp: d.sosial_whatsapp,
+        sosial_facebook: d.sosial_facebook,
+        sosial_instagram: d.sosial_instagram,
+        sosial_youtube: d.sosial_youtube,
+        sosial_tiktok: d.sosial_tiktok,
       }),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: ['cms'] });
@@ -100,7 +105,7 @@ export function PengaturanPage() {
         </CNavItem>
         <CNavItem>
           <CNavLink active={tab === 'tautan'} onClick={() => setTab('tautan')} style={{ cursor: 'pointer' }}>
-            Kontak &amp; Tautan PPDB/SIAKAD
+            Kontak, Media Sosial &amp; Tautan
           </CNavLink>
         </CNavItem>
       </CNav>
@@ -204,6 +209,31 @@ export function PengaturanPage() {
                   value={draft.tentang_judul}
                   onChange={(e) => setDraft({ ...draft, tentang_judul: e.target.value })}
                 />
+              </CCol>
+            </CRow>
+            <CRow className="mb-3">
+              <CFormLabel className="col-sm-3 col-form-label">Foto Tentang (Beranda)</CFormLabel>
+              <CCol sm={9}>
+                <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
+                  <CFormInput
+                    value={draft.tentang_foto_url}
+                    onChange={(e) => setDraft({ ...draft, tentang_foto_url: e.target.value })}
+                    style={{ flex: 1 }}
+                  />
+                  <FileUploader
+                    terima="GAMBAR"
+                    label="Unggah Foto Tentang"
+                    onSelesai={(m) => setDraft({ ...draft, tentang_foto_url: m.url_publik })}
+                  />
+                </div>
+                {draft.tentang_foto_url && (
+                  <img
+                    src={resolveMediaUrl(draft.tentang_foto_url)}
+                    alt="Foto tentang sekolah"
+                    className="cms-thumb"
+                    style={{ maxWidth: 240 }}
+                  />
+                )}
               </CCol>
             </CRow>
             <CRow className="mb-3">
@@ -500,6 +530,60 @@ export function PengaturanPage() {
                   placeholder="https://siakad.sekolah.sch.id"
                   value={draft.url_siakad}
                   onChange={(e) => setDraft({ ...draft, url_siakad: e.target.value })}
+                />
+              </CCol>
+            </CRow>
+
+            <hr className="my-4" />
+            <h6 className="fw-semibold mb-3">Tautan Media Sosial (Footer)</h6>
+
+            <CRow className="mb-3">
+              <CFormLabel className="col-sm-3 col-form-label">WhatsApp</CFormLabel>
+              <CCol sm={9}>
+                <CFormInput
+                  placeholder="https://wa.me/628... (kosongkan untuk otomatis dari Nomor Admin)"
+                  value={draft.sosial_whatsapp ?? ''}
+                  onChange={(e) => setDraft({ ...draft, sosial_whatsapp: e.target.value })}
+                />
+              </CCol>
+            </CRow>
+            <CRow className="mb-3">
+              <CFormLabel className="col-sm-3 col-form-label">Facebook</CFormLabel>
+              <CCol sm={9}>
+                <CFormInput
+                  placeholder="https://facebook.com/namahalaman"
+                  value={draft.sosial_facebook ?? ''}
+                  onChange={(e) => setDraft({ ...draft, sosial_facebook: e.target.value })}
+                />
+              </CCol>
+            </CRow>
+            <CRow className="mb-3">
+              <CFormLabel className="col-sm-3 col-form-label">Instagram</CFormLabel>
+              <CCol sm={9}>
+                <CFormInput
+                  placeholder="https://instagram.com/namaakun"
+                  value={draft.sosial_instagram ?? ''}
+                  onChange={(e) => setDraft({ ...draft, sosial_instagram: e.target.value })}
+                />
+              </CCol>
+            </CRow>
+            <CRow className="mb-3">
+              <CFormLabel className="col-sm-3 col-form-label">YouTube (Opsional)</CFormLabel>
+              <CCol sm={9}>
+                <CFormInput
+                  placeholder="https://youtube.com/@namachannel"
+                  value={draft.sosial_youtube ?? ''}
+                  onChange={(e) => setDraft({ ...draft, sosial_youtube: e.target.value })}
+                />
+              </CCol>
+            </CRow>
+            <CRow className="mb-3">
+              <CFormLabel className="col-sm-3 col-form-label">TikTok (Opsional)</CFormLabel>
+              <CCol sm={9}>
+                <CFormInput
+                  placeholder="https://tiktok.com/@namaakun"
+                  value={draft.sosial_tiktok ?? ''}
+                  onChange={(e) => setDraft({ ...draft, sosial_tiktok: e.target.value })}
                 />
               </CCol>
             </CRow>

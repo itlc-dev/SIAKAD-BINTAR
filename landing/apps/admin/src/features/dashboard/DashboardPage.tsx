@@ -1,5 +1,5 @@
 import { CAlert, CBadge, CButton, CCol, CRow, CTable } from '@coreui/react';
-import { cilBook, cilBuilding, cilGlobeAlt, cilNewspaper, cilStar } from '@coreui/icons';
+import { cilBook, cilBuilding, cilGlobeAlt, cilImage, cilNewspaper } from '@coreui/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PosItem, RingkasanPublikasi, RiwayatPublikasiItem } from '@bintar-cms/types';
 import { Link } from 'react-router-dom';
@@ -71,12 +71,12 @@ export function DashboardPage() {
         </CCol>
         <CCol sm={6} lg={3}>
           <StatCard
-            label="Prestasi Terbit"
-            nilai={ringkasan?.statistik.prestasi_terbit ?? 0}
-            satuan="Prestasi"
+            label="Pustaka Media"
+            nilai={ringkasan?.statistik.media_total ?? 0}
+            satuan="Berkas"
             warna="success"
-            ikon={cilStar}
-            tautan={canKonten ? '/konten/prestasi' : undefined}
+            ikon={cilImage}
+            tautan="/konten/media"
             memuat={isLoading}
           />
         </CCol>

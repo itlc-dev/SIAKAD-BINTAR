@@ -1,4 +1,4 @@
-export const TIPE_POS_LIST = ['BERITA', 'PENGUMUMAN', 'ARTIKEL'] as const;
+export const TIPE_POS_LIST = ['BERITA', 'PENGUMUMAN', 'ARTIKEL', 'PRESTASI'] as const;
 export type TipePos = (typeof TIPE_POS_LIST)[number];
 
 export const STATUS_KONTEN_LIST = ['DRAFT', 'TERBIT', 'ARSIP'] as const;

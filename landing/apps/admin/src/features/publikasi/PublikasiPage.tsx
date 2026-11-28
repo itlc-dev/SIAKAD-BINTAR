@@ -55,8 +55,9 @@ export function PublikasiPage() {
         )}
 
         <p className="text-body-secondary small mb-3">
-          Proses publikasi merender halaman Beranda, 6 halaman Program Jenjang, Fasilitas, Tentang Kami, Kontak, Pos,
-          dan Prestasi menjadi berkas HTML statis agar trafik pengunjung tidak membebani API maupun database.
+          Proses publikasi merender halaman Beranda, 6 halaman Program Jenjang, Fasilitas, Tentang Kami, Kontak, serta
+          Pos &amp; Berita (termasuk Prestasi) menjadi berkas HTML statis agar trafik pengunjung tidak membebani API
+          maupun database.
         </p>
 
         <div className="table-responsive">

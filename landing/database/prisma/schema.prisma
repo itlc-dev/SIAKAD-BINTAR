@@ -18,6 +18,7 @@ enum TipePos {
   BERITA
   PENGUMUMAN
   ARTIKEL
+  PRESTASI
 }
 
 enum StatusKonten {
@@ -105,6 +106,11 @@ model PengaturanSekolah {
   url_ppdb           String   @db.VarChar(255)
   url_lacak_ppdb     String   @db.VarChar(255)
   url_siakad         String   @db.VarChar(255)
+  sosial_whatsapp    String   @default("") @db.VarChar(255)
+  sosial_facebook    String   @default("") @db.VarChar(255)
+  sosial_instagram   String   @default("") @db.VarChar(255)
+  sosial_youtube     String   @default("") @db.VarChar(255)
+  sosial_tiktok      String   @default("") @db.VarChar(255)
   perlu_publikasi    Boolean  @default(true)
   updated_at         DateTime @updatedAt @db.Timestamptz(6)
 

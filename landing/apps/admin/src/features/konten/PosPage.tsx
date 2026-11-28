@@ -198,7 +198,7 @@ export function PosPage() {
   return (
     <>
       <PanelCard
-        judul="Daftar Pos (Berita, Pengumuman, Artikel)"
+        judul="Daftar Pos (Berita, Pengumuman, Artikel, Prestasi)"
         aksi={
           <div className="d-flex flex-wrap gap-2 align-items-center">
             <CFormSelect

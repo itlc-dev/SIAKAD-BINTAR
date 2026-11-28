@@ -13,7 +13,7 @@ const BASE_PENGATURAN: PengaturanSekolah = {
   hero_subjudul: 'Subjudul <script>alert(1)</script>',
   hero_foto_url: 'assets/foto-gerbang.jpeg',
   tentang_judul: 'Tentang Bina Taruna Jaya',
-  tentang_foto_url: 'assets/foto-sekolah.jpeg',
+  tentang_foto_url: 'assets/foto-bintar.jpeg',
   tentang_paragraf: ['Paragraf pertama.'],
   visi: 'Visi sekolah.',
   misi: ['Misi satu.'],
@@ -32,6 +32,11 @@ const BASE_PENGATURAN: PengaturanSekolah = {
   url_ppdb: 'https://ppdb.contoh.sch.id',
   url_lacak_ppdb: 'https://ppdb.contoh.sch.id/lacak',
   url_siakad: 'https://siakad.contoh.sch.id',
+  sosial_whatsapp: 'https://wa.me/6281200000000',
+  sosial_facebook: 'https://facebook.com/binatarunajaya',
+  sosial_instagram: 'https://instagram.com/binatarunajaya',
+  sosial_youtube: '',
+  sosial_tiktok: '',
   perlu_publikasi: false,
   updated_at: '2026-11-24T00:00:00.000Z',
 };
@@ -106,8 +111,25 @@ describe('StaticBuilderService (renderStaticSite)', () => {
           created_at: '2026-11-24T00:00:00.000Z',
           updated_at: '2026-11-24T00:00:00.000Z',
         },
+        {
+          id: 'pos-2',
+          slug: 'juara-olimpiade-sains',
+          tipe: 'PRESTASI',
+          judul: 'Juara Olimpiade Sains',
+          ringkasan: 'Siswa meraih medali emas.',
+          isi: 'Selamat atas capaian membanggakan.',
+          penulis: 'Redaksi',
+          waktu_baca: '2 menit baca',
+          sampul_url: null,
+          disematkan: false,
+          berlaku_sampai: null,
+          status: 'TERBIT',
+          published_at: '2026-11-25T00:00:00.000Z',
+          id_penulis_user: null,
+          created_at: '2026-11-25T00:00:00.000Z',
+          updated_at: '2026-11-25T00:00:00.000Z',
+        },
       ],
-      prestasiTerbit: [],
       fasilitasAktif: [],
     });
 
@@ -121,12 +143,36 @@ describe('StaticBuilderService (renderStaticSite)', () => {
     expect(paths).toContain('kontak.html');
     expect(paths).toContain('pos/index.html');
     expect(paths).toContain('pos/pengumuman-ppdb.html');
-    expect(paths).toContain('prestasi.html');
+    expect(paths).toContain('pos/juara-olimpiade-sains.html');
+    expect(paths).not.toContain('prestasi.html');
 
     const indexHtml = pages.find((p) => p.path === 'index.html')!.content;
     expect(indexHtml).not.toContain('<script>alert(1)</script>');
     expect(indexHtml).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(indexHtml).toContain('Disematkan');
+    expect(indexHtml).toContain('data-filter-tags="Prestasi"');
+    expect(indexHtml).toContain('href="pos/juara-olimpiade-sains.html"');
+    expect(indexHtml).not.toContain('href="prestasi.html"');
+    expect(indexHtml).toContain('assets/foto-bintar.jpeg');
+    expect(indexHtml).toContain('class="ft__top"');
+    expect(indexHtml).toContain('src="assets/logo-bintar-putih.png"');
+    expect(indexHtml).toContain('class="ft__sos"');
+    expect(indexHtml).toContain('https://facebook.com/binatarunajaya');
+    expect(indexHtml).toContain('https://instagram.com/binatarunajaya');
+    expect(indexHtml).toContain('class="ft__itlc"');
+    expect(indexHtml).toContain('src="assets/powered-by-itlc.png"');
+
+    // Regresi bug filter Prestasi: regex split di LANDING_JS wajib /\s+/ (bukan /s+/)
+    expect(LANDING_JS).toContain('raw.split(/\\s+/)');
+    expect(LANDING_JS).not.toContain('raw.split(/s+/)');
+
+    const posIndexHtml = pages.find((p) => p.path === 'pos/index.html')!.content;
+    expect(posIndexHtml).toContain('data-filter="Prestasi"');
+    expect(posIndexHtml).toContain('src="../assets/logo-bintar-putih.png"');
+    expect(posIndexHtml).toContain('src="../assets/powered-by-itlc.png"');
+
+    const posPrestasiHtml = pages.find((p) => p.path === 'pos/juara-olimpiade-sains.html')!.content;
+    expect(posPrestasiHtml).toContain('<span aria-current="page">Prestasi</span>');
     expect(indexHtml).toContain('<span class="sorot">SD</span>');
     expect(indexHtml).toContain('<span class="sorot">SMK</span>');
     expect(indexHtml).toContain('class="bt-btn bt-btn--cta"');
@@ -219,7 +265,6 @@ describe('StaticBuilderService (renderStaticSite)', () => {
         operator_email: '',
       })),
       posTerbit: [],
-      prestasiTerbit: [],
       fasilitasAktif: [],
     });
     const indexTanpaPpdb = tanpaPpdb.find((p) => p.path === 'index.html')!.content;
@@ -241,7 +286,6 @@ describe('StaticBuilderService (renderStaticSite)', () => {
             : p,
       ),
       posTerbit: [],
-      prestasiTerbit: [],
       fasilitasAktif: [],
     });
     const smkCustom = customHeroPages.find((p) => p.path === 'program/smk-tr.html')!.content;
