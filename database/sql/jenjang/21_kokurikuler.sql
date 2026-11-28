@@ -96,3 +96,34 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION sp_hitung_rapor_kokurikuler(uuid, uuid, uuid) FROM PUBLIC;
+
+-- ─── 3c. Penjaga penilaian_kokurikuler: tolak ubah bila rapor_kokurikuler siswa pada semester kegiatan terkunci ───
+CREATE OR REPLACE FUNCTION fn_guard_penilaian_kokurikuler() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_id_kegiatan uuid := COALESCE(NEW.id_kegiatan, OLD.id_kegiatan);
+  v_id_siswa    uuid := COALESCE(NEW.id_siswa, OLD.id_siswa);
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM kegiatan_kokurikuler kg
+    JOIN rapor_kokurikuler rk
+      ON rk.id_siswa = v_id_siswa AND rk.id_semester = kg.id_semester
+    WHERE kg.id = v_id_kegiatan AND rk.is_locked
+  ) THEN
+    RAISE EXCEPTION 'Rapor kokurikuler sudah terkunci, penilaian tidak dapat diubah' USING ERRCODE = 'BT423';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION fn_guard_penilaian_kokurikuler() FROM PUBLIC;
+
+DO $$
+BEGIN
+  IF to_regclass('penilaian_kokurikuler') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER trg_guard_penilaian_kokurikuler
+    BEFORE INSERT OR UPDATE OR DELETE ON penilaian_kokurikuler
+    FOR EACH ROW EXECUTE FUNCTION fn_guard_penilaian_kokurikuler();
+  END IF;
+END $$;
