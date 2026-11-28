@@ -114,4 +114,13 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
     await request(app.getHttpServer()).patch('/api/v1/kelas/template/bukan-uuid').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
       .send({ nama_template: 'A' }).expect(400);
   });
+
+  it('ADM-11: menulis template (POST, PATCH, DELETE) oleh GURU ditolak 403, tanpa token 401', async () => {
+    const id = '3f2b8c1e-5d4a-4e7b-9c3d-2a1b0c9d8e7f';
+    const g = (r: request.Test) => r.set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD');
+    await g(request(app.getHttpServer()).post('/api/v1/kelas/template')).send({ nama_template: 'A' }).expect(403);
+    await g(request(app.getHttpServer()).patch(`/api/v1/kelas/template/${id}`)).send({ nama_template: 'B' }).expect(403);
+    await g(request(app.getHttpServer()).delete(`/api/v1/kelas/template/${id}`)).expect(403);
+    await request(app.getHttpServer()).delete(`/api/v1/kelas/template/${id}`).set('X-Jenjang', 'SD').expect(401);
+  });
 });
