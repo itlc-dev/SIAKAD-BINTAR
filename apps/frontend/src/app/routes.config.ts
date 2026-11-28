@@ -433,6 +433,15 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akademik', label: 'Kartu Ujian', ikon: cilPrint },
   },
 
+  // ── Gelombang 1 · N1 Arsip Dokumen (ADM-30, R9). Kelola: AJ & TU; Baca: + KS. ──
+  {
+    kode: 'ADM-30',
+    path: '/admin/arsip',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Layanan', label: 'Arsip Dokumen', ikon: cilFolderOpen },
+  },
+
   // ── Profil Saya (revisi sekolah): ganti foto, data umum, ganti kata sandi. Siswa di portal siswa, guru di portal admin/guru.
   //    Sengaja setelah route nyata lain: halaman awal portal = route pertama yang boleh dibuka. ──
   {
@@ -469,8 +478,6 @@ export const ROUTES: RouteDef[] = [
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──
   { kode: 'ADM-28', path: '/admin/surat', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Layanan', label: 'Surat Digital', ikon: cilEnvelopeClosed }, dikunci: { keterangan: 'Template surat, draf, dan tanda tangan kepala sekolah.' } },
-  { kode: 'ADM-30', path: '/admin/arsip', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Layanan', label: 'Arsip Dokumen', ikon: cilFolderOpen }, dikunci: { keterangan: 'Layar arsip dokumen sekolah.' } },
   { kode: 'ADM-39', path: '/admin/pengaduan', portal: 'admin', roles: ['GURU_BK', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Pengaduan siswa dan orang tua beserta tindak lanjutnya.' } },
   { kode: 'R2', path: '/admin/presensi-guru', portal: 'admin', roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'],

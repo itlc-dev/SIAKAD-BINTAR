@@ -106,4 +106,13 @@ describe('konfigurasi route', () => {
     expect(so02.roles).toEqual(['SISWA']);
     expect(HALAMAN['SO-02']).toBeDefined();
   });
+
+  it('Gelombang 1 · N1 (R9): ADM-30 Arsip Dokumen aktif tanpa kunci untuk AJ, TU, dan KS', () => {
+    const arsip = ROUTES.find((r) => r.kode === 'ADM-30')!;
+    expect(arsip.path).toBe('/admin/arsip');
+    expect(arsip.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/arsip')).toBeUndefined();
+    expect(arsip.roles).toEqual(['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH']);
+    expect(HALAMAN['ADM-30']).toBeDefined();
+  });
 });
