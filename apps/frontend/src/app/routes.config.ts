@@ -475,7 +475,21 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
   },
 
-  // ── Portal Yayasan (PRM-01 / PRM-09): Audit Log dan Bulk Generate sebelum route terkunci agar menjadi halaman awal portal yayasan. ──
+  // ── Portal Yayasan: YAY-01 paling depan untuk SUPER_ADMIN; DEVELOPER tetap mendarat di YAY-06 Audit Log. ──
+  {
+    kode: 'YAY-01',
+    path: '/yayasan/dasbor',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Dasbor Yayasan', ikon: cilSpeedometer },
+  },
+  {
+    kode: 'YAY-05',
+    path: '/yayasan/keuangan',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney },
+  },
   {
     kode: 'YAY-06',
     path: '/yayasan/audit-log',
@@ -508,10 +522,6 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
   { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],
     menu: { grup: 'PPDB', label: 'Pendaftar PPDB', ikon: cilUserPlus }, dikunci: { keterangan: 'Dibuka menjelang tahun ajaran baru, setelah diskusi dengan pihak sekolah.' } },
-  { kode: 'YAY-01', path: '/yayasan/dasbor', portal: 'yayasan', roles: ['SUPER_ADMIN'],
-    menu: { grup: 'Yayasan', label: 'Dasbor Yayasan', ikon: cilSpeedometer }, dikunci: { keterangan: 'Ringkasan lintas jenjang untuk pengurus yayasan.' } },
-  { kode: 'YAY-05', path: '/yayasan/keuangan', portal: 'yayasan', roles: ['SUPER_ADMIN'],
-    menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney }, dikunci: { keterangan: 'Rekap keuangan seluruh jenjang.' } },
   { kode: 'SO-06', path: '/pengaduan', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Kirim dan pantau pengaduan ke sekolah.' } },
   { kode: 'SO-07', path: '/perpustakaan', portal: 'siswa-ortu', roles: ['SISWA'],

@@ -129,4 +129,22 @@ describe('konfigurasi route', () => {
     expect(HALAMAN['ADM-34']).toBeDefined();
     expect(HALAMAN['ADM-34D']).toBeDefined();
   });
+
+  it('Gelombang 1 · N5 (R14): YAY-01 Dasbor Yayasan & YAY-05 Keuangan Yayasan aktif di portal yayasan sebelum YAY-06', () => {
+    const idx01 = ROUTES.findIndex((r) => r.kode === 'YAY-01');
+    const idx05 = ROUTES.findIndex((r) => r.kode === 'YAY-05');
+    const idx06 = ROUTES.findIndex((r) => r.kode === 'YAY-06');
+    expect(idx01).toBeGreaterThanOrEqual(0);
+    expect(idx01).toBeLessThan(idx06);
+    expect(idx05).toBeLessThan(idx06);
+    for (const kode of ['YAY-01', 'YAY-05']) {
+      const r = ROUTES.find((x) => x.kode === kode)!;
+      expect(r.portal).toBe('yayasan');
+      expect(r.dikunci).toBeUndefined();
+      expect(r.roles).toEqual(['SUPER_ADMIN']);
+      expect(HALAMAN[kode]).toBeDefined();
+    }
+    expect(routeDikunci('/yayasan/dasbor')).toBeUndefined();
+    expect(routeDikunci('/yayasan/keuangan')).toBeUndefined();
+  });
 });
