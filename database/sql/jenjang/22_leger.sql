@@ -50,3 +50,29 @@ JOIN rombel r ON r.id = ri.id_rombel
 JOIN kelas k ON k.id = r.id_kelas
 WHERE ri.jenis_rapor = 'SAS'
 GROUP BY r.id_semester, k.tingkat, ri.id_siswa, r.id;
+
+-- ─── Q3: Pratinjau TP tertinggi dan terendah satu rombel sekaligus (set-based) ─────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_pratinjau_deskripsi(p_id_pengampu uuid)
+RETURNS TABLE (
+  id_siswa uuid,
+  id_tp_tertinggi uuid,
+  rata_tertinggi numeric,
+  id_tp_terendah uuid,
+  rata_terendah numeric
+)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH rata AS (
+    SELECT s.id_siswa, s.id_tujuan_pembelajaran AS id_tp, tp.urutan, AVG(s.nilai) AS rata
+    FROM penilaian_sumatif s
+    JOIN tujuan_pembelajaran tp ON tp.id = s.id_tujuan_pembelajaran
+    WHERE s.id_pengampu = p_id_pengampu
+      AND s.jenis_sumatif = 'SLM'
+      AND s.id_tujuan_pembelajaran IS NOT NULL
+    GROUP BY s.id_siswa, s.id_tujuan_pembelajaran, tp.urutan
+  ),
+  tinggi AS (SELECT DISTINCT ON (id_siswa) id_siswa, id_tp, rata FROM rata ORDER BY id_siswa, rata DESC, urutan),
+  rendah AS (SELECT DISTINCT ON (id_siswa) id_siswa, id_tp, rata FROM rata ORDER BY id_siswa, rata ASC,  urutan)
+  SELECT t.id_siswa, t.id_tp, ROUND(t.rata, 2), r.id_tp, ROUND(r.rata, 2)
+  FROM tinggi t
+  JOIN rendah r USING (id_siswa)
+$$;
