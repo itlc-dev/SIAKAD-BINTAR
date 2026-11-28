@@ -88,6 +88,7 @@ SELECT pg_temp.cek('K1 fn_rata_kokurikuler menghitung rata-rata sd1=4.00 dan sd2
        WHERE id_subdimensi = (SELECT id_sd2 FROM fx)) = 2.50);
 
 -- ─── K2: sp_hitung_rapor_kokurikuler (skor berbeda -> 2 klausa) ────────────────────────────────────────────────────
+SELECT set_config('app.actor_roles', 'WALI_KELAS', true);
 CREATE TEMP TABLE rk1 AS
 SELECT * FROM sp_hitung_rapor_kokurikuler(
   (SELECT id_siswa FROM sw WHERE no = 1), (SELECT id_sem FROM fx), (SELECT id_rombel FROM fx)
