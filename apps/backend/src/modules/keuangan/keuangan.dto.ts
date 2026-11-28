@@ -99,3 +99,16 @@ export class GenerateTagihanDto {
   @Matches(POLA_TANGGAL, { message: 'tgl_jatuh_tempo berformat YYYY-MM-DD' }) tgl_jatuh_tempo!: string;
   @IsOptional() @IsUUID() id_rombel?: string;
 }
+
+// ─── Laporan Keuangan Unit (KSR-07A) ─────────────────────────────────────────────────────────────────────────────
+
+/** Query `GET /keuangan/laporan/harian?tanggal=YYYY-MM-DD`. Bawaan hari ini WIB. */
+export class LaporanHarianQueryDto {
+  @IsOptional() @Matches(POLA_TANGGAL, { message: 'tanggal berformat YYYY-MM-DD' }) tanggal?: string;
+}
+
+/** Query `GET /keuangan/laporan/ringkasan?dari=YYYY-MM-DD&sampai=YYYY-MM-DD`. Bawaan bulan berjalan WIB. */
+export class LaporanRingkasanQueryDto {
+  @IsOptional() @Matches(POLA_TANGGAL, { message: 'dari berformat YYYY-MM-DD' }) dari?: string;
+  @IsOptional() @Matches(POLA_TANGGAL, { message: 'sampai berformat YYYY-MM-DD' }) sampai?: string;
+}
