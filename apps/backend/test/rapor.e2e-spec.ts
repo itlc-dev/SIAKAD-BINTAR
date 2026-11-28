@@ -1,9 +1,11 @@
-import { BadRequestException, type INestApplication, ValidationPipe } from '@nestjs/common';
+import { BadRequestException, type INestApplication, StreamableFile, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { AccessTokenPayload } from '@siakad/shared-types';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { ok } from '../src/common/api-result';
 import { TokenService } from '../src/modules/auth/token.service';
+import { RaporEksporService } from '../src/modules/rapor/rapor-ekspor.service';
 
 // Sama dengan validationPipe di src/main.ts (main.ts tidak bisa diimpor di Jest ESM karena memakai require.main).
 const validationPipe = new ValidationPipe({
@@ -31,6 +33,11 @@ describe('modul rapor: gerbang akses transkrip nilai dan rapor resmi (tanpa data
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(validationPipe);
     await app.init();
+    const ekspor = app.get(RaporEksporService) as unknown as { ringkasan: unknown; eksporZip: unknown };
+    ekspor.ringkasan = async () => ok({ total_siap: 0, rombel: [] });
+    ekspor.eksporZip = async () => new StreamableFile(Buffer.from('PK\x05\x06' + '\x00'.repeat(18)), {
+      type: 'application/zip', disposition: 'attachment; filename="SD_2026.zip"',
+    });
   });
   afterAll(async () => app.close());
 
@@ -68,5 +75,21 @@ describe('modul rapor: gerbang akses transkrip nilai dan rapor resmi (tanpa data
     const url = `/api/v1/rapor/${idSiswa}/pdf?id_semester=${idSemester}`;
     await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
     await request(app.getHttpServer()).get(url).set('X-Jenjang', 'SD').expect(401);
+  });
+
+  it('GET /rapor/ekspor-zip & /ringkasan (N4 / USL-020): hanya ADMIN_JENJANG dan SUPER_ADMIN; validasi UUID 400', async () => {
+    const aj = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] });
+    const sa = token({ roles: [{ role: 'SUPER_ADMIN', jenjang: null }], jenjang: ['SD', 'SMP'] });
+    const ks = token({ roles: [{ role: 'KEPALA_SEKOLAH', jenjang: 'SD' }] });
+
+    for (const p of ['/api/v1/rapor/ekspor-zip/ringkasan', '/api/v1/rapor/ekspor-zip']) {
+      await request(app.getHttpServer()).get(`${p}?id_semester=${idSemester}`).set('X-Jenjang', 'SD').expect(401);
+      await request(app.getHttpServer()).get(`${p}?id_semester=${idSemester}`).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
+      await request(app.getHttpServer()).get(`${p}?id_semester=${idSemester}`).set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(403);
+      await request(app.getHttpServer()).get(`${p}?id_semester=${idSemester}`).set('Authorization', `Bearer ${ks}`).set('X-Jenjang', 'SD').expect(403);
+      await request(app.getHttpServer()).get(`${p}?id_semester=bukan-uuid`).set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').expect(400);
+      await request(app.getHttpServer()).get(`${p}?id_semester=${idSemester}`).set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').expect(200);
+      await request(app.getHttpServer()).get(`${p}?id_semester=${idSemester}`).set('Authorization', `Bearer ${sa}`).set('X-Jenjang', 'SD').expect(200);
+    }
   });
 });

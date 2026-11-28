@@ -5,9 +5,10 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AjukanRaporDto, AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
+  AjukanRaporDto, AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, EksporRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
   RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SimpanCatatanDto, TranskripPdfQueryDto, UbahDeskripsiDto,
 } from './rapor.dto';
+import { RaporEksporService } from './rapor-ekspor.service';
 import { RaporPdfService } from './rapor-pdf.service';
 import { RaporService } from './rapor.service';
 
@@ -21,7 +22,7 @@ import { RaporService } from './rapor.service';
 @Controller('rapor')
 @JenjangScope()
 export class RaporController {
-  constructor(private readonly svc: RaporService, private readonly pdf: RaporPdfService) {}
+  constructor(private readonly svc: RaporService, private readonly pdf: RaporPdfService, private readonly ekspor: RaporEksporService) {}
 
   @ApiOperation({
     summary: 'POST /rapor/intrakurikuler/hitung',
@@ -124,6 +125,24 @@ export class RaporController {
   @Roles('SISWA', 'ORANG_TUA') @Get('transkrip-saya/pdf')
   unduhTranskripPdf(@Query() q: TranskripPdfQueryDto, @CurrentUser() user: AuthUser) {
     return this.pdf.unduhPdfTranskrip(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'GET /rapor/ekspor-zip/ringkasan',
+    description: 'SQL: semester, rombel, kelas, penempatan_siswa, siswa, rapor_catatan, storage_objects. Pratinjau kesiapan ekspor rapor PDF ZIP per jenjang/rombel (F5-16 / USL-020 / ADM-53).',
+  })
+  @Roles('ADMIN_JENJANG') @Get('ekspor-zip/ringkasan')
+  ringkasanEksporZip(@Query() q: EksporRaporQueryDto) {
+    return this.ekspor.ringkasan(q);
+  }
+
+  @ApiOperation({
+    summary: 'GET /rapor/ekspor-zip',
+    description: 'SQL: semester, rombel, kelas, penempatan_siswa, siswa, rapor_catatan, storage_objects, audit_log. Mengalirkan ZIP rapor PDF final tanpa kompresi ulang + _MANIFEST.csv + _RINGKASAN.txt (F5-16 / USL-020). Maks 1 ekspor serentak (409).',
+  })
+  @Roles('ADMIN_JENJANG') @Get('ekspor-zip')
+  eksporZip(@Query() q: EksporRaporQueryDto, @Aktor() aktor: AktorDb) {
+    return this.ekspor.eksporZip(q, aktor);
   }
 
   @ApiOperation({
