@@ -80,7 +80,7 @@ const urlFor = (schema) => {
 // Urutan: lihat database/seeds/README.md. Nama berkas relatif terhadap folder seeds/.
 const REFERENSI_YAYASAN = ['referensi/yayasan/10_kurikulum.sql', 'referensi/yayasan/20_dimensi_profil.sql', 'referensi/yayasan/30_wilayah.sql'];
 const SINTETIS_YAYASAN = ['sintetis/05_superadmin.sql'];
-const REFERENSI_JENJANG_AWAL = ['referensi/jenjang/10_template_deskripsi.sql', 'referensi/jenjang/15_template_kelas.sql'];
+const REFERENSI_JENJANG_AWAL = ['referensi/jenjang/10_template_deskripsi.sql', 'referensi/jenjang/15_template_kelas.sql', 'referensi/jenjang/18_template_surat.sql'];
 const SINTETIS_JENJANG = ['sintetis/10_akademik.sql', 'sintetis/20_guru_staf.sql', 'sintetis/30_siswa.sql', 'sintetis/40_lingkup_tp.sql'];
 // interval_predikat butuh semester, jadi jalan setelah sintetis/10_akademik (atau setelah admin membuat semester).
 const REFERENSI_JENJANG_AKHIR = ['referensi/jenjang/20_interval_predikat.sql'];
