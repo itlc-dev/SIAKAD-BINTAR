@@ -213,6 +213,9 @@ CREATE INDEX IF NOT EXISTS ix_outbox_belum ON outbox_event (id) WHERE dikirim_at
 -- Gelombang 1 (N3 KSR-07A & N5 YAY-05): laporan keuangan harian/bulanan dan tren yayasan menurut rentang tanggal pembayaran.
 CREATE INDEX IF NOT EXISTS ix_pembayaran_created_at ON pembayaran (created_at, metode_pembayaran)
   INCLUDE (nominal_bayar, id_tagihan, id_shift_kasir);
+-- Gelombang 1 (N3 KSR-07A): rekap shift kasir menurut rentang waktu buka dan status shift.
+CREATE INDEX IF NOT EXISTS ix_shift_kasir_waktu_buka ON shift_kasir (waktu_buka DESC, status_shift)
+  INCLUDE (id_petugas, total_penerimaan);
 
 -- ─── CHECK: jenis kelamin, tanggal, kapasitas ────────────────────────────────────────────────────────────────────
 ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_jk;
