@@ -9,6 +9,7 @@ export * from './guru';
 export * from './import';
 export * from './inventaris';
 export * from './jadwal';
+export * from './kalender';
 export * from './kelas';
 export * from './keuangan';
 export * from './kurikulum';
