@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class LoginDto {
   @ApiProperty({ maxLength: 50, example: 'budi.santoso' }) @IsString() @MinLength(1) @MaxLength(50) username!: string;
@@ -8,7 +8,9 @@ export class LoginDto {
 }
 
 export class RefreshDto {
-  @ApiProperty({ minLength: 20, maxLength: 200 }) @IsString() @MinLength(20) @MaxLength(200) refresh_token!: string;
+  @ApiPropertyOptional({ minLength: 20, maxLength: 200, description: 'Opsional bila dikirim lewat HttpOnly cookie siakad_rt' })
+  @IsOptional() @IsString() @MinLength(20) @MaxLength(200)
+  refresh_token?: string;
 }
 
 /** POST /auth/ganti-sandi (T2-04). Aturan isi (minimal 8, bukan NISN/tanggal lahir/sandi lama) diperiksa service: 422 per field. */

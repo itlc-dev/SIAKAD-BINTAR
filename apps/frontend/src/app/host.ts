@@ -1,11 +1,17 @@
 import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
 
-/** Resolusi host (PLAN frontend §4.1): label pertama hostname menentukan mode dan jenjang. */
-export type HostMode = 'jenjang' | 'yayasan' | 'invalid';
+/** Resolusi host (PLAN frontend §4.1 + SSO internal USL-032): label pertama hostname menentukan mode dan jenjang. */
+export type HostMode = 'jenjang' | 'yayasan' | 'sso' | 'siakad' | 'invalid';
+
+/** Subdomain gerbang autentikasi SSO & launcher aplikasi lintas yayasan (`sso.<domain>`). */
+export const LABEL_SSO = 'sso';
+
+/** Subdomain hub SIAKAD (`/pilih-unit` & auto-redirect jenjang: tujuan tombol "Login SIAKAD" di landing page). */
+export const LABEL_SIAKAD = 'siakad';
 
 export interface HostInfo {
   mode: HostMode;
-  /** `X-Jenjang` default. Null pada mode yayasan (header tidak dikirim) dan invalid. */
+  /** `X-Jenjang` default. Null pada mode yayasan, sso, dan invalid. */
   jenjang: Jenjang | null;
 }
 
@@ -22,7 +28,7 @@ function daftarJenjang(nilai: string | null | undefined): Jenjang | null {
 
 function bacaDev(): string | null {
   try {
-    // ?jenjang=SMKTR hanya di dev, untuk tangkapan layar dan uji tema.
+    // ?jenjang=SMKTR atau ?jenjang=SSO di dev, untuk uji tema dan alur SSO.
     const dariUrl = new URLSearchParams(location.search).get('jenjang');
     if (dariUrl) localStorage.setItem(KUNCI_DEV, dariUrl.toUpperCase());
     return localStorage.getItem(KUNCI_DEV);
@@ -37,11 +43,15 @@ export function resolveHost(hostname: string, dev: boolean, devJenjang: string |
     if (!dev) return { mode: 'invalid', jenjang: null };
     const pilihan = (devJenjang ?? '').toUpperCase();
     if (pilihan === 'YAYASAN') return { mode: 'yayasan', jenjang: null };
+    if (pilihan === 'SSO') return { mode: 'sso', jenjang: null };
+    if (pilihan === 'SIAKAD') return { mode: 'siakad', jenjang: null };
     const jenjang = daftarJenjang(pilihan);
     return jenjang ? { mode: 'jenjang', jenjang } : { mode: 'invalid', jenjang: null };
   }
   const label = hostname.split('.')[0]?.toLowerCase();
   if (label === 'admin') return { mode: 'yayasan', jenjang: null };
+  if (label === LABEL_SSO) return { mode: 'sso', jenjang: null };
+  if (label === LABEL_SIAKAD) return { mode: 'siakad', jenjang: null };
   const jenjang = daftarJenjang(label);
   return jenjang ? { mode: 'jenjang', jenjang } : { mode: 'invalid', jenjang: null };
 }

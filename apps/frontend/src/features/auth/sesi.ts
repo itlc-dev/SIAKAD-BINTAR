@@ -10,6 +10,8 @@ interface SesiState {
   me: AuthMe | null;
   /** Pesan untuk halaman login, mis. "Sesi berakhir". */
   pesan: string | null;
+  /** Membedakan logout yang disengaja vs sesi habis agar redirect SSO pasca-logout tidak membawa `return_to` lama. */
+  alasanKeluar: 'logout' | 'habis' | null;
   pulihkan: () => Promise<void>;
   masuk: (username: string, password: string) => Promise<AuthMe>;
   /** T2-08: aktivasi akun. Berhasil = token baru tanpa pembatasan, `me.must_change_password` false. */
@@ -23,24 +25,24 @@ export const useSesi = create<SesiState>((set) => ({
   status: 'memuat',
   me: null,
   pesan: null,
+  alasanKeluar: null,
 
-  /** Boot (PLAN §6.1): ada refresh token → refresh, lalu /auth/me. Gagal apa pun → keluar tanpa pesan. */
+  /** Boot (PLAN §6.1 + SSO internal): pulihkan sesi lewat HttpOnly cookie `siakad_rt` (POST /auth/refresh), lalu /auth/me. */
   async pulihkan() {
-    if (!session.adaRefreshToken()) return set({ status: 'keluar', me: null });
     try {
       if (!(await session.refresh())) throw new Error('refresh gagal');
       const { data } = await ambil<AuthMe>('/auth/me');
-      set({ status: 'masuk', me: data, pesan: null });
+      set({ status: 'masuk', me: data, pesan: null, alasanKeluar: null });
     } catch {
       session.bersihkan();
-      set({ status: 'keluar', me: null });
+      set({ status: 'keluar', me: null, alasanKeluar: null });
     }
   },
 
   async masuk(username, password) {
     const { data } = await kirim<LoginResponse>('/auth/login', { username, password });
     session.simpan(data);
-    set({ status: 'masuk', me: data.user, pesan: null });
+    set({ status: 'masuk', me: data.user, pesan: null, alasanKeluar: null });
     return data.user;
   },
 
@@ -48,7 +50,7 @@ export const useSesi = create<SesiState>((set) => ({
     const { data } = await kirim<GantiSandiResponse>('/auth/ganti-sandi', { sandi_lama, sandi_baru });
     session.simpan(data);
     queryClient.clear();
-    set({ status: 'masuk', me: data.user, pesan: null });
+    set({ status: 'masuk', me: data.user, pesan: null, alasanKeluar: null });
     return data.user;
   },
 
@@ -57,22 +59,21 @@ export const useSesi = create<SesiState>((set) => ({
   },
 
   async keluar() {
-    const rt = session.refreshToken();
     try {
-      if (rt) await kirim('/auth/logout', { refresh_token: rt });
+      await kirim('/auth/logout', {});
     } catch {
       // Token sudah tidak berlaku di server: tetap keluar di sisi klien
     }
-    session.bersihkan();
+    session.bersihkan(true);
     queryClient.clear(); // Komputer kasir dan TU dipakai bergantian (PLAN §7.6)
-    set({ status: 'keluar', me: null, pesan: null });
+    set({ status: 'keluar', me: null, pesan: null, alasanKeluar: 'logout' });
   },
 }));
 
 // Refresh gagal di tengah sesi atau tab lain logout (PLAN §6.1, §6.3).
 session.onBerakhir(() => {
   queryClient.clear();
-  useSesi.setState({ status: 'keluar', me: null, pesan: 'Sesi berakhir. Silakan masuk kembali.' });
+  useSesi.setState({ status: 'keluar', me: null, pesan: 'Sesi berakhir. Silakan masuk kembali.', alasanKeluar: 'habis' });
 });
 
 // Token terbatas memanggil route lain (mis. tab lama): tandai sesi agar WajibLogin membuka halaman ganti sandi.

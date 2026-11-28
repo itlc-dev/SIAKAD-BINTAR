@@ -817,6 +817,88 @@
   }
 }
 
+/* Pemilih unit SSO (PilihUnitPage) */
+.login-bintar-unit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.login-bintar-unit-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(13, 20, 56, 0.22);
+  background: #ffffff;
+  color: var(--login-ink);
+  text-decoration: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.login-bintar-unit-card:hover,
+.login-bintar-unit-card:focus-visible {
+  border-color: var(--login-accent);
+  box-shadow: 0 8px 20px rgba(45, 75, 154, 0.14);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.login-bintar-unit-badge {
+  flex: none;
+  min-width: 68px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--login-tint);
+  color: var(--login-accent);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.login-bintar-unit-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.login-bintar-unit-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--login-ink);
+}
+
+.login-bintar-unit-role {
+  font-size: 12.5px;
+  color: var(--login-muted);
+}
+
+.login-bintar-unit-arrow {
+  flex: none;
+  color: var(--login-accent);
+  display: inline-flex;
+}
+
+.login-bintar-unit-logout {
+  align-self: center;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--login-muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-bintar-unit-logout:hover {
+  color: var(--login-error);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .login-bintar *,
   .login-bintar *::before,

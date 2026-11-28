@@ -4,7 +4,7 @@ import { cilBan, cilWarning } from '@coreui/icons';
 import { JENJANG_LIST, type AuthMe } from '@siakad/shared-types';
 import { useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
-import { halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, urlJenjang } from '../../../app/portal';
+import { halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, urlUnit } from '../../../app/portal';
 import { useSesi } from '../../auth/sesi';
 import { NAMA_UNIT } from '../../../lib/enums';
 
@@ -55,9 +55,9 @@ export function HalamanSistemPage({ jenis }: { jenis: JenisHalamanSistem }) {
         </p>
         <div className="d-flex flex-column gap-2 mb-3">
           {jenjang.map((j) => (
-            <CButton key={j} color="primary" href={urlJenjang(j)}>{`Buka SIAKAD ${NAMA_UNIT[j]}`}</CButton>
+            <CButton key={j} color="primary" href={urlUnit(j)}>{`Buka SIAKAD ${NAMA_UNIT[j]}`}</CButton>
           ))}
-          {superAdmin && <CButton color="primary" href={urlJenjang('admin')}>Buka Portal Yayasan</CButton>}
+          {superAdmin && <CButton color="primary" href={urlUnit('admin')}>Buka Portal Yayasan</CButton>}
         </div>
         <CButton color="secondary" variant="outline" onClick={() => void keluar().then(() => navigate('/login'))}>Keluar</CButton>
       </Bingkai>

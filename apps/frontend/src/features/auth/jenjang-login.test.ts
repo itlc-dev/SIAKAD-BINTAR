@@ -1,6 +1,6 @@
 import { JENJANG_LIST } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { INFO_YAYASAN_LOGIN, infoJenjangAktif, PILIHAN_JENJANG_LOGIN } from './jenjang-login';
+import { INFO_SIAKAD_LOGIN, INFO_SSO_LOGIN, INFO_YAYASAN_LOGIN, infoJenjangAktif, infoTargetUnit, PILIHAN_JENJANG_LOGIN } from './jenjang-login';
 
 describe('jenjang-login', () => {
   it('mencakup seluruh jenjang di JENJANG_LIST tepat sekali', () => {
@@ -38,5 +38,9 @@ describe('jenjang-login', () => {
       subjudul: 'Masuk ke SIAKAD SMK-TR',
     });
     expect(infoJenjangAktif({ mode: 'yayasan', jenjang: null })).toEqual(INFO_YAYASAN_LOGIN);
+    expect(infoJenjangAktif({ mode: 'sso', jenjang: null })).toEqual(INFO_SSO_LOGIN);
+    expect(infoJenjangAktif({ mode: 'siakad', jenjang: null })).toEqual(INFO_SIAKAD_LOGIN);
+    expect(infoTargetUnit('admin')).toEqual(INFO_YAYASAN_LOGIN);
+    expect(infoTargetUnit('SMKTR').abbr).toBe('SMK-TR');
   });
 });

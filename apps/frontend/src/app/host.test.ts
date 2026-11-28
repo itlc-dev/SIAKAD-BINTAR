@@ -19,8 +19,10 @@ describe('resolveHost', () => {
     expect(resolveHost('MTS.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'MTS' });
   });
 
-  it('admin.<domain> → mode yayasan tanpa jenjang', () => {
+  it('admin.<domain> → yayasan, sso.<domain> → sso, dan siakad.<domain> → siakad tanpa jenjang', () => {
     expect(resolveHost('admin.sekolah.test', false, null)).toEqual({ mode: 'yayasan', jenjang: null });
+    expect(resolveHost('sso.sekolah.test', false, null)).toEqual({ mode: 'sso', jenjang: null });
+    expect(resolveHost('siakad.sekolah.test', false, null)).toEqual({ mode: 'siakad', jenjang: null });
   });
 
   it('subdomain tidak dikenal → invalid', () => {
@@ -32,6 +34,8 @@ describe('resolveHost', () => {
     expect(resolveHost('localhost', false, 'SD')).toEqual({ mode: 'invalid', jenjang: null });
     expect(resolveHost('localhost', true, 'sma')).toEqual({ mode: 'jenjang', jenjang: 'SMA' });
     expect(resolveHost('localhost', true, 'YAYASAN')).toEqual({ mode: 'yayasan', jenjang: null });
+    expect(resolveHost('localhost', true, 'SSO')).toEqual({ mode: 'sso', jenjang: null });
+    expect(resolveHost('localhost', true, 'SIAKAD')).toEqual({ mode: 'siakad', jenjang: null });
     expect(resolveHost('localhost', true, 'ngawur')).toEqual({ mode: 'invalid', jenjang: null });
   });
 });
