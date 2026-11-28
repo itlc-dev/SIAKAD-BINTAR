@@ -67,10 +67,12 @@ export const HALAMAN: Record<string, Halaman> = {
   // Profil Saya: satu berkas, dua halaman (siswa dan guru).
   'SO-11': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilSiswaPage })),
   'ADM-55': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilGuruPage })),
-  // Gelombang 1 · N1 Arsip Dokumen (R9) & N2 Inventaris Aset (ADM-34).
+  // Gelombang 1 · N1 Arsip Dokumen (R9), N2 Inventaris Aset (ADM-34), & N5 Portal Yayasan (YAY-01, YAY-05).
   'ADM-30': () => import('../features/arsip/pages/ArsipPage').then((m) => ({ default: m.ArsipPage })),
   'ADM-34': () => import('../features/inventaris/pages/AsetPage').then((m) => ({ default: m.AsetPage })),
   'ADM-34D': () => import('../features/inventaris/pages/AsetDetailPage').then((m) => ({ default: m.AsetDetailPage })),
+  'YAY-01': () => import('../features/yayasan/pages/DashboardYayasanPage').then((m) => ({ default: m.DashboardYayasanPage })),
+  'YAY-05': () => import('../features/yayasan/pages/KeuanganYayasanPage').then((m) => ({ default: m.KeuanganYayasanPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
