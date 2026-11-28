@@ -8,7 +8,7 @@ import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
 import { transkripSaya, unduhPdfTranskrip } from '../api';
-import { labelKeputusan, labelStatusTranskrip, ringkasTranskrip, rupiah, semesterTerbuka, tertahanSpp } from '../rapor';
+import { labelKeputusan, labelStatusTranskrip, labelTabTranskrip, ringkasTranskrip, rupiah, semesterTerbuka, tertahanSpp } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
@@ -122,8 +122,7 @@ export function TranskripNilaiPage() {
               <CNav variant="pills" className="gap-2 mb-3 flex-wrap">
                 {semuaSemester.map((s) => {
                   const terpilih = semAktif?.id_semester === s.id_semester;
-                  const disetujui = semesterTerbuka(s);
-                  const tertahan = tertahanSpp(s);
+                  const lencana = labelTabTranskrip(s);
                   return (
                     <CNavItem key={s.id_semester}>
                       <CNavLink
@@ -133,8 +132,8 @@ export function TranskripNilaiPage() {
                         className="d-flex align-items-center gap-2"
                       >
                         <span>{labelSemester(s)}</span>
-                        <CBadge color={disetujui ? (terpilih ? 'light' : 'success') : tertahan ? 'warning' : 'secondary'} textColor={(disetujui || tertahan) && terpilih ? 'dark' : undefined}>
-                          {disetujui ? 'Disetujui' : tertahan ? 'SPP belum lunas' : 'Belum'}
+                        <CBadge color={terpilih && lencana.warna === 'success' ? 'light' : lencana.warna} textColor={terpilih && lencana.warna !== 'secondary' ? 'dark' : undefined}>
+                          {lencana.teks}
                         </CBadge>
                       </CNavLink>
                     </CNavItem>

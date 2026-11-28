@@ -162,6 +162,13 @@ export const semesterTerbuka = (s: Pick<TranskripSemesterItem, 'status_rapor' | 
 export const tertahanSpp = (s: Pick<TranskripSemesterItem, 'status_rapor' | 'spp_lunas'>): boolean =>
   s.status_rapor === 'DISETUJUI' && !s.spp_lunas;
 
+/** Lencana tab semester pada Transkrip Nilai: Disetujui (terbuka), SPP belum lunas (tertahan), atau Belum (menunggu persetujuan). */
+export function labelTabTranskrip(s: Pick<TranskripSemesterItem, 'status_rapor' | 'spp_lunas'>): { teks: string; warna: 'success' | 'warning' | 'secondary' } {
+  if (semesterTerbuka(s)) return { teks: 'Disetujui', warna: 'success' };
+  if (tertahanSpp(s)) return { teks: 'SPP belum lunas', warna: 'warning' };
+  return { teks: 'Belum', warna: 'secondary' };
+}
+
 export const rupiah = (n: number): string => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
 
 /** Ringkasan kumulatif lintas semester yang terbuka (disetujui dan SPP lunas) untuk kartu statistik Transkrip Nilai siswa. */
