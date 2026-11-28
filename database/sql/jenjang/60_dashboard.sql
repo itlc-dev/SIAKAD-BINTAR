@@ -294,7 +294,13 @@ DO $grant$
 DECLARE s text := current_schema();
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_app') THEN
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %1$I.fn_dashboard_pen(uuid), %1$I.fn_dashboard_jenjang(date, boolean) TO siakad_app', s);
+    EXECUTE format(
+      'GRANT EXECUTE ON FUNCTION %1$I.fn_dashboard_pen(uuid), %1$I.fn_dashboard_jenjang(date, boolean), '
+      || '%1$I.fn_progres_input_nilai(uuid), %1$I.fn_tren_nilai_siswa(uuid), %1$I.fn_statistik_nilai(uuid), '
+      || '%1$I.fn_alpha_beruntun(uuid, date, date, integer), %1$I.fn_kalender_absensi(uuid, date) TO siakad_app',
+      s
+    );
+    EXECUTE format('GRANT SELECT ON %1$I.v_kohort_angkatan TO siakad_app', s);
   END IF;
 END
 $grant$;
