@@ -127,3 +127,16 @@ BEGIN
     FOR EACH ROW EXECUTE FUNCTION fn_guard_penilaian_kokurikuler();
   END IF;
 END $$;
+
+-- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), ikuti pola 60_dashboard.sql.
+DO $grant$
+DECLARE s text := current_schema();
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_app') THEN
+    EXECUTE format(
+      'GRANT EXECUTE ON FUNCTION %1$I.fn_rata_kokurikuler(uuid, uuid), %1$I.sp_hitung_rapor_kokurikuler(uuid, uuid, uuid) TO siakad_app',
+      s
+    );
+  END IF;
+END
+$grant$;
