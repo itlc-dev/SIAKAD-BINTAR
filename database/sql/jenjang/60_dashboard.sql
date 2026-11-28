@@ -219,6 +219,37 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   GROUP BY n.id_mata_pelajaran, h.histogram
 $$;
 
+-- ─── Q9: Deteksi alpha berturut-turut pada hari efektif (gaps-and-islands, ADM-03) ─────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_alpha_beruntun(p_id_rombel uuid, p_dari date, p_sampai date, p_minimal int DEFAULT 3)
+RETURNS TABLE (id_siswa uuid, mulai date, selesai date, hari_berturut bigint)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH anggota AS (
+    SELECT ps.id_siswa FROM penempatan_siswa ps WHERE ps.id_rombel = p_id_rombel
+  ),
+  hari AS (
+    SELECT tanggal, ROW_NUMBER() OVER (ORDER BY tanggal) AS ke
+    FROM (
+      SELECT DISTINCT a.tanggal
+      FROM absensi_harian a
+      JOIN anggota USING (id_siswa)
+      WHERE a.tanggal BETWEEN p_dari AND p_sampai
+    ) d
+  ),
+  alpha AS (
+    SELECT a.id_siswa, a.tanggal,
+           h.ke - ROW_NUMBER() OVER (PARTITION BY a.id_siswa ORDER BY h.ke) AS pulau
+    FROM absensi_harian a
+    JOIN anggota USING (id_siswa)
+    JOIN hari h ON h.tanggal = a.tanggal
+    WHERE a.status_kehadiran = 'ALPHA'
+  )
+  SELECT id_siswa, MIN(tanggal), MAX(tanggal), COUNT(*)
+  FROM alpha
+  GROUP BY id_siswa, pulau
+  HAVING COUNT(*) >= p_minimal
+  ORDER BY COUNT(*) DESC, MIN(tanggal)
+$$;
+
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), sama dengan 70_import.sql dan 71_import_dapodik.sql.
 DO $grant$
 DECLARE s text := current_schema();
