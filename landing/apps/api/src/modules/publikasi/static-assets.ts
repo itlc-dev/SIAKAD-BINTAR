@@ -440,9 +440,9 @@ button { font-family: inherit; }
   color: var(--warna-putih);
 }
 .ft__main { padding: 28px 0 24px; }
-.ft__grid { display: grid; grid-template-columns: 1.55fr 1fr 0.85fr 1.25fr; gap: 24px 36px; align-items: stretch; }
+.ft__grid { display: grid; grid-template-columns: 1.9fr 0.95fr 0.75fr 1.25fr; gap: 24px 36px; align-items: stretch; }
 .ft__info { display: flex; flex-direction: column; gap: 8px; font-size: 0.8125rem; line-height: 1.5; color: var(--warna-footer-teks); }
-.ft__info-al { margin: 0 0 4px; max-width: 30ch; color: var(--warna-footer-teks); }
+.ft__info-al { margin: 0 0 4px; max-width: 44ch; color: var(--warna-footer-teks); }
 .ft__info-row {
   display: inline-flex;
   align-items: center;
@@ -474,10 +474,9 @@ button { font-family: inherit; }
 .ft__col b { color: var(--warna-putih); font-size: 0.9375rem; font-weight: 700; display: block; margin-bottom: 10px; }
 .ft__col a { display: block; color: var(--warna-footer-teks); text-decoration: none; padding: 3px 0; line-height: 1.45; word-break: break-word; }
 .ft__col a:hover { color: var(--warna-putih); text-decoration: underline; }
-.ft__al { display: block; padding: 3px 0; line-height: 1.45; color: var(--warna-footer-teks); }
-.ft__col--kanan { display: flex; flex-direction: column; }
-.ft__itlc { margin-top: auto; padding-top: 16px; align-self: flex-end; display: inline-flex; align-items: center; }
-.ft__itlc img { display: block; width: 124px; height: auto; object-fit: contain; }
+.ft__itlc-col { display: flex; align-items: center; justify-content: flex-end; }
+.ft__itlc { display: inline-flex; align-items: center; }
+.ft__itlc img { display: block; width: 196px; height: auto; object-fit: contain; }
 
 /* Halaman Dalam */
 .kh { background: var(--warna-kanvas); border-bottom: var(--garis); padding: 48px 0; }
@@ -691,6 +690,7 @@ button { font-family: inherit; }
   .ph__media { width: 44%; opacity: 0.65; }
   .pita ul { grid-template-columns: repeat(3, 1fr); }
   .ft__grid { grid-template-columns: 1fr 1fr; }
+  .ft__itlc-col { justify-content: flex-start; }
   .sd, .sjr__f { position: static; }
   .pg { gap: 32px; }
   .dua, .dua--kiri { gap: 32px; }
@@ -726,8 +726,9 @@ button { font-family: inherit; }
   .pn { padding-bottom: 32px; }
   .ft__grid { grid-template-columns: 1fr; gap: 22px; }
   .ft__brand img { height: 42px; }
+  .ft__itlc-col { justify-content: flex-start; padding-top: 8px; }
+  .ft__itlc img { width: 156px; }
   .ft__info-foot { padding-top: 14px; }
-  .ft__itlc { align-self: flex-start; padding-top: 12px; }
   .mk img { max-width: 100%; aspect-ratio: 4 / 3; }
   .tbl-op thead { position: absolute; left: -9999px; }
   .tbl-op, .tbl-op tbody, .tbl-op tr, .tbl-op td { display: block; width: 100%; }

@@ -255,25 +255,13 @@ function renderTombolSosial(nama: keyof typeof IKON_SOSIAL, label: string, url: 
 }
 
 function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[], prefix: string): string {
-  const kontakFooter = [
-    pengaturan.email.trim()
-      ? `<a href="mailto:${escapeHtml(pengaturan.email)}">${escapeHtml(pengaturan.email)}</a>`
-      : '',
-    pengaturan.nomor_admin.trim()
-      ? `<a href="${waLink(pengaturan.nomor_admin)}">${escapeHtml(pengaturan.nomor_admin)}</a>`
-      : '',
-    pengaturan.alamat.trim() ? `<span class="ft__al">${escapeHtml(pengaturan.alamat)}</span>` : '',
-  ]
-    .filter(Boolean)
-    .join('');
-
   const waUrl =
     pengaturan.sosial_whatsapp?.trim() || (pengaturan.nomor_admin.trim() ? waLink(pengaturan.nomor_admin) : '');
   const tombolSosial = [
     renderTombolSosial('whatsapp', 'WhatsApp', waUrl, true),
     renderTombolSosial('facebook', 'Facebook', pengaturan.sosial_facebook ?? '', true),
     renderTombolSosial('instagram', 'Instagram', pengaturan.sosial_instagram ?? '', true),
-    renderTombolSosial('youtube', 'YouTube', pengaturan.sosial_youtube ?? '', false),
+    renderTombolSosial('youtube', 'YouTube', pengaturan.sosial_youtube ?? '', true),
     renderTombolSosial('tiktok', 'TikTok', pengaturan.sosial_tiktok ?? '', false),
   ]
     .filter(Boolean)
@@ -311,13 +299,9 @@ function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[],
           <b>Program</b>
           ${programs.map((p) => `<a href="${prefix}program/${escapeHtml(p.slug)}.html">${escapeHtml(p.kode)}</a>`).join('')}
         </div>
-        <div class="ft__col ft__col--kanan">
-          <div>
-            <b>Hubungi Kami</b>
-            ${kontakFooter || '<span class="ft__al">Kontak sekolah belum diatur di CMS.</span>'}
-          </div>
+        <div class="ft__itlc-col">
           <div class="ft__itlc">
-            <img src="${prefix}assets/powered-by-itlc.png" alt="Powered by ITLC, Create Beyond" width="124" height="61" loading="lazy" />
+            <img src="${prefix}assets/powered-by-itlc.png" alt="Powered by ITLC, Create Beyond" width="196" height="96" loading="lazy" />
           </div>
         </div>
       </div>
