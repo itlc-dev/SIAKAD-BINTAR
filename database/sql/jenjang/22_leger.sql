@@ -88,10 +88,10 @@ WITH RECURSIVE pohon (id, id_induk, nama, kelompok_mapel, urutan_rapor, kedalama
   FROM mata_pelajaran c
   JOIN pohon p ON c.id_induk = p.id
   WHERE c.is_active
-) SEARCH DEPTH FIRST BY urutan_rapor, id SET urutan_pohon
+) SEARCH DEPTH FIRST BY urutan_rapor, id SET jalur_pohon
 SELECT id, id_induk, nama, kelompok_mapel, kedalaman,
        array_position(ARRAY['UMUM', 'PILIHAN', 'KEJURUAN', 'MULOK'], kelompok_mapel::text) AS urutan_kelompok,
-       urutan_pohon
+       ROW_NUMBER() OVER (ORDER BY jalur_pohon)::int AS urutan_pohon
 FROM pohon;
 
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), ikuti pola 60_dashboard.sql.
