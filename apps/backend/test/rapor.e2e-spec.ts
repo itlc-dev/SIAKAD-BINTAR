@@ -63,4 +63,10 @@ describe('modul rapor: gerbang akses transkrip nilai dan rapor resmi (tanpa data
       .set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(403);
     expect(res.body.message).toMatch(/Transkrip Nilai/);
   });
+
+  it('GET /rapor/:id_siswa/pdf untuk GURU: 403 dari gerbang peran; tanpa token 401', async () => {
+    const url = `/api/v1/rapor/${idSiswa}/pdf?id_semester=${idSemester}`;
+    await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
+    await request(app.getHttpServer()).get(url).set('X-Jenjang', 'SD').expect(401);
+  });
 });
