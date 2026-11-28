@@ -93,3 +93,17 @@ SELECT id, id_induk, nama, kelompok_mapel, kedalaman,
        array_position(ARRAY['UMUM', 'PILIHAN', 'KEJURUAN', 'MULOK'], kelompok_mapel::text) AS urutan_kelompok,
        urutan_pohon
 FROM pohon;
+
+-- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), ikuti pola 60_dashboard.sql.
+DO $grant$
+DECLARE s text := current_schema();
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_app') THEN
+    EXECUTE format(
+      'GRANT EXECUTE ON FUNCTION %1$I.fn_leger_rombel(uuid, character varying), %1$I.fn_pratinjau_deskripsi(uuid) TO siakad_app',
+      s
+    );
+    EXECUTE format('GRANT SELECT ON %1$I.v_peringkat_paralel, %1$I.v_urutan_mapel_rapor TO siakad_app', s);
+  END IF;
+END
+$grant$;
