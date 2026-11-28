@@ -17,7 +17,7 @@ function buat(o: { asetAda?: boolean; stafAda?: boolean } = {}) {
   const pemeliharaanAset = {
     findMany: async (a: Baris) => {
       panggilan.findMany = a;
-      return [{ id: 'p-1', id_aset: 'a-1', id_penanggung_jawab: null, tanggal: tgl, jenis_pemeliharaan: 'SERVIS', deskripsi: null, biaya: { toNumber: () => 150000 }, created_at: tgl }];
+      return [{ id: 'p-1', id_aset: 'a-1', id_penanggung_jawab: STF, penanggung_jawab: { id: STF, nama_lengkap: 'Staf TU 1' }, tanggal: tgl, jenis_pemeliharaan: 'SERVIS', deskripsi: null, biaya: { toNumber: () => 150000 }, created_at: tgl }];
     },
     count: async (a: Baris) => {
       panggilan.count = a;
@@ -26,7 +26,11 @@ function buat(o: { asetAda?: boolean; stafAda?: boolean } = {}) {
     create: async (a: Baris) => {
       panggilan.create = a;
       // Prisma mengembalikan Decimal untuk kolom numeric.
-      return { id: 'p-2', created_at: tgl, ...a.data, biaya: a.data.biaya === null ? null : { toNumber: () => a.data.biaya } };
+      return {
+        id: 'p-2', created_at: tgl, ...a.data,
+        penanggung_jawab: a.data.id_penanggung_jawab ? { id: a.data.id_penanggung_jawab, nama_lengkap: 'Staf TU 1' } : null,
+        biaya: a.data.biaya === null ? null : { toNumber: () => a.data.biaya },
+      };
     },
   };
   const staf = { findFirst: async () => (o.stafAda === false ? null : { id: STF }) };
@@ -46,7 +50,7 @@ describe('PemeliharaanService.list', () => {
     const r = await svc.list('a-1', { page: 2, limit: 2 });
     expect(r.meta).toEqual({ page: 2, limit: 2, total: 5, total_pages: 3 });
     expect(panggilan.findMany).toMatchObject({ where: { id_aset: 'a-1' }, skip: 2, take: 2, orderBy: [{ tanggal: 'desc' }, { created_at: 'desc' }] });
-    expect(r.data[0]).toMatchObject({ tanggal: '2026-11-04', biaya: 150000, jenis_pemeliharaan: 'SERVIS' });
+    expect(r.data[0]).toMatchObject({ tanggal: '2026-11-04', biaya: 150000, jenis_pemeliharaan: 'SERVIS', penanggung_jawab: { id: STF, nama_lengkap: 'Staf TU 1' } });
   });
 
   it('aset tidak ada atau sudah dihapus: 404', async () => {

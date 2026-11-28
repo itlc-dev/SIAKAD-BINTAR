@@ -3,9 +3,9 @@ import { Test } from '@nestjs/testing';
 import type { AccessTokenPayload } from '@siakad/shared-types';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
-import { FiturDikunciGuard } from '../src/common/guards/fitur-dikunci.guard';
-import { paged } from '../src/common/api-result';
+import { ok, paged } from '../src/common/api-result';
 import { AsetService } from '../src/modules/inventaris/aset.service';
+import { PemeliharaanService } from '../src/modules/inventaris/pemeliharaan.service';
 import { TokenService } from '../src/modules/auth/token.service';
 
 // Sama dengan validationPipe di src/main.ts (main.ts tidak bisa diimpor di Jest ESM karena memakai require.main).
@@ -36,30 +36,26 @@ describe('/inventaris/{kategori,aset}: gerbang akses (tanpa database)', () => {
     return r;
   };
 
-  // Sprint MVP (F3-14): fitur ini DIKUNCI (503). Uji gerbang di bawah tetap menjaga kodenya untuk saat dibuka lagi,
-  // jadi guard kunci dilewati khusus di blok ini. Kuncinya sendiri diuji di blok "terkunci" paling bawah.
-  const asliKunci = FiturDikunciGuard.prototype.canActivate;
   beforeAll(async () => {
-    FiturDikunciGuard.prototype.canActivate = () => true;
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication();
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(validationPipe);
     await app.init();
-    // Hanya `list` yang diganti stub supaya uji gerbang tidak menyentuh database; metode lain tetap kode asli.
-    (app.get(AsetService) as { list: unknown }).list = async () => paged([], 1, 20, 0);
+    // Hanya endpoint baca yang diganti stub supaya uji gerbang & buka-kunci N2 tidak menyentuh database; metode lain tetap kode asli.
+    const asetSvc = app.get(AsetService) as unknown as { list: unknown; get: unknown };
+    asetSvc.list = async () => paged([], 1, 20, 0);
+    asetSvc.get = async (id: string) => ok({ id, kode_aset: 'LPT-001', nama_aset: 'Laptop' });
+    (app.get(PemeliharaanService) as unknown as { list: unknown }).list = async () => paged([], 1, 20, 0);
   });
-  afterAll(async () => {
-    FiturDikunciGuard.prototype.canActivate = asliKunci;
-    await app.close();
-  });
+  afterAll(async () => app.close());
 
   const semua = [
-    ['get', '/kategori'], ['post', '/kategori'], ['get', '/aset'], ['post', '/aset'], ['patch', `/aset/${ID}`], ['delete', `/aset/${ID}`],
+    ['get', '/kategori'], ['post', '/kategori'], ['get', '/aset'], ['get', `/aset/${ID}`], ['post', '/aset'], ['patch', `/aset/${ID}`], ['delete', `/aset/${ID}`],
     ['get', `/aset/${ID}/pemeliharaan`], ['post', `/aset/${ID}/pemeliharaan`],
   ] as const;
 
-  it.each(semua)('%s %s tanpa token: 401 envelope', async (metode, url) => {
+  it.each(semua)('%s %s tanpa token: 401 envelope (tidak lagi terkunci 503)', async (metode, url) => {
     const res = await kirim(metode, url, undefined).expect(401);
     expect(res.body).toMatchObject({ success: false, data: null });
   });
@@ -78,9 +74,19 @@ describe('/inventaris/{kategori,aset}: gerbang akses (tanpa database)', () => {
     await kirim(metode, url, guru).expect(403);
   });
 
-  it('kepala sekolah hanya boleh membaca aset: GET lolos gerbang, tulis dan baca kategori/pemeliharaan 403', async () => {
+  it('N2 buka kunci: STAF_TU dapat membaca daftar aset, detail aset, dan riwayat pemeliharaan (200, bukan 503)', async () => {
+    const daftar = await kirim('get', '/aset', tu).expect(200);
+    expect(daftar.body).toMatchObject({ success: true, data: [], meta: { total: 0 } });
+    const detail = await kirim('get', `/aset/${ID}`, tu).expect(200);
+    expect(detail.body).toMatchObject({ success: true, data: { id: ID } });
+    const riwayat = await kirim('get', `/aset/${ID}/pemeliharaan`, tu).expect(200);
+    expect(riwayat.body).toMatchObject({ success: true, data: [], meta: { total: 0 } });
+  });
+
+  it('kepala sekolah hanya boleh membaca aset: GET daftar & detail lolos gerbang, tulis dan baca kategori/pemeliharaan 403', async () => {
     const lolos = await kirim('get', '/aset', ks).expect(200);
     expect(lolos.body).toMatchObject({ success: true, data: [], meta: { total: 0 } });
+    await kirim('get', `/aset/${ID}`, ks).expect(200);
     await kirim('post', '/aset', ks).send({ kode_aset: 'A', nama_aset: 'B', id_kategori: ID }).expect(403);
     await kirim('patch', `/aset/${ID}`, ks).send({ nama_aset: 'B' }).expect(403);
     await kirim('delete', `/aset/${ID}`, ks).expect(403);
@@ -95,8 +101,10 @@ describe('/inventaris/{kategori,aset}: gerbang akses (tanpa database)', () => {
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['kode_aset', 'id_kategori', 'harga_perolehan', 'id']));
   });
 
-  it('PATCH /aset/:id: id bukan UUID 400; kolom wajib null 400', async () => {
+  it('GET/PATCH/DELETE /aset/:id: id bukan UUID 400; kolom wajib null 400', async () => {
+    await kirim('get', '/aset/bukan-uuid', tu).expect(400);
     await kirim('patch', '/aset/bukan-uuid', tu).send({ nama_aset: 'x' }).expect(400);
+    await kirim('delete', '/aset/bukan-uuid', tu).expect(400);
     const res = await kirim('patch', `/aset/${ID}`, tu).send({ kode_aset: null, kondisi: null }).expect(400);
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['kode_aset', 'kondisi']));
   });
@@ -107,21 +115,5 @@ describe('/inventaris/{kategori,aset}: gerbang akses (tanpa database)', () => {
     const p = await kirim('post', `/aset/${ID}/pemeliharaan`, tu).send({ tanggal: '04-11-2026', jenis_pemeliharaan: 'x', biaya: -5 }).expect(400);
     expect(p.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['tanggal', 'biaya']));
     await kirim('post', '/aset/bukan-uuid/pemeliharaan', tu).send({ tanggal: '2026-11-04', jenis_pemeliharaan: 'x' }).expect(400);
-  });
-});
-
-describe('F3-14: fitur terkunci', () => {
-  let app: INestApplication;
-  beforeAll(async () => {
-    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = mod.createNestApplication();
-    app.setGlobalPrefix('api/v1');
-    await app.init();
-  });
-  afterAll(async () => app.close());
-
-  it('route ditolak 503 FITUR_DALAM_PENGEMBANGAN sebelum auth, tanpa menyentuh database', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/inventaris/aset').set({ Authorization: `Bearer ${new TokenService().signAccess({ sub: 'u-1', jenjang: ['SD'], roles: [{ role: 'STAF_TU', jenjang: 'SD' }] }).token}`, 'X-Jenjang': 'SD' }).expect(503);
-    expect(res.body).toMatchObject({ success: false, message: 'Fitur ini sedang dalam pengembangan', kode: 'FITUR_DALAM_PENGEMBANGAN' });
   });
 });

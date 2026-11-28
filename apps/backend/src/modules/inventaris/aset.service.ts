@@ -62,6 +62,12 @@ export class AsetService {
     return paged(rows.map(keAset), page, limit, total);
   }
 
+  async get(id: string) {
+    const row = await this.tenant.db.inventarisAset.findFirst({ where: { id, deleted_at: null }, include: SERTAKAN });
+    if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
+    return ok(keAset(row));
+  }
+
   async create(dto: CreateAsetDto, aktor: Aktor) {
     try {
       const row = await this.tenant.transaksi(aktor, async (tx) => {
