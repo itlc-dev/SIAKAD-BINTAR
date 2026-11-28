@@ -267,6 +267,28 @@ LEFT JOIN pernah_tinggal pt ON pt.id_siswa = s.id
 WHERE s.deleted_at IS NULL
 GROUP BY s.tahun_masuk;
 
+-- ─── Q11: Kalender kehadiran sebulan per rombel tanpa Minggu (ADM-26) ──────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_kalender_absensi(p_id_rombel uuid, p_bulan date)
+RETURNS TABLE (nomor_urut int, nama_lengkap varchar, pola text, sakit bigint, izin bigint, alpha bigint)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  SELECT ps.nomor_urut, s.nama_lengkap,
+         string_agg(COALESCE(left(a.status_kehadiran, 1), '.'), '' ORDER BY d.tgl),
+         COUNT(*) FILTER (WHERE a.status_kehadiran = 'SAKIT'),
+         COUNT(*) FILTER (WHERE a.status_kehadiran = 'IZIN'),
+         COUNT(*) FILTER (WHERE a.status_kehadiran = 'ALPHA')
+  FROM penempatan_siswa ps
+  JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+  CROSS JOIN generate_series(
+    date_trunc('month', p_bulan),
+    date_trunc('month', p_bulan) + interval '1 month - 1 day',
+    interval '1 day'
+  ) AS d(tgl)
+  LEFT JOIN absensi_harian a ON a.id_siswa = s.id AND a.tanggal = d.tgl::date
+  WHERE ps.id_rombel = p_id_rombel AND extract(isodow FROM d.tgl) < 7
+  GROUP BY ps.nomor_urut, s.id, s.nama_lengkap
+  ORDER BY ps.nomor_urut NULLS LAST, s.nama_lengkap
+$$;
+
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), sama dengan 70_import.sql dan 71_import_dapodik.sql.
 DO $grant$
 DECLARE s text := current_schema();
