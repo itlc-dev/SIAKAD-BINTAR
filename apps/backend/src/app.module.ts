@@ -24,13 +24,14 @@ import { SiswaModule } from './modules/siswa/siswa.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { UjianModule } from './modules/ujian/ujian.module';
 import { UserModule } from './modules/user/user.module';
+import { YayasanModule } from './modules/yayasan/yayasan.module';
 import { FiturDikunciGuard } from './common/guards/fitur-dikunci.guard';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
 import { PrismaModule } from './prisma/prisma.module';
 
 // Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (docs/02_arsitektur/LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
 @Module({
-  imports: [AbsensiModule, ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, JadwalModule, KelasModule, KeuanganModule, KurikulumModule, PenilaianModule, PpdbModule, PrismaModule, QueueModule, RaporModule, SiswaModule, StorageModule, UjianModule, UserModule],
+  imports: [AbsensiModule, ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, JadwalModule, KelasModule, KeuanganModule, KurikulumModule, PenilaianModule, PpdbModule, PrismaModule, QueueModule, RaporModule, SiswaModule, StorageModule, UjianModule, UserModule, YayasanModule],
   providers: [
     // Urutan APP_GUARD menentukan urutan eksekusi (CLAUDE.md §3.1): JWT, lalu jenjang, lalu role.
     // F3-14: fitur terkunci ditolak paling awal, termasuk route @Public().
