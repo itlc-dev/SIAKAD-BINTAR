@@ -122,3 +122,8 @@ export class SiswaOrtuItemDto {
 export class SetOrtuSiswaDto {
   @IsArray() @ArrayMaxSize(6) @ValidateNested({ each: true }) @Type(() => SiswaOrtuItemDto) orang_tua!: SiswaOrtuItemDto[];
 }
+
+/** `PUT /orang-tua/:id/nik` (F3-10): validasi 16 digit angka sebelum dikirim ke `sp_simpan_nik_ortu`. */
+export class SimpanNikOrangTuaDto {
+  @Transform(trim) @Matches(/^\d{16}$/, { message: 'NIK harus 16 digit angka' }) nik!: string;
+}

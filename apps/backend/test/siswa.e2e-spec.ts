@@ -93,4 +93,26 @@ describe('modul siswa: gerbang akses (tanpa database)', () => {
     await request(app.getHttpServer()).get('/api/v1/siswa/bukan-uuid').set(auth(aj)).expect(400);
     await request(app.getHttpServer()).put(`/api/v1/siswa/${ID}/orang-tua`).set(auth(aj)).send({ orang_tua: [{ id_orang_tua: 'x', hubungan: 'PAMAN' }] }).expect(400);
   });
+
+  it('PUT/GET /orang-tua/:id/nik (F3-10): wajib login & ADMIN_JENJANG/STAF_TU; validasi UUID & 16 digit NIK', async () => {
+    const stafTu = token({ roles: [{ role: 'STAF_TU', jenjang: 'SD' }] });
+    await request(app.getHttpServer()).put(`/api/v1/orang-tua/${ID}/nik`).set('X-Jenjang', 'SD').send({ nik: '1271010101010001' }).expect(401);
+    await request(app.getHttpServer()).get(`/api/v1/orang-tua/${ID}/nik`).set('X-Jenjang', 'SD').expect(401);
+
+    for (const tk of [guru, sis, kasir]) {
+      await request(app.getHttpServer()).put(`/api/v1/orang-tua/${ID}/nik`).set(auth(tk)).send({ nik: '1271010101010001' }).expect(403);
+      await request(app.getHttpServer()).get(`/api/v1/orang-tua/${ID}/nik`).set(auth(tk)).expect(403);
+    }
+
+    await request(app.getHttpServer()).put('/api/v1/orang-tua/bukan-uuid/nik').set(auth(aj)).send({ nik: '1271010101010001' }).expect(400);
+    await request(app.getHttpServer()).get('/api/v1/orang-tua/bukan-uuid/nik').set(auth(aj)).expect(400);
+
+    for (const tk of [aj, stafTu]) {
+      const pendek = await request(app.getHttpServer()).put(`/api/v1/orang-tua/${ID}/nik`).set(auth(tk)).send({ nik: '12345' }).expect(400);
+      expect(pendek.body.errors.map((e: { field: string }) => e.field)).toContain('nik');
+      const huruf = await request(app.getHttpServer()).put(`/api/v1/orang-tua/${ID}/nik`).set(auth(tk)).send({ nik: '127101010101000A' }).expect(400);
+      expect(huruf.body.errors.map((e: { field: string }) => e.field)).toContain('nik');
+      await request(app.getHttpServer()).put(`/api/v1/orang-tua/${ID}/nik`).set(auth(tk)).send({ nik: '1271010101010001', ekstra: true }).expect(400);
+    }
+  });
 });
