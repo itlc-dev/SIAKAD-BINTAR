@@ -116,12 +116,191 @@ BEGIN
          || CASE WHEN p_eksekutif THEN jsonb_build_object('eksekutif', v_eks) ELSE '{}'::jsonb END;
 END $$;
 
+-- ─── Q5: Progres input nilai per pengampu pada satu semester (ADM-51) ──────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_progres_input_nilai(p_id_semester uuid)
+RETURNS TABLE (
+  id_pengampu uuid,
+  id_rombel uuid,
+  id_mata_pelajaran uuid,
+  id_guru uuid,
+  jumlah_siswa bigint,
+  lm_total bigint,
+  lm_dinilai bigint,
+  siswa_ber_sas bigint,
+  persen_sas numeric
+)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH pm AS (
+    SELECT pm.id, pm.id_rombel, pm.id_mata_pelajaran, pm.id_guru, k.tingkat
+    FROM pengampu_mapel pm
+    JOIN rombel r ON r.id = pm.id_rombel
+    JOIN kelas k ON k.id = r.id_kelas
+    WHERE pm.id_semester = p_id_semester AND pm.is_active
+  ),
+  anggota AS (
+    SELECT ps.id_rombel, COUNT(*) AS n
+    FROM penempatan_siswa ps
+    JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+    WHERE ps.status = 'AKTIF' AND ps.id_rombel IN (SELECT id_rombel FROM pm)
+    GROUP BY ps.id_rombel
+  ),
+  sumatif AS (
+    SELECT s.id_pengampu,
+           COUNT(DISTINCT s.id_lingkup_materi) FILTER (WHERE s.jenis_sumatif = 'SLM') AS lm_dinilai,
+           COUNT(DISTINCT s.id_siswa)          FILTER (WHERE s.jenis_sumatif = 'SAS') AS siswa_sas
+    FROM penilaian_sumatif s
+    WHERE s.id_semester = p_id_semester
+    GROUP BY s.id_pengampu
+  ),
+  lm AS (
+    SELECT id_mata_pelajaran, tingkat, COUNT(*) AS n
+    FROM lingkup_materi
+    GROUP BY id_mata_pelajaran, tingkat
+  )
+  SELECT pm.id, pm.id_rombel, pm.id_mata_pelajaran, pm.id_guru,
+         COALESCE(a.n, 0), COALESCE(lm.n, 0), COALESCE(su.lm_dinilai, 0), COALESCE(su.siswa_sas, 0),
+         ROUND(100.0 * COALESCE(su.siswa_sas, 0) / NULLIF(a.n, 0), 1)
+  FROM pm
+  LEFT JOIN anggota a  ON a.id_rombel = pm.id_rombel
+  LEFT JOIN sumatif su ON su.id_pengampu = pm.id
+  LEFT JOIN lm         ON lm.id_mata_pelajaran = pm.id_mata_pelajaran AND lm.tingkat = pm.tingkat
+$$;
+
+-- ─── Q7: Tren rata-rata nilai siswa antar semester (LAG) ───────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_tren_nilai_siswa(p_id_siswa uuid)
+RETURNS TABLE (id_semester uuid, semester text, rata numeric, selisih numeric)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  SELECT sm.id, ta.nama || ' ' || sm.nama,
+         ROUND(AVG(r.nilai_akhir_angka), 2),
+         ROUND(AVG(r.nilai_akhir_angka) - LAG(AVG(r.nilai_akhir_angka)) OVER (ORDER BY ta.tgl_mulai, sm.semester_ke), 2)
+  FROM rapor_intrakurikuler r
+  JOIN semester sm ON sm.id = r.id_semester
+  JOIN tahun_ajaran ta ON ta.id = sm.id_tahun_ajaran
+  WHERE r.id_siswa = p_id_siswa AND r.jenis_rapor = 'SAS' AND r.nilai_akhir_angka IS NOT NULL
+  GROUP BY sm.id, ta.nama, sm.nama, ta.tgl_mulai, sm.semester_ke
+  ORDER BY ta.tgl_mulai, sm.semester_ke
+$$;
+
+-- ─── Q8: Statistik distribusi nilai dan histogram 10 kelas (ADM-01) ───────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_statistik_nilai(p_id_semester uuid)
+RETURNS TABLE (
+  id_mata_pelajaran uuid,
+  n bigint,
+  rata numeric,
+  simpangan numeric,
+  q1 double precision,
+  median double precision,
+  q3 double precision,
+  histogram int[]
+)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH n AS (
+    SELECT r.id_mata_pelajaran, r.nilai_akhir_angka::float8 AS v,
+           LEAST(10, width_bucket(r.nilai_akhir_angka, 0, 100, 10)) AS kelas
+    FROM rapor_intrakurikuler r
+    WHERE r.id_semester = p_id_semester AND r.jenis_rapor = 'SAS' AND r.nilai_akhir_angka IS NOT NULL
+  ),
+  hist AS (
+    -- Semua 10 kelas selalu muncul (kelas kosong = 0), supaya grafik di frontend tidak bolong.
+    SELECT m.id_mata_pelajaran, array_agg(COALESCE(c.jml, 0) ORDER BY g.kelas) AS histogram
+    FROM (SELECT DISTINCT id_mata_pelajaran FROM n) m
+    CROSS JOIN generate_series(1, 10) AS g(kelas)
+    LEFT JOIN (SELECT id_mata_pelajaran, kelas, COUNT(*)::int AS jml FROM n GROUP BY id_mata_pelajaran, kelas) c
+           ON c.id_mata_pelajaran = m.id_mata_pelajaran AND c.kelas = g.kelas
+    GROUP BY m.id_mata_pelajaran
+  )
+  SELECT n.id_mata_pelajaran, COUNT(*), ROUND(AVG(v)::numeric, 2), ROUND(stddev_samp(v)::numeric, 2),
+         percentile_cont(0.25) WITHIN GROUP (ORDER BY v),
+         percentile_cont(0.50) WITHIN GROUP (ORDER BY v),
+         percentile_cont(0.75) WITHIN GROUP (ORDER BY v),
+         h.histogram
+  FROM n
+  LEFT JOIN hist h USING (id_mata_pelajaran)
+  GROUP BY n.id_mata_pelajaran, h.histogram
+$$;
+
+-- ─── Q9: Deteksi alpha berturut-turut pada hari efektif (gaps-and-islands, ADM-03) ─────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_alpha_beruntun(p_id_rombel uuid, p_dari date, p_sampai date, p_minimal int DEFAULT 3)
+RETURNS TABLE (id_siswa uuid, mulai date, selesai date, hari_berturut bigint)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH anggota AS (
+    SELECT ps.id_siswa FROM penempatan_siswa ps WHERE ps.id_rombel = p_id_rombel
+  ),
+  hari AS (
+    SELECT tanggal, ROW_NUMBER() OVER (ORDER BY tanggal) AS ke
+    FROM (
+      SELECT DISTINCT a.tanggal
+      FROM absensi_harian a
+      JOIN anggota USING (id_siswa)
+      WHERE a.tanggal BETWEEN p_dari AND p_sampai
+    ) d
+  ),
+  alpha AS (
+    SELECT a.id_siswa, a.tanggal,
+           h.ke - ROW_NUMBER() OVER (PARTITION BY a.id_siswa ORDER BY h.ke) AS pulau
+    FROM absensi_harian a
+    JOIN anggota USING (id_siswa)
+    JOIN hari h ON h.tanggal = a.tanggal
+    WHERE a.status_kehadiran = 'ALPHA'
+  )
+  SELECT id_siswa, MIN(tanggal), MAX(tanggal), COUNT(*)
+  FROM alpha
+  GROUP BY id_siswa, pulau
+  HAVING COUNT(*) >= p_minimal
+  ORDER BY COUNT(*) DESC, MIN(tanggal)
+$$;
+
+-- ─── Q10: Kohort siswa per angkatan (ADM-01, YAY-01) ──────────────────────────────────────────────────────────────
+CREATE OR REPLACE VIEW v_kohort_angkatan AS
+WITH pernah_tinggal AS (
+  SELECT DISTINCT rc.id_siswa FROM rapor_catatan rc WHERE rc.keputusan = 'TINGGAL'
+)
+SELECT s.tahun_masuk AS angkatan,
+       COUNT(*)                                                                                   AS masuk,
+       COUNT(*) FILTER (WHERE s.status_siswa = 'AKTIF')                                           AS aktif,
+       COUNT(*) FILTER (WHERE s.status_siswa = 'LULUS')                                           AS lulus,
+       COUNT(*) FILTER (WHERE s.status_siswa IN ('PINDAH', 'KELUAR'))                             AS keluar,
+       COUNT(pt.id_siswa)                                                                         AS pernah_tinggal_kelas,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE s.status_siswa IN ('AKTIF', 'LULUS')) / NULLIF(COUNT(*), 0), 1) AS persen_bertahan
+FROM siswa s
+LEFT JOIN pernah_tinggal pt ON pt.id_siswa = s.id
+WHERE s.deleted_at IS NULL
+GROUP BY s.tahun_masuk;
+
+-- ─── Q11: Kalender kehadiran sebulan per rombel tanpa Minggu (ADM-26) ──────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_kalender_absensi(p_id_rombel uuid, p_bulan date)
+RETURNS TABLE (nomor_urut int, nama_lengkap varchar, pola text, sakit bigint, izin bigint, alpha bigint)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  SELECT ps.nomor_urut, s.nama_lengkap,
+         string_agg(COALESCE(left(a.status_kehadiran, 1), '.'), '' ORDER BY d.tgl),
+         COUNT(*) FILTER (WHERE a.status_kehadiran = 'SAKIT'),
+         COUNT(*) FILTER (WHERE a.status_kehadiran = 'IZIN'),
+         COUNT(*) FILTER (WHERE a.status_kehadiran = 'ALPHA')
+  FROM penempatan_siswa ps
+  JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+  CROSS JOIN generate_series(
+    date_trunc('month', p_bulan),
+    date_trunc('month', p_bulan) + interval '1 month - 1 day',
+    interval '1 day'
+  ) AS d(tgl)
+  LEFT JOIN absensi_harian a ON a.id_siswa = s.id AND a.tanggal = d.tgl::date
+  WHERE ps.id_rombel = p_id_rombel AND extract(isodow FROM d.tgl) < 7
+  GROUP BY ps.nomor_urut, s.id, s.nama_lengkap
+  ORDER BY ps.nomor_urut NULLS LAST, s.nama_lengkap
+$$;
+
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), sama dengan 70_import.sql dan 71_import_dapodik.sql.
 DO $grant$
 DECLARE s text := current_schema();
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_app') THEN
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %1$I.fn_dashboard_pen(uuid), %1$I.fn_dashboard_jenjang(date, boolean) TO siakad_app', s);
+    EXECUTE format(
+      'GRANT EXECUTE ON FUNCTION %1$I.fn_dashboard_pen(uuid), %1$I.fn_dashboard_jenjang(date, boolean), '
+      || '%1$I.fn_progres_input_nilai(uuid), %1$I.fn_tren_nilai_siswa(uuid), %1$I.fn_statistik_nilai(uuid), '
+      || '%1$I.fn_alpha_beruntun(uuid, date, date, integer), %1$I.fn_kalender_absensi(uuid, date) TO siakad_app',
+      s
+    );
+    EXECUTE format('GRANT SELECT ON %1$I.v_kohort_angkatan TO siakad_app', s);
   END IF;
 END
 $grant$;
