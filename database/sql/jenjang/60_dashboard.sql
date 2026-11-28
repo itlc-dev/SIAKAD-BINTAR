@@ -181,6 +181,44 @@ LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
   ORDER BY ta.tgl_mulai, sm.semester_ke
 $$;
 
+-- ─── Q8: Statistik distribusi nilai dan histogram 10 kelas (ADM-01) ───────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_statistik_nilai(p_id_semester uuid)
+RETURNS TABLE (
+  id_mata_pelajaran uuid,
+  n bigint,
+  rata numeric,
+  simpangan numeric,
+  q1 double precision,
+  median double precision,
+  q3 double precision,
+  histogram int[]
+)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH n AS (
+    SELECT r.id_mata_pelajaran, r.nilai_akhir_angka::float8 AS v,
+           width_bucket(r.nilai_akhir_angka, 0, 100.0001, 10) AS kelas
+    FROM rapor_intrakurikuler r
+    WHERE r.id_semester = p_id_semester AND r.jenis_rapor = 'SAS' AND r.nilai_akhir_angka IS NOT NULL
+  ),
+  hist AS (
+    -- Semua 10 kelas selalu muncul (kelas kosong = 0), supaya grafik di frontend tidak bolong.
+    SELECT m.id_mata_pelajaran, array_agg(COALESCE(c.jml, 0) ORDER BY g.kelas) AS histogram
+    FROM (SELECT DISTINCT id_mata_pelajaran FROM n) m
+    CROSS JOIN generate_series(1, 10) AS g(kelas)
+    LEFT JOIN (SELECT id_mata_pelajaran, kelas, COUNT(*)::int AS jml FROM n GROUP BY id_mata_pelajaran, kelas) c
+           ON c.id_mata_pelajaran = m.id_mata_pelajaran AND c.kelas = g.kelas
+    GROUP BY m.id_mata_pelajaran
+  )
+  SELECT n.id_mata_pelajaran, COUNT(*), ROUND(AVG(v)::numeric, 2), ROUND(stddev_samp(v)::numeric, 2),
+         percentile_cont(0.25) WITHIN GROUP (ORDER BY v),
+         percentile_cont(0.50) WITHIN GROUP (ORDER BY v),
+         percentile_cont(0.75) WITHIN GROUP (ORDER BY v),
+         h.histogram
+  FROM n
+  LEFT JOIN hist h USING (id_mata_pelajaran)
+  GROUP BY n.id_mata_pelajaran, h.histogram
+$$;
+
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), sama dengan 70_import.sql dan 71_import_dapodik.sql.
 DO $grant$
 DECLARE s text := current_schema();
