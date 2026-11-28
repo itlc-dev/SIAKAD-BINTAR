@@ -81,3 +81,12 @@ ALTER TABLE ppdb_seleksi DROP CONSTRAINT IF EXISTS ck_ppdb_seleksi_hasil;
 ALTER TABLE ppdb_seleksi ADD  CONSTRAINT ck_ppdb_seleksi_hasil CHECK (hasil IN ('DITERIMA', 'DITOLAK', 'CADANGAN'));
 ALTER TABLE ppdb_seleksi DROP CONSTRAINT IF EXISTS ck_ppdb_seleksi_nilai;
 ALTER TABLE ppdb_seleksi ADD  CONSTRAINT ck_ppdb_seleksi_nilai CHECK (nilai_seleksi IS NULL OR nilai_seleksi BETWEEN 0 AND 100);
+
+-- ─── Kalender Akademik (F3-12, R10) ──────────────────────────────────────────────────────────────────────────────
+ALTER TABLE agenda_kalender DROP CONSTRAINT IF EXISTS ck_agenda_kalender_jenis;
+ALTER TABLE agenda_kalender ADD  CONSTRAINT ck_agenda_kalender_jenis CHECK (jenis IN ('AKADEMIK', 'LIBUR', 'UJIAN', 'KEGIATAN', 'LAINNYA'));
+ALTER TABLE agenda_kalender DROP CONSTRAINT IF EXISTS ck_agenda_kalender_tanggal;
+ALTER TABLE agenda_kalender ADD  CONSTRAINT ck_agenda_kalender_tanggal CHECK (tgl_selesai >= tgl_mulai);
+ALTER TABLE agenda_kalender DROP CONSTRAINT IF EXISTS ck_agenda_kalender_jenjang;
+ALTER TABLE agenda_kalender ADD  CONSTRAINT ck_agenda_kalender_jenjang
+  CHECK (kode_jenjang IS NULL OR kode_jenjang IN ('SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'));

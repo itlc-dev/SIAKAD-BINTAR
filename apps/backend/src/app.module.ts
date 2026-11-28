@@ -13,6 +13,7 @@ import { HealthModule } from './modules/health/health.module';
 import { ImportModule } from './modules/import/import.module';
 import { InventarisModule } from './modules/inventaris/inventaris.module';
 import { JadwalModule } from './modules/jadwal/jadwal.module';
+import { KalenderModule } from './modules/kalender/kalender.module';
 import { KelasModule } from './modules/kelas/kelas.module';
 import { KeuanganModule } from './modules/keuangan/keuangan.module';
 import { KurikulumModule } from './modules/kurikulum/kurikulum.module';
@@ -31,7 +32,7 @@ import { PrismaModule } from './prisma/prisma.module';
 
 // Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (docs/02_arsitektur/LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
 @Module({
-  imports: [AbsensiModule, ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, JadwalModule, KelasModule, KeuanganModule, KurikulumModule, PengaduanModule, PenilaianModule, PpdbModule, PrismaModule, QueueModule, RaporModule, SiswaModule, StorageModule, UjianModule, UserModule],
+  imports: [AbsensiModule, ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, JadwalModule, KalenderModule, KelasModule, KeuanganModule, KurikulumModule, PengaduanModule, PenilaianModule, PpdbModule, PrismaModule, QueueModule, RaporModule, SiswaModule, StorageModule, UjianModule, UserModule],
   providers: [
     // Urutan APP_GUARD menentukan urutan eksekusi (CLAUDE.md §3.1): JWT, lalu jenjang, lalu role.
     // F3-14: fitur terkunci ditolak paling awal, termasuk route @Public().
