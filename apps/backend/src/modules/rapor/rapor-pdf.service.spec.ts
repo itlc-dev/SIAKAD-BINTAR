@@ -33,6 +33,7 @@ interface Opsi {
   siswaSendiri?: { id: string } | null;
   anak?: { id: string } | null;
   waliRombel?: string;
+  semesterKe?: number;
 }
 
 function buat(o: Opsi = {}) {
@@ -50,7 +51,7 @@ function buat(o: Opsi = {}) {
       }
       if (teks.includes('FROM v_rapor_intrakurikuler')) return [{ nama_mapel_rapor: 'Matematika', nilai_akhir_angka: '91.23', predikat: 'A', deskripsi_capaian: 'Baik', kelompok_mapel: 'UMUM', nama_induk: null, jenis_kurikulum: 'MERDEKA' }];
       if (teks.includes('FROM rapor_catatan c JOIN siswa')) return o.rowPdf === undefined ? [] : [o.rowPdf];
-      if (teks.includes('SELECT DISTINCT')) return [{ id_semester: SEM, semester_ke: 1, nama_tahun_ajaran: '2026/2027', status_rapor: 'DISETUJUI', pdf_siap: true }];
+      if (teks.includes('SELECT DISTINCT')) return [{ id_semester: SEM, semester_ke: o.semesterKe ?? 1, nama_tahun_ajaran: '2026/2027', status_rapor: 'DISETUJUI', pdf_siap: true }];
       return [];
     },
     raporCatatan: { findUnique: async () => catatan },
@@ -150,6 +151,11 @@ describe('RaporPdfService.setujui', () => {
 });
 
 describe('RaporPdfService.saya dan bukaPdf', () => {
+  it('saya: nama semester Genap dibakukan dari semester_ke = 2', async () => {
+    const r = await buat({ semesterKe: 2 }).svc.saya({}, user('SISWA', 'u-s'));
+    expect(r.data[0]?.nama_semester).toBe('Semester Genap');
+  });
+
   it('siswa membaca miliknya; siswa lain 403; orang tua wajib id anak dan harus anaknya', async () => {
     const r = await buat().svc.saya({}, user('SISWA', 'u-s'));
     expect(r.data).toEqual([{ id_siswa: S1, id_semester: SEM, nama_semester: 'Semester Ganjil', nama_tahun_ajaran: '2026/2027', status_rapor: 'DISETUJUI', pdf: 'SIAP' }]);
