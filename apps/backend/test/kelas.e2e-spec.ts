@@ -102,4 +102,14 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
       .send({ id_semester_tujuan: 'x', konfirmasi_nama: '', kata_sandi: '' }).expect(400);
     expect(bad.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['id_semester_tujuan', 'konfirmasi_nama', 'kata_sandi']));
   });
+
+  it('ADM-11: /kelas/template hanya ADMIN_JENJANG dan validasi DTO 400', async () => {
+    await request(app.getHttpServer()).get('/api/v1/kelas/template').set('X-Jenjang', 'SD').expect(401);
+    await request(app.getHttpServer()).get('/api/v1/kelas/template').set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
+    const bad = await request(app.getHttpServer()).post('/api/v1/kelas/template').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ nama_template: '', urutan: -1 }).expect(400);
+    expect(bad.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nama_template', 'urutan']));
+    await request(app.getHttpServer()).patch('/api/v1/kelas/template/bukan-uuid').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ nama_template: 'A' }).expect(400);
+  });
 });

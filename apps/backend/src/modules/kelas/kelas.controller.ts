@@ -5,12 +5,14 @@ import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AnggotaRombelQueryDto, CreateKelasDto, CreateRombelDto, CreateSemesterDto, CreateTahunAjaranDto, ListKelasQueryDto, ListRombelQueryDto,
-  ListSemesterQueryDto, ListTahunAjaranQueryDto, NaikSemesterDto, SetPenempatanDto, UpdateKelasDto, UpdateRombelDto,
+  AnggotaRombelQueryDto, CreateKelasDto, CreateRombelDto, CreateSemesterDto, CreateTahunAjaranDto, CreateTemplateKelasDto,
+  ListKelasQueryDto, ListRombelQueryDto, ListSemesterQueryDto, ListTahunAjaranQueryDto, ListTemplateKelasQueryDto,
+  NaikSemesterDto, SetPenempatanDto, UpdateKelasDto, UpdateRombelDto, UpdateTemplateKelasDto,
 } from './kelas.dto';
 import { KelasService } from './kelas.service';
 import { RombelService } from './rombel.service';
 import { TahunAjaranService } from './tahun-ajaran.service';
+import { TemplateKelasService } from './template-kelas.service';
 
 /** Route jenjang: wajib X-Jenjang dan hak akses ke jenjang itu. SUPER_ADMIN lolos semua @Roles(). */
 @ApiTags('tahun-ajaran')
@@ -92,12 +94,37 @@ export class SemesterController {
 @Controller('kelas')
 @JenjangScope()
 export class KelasController {
-  constructor(private readonly svc: KelasService) {}
+  constructor(private readonly svc: KelasService, private readonly templateSvc: TemplateKelasService) {}
 
   @ApiOperation({ summary: 'GET /kelas (list)', description: 'SQL: kelas.' })
   @Roles('ADMIN_JENJANG') @Get()
   list(@Query() q: ListKelasQueryDto) {
     return this.svc.list(q);
+  }
+
+  /** Sebelum `:id` supaya tidak tertangkap ParseUUIDPipe. */
+  @ApiOperation({ summary: 'GET /kelas/template (daftar template nama kelas)', description: 'SQL: template_kelas. Urut urutan lalu nama_template.' })
+  @Roles('ADMIN_JENJANG') @Get('template')
+  listTemplate(@Query() q: ListTemplateKelasQueryDto) {
+    return this.templateSvc.list(q);
+  }
+
+  @ApiOperation({ summary: 'POST /kelas/template (tambah template nama kelas)', description: 'SQL: template_kelas.' })
+  @Roles('ADMIN_JENJANG') @Post('template')
+  buatTemplate(@Body() dto: CreateTemplateKelasDto, @Aktor() aktor: AktorDb) {
+    return this.templateSvc.buat(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /kelas/template/:id (ubah template nama kelas)', description: 'SQL: template_kelas.' })
+  @Roles('ADMIN_JENJANG') @Patch('template/:id')
+  ubahTemplate(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTemplateKelasDto, @Aktor() aktor: AktorDb) {
+    return this.templateSvc.ubah(id, dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'DELETE /kelas/template/:id (hapus template nama kelas)', description: 'SQL: template_kelas.' })
+  @Roles('ADMIN_JENJANG') @Delete('template/:id') @HttpCode(200)
+  hapusTemplate(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.templateSvc.hapus(id, aktor);
   }
 
   @ApiOperation({ summary: 'POST /kelas (buat)', description: 'SQL: kelas, ruangan.' })
