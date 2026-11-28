@@ -50,6 +50,7 @@ model User {
   reset_diterima      RiwayatResetSandi[] @relation("reset_target")
   reset_dilakukan     RiwayatResetSandi[] @relation("reset_admin")
   agenda_kalender     AgendaKalender[]
+  pengumuman          Pengumuman[]
 
   @@index([nama_lengkap])
   @@map("users")
@@ -435,4 +436,30 @@ model AgendaKalender {
   @@index([kode_jenjang, tgl_mulai])
   @@index([tahun_ajaran])
   @@map("agenda_kalender")
+}
+
+// ─── Papan Pengumuman (F5-21, R13) ───────────────────────────────────────────
+
+model Pengumuman {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  judul               String    @db.VarChar(200)
+  isi                 String
+  kategori            String    @default("UMUM") @db.VarChar(20) // CHECK UMUM | AKADEMIK | KEUANGAN | KEGIATAN | PENTING
+  target_peran        String    @default("SEMUA") @db.VarChar(15) // CHECK SEMUA | GURU | SISWA | ORANG_TUA
+  kode_jenjang        String?   @db.VarChar(10) // NULL = seluruh yayasan
+  id_rombel           String?   @db.Uuid // Opsional, tanpa FK lintas schema; hanya boleh diisi bila kode_jenjang terisi
+  disematkan          Boolean   @default(false)
+  status              String    @default("TERBIT") @db.VarChar(10) // CHECK DRAFT | TERBIT | ARSIP
+  dipublikasikan_pada DateTime? @db.Timestamptz(6)
+  kedaluwarsa_pada    DateTime? @db.Timestamptz(6)
+  dibuat_oleh         String?   @db.Uuid
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  pembuat User? @relation(fields: [dibuat_oleh], references: [id], onDelete: SetNull)
+
+  @@index([status, disematkan, dipublikasikan_pada])
+  @@index([kode_jenjang, status, dipublikasikan_pada])
+  @@index([kode_jenjang, id_rombel])
+  @@map("pengumuman")
 }

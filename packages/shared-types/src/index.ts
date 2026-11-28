@@ -14,6 +14,7 @@ export * from './kelas';
 export * from './keuangan';
 export * from './kurikulum';
 export * from './pengaduan';
+export * from './pengumuman';
 export * from './penilaian';
 export * from './ppdb';
 export * from './rapor';
