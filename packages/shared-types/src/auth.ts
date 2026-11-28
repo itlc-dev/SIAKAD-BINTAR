@@ -54,13 +54,14 @@ export interface TokenPair {
 }
 
 // POST /auth/refresh (PUB). Akun belum aktif tetap mendapat token terbatas.
+// Klien web SSO mengirim refresh token lewat HttpOnly cookie `siakad_rt` (body kosong `{}`); klien mobile mengirim di body.
 export interface RefreshRequest {
-  refresh_token: string;
+  refresh_token?: string;
 }
 
-// POST /auth/logout (ALL)
+// POST /auth/logout (ALL). Klien web SSO mencabut lewat cookie `siakad_rt`; klien mobile mengirim di body.
 export interface LogoutRequest {
-  refresh_token: string;
+  refresh_token?: string;
 }
 
 /** GET /auth/me (ALL, termasuk token terbatas): profil, role per jenjang, dan daftar jenjang yang boleh diakses. */

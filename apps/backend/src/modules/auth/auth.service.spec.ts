@@ -1,6 +1,6 @@
 import { HttpException, UnauthorizedException, UnprocessableEntityException } from '@nestjs/common';
 import { Readable } from 'node:stream';
-import { AuthService, formatTanggalSandi, idFotoDariUrl, periksaSandiBaru, susunProfil } from './auth.service';
+import { AuthService, formatTanggalSandi, GRACE_ROTASI_MS, idFotoDariUrl, periksaSandiBaru, susunProfil } from './auth.service';
 import { LoginRateLimiter } from './login-rate-limiter';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
@@ -36,8 +36,14 @@ function buat() {
       update: async ({ data }: Baris) => { if (state.user) Object.assign(state.user, data); return state.user; },
     },
     refreshToken: {
-      create: async ({ data }: Baris) => { rt.push({ id: `rt-${rt.length}`, is_revoked: false, ...data }); },
+      create: async ({ data }: Baris) => { rt.push({ id: `rt-${rt.length}`, is_revoked: false, created_at: new Date(), ...data }); },
       findUnique: async ({ where }: Baris) => rt.find((r) => r.token_hash === where.token_hash) ?? null,
+      findFirst: async ({ where }: Baris) => rt.find((r) =>
+        (where.id?.not ? r.id !== where.id.not : true)
+        && (where.id_user ? r.id_user === where.id_user : true)
+        && (where.is_revoked !== undefined ? r.is_revoked === where.is_revoked : true)
+        && (where.device_info !== undefined ? r.device_info === where.device_info : true)
+        && (where.created_at?.gte ? r.created_at >= where.created_at.gte : true)) ?? null,
       updateMany: async ({ where, data }: Baris) => {
         const cocok = rt.filter((r) => (where.id ? r.id === where.id : true) && (where.id_user ? r.id_user === where.id_user : true)
           && (where.token_hash ? r.token_hash === where.token_hash : true) && r.is_revoked === where.is_revoked);
@@ -131,6 +137,30 @@ describe('AuthService', () => {
     await expect(svc.refresh(login.refresh_token, undefined)).rejects.toThrow(/sudah dipakai/);
     expect(rt.every((r) => r.is_revoked)).toBe(true);
     await expect(svc.refresh(baru.refresh_token, undefined)).rejects.toThrow(/sudah dipakai/);
+  });
+
+  it('SSO cookie grace window: rotasi paralel dalam 5 detik mengembalikan TOKEN_SEDANG_DIROTASI tanpa mencabut sesi baru, tetapi lewat 5 detik tetap mencabut semua sesi', async () => {
+    const { svc, password, state, rt } = buat();
+    let jam = 1_700_000_000_000;
+    svc.sekarang = () => jam;
+    state.user = userDb({ password_hash: await password.hash('rahasia123') });
+    const login = await svc.login('budi', 'rahasia123', '1.1.1.1', 'Mozilla/5.0');
+    rt[0].created_at = new Date(jam);
+    const baru = await svc.refresh(login.refresh_token, 'Mozilla/5.0', { dariCookie: true });
+    rt[1].created_at = new Date(jam);
+
+    // Tab subdomain lain datang 500ms kemudian membawa cookie lama: ditolak TOKEN_SEDANG_DIROTASI, sesi baru TETAP aktif.
+    jam += 500;
+    const errGrace = await svc.refresh(login.refresh_token, 'Mozilla/5.0', { dariCookie: true }).catch((e) => e);
+    expect(errGrace).toBeInstanceOf(UnauthorizedException);
+    expect(errGrace.getResponse()).toMatchObject({ kode: 'TOKEN_SEDANG_DIROTASI' });
+    expect(rt.filter((r) => !r.is_revoked)).toHaveLength(1);
+
+    // Lewat GRACE_ROTASI_MS: pemakaian ulang dianggap pencurian token dan mencabut semua sesi.
+    jam += GRACE_ROTASI_MS + 100;
+    await expect(svc.refresh(login.refresh_token, 'Mozilla/5.0', { dariCookie: true })).rejects.toThrow(/sudah dipakai/);
+    expect(rt.every((r) => r.is_revoked)).toBe(true);
+    await expect(svc.refresh(baru.refresh_token, 'Mozilla/5.0', { dariCookie: true })).rejects.toThrow(/sudah dipakai/);
   });
 
   it('refresh menolak token acak dan token kedaluwarsa', async () => {

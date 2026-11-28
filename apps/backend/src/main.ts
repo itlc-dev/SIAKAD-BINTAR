@@ -21,6 +21,7 @@ export async function bootstrap() {
   app.set('trust proxy', 1); // Tepat satu hop: Nginx VPS Edge (real_ip_header CF-Connecting-IP diselesaikan di Nginx)
   app.enableCors({
     origin: bacaCorsOrigins(process.env.CORS_ORIGINS),
+    credentials: true,
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Jenjang', 'Idempotency-Key'],
     maxAge: 600,
   });

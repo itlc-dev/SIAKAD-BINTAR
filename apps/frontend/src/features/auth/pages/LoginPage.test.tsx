@@ -38,4 +38,25 @@ describe('LoginPage (PUB-01)', () => {
     expect(html).not.toContain('Username adalah bagian depan email sekolah Anda');
     expect(html).not.toContain('Setelah direset, masuk dengan tanggal lahir');
   });
+
+  it('mode SSO terpusat menyembunyikan pemilih jenjang dan menampilkan judul netral tanpa tombol Google', async () => {
+    vi.resetModules();
+    vi.stubGlobal('location', { hostname: 'localhost', host: 'localhost:5173', protocol: 'http:', port: '5173', search: '?jenjang=SSO' });
+    vi.stubGlobal('localStorage', { getItem: () => 'SSO', setItem: () => undefined, removeItem: () => undefined });
+    vi.stubGlobal('window', { addEventListener: () => undefined });
+    const { LoginPage: LoginPageSso } = await import('./LoginPage');
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/login']}>
+        <LoginPageSso />
+      </MemoryRouter>,
+    );
+
+    expect(html).toContain('SSO Bina Taruna');
+    expect(html).toContain('Satu Akun untuk Layanan Yayasan');
+    expect(html).not.toContain('aria-haspopup="listbox"');
+    expect(html).not.toContain('Masuk dengan Google');
+    expect(html).toContain('aria-label="Username"');
+    expect(html).toContain('aria-label="Password"');
+    expect(html).toContain('MASUK');
+  });
 });

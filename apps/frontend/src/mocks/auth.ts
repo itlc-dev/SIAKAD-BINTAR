@@ -23,13 +23,13 @@ const AKUN: Record<string, AuthMe> = {
 // Handler MSW berjalan di dalam halaman, jadi status mock hilang saat reload. Refresh token harus selamat dari reload
 // (PUB-01: "reload setelah login tetap masuk"), maka disimpan di localStorage.
 const KUNCI_MOCK = 'mock.auth';
-interface StatusMock { urut: number; aktif: Record<string, string>; pakai: string[] }
+interface StatusMock { urut: number; aktif: Record<string, string>; pakai: string[]; cookieRt?: string | null }
 
 function baca(): StatusMock {
   try {
     return JSON.parse(localStorage.getItem(KUNCI_MOCK) ?? '') as StatusMock;
   } catch {
-    return { urut: 0, aktif: {}, pakai: [] };
+    return { urut: 0, aktif: {}, pakai: [], cookieRt: null };
   }
 }
 const tulis = (s: StatusMock) => localStorage.setItem(KUNCI_MOCK, JSON.stringify(s));
@@ -39,6 +39,7 @@ function terbitkan(username: string): TokenPair {
   s.urut += 1;
   const refresh_token = `mock-refresh-${username}-${s.urut}`;
   s.aktif[refresh_token] = username;
+  s.cookieRt = refresh_token;
   tulis(s);
   return { access_token: `mock-access-${username}-${s.urut}`, refresh_token, expires_in: 900 };
 }
@@ -68,12 +69,23 @@ export const authHandlers = [
   }),
 
   // Rotasi: token lama langsung tidak berlaku, dipakai lagi → 401 (sama dengan backend).
+  // Mendukung mode SSO cookie (body kosong `{}`) dengan menyimulasikan cookie di `s.cookieRt`.
   http.post(`${API}/auth/refresh`, async ({ request }) => {
-    const { refresh_token } = (await request.json()) as RefreshRequest;
+    const body = (await request.json().catch(() => ({}))) as RefreshRequest;
     const s = baca();
-    if (s.pakai.includes(refresh_token)) return galat(401, 'Refresh token sudah dipakai. Silakan login ulang');
+    const refresh_token = body.refresh_token ?? s.cookieRt ?? '';
+    if (!refresh_token) return galat(400, 'Validasi gagal', [{ field: 'refresh_token', message: 'refresh_token wajib diisi' }]);
+    if (s.pakai.includes(refresh_token)) {
+      s.cookieRt = null;
+      tulis(s);
+      return galat(401, 'Refresh token sudah dipakai. Silakan login ulang');
+    }
     const username = s.aktif[refresh_token];
-    if (!username) return galat(401, 'Refresh token tidak valid');
+    if (!username) {
+      s.cookieRt = null;
+      tulis(s);
+      return galat(401, 'Refresh token tidak valid');
+    }
     delete s.aktif[refresh_token];
     s.pakai.push(refresh_token);
     tulis(s);
@@ -87,9 +99,11 @@ export const authHandlers = [
 
   http.post(`${API}/auth/logout`, async ({ request }) => {
     if (!penggunaDari(request)) return galat(401, 'Unauthorized');
-    const { refresh_token } = (await request.json()) as RefreshRequest;
+    const body = (await request.json().catch(() => ({}))) as RefreshRequest;
     const s = baca();
-    delete s.aktif[refresh_token];
+    const refresh_token = body.refresh_token ?? s.cookieRt;
+    if (refresh_token) delete s.aktif[refresh_token];
+    s.cookieRt = null;
     tulis(s);
     return ok(null, 'Logout berhasil');
   }),

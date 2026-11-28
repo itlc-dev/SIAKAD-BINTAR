@@ -14,6 +14,14 @@ import { TokenService } from './token.service';
 
 const GAGAL_LOGIN = 'Username atau kata sandi salah';
 
+/**
+ * Jendela toleransi (ms) untuk rotasi cookie paralel antar-tab di subdomain berbeda (`admin.` dan `sma.`
+ * memuat bersamaan membawa cookie lama yang sama). Hanya berlaku untuk refresh berbasis cookie; tidak pernah
+ * menerbitkan token baru untuk token yang sudah dicabut — hanya mencegah pencabutan massal dan meminta klien
+ * mengulang dengan cookie baru yang sudah ditulis tab pertama.
+ */
+export const GRACE_ROTASI_MS = 5_000;
+
 /** Foto profil: `users.avatar_url` = `auth/me/foto?v=<id storage_objects>`. `v` membuat cache peramban ikut berganti saat foto diganti. */
 export const URL_FOTO_PROFIL = 'auth/me/foto';
 const MIME_FOTO: ReadonlySet<string> = new Set(['image/jpeg', 'image/png']);
@@ -71,6 +79,10 @@ const INCLUDE_PROFIL = {
 @Injectable()
 export class AuthService {
   private readonly log = new Logger(AuthService.name);
+  private readonly rotasiBaru = new Map<string, number>();
+
+  /** Properti biasa supaya test bisa memajukan waktu tanpa fake timer (pola LoginRateLimiter). */
+  sekarang: () => number = () => Date.now();
 
   constructor(
     private readonly tenant: TenantPrisma,
@@ -131,25 +143,92 @@ export class AuthService {
   }
 
   /**
-   * Rotasi: token lama dicabut, token baru terbit. Token yang sudah dicabut dipakai lagi = kemungkinan dicuri, jadi
-   * SEMUA sesi user itu dicabut. `updateMany` dengan syarat is_revoked=false membuat dua refresh bersamaan tidak
-   * sama-sama lolos (hanya satu yang mengubah 1 baris).
+   * Rotasi: token lama dicabut, token baru terbit secara atomik. Token yang sudah dicabut dipakai lagi = kemungkinan dicuri,
+   * jadi SEMUA sesi user itu dicabut — kecuali bila permintaan datang dari cookie SSO dalam jendela singkat `GRACE_ROTASI_MS`
+   * setelah rotasi normal oleh perangkat yang sama (tab subdomain berbeda yang memuat bersamaan).
    */
-  async refresh(refreshToken: string, device: string | undefined): Promise<TokenPair> {
+  async refresh(refreshToken: string, device: string | undefined, opsi: { dariCookie?: boolean } = {}): Promise<TokenPair> {
     const db = this.tenant.yayasan;
     const hash = this.tokens.hashRefresh(refreshToken);
     const row = await db.refreshToken.findUnique({ where: { token_hash: hash } });
     if (!row) throw new UnauthorizedException('Refresh token tidak valid');
     if (row.is_revoked) {
-      await db.refreshToken.updateMany({ where: { id_user: row.id_user, is_revoked: false }, data: { is_revoked: true } });
-      throw new UnauthorizedException('Refresh token sudah dipakai. Silakan login ulang');
+      return this.tanganiReuse(row, hash, device, opsi.dariCookie === true);
     }
-    if (row.expires_at.getTime() <= Date.now()) throw new UnauthorizedException('Refresh token kedaluwarsa');
-    const dicabut = await db.refreshToken.updateMany({ where: { id: row.id, is_revoked: false }, data: { is_revoked: true } });
-    if (dicabut.count !== 1) throw new UnauthorizedException('Refresh token sudah dipakai. Silakan login ulang');
+    if (row.expires_at.getTime() <= this.sekarang()) throw new UnauthorizedException('Refresh token kedaluwarsa');
     const user = await db.user.findFirst({ where: { id: row.id_user, deleted_at: null, is_active: true }, include: INCLUDE_PROFIL });
     if (!user) throw new UnauthorizedException('Akun tidak aktif');
-    return this.terbitkan(susunProfil(user), device ?? row.device_info ?? undefined);
+
+    const profil = susunProfil(user);
+    const access = this.tokens.signAccess({
+      sub: profil.id, jenjang: profil.jenjang, roles: profil.roles, must_change_password: profil.must_change_password,
+    });
+    const refresh = this.tokens.buatRefresh();
+    const deviceInfo = (device ?? row.device_info ?? undefined)?.slice(0, 255) ?? null;
+
+    const berhasil = await db.$transaction(async (tx) => {
+      const dicabut = await tx.refreshToken.updateMany({ where: { id: row.id, is_revoked: false }, data: { is_revoked: true } });
+      if (dicabut.count !== 1) return false;
+      await tx.refreshToken.create({
+        data: { id_user: profil.id, token_hash: refresh.hash, device_info: deviceInfo, expires_at: refresh.expires_at },
+      });
+      return true;
+    });
+
+    if (!berhasil) {
+      return this.tanganiReuse(row, hash, device, opsi.dariCookie === true);
+    }
+    this.catatRotasiBaru(hash);
+    return { access_token: access.token, refresh_token: refresh.token, expires_in: access.expires_in };
+  }
+
+  private catatRotasiBaru(hash: string): void {
+    const sekarang = this.sekarang();
+    if (this.rotasiBaru.size > 10_000) {
+      for (const [k, sampai] of this.rotasiBaru) if (sampai <= sekarang) this.rotasiBaru.delete(k);
+    }
+    this.rotasiBaru.set(hash, sekarang + GRACE_ROTASI_MS);
+  }
+
+  private async tanganiReuse(
+    row: { id: string; id_user: string; device_info: string | null },
+    hash: string,
+    device: string | undefined,
+    dariCookie: boolean,
+  ): Promise<never> {
+    if (dariCookie && (await this.dalamGraceRotasi(row, hash, device))) {
+      throw new UnauthorizedException({
+        message: 'Sesi sedang diperbarui di tab lain, silakan coba lagi',
+        kode: 'TOKEN_SEDANG_DIROTASI',
+      });
+    }
+    await this.tenant.yayasan.refreshToken.updateMany({ where: { id_user: row.id_user, is_revoked: false }, data: { is_revoked: true } });
+    throw new UnauthorizedException('Refresh token sudah dipakai. Silakan login ulang');
+  }
+
+  private async dalamGraceRotasi(
+    row: { id: string; id_user: string; device_info: string | null },
+    hash: string,
+    device: string | undefined,
+  ): Promise<boolean> {
+    const sekarang = this.sekarang();
+    const sampai = this.rotasiBaru.get(hash);
+    if (sampai !== undefined && sampai > sekarang) return true;
+    // Fallback lintas worker PM2: cek apakah ada token aktif baru (< GRACE_ROTASI_MS) untuk user & perangkat yang sama.
+    const rtRepo = this.tenant.yayasan.refreshToken;
+    if (typeof rtRepo.findFirst !== 'function') return false;
+    const deviceInfo = (device ?? row.device_info ?? undefined)?.slice(0, 255) ?? null;
+    const aktifBaru = await rtRepo.findFirst({
+      where: {
+        id: { not: row.id },
+        id_user: row.id_user,
+        is_revoked: false,
+        device_info: deviceInfo,
+        created_at: { gte: new Date(sekarang - GRACE_ROTASI_MS) },
+      },
+      select: { id: true },
+    });
+    return aktifBaru !== null;
   }
 
   /** Mencabut satu refresh token milik user yang sedang login. Token milik orang lain diabaikan (tidak membocorkan keberadaannya). */

@@ -6,8 +6,8 @@ import CIcon from '@coreui/icons-react';
 import { cilAccountLogout, cilMenu, cilUser } from '@coreui/icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { host } from '../../app/host';
-import { halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, routeTerbuka } from '../../app/portal';
+import { host, hostLokal } from '../../app/host';
+import { halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, routeTerbuka, tujuanUnitTersedia, urlSsoBeranda, urlUnit } from '../../app/portal';
 import { jejakRoute, kodeMenuAktif, type RouteDef } from '../../app/routes.config';
 import { useSesi } from '../../features/auth/sesi';
 import { roleDiJenjang } from '../../lib/access';
@@ -42,6 +42,9 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
   const menu = me ? routeTerbuka(me).filter((r) => r.menu && r.portal === def.portal) : [];
   const grup = [...new Set(menu.map((r) => r.menu!.grup))];
   const portal = me ? portalTersedia(me) : [];
+  const unitLain = me
+    ? tujuanUnitTersedia(me).filter((u) => (u === 'admin' ? host.mode !== 'yayasan' : host.jenjang !== u))
+    : [];
   const profil = menu.find((r) => r.kode === 'SO-11' || r.kode === 'ADM-55');
   // Hanya role yang berlaku di jenjang host ini: akun multi-jenjang tidak boleh tampil dengan peran jenjang lain.
   const peranDiHost = me ? roleDiJenjang(me.roles, host.jenjang)[0] : undefined;
@@ -146,12 +149,30 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
                         {NAMA_PORTAL[p]}
                       </CDropdownItem>
                     ))}
-                  {(portal.length > 1 || profil) && <CDropdownDivider />}
+                  {unitLain.length > 0 && (
+                    <>
+                      <CDropdownDivider />
+                      <div className="px-3 py-1 small text-body-secondary">Pindah Unit</div>
+                      {unitLain.map((u) => (
+                        <CDropdownItem key={u} href={urlUnit(u)}>
+                          {u === 'admin' ? 'Portal Yayasan' : `SIAKAD ${NAMA_UNIT[u]}`}
+                        </CDropdownItem>
+                      ))}
+                    </>
+                  )}
+                  <CDropdownDivider />
+                  <CDropdownItem href={urlSsoBeranda()}>
+                    Layanan SSO
+                  </CDropdownItem>
                   <CDropdownItem
                     href="#"
                     onClick={(e) => {
                       e.preventDefault();
-                      void keluar().then(() => navigate('/login'));
+                      void keluar().then(() => {
+                        if (import.meta.env.DEV || hostLokal(location.hostname)) {
+                          void navigate('/login');
+                        }
+                      });
                     }}
                   >
                     <CIcon icon={cilAccountLogout} className="me-2" />

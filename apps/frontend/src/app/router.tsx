@@ -1,9 +1,11 @@
 import { lazy } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
+import { LauncherSsoPage } from '../features/auth/pages/LauncherSsoPage';
 import { LoginPage } from '../features/auth/pages/LoginPage';
+import { PilihUnitPage } from '../features/auth/pages/PilihUnitPage';
 import { HalamanSistemPage } from '../features/sistem/pages/HalamanSistemPage';
 import { VerifikasiDokumenPage } from '../features/verifikasi/pages/VerifikasiDokumenPage';
-import { Beranda, WajibLogin, WajibRole } from './guards';
+import { Beranda, BerandaSiakad, BerandaSso, WajibLogin, WajibRole } from './guards';
 import { HALAMAN } from './halaman';
 import { host } from './host';
 import { LAYOUT_PORTAL, PublicLayout } from './layouts';
@@ -27,11 +29,79 @@ const halaman: RouteObject[] = ROUTES.flatMap((r) => {
   ];
 });
 
-// Alamat di luar sd/smp/mts/sma/smktr/smkbm/admin (dan localhost di dev) hanya melihat PUB-06 (PLAN §4.1).
+// Alamat di luar sd/smp/mts/sma/smktr/smkbm/admin/sso/siakad (dan localhost di dev) hanya melihat PUB-06 (PLAN §4.1).
 const rute: RouteObject[] =
   host.mode === 'invalid'
     ? [{ path: '*', element: <HalamanSistemPage jenis="alamat-tidak-dikenal" /> }]
-    : [
+    : host.mode === 'sso'
+      ? [
+          {
+            path: '/login',
+            element: (
+              <PublicLayout polos>
+                <LoginPage />
+              </PublicLayout>
+            ),
+          },
+          {
+            path: '/verifikasi/:token',
+            element: (
+              <PublicLayout polos>
+                <VerifikasiDokumenPage />
+              </PublicLayout>
+            ),
+          },
+          {
+            element: <WajibLogin />,
+            children: [
+              { path: '/', element: <BerandaSso /> },
+              {
+                path: '/aplikasi',
+                element: (
+                  <PublicLayout polos>
+                    <LauncherSsoPage />
+                  </PublicLayout>
+                ),
+              },
+            ],
+          },
+          { path: '*', element: <HalamanSistemPage jenis="404" /> },
+        ]
+      : host.mode === 'siakad'
+        ? [
+            {
+              path: '/login',
+              element: (
+                <PublicLayout polos>
+                  <LoginPage />
+                </PublicLayout>
+              ),
+            },
+            {
+              path: '/verifikasi/:token',
+              element: (
+                <PublicLayout polos>
+                  <VerifikasiDokumenPage />
+                </PublicLayout>
+              ),
+            },
+            {
+              element: <WajibLogin />,
+              children: [
+                { path: '/', element: <BerandaSiakad /> },
+                {
+                  path: '/pilih-unit',
+                  element: (
+                    <PublicLayout polos>
+                      <PilihUnitPage />
+                    </PublicLayout>
+                  ),
+                },
+              ],
+            },
+            { path: '*', element: <HalamanSistemPage jenis="404" /> },
+          ]
+        : [
         {
           path: '/login',
           element: (

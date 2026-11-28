@@ -4,12 +4,29 @@ import type { HostInfo } from '../../app/host';
 export type TargetLoginJenjang = Jenjang | 'admin';
 
 export interface InfoJenjangLogin {
-  id: TargetLoginJenjang;
+  id: TargetLoginJenjang | 'sso' | 'siakad';
   abbr: string;
   nama: string;
   subjudul: string;
   pillText: string;
 }
+
+export interface AplikasiSso {
+  id: 'siakad';
+  abbr: string;
+  nama: string;
+  deskripsi: string;
+}
+
+/** Daftar aplikasi internal yayasan yang tampil di Launcher SSO (`sso.<domain>/aplikasi`). Mudah diperluas (Perpustakaan, dll.). */
+export const DAFTAR_APLIKASI_SSO: readonly AplikasiSso[] = [
+  {
+    id: 'siakad',
+    abbr: 'SIAKAD',
+    nama: 'SIAKAD Bina Taruna',
+    deskripsi: 'Sistem Informasi Akademik, Rapor, & Keuangan Sekolah',
+  },
+] as const;
 
 /**
  * Daftar 6 unit jenjang sekolah pada pemilih halaman login (PUB-01).
@@ -32,8 +49,32 @@ export const INFO_YAYASAN_LOGIN: InfoJenjangLogin = {
   pillText: 'Portal Yayasan',
 };
 
-/** Mengembalikan metadata jenjang atau Portal Yayasan sesuai host aktif. */
+export const INFO_SSO_LOGIN: InfoJenjangLogin = {
+  id: 'sso',
+  abbr: 'SSO',
+  nama: 'SSO Bina Taruna',
+  subjudul: 'Satu Akun untuk Layanan Yayasan',
+  pillText: 'SSO Bina Taruna',
+};
+
+export const INFO_SIAKAD_LOGIN: InfoJenjangLogin = {
+  id: 'siakad',
+  abbr: 'SIAKAD',
+  nama: 'SIAKAD Bina Taruna',
+  subjudul: 'Masuk ke SIAKAD Bina Taruna',
+  pillText: 'SIAKAD Bina Taruna',
+};
+
+/** Metadata tampilan untuk satu target unit (Portal Yayasan atau salah satu jenjang). */
+export function infoTargetUnit(target: TargetLoginJenjang): InfoJenjangLogin {
+  if (target === 'admin') return INFO_YAYASAN_LOGIN;
+  return PILIHAN_JENJANG_LOGIN.find((item) => item.id === target) ?? PILIHAN_JENJANG_LOGIN[0];
+}
+
+/** Mengembalikan metadata jenjang, Portal Yayasan, hub SIAKAD, atau gerbang SSO sesuai host aktif. */
 export function infoJenjangAktif(infoHost: Pick<HostInfo, 'mode' | 'jenjang'>): InfoJenjangLogin {
+  if (infoHost.mode === 'sso') return INFO_SSO_LOGIN;
+  if (infoHost.mode === 'siakad') return INFO_SIAKAD_LOGIN;
   if (infoHost.mode === 'yayasan') return INFO_YAYASAN_LOGIN;
   const cocok = PILIHAN_JENJANG_LOGIN.find((item) => item.id === infoHost.jenjang);
   return cocok ?? PILIHAN_JENJANG_LOGIN[0];

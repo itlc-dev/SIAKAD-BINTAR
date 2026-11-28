@@ -54,9 +54,17 @@ export function GantiSandiPage() {
     </div>
   );
 
+  const subjudul = host.mode === 'sso'
+    ? 'Aktivasi Akun · SSO Bina Taruna'
+    : host.mode === 'siakad'
+      ? 'Aktivasi Akun · SIAKAD Bina Taruna'
+      : host.mode === 'yayasan'
+        ? 'Aktivasi Akun · Portal Yayasan'
+        : `Aktivasi Akun · SIAKAD ${unit}`;
+
   return (
     <KerangkaAutentikasi
-      subjudul={host.mode === 'yayasan' ? 'Aktivasi Akun · Portal Yayasan' : `Aktivasi Akun · SIAKAD ${unit}`}
+      subjudul={subjudul}
       onSubmit={(e) => void submit(e)}
     >
       <p className="text-body-secondary text-center">

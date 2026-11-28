@@ -31,7 +31,7 @@ export function onSandiHarusDiganti(fn: () => void) {
 
 const TANPA_REFRESH = ['/auth/login', '/auth/refresh'];
 
-export const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
+export const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL, withCredentials: true });
 
 http.interceptors.request.use((config) => {
   const jenjang = config.jenjang !== undefined ? config.jenjang : host.jenjang;

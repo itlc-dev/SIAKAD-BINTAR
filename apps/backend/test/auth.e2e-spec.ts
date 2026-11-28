@@ -92,9 +92,25 @@ describe('Auth + guard: gerbang akses (tanpa database)', () => {
       await request(server()).post('/api/v1/auth/login').send({ username: 'a', password: 'b', admin: true }).expect(400);
     });
 
-    it('POST /auth/refresh publik: tanpa refresh_token = 400', async () => {
+    it('POST /auth/refresh publik: tanpa refresh_token (body maupun cookie) = 400', async () => {
       const res = await request(server()).post('/api/v1/auth/refresh').send({}).expect(400);
       expect(res.body.errors.map((e: { field: string }) => e.field)).toContain('refresh_token');
+    });
+
+    it('POST /auth/refresh dengan cookie SSO dari Origin tidak dikenal ditolak 403 (CSRF)', async () => {
+      const asal = process.env.CORS_ORIGINS;
+      process.env.CORS_ORIGINS = 'https://sso.ypbinatarunajaya.sch.id,https://siakad.ypbinatarunajaya.sch.id,https://sma.ypbinatarunajaya.sch.id';
+      try {
+        await request(server())
+          .post('/api/v1/auth/refresh')
+          .set('Cookie', `siakad_rt=${'a'.repeat(40)}`)
+          .set('Origin', 'https://situs-asing.example')
+          .send({})
+          .expect(403);
+      } finally {
+        if (asal === undefined) delete process.env.CORS_ORIGINS;
+        else process.env.CORS_ORIGINS = asal;
+      }
     });
   });
 

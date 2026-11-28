@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { HALAMAN } from '../../../app/halaman';
-import { host } from '../../../app/host';
-import { bolehMasukHost, tujuanSetelahLogin, urlJenjang } from '../../../app/portal';
+import { host, hostLokal } from '../../../app/host';
+import { bolehMasukHost, returnToSah, tujuanSetelahLogin, tujuanUnitTersedia, urlJenjang, urlSiakad, urlSso, urlUnit } from '../../../app/portal';
 import { ApiError } from '../../../lib/api-client';
 import { INFO_YAYASAN_LOGIN, infoJenjangAktif, PILIHAN_JENJANG_LOGIN, type TargetLoginJenjang } from '../jenjang-login';
 import { useSesi } from '../sesi';
@@ -11,8 +11,8 @@ import './LoginPage.css';
 const TUNGGU_429_DETIK = 60;
 
 /**
- * PUB-01 Login. Tata letak terbelah sesuai Desain Login SIAKAD Bina Taruna:
- * panel form biru muda (#DDECFF) dengan pemilih jenjang di kiri dan foto gerbang sekolah di kanan (di atas pada ponsel).
+ * PUB-01 Login (dan pintu masuk SSO terpusat `siakad.<domain>`). Tata letak terbelah sesuai Desain Login SIAKAD Bina Taruna:
+ * panel form biru muda (#DDECFF) di kiri dan foto gerbang sekolah di kanan (di atas pada ponsel).
  */
 export function LoginPage() {
   const [params] = useSearchParams();
@@ -27,8 +27,12 @@ export function LoginPage() {
   const [kosong, setKosong] = useState<{ username?: string; password?: string }>({});
   const [hitung, setHitung] = useState(0);
 
+  const modeSso = host.mode === 'sso';
+  const modeSiakad = host.mode === 'siakad';
+  const modePusat = modeSso || modeSiakad;
   const aktif = infoJenjangAktif(host);
   const next = params.get('next');
+  const returnTo = params.get('return_to');
   const baseUrl = import.meta.env.BASE_URL;
 
   // Hitung mundur setelah 429 (PUB-01): tombol nonaktif 60 detik.
@@ -38,8 +42,42 @@ export function LoginPage() {
     return () => clearTimeout(t);
   }, [hitung]);
 
+  // Di produksi, `/login` pada host `siakad.` dialihkan ke gerbang autentikasi `sso.` agar seluruh login lewat satu pintu.
+  const alihkanLoginKeSso = modeSiakad && status === 'keluar' && !import.meta.env.DEV && !hostLokal(location.hostname);
+  useEffect(() => {
+    if (alihkanLoginKeSso) window.location.replace(urlSso(urlSiakad('/')));
+  }, [alihkanLoginKeSso]);
+
+  // Mode SSO / hub SIAKAD: jika user sudah punya sesi aktif dan sudah melewati aktivasi, langsung antar ke tujuan yang sah.
+  const tujuanSsoLangsung = (() => {
+    if (!modePusat || status !== 'masuk' || !me || me.must_change_password) return null;
+    if (modeSso) {
+      return returnToSah(returnTo, me);
+    }
+    const kembali = returnToSah(returnTo, me, location, false);
+    if (kembali) return kembali;
+    const unit = tujuanUnitTersedia(me);
+    return unit.length === 1 ? urlUnit(unit[0]) : null;
+  })();
+
+  useEffect(() => {
+    if (tujuanSsoLangsung) window.location.assign(tujuanSsoLangsung);
+  }, [tujuanSsoLangsung]);
+
+  if (alihkanLoginKeSso) return null;
+
   // User yang sudah login langsung diarahkan ke halaman awalnya.
   if (status === 'masuk' && me) {
+    if (modeSso) {
+      if (me.must_change_password) return <Navigate to={returnTo ? `/?return_to=${encodeURIComponent(returnTo)}` : '/'} replace />;
+      if (tujuanSsoLangsung) return null;
+      return <Navigate to="/aplikasi" replace />;
+    }
+    if (modeSiakad) {
+      if (me.must_change_password) return <Navigate to={returnTo ? `/?return_to=${encodeURIComponent(returnTo)}` : '/'} replace />;
+      if (tujuanSsoLangsung) return null;
+      return <Navigate to="/pilih-unit" replace />;
+    }
     if (!bolehMasukHost(me)) return <Navigate to="/" replace />;
     return <Navigate to={tujuanSetelahLogin(me, next) ?? '/belum-ada-halaman'} replace />;
   }
@@ -68,6 +106,37 @@ export function LoginPage() {
     try {
       const user = await masuk(username.trim(), password);
       setPassword(''); // password tidak boleh tertinggal di state
+      if (modeSso) {
+        if (user.must_change_password) {
+          void navigate(returnTo ? `/?return_to=${encodeURIComponent(returnTo)}` : '/', { replace: true });
+          return;
+        }
+        const kembali = returnToSah(returnTo, user);
+        if (kembali) {
+          window.location.assign(kembali);
+          return;
+        }
+        void navigate('/aplikasi', { replace: true });
+        return;
+      }
+      if (modeSiakad) {
+        if (user.must_change_password) {
+          void navigate(returnTo ? `/?return_to=${encodeURIComponent(returnTo)}` : '/', { replace: true });
+          return;
+        }
+        const kembali = returnToSah(returnTo, user, location, false);
+        if (kembali) {
+          window.location.assign(kembali);
+          return;
+        }
+        const unit = tujuanUnitTersedia(user);
+        if (unit.length === 1) {
+          window.location.assign(urlUnit(unit[0]));
+          return;
+        }
+        void navigate('/pilih-unit', { replace: true });
+        return;
+      }
       if (!bolehMasukHost(user)) return void navigate('/', { replace: true });
       void navigate(tujuanSetelahLogin(user, next) ?? '/belum-ada-halaman', { replace: true });
     } catch (err) {
@@ -106,123 +175,125 @@ export function LoginPage() {
                 className="login-bintar-logo"
               />
               <div className="login-bintar-brand-text">
-                <h1 className="login-bintar-title">SIAKAD Bina Taruna</h1>
+                <h1 className="login-bintar-title">{modeSso ? 'SSO Bina Taruna' : 'SIAKAD Bina Taruna'}</h1>
                 <p className="login-bintar-subtitle">{aktif.subjudul}</p>
               </div>
             </div>
 
-            <div className="login-bintar-group" onKeyDown={saatTombolMenu}>
-              <span id="lbl-jenjang" className="login-bintar-label">Jenjang</span>
-              <button
-                type="button"
-                className="login-bintar-trigger"
-                aria-haspopup="listbox"
-                aria-expanded={menuTerbuka}
-                aria-labelledby="lbl-jenjang"
-                onClick={() => setMenuTerbuka((v) => !v)}
-              >
-                <span className="login-bintar-trigger-text">
-                  <span className="login-bintar-trigger-abbr">{aktif.abbr}</span>
-                  <span className="login-bintar-trigger-name">{aktif.nama}</span>
-                </span>
-                <span aria-hidden="true" className="login-bintar-trigger-chip">
-                  Ganti
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className={`login-bintar-chev${menuTerbuka ? ' is-open' : ''}`}
-                  >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
-                </span>
-              </button>
+            {!modePusat && (
+              <div className="login-bintar-group" onKeyDown={saatTombolMenu}>
+                <span id="lbl-jenjang" className="login-bintar-label">Jenjang</span>
+                <button
+                  type="button"
+                  className="login-bintar-trigger"
+                  aria-haspopup="listbox"
+                  aria-expanded={menuTerbuka}
+                  aria-labelledby="lbl-jenjang"
+                  onClick={() => setMenuTerbuka((v) => !v)}
+                >
+                  <span className="login-bintar-trigger-text">
+                    <span className="login-bintar-trigger-abbr">{aktif.abbr}</span>
+                    <span className="login-bintar-trigger-name">{aktif.nama}</span>
+                  </span>
+                  <span aria-hidden="true" className="login-bintar-trigger-chip">
+                    Ganti
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className={`login-bintar-chev${menuTerbuka ? ' is-open' : ''}`}
+                    >
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </span>
+                </button>
 
-              {menuTerbuka && (
-                <>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    className="login-bintar-backdrop"
-                    onClick={() => setMenuTerbuka(false)}
-                  />
-                  <div role="listbox" aria-label="Ganti jenjang" className="login-bintar-popover">
-                    <div className="login-bintar-popover-head">
-                      <span className="login-bintar-popover-kicker">Ganti jenjang</span>
-                      <span className="login-bintar-popover-sub">Pilih halaman masuk sesuai sekolah Anda.</span>
+                {menuTerbuka && (
+                  <>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="login-bintar-backdrop"
+                      onClick={() => setMenuTerbuka(false)}
+                    />
+                    <div role="listbox" aria-label="Ganti jenjang" className="login-bintar-popover">
+                      <div className="login-bintar-popover-head">
+                        <span className="login-bintar-popover-kicker">Ganti jenjang</span>
+                        <span className="login-bintar-popover-sub">Pilih halaman masuk sesuai sekolah Anda.</span>
+                      </div>
+                      <div className="login-bintar-opt-grid">
+                        {PILIHAN_JENJANG_LOGIN.map((item) => {
+                          const terpilih = item.id === aktif.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="option"
+                              aria-selected={terpilih}
+                              className={`login-bintar-opt${terpilih ? ' is-active' : ''}`}
+                              onClick={() => pilihJenjang(item.id as TargetLoginJenjang)}
+                            >
+                              <span className="login-bintar-opt-abbr">{item.abbr}</span>
+                              <span className="login-bintar-opt-name">{item.nama}</span>
+                              {terpilih && (
+                                <svg
+                                  width="14"
+                                  height="14"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="3.4"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                  className="login-bintar-opt-check"
+                                >
+                                  <path d="M5 12.5 10 17.5 19 7" />
+                                </svg>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="login-bintar-popover-yayasan">
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={aktif.id === INFO_YAYASAN_LOGIN.id}
+                          className={`login-bintar-opt login-bintar-opt-compact${aktif.id === INFO_YAYASAN_LOGIN.id ? ' is-active' : ''}`}
+                          onClick={() => pilihJenjang('admin')}
+                        >
+                          <span className="login-bintar-opt-abbr">{INFO_YAYASAN_LOGIN.abbr}</span>
+                          <span className="login-bintar-opt-name">Portal Yayasan</span>
+                          {aktif.id === INFO_YAYASAN_LOGIN.id && (
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="3.4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                              className="login-bintar-opt-check"
+                            >
+                              <path d="M5 12.5 10 17.5 19 7" />
+                            </svg>
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    <div className="login-bintar-opt-grid">
-                      {PILIHAN_JENJANG_LOGIN.map((item) => {
-                        const terpilih = item.id === aktif.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="option"
-                            aria-selected={terpilih}
-                            className={`login-bintar-opt${terpilih ? ' is-active' : ''}`}
-                            onClick={() => pilihJenjang(item.id)}
-                          >
-                            <span className="login-bintar-opt-abbr">{item.abbr}</span>
-                            <span className="login-bintar-opt-name">{item.nama}</span>
-                            {terpilih && (
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="3.4"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                                className="login-bintar-opt-check"
-                              >
-                                <path d="M5 12.5 10 17.5 19 7" />
-                              </svg>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="login-bintar-popover-yayasan">
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={aktif.id === INFO_YAYASAN_LOGIN.id}
-                        className={`login-bintar-opt login-bintar-opt-compact${aktif.id === INFO_YAYASAN_LOGIN.id ? ' is-active' : ''}`}
-                        onClick={() => pilihJenjang(INFO_YAYASAN_LOGIN.id)}
-                      >
-                        <span className="login-bintar-opt-abbr">{INFO_YAYASAN_LOGIN.abbr}</span>
-                        <span className="login-bintar-opt-name">Portal Yayasan</span>
-                        {aktif.id === INFO_YAYASAN_LOGIN.id && (
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="3.4"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                            className="login-bintar-opt-check"
-                          >
-                            <path d="M5 12.5 10 17.5 19 7" />
-                          </svg>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {(galat ?? pesan) && (
               <div
@@ -258,6 +329,11 @@ export function LoginPage() {
                 />
               </div>
               {kosong.username && <p role="alert" className="login-bintar-err">{kosong.username}</p>}
+              {modePusat && (
+                <p className="login-bintar-help">
+                  Siswa memakai NISN; guru dan staf memakai username dari admin.
+                </p>
+              )}
             </div>
 
             <div className="login-bintar-group">
@@ -356,8 +432,14 @@ export function LoginPage() {
         </div>
 
         <div className="login-bintar-hero-copy">
-          <h2 className="login-bintar-hero-title">Selamat Datang di SIAKAD Bina Taruna Medan Jaya</h2>
-          <p className="login-bintar-hero-desc">Masuk sesuai jenjang Anda untuk membuka SIAKAD sekolah.</p>
+          <h2 className="login-bintar-hero-title">
+            {modeSso ? 'Satu Akun untuk Semua Layanan Bina Taruna' : 'Selamat Datang di SIAKAD Bina Taruna Medan Jaya'}
+          </h2>
+          <p className="login-bintar-hero-desc">
+            {modeSso
+              ? 'Masuk sekali melalui SSO untuk membuka SIAKAD dan layanan Yayasan Pendidikan Bina Taruna Jaya.'
+              : 'Masuk sesuai jenjang Anda untuk membuka SIAKAD sekolah.'}
+          </p>
         </div>
       </aside>
     </div>
