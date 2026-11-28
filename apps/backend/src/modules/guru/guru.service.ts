@@ -1,10 +1,10 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { FASE_LIST, type Fase, type Guru, type Jenjang } from '@siakad/shared-types';
+import { FASE_LIST, type DirektoriTendikItem, type Fase, type Guru, type Jenjang } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AkunPegawaiService, PESAN_AKUN_BENTROK, ROLE_TURUNAN_GURU, bentrokUnik } from './akun-pegawai.service';
-import type { CreateGuruDto, ListGuruQueryDto, ListPegawaiQueryDto, TautkanGuruDto, UpdateGuruDto } from './guru.dto';
+import type { CreateGuruDto, DirektoriTendikQueryDto, ListGuruQueryDto, ListPegawaiQueryDto, TautkanGuruDto, UpdateGuruDto } from './guru.dto';
 
 type Baris = Prisma.GuruGetPayload<object>;
 
@@ -110,6 +110,110 @@ export class GuruService {
     const nama = await this.usernames(rows.map((r) => r.id_user));
     const fase = await this.fasePerGuru(rows.map((r) => r.id));
     return paged(rows.map((r) => keGuru(r, nama.get(r.id_user) ?? null, fase.get(r.id) ?? [])), page, limit, total);
+  }
+
+  /**
+   * Direktori tendik (R8 / F3-13 / N11): data umum guru & staf aktif (nama, jabatan, bagian, mapel aktif, jenjang).
+   * Hanya memilih kolom non-sensitif dari DB agar NIP, NUPTK, tanggal lahir, no HP, email, dan akun tidak pernah bocor.
+   */
+  async direktori(q: DirektoriTendikQueryDto) {
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 20;
+    const jenjang = this.tenant.jenjang;
+    const db = this.tenant.db;
+    const ambilGuru = q.jenis !== 'STAF';
+    const ambilStaf = q.jenis !== 'GURU' && !q.id_mata_pelajaran;
+
+    const guruWhere: Prisma.GuruWhereInput = {
+      deleted_at: null,
+      is_active: true,
+      ...(q.jabatan ? { jabatan: { contains: q.jabatan, mode: 'insensitive' } } : {}),
+      ...(q.id_mata_pelajaran
+        ? { pengampu_mapel: { some: { is_active: true, semester: { is_active: true }, id_mata_pelajaran: q.id_mata_pelajaran } } }
+        : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { nama_lengkap: { contains: q.q, mode: 'insensitive' } },
+              { jabatan: { contains: q.q, mode: 'insensitive' } },
+              {
+                pengampu_mapel: {
+                  some: {
+                    is_active: true,
+                    semester: { is_active: true },
+                    mata_pelajaran: { nama_mapel: { contains: q.q, mode: 'insensitive' } },
+                  },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const stafWhere: Prisma.StafWhereInput = {
+      deleted_at: null,
+      is_active: true,
+      ...(q.jabatan ? { jabatan: { contains: q.jabatan, mode: 'insensitive' } } : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { nama_lengkap: { contains: q.q, mode: 'insensitive' } },
+              { jabatan: { contains: q.q, mode: 'insensitive' } },
+              { bagian: { contains: q.q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
+    const [guruRows, stafRows] = await Promise.all([
+      ambilGuru
+        ? db.guru.findMany({ where: guruWhere, select: { id: true, nama_lengkap: true, jabatan: true }, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }] })
+        : Promise.resolve([]),
+      ambilStaf
+        ? db.staf.findMany({ where: stafWhere, select: { id: true, nama_lengkap: true, jabatan: true, bagian: true }, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }] })
+        : Promise.resolve([]),
+    ]);
+
+    const mapelPerGuru = new Map<string, string[]>();
+    if (guruRows.length) {
+      const pengampu = await db.pengampuMapel.findMany({
+        where: { id_guru: { in: guruRows.map((g) => g.id) }, is_active: true, semester: { is_active: true } },
+        select: { id_guru: true, mata_pelajaran: { select: { nama_mapel: true } } },
+      });
+      for (const p of pengampu) {
+        const namaMapel = p.mata_pelajaran.nama_mapel;
+        const daftar = mapelPerGuru.get(p.id_guru) ?? [];
+        if (!daftar.includes(namaMapel)) {
+          daftar.push(namaMapel);
+          mapelPerGuru.set(p.id_guru, daftar);
+        }
+      }
+      for (const daftar of mapelPerGuru.values()) daftar.sort((a, b) => a.localeCompare(b, 'id'));
+    }
+
+    const semua: DirektoriTendikItem[] = [
+      ...guruRows.map((g): DirektoriTendikItem => ({
+        id: g.id,
+        jenis: 'GURU',
+        nama_lengkap: g.nama_lengkap,
+        jabatan: g.jabatan,
+        bagian: null,
+        mata_pelajaran: mapelPerGuru.get(g.id) ?? [],
+        jenjang,
+      })),
+      ...stafRows.map((s): DirektoriTendikItem => ({
+        id: s.id,
+        jenis: 'STAF',
+        nama_lengkap: s.nama_lengkap,
+        jabatan: s.jabatan,
+        bagian: s.bagian,
+        mata_pelajaran: [],
+        jenjang,
+      })),
+    ].sort((a, b) => a.nama_lengkap.localeCompare(b.nama_lengkap, 'id') || a.id.localeCompare(b.id));
+
+    const mulai = (page - 1) * limit;
+    return paged(semua.slice(mulai, mulai + limit), page, limit, semua.length);
   }
 
   /** Baris guru milik akun yang login (Profil Saya). Kepemilikan = `id_user` dari token, bukan id dari klien. */

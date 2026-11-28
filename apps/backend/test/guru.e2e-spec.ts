@@ -3,7 +3,9 @@ import { Test } from '@nestjs/testing';
 import type { AccessTokenPayload } from '@siakad/shared-types';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { paged } from '../src/common/api-result';
 import { TokenService } from '../src/modules/auth/token.service';
+import { GuruService } from '../src/modules/guru/guru.service';
 
 // Sama dengan validationPipe di src/main.ts (main.ts tidak bisa diimpor di Jest ESM karena memakai require.main).
 const validationPipe = new ValidationPipe({
@@ -30,6 +32,7 @@ describe('/guru, /staf, /pegawai: gerbang akses (tanpa database)', () => {
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(validationPipe);
     await app.init();
+    (app.get(GuruService) as unknown as { direktori: unknown }).direktori = async () => paged([], 1, 20, 0);
   });
   afterAll(async () => app.close());
 
@@ -73,5 +76,18 @@ describe('/guru, /staf, /pegawai: gerbang akses (tanpa database)', () => {
     await request(server()).get('/api/v1/pegawai/lintas-jenjang').expect(401);
     const aj = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] });
     await request(server()).get('/api/v1/pegawai/lintas-jenjang').set('Authorization', `Bearer ${aj}`).expect(403);
+  });
+
+  it('GET /guru/direktori (F3-13 / R8): wajib auth & X-Jenjang, boleh dibaca civitas unit, tolak query tidak valid 400', async () => {
+    await request(server()).get('/api/v1/guru/direktori').set('X-Jenjang', 'SD').expect(401);
+    await request(server()).get('/api/v1/guru/direktori').set('Authorization', `Bearer ${tu}`).expect(403);
+    await request(server()).get('/api/v1/guru/direktori').set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SMKTR').expect(403);
+    for (const role of ['GURU', 'SISWA', 'KASIR', 'STAF_TU', 'ORANG_TUA'] as const) {
+      const t = token({ roles: [{ role, jenjang: 'SD' }] });
+      const okRes = await request(server()).get('/api/v1/guru/direktori').set('Authorization', `Bearer ${t}`).set('X-Jenjang', 'SD').expect(200);
+      expect(okRes.body).toMatchObject({ success: true, data: [], meta: { total: 0 } });
+    }
+    await request(server()).get('/api/v1/guru/direktori?jenis=LAIN').set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SD').expect(400);
+    await request(server()).get('/api/v1/guru/direktori?id_mata_pelajaran=bukan-uuid').set('Authorization', `Bearer ${tu}`).set('X-Jenjang', 'SD').expect(400);
   });
 });
