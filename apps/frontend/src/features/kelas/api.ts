@@ -10,7 +10,7 @@ export const daftarSemester = () => ambilSemua<Semester>('/semester');
 
 export const buatTahunAjaran = (b: { kode: string; nama: string; tgl_mulai: string; tgl_selesai: string }) =>
   kirim<TahunAjaran>('/tahun-ajaran', b);
-export const buatSemester = (b: { id_tahun_ajaran: string; semester_ke: 1 | 2; nama: string; tgl_mulai: string; tgl_selesai: string }) =>
+export const buatSemester = (b: { id_tahun_ajaran: string; semester_ke: 1 | 2; nama?: string; tgl_mulai: string; tgl_selesai: string }) =>
   kirim<Semester>('/semester', b);
 export const aktifkanTahunAjaran = (id: string) => ubah<TahunAjaran>(`/tahun-ajaran/${id}/aktifkan`);
 export const aktifkanSemester = (id: string) => ubah<Semester>(`/semester/${id}/aktifkan`);

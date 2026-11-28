@@ -59,9 +59,14 @@ export interface Semester {
   created_at: string;
 }
 
-/** Label semester untuk semua dropdown dan daftar: "2026/2027 · Ganjil" (BUG-064, BUG-100). */
+/** Nama baku semester dari `semester_ke`: "Semester Ganjil" atau "Semester Genap". */
+export function namaSemester(semesterKe: number): 'Semester Ganjil' | 'Semester Genap' {
+  return semesterKe === 1 ? 'Semester Ganjil' : 'Semester Genap';
+}
+
+/** Label semester untuk semua dropdown dan daftar: "2026/2027 · Semester Ganjil" (BUG-064, BUG-100). */
 export function labelSemester(s: { kode_tahun_ajaran?: string | null; semester_ke: number }): string {
-  const nama = s.semester_ke === 1 ? 'Ganjil' : 'Genap';
+  const nama = namaSemester(s.semester_ke);
   return s.kode_tahun_ajaran ? `${s.kode_tahun_ajaran} · ${nama}` : nama;
 }
 
@@ -186,7 +191,7 @@ export interface KesiapanNaikSemester {
 /** Payload `POST /semester/naik` (konfirmasi tingkat tinggi, PRM-16 / BUG-112). */
 export interface NaikSemesterInput {
   id_semester_tujuan: string;
-  /** Harus persis sama dengan `labelSemester(semester_berikutnya)`, mis. `2026/2027 · Genap`. */
+  /** Harus persis sama dengan `labelSemester(semester_berikutnya)`, mis. `2026/2027 · Semester Genap`. */
   konfirmasi_nama: string;
   /** Kata sandi akun aktor saat ini (diverifikasi server sebelum perpindahan satu arah dijalankan). */
   kata_sandi: string;

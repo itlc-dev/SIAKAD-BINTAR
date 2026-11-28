@@ -86,10 +86,12 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nama_kelas', 'program_keahlian', 'kapasitas']));
   });
 
-  it('POST /semester dan PUT siswa: id bukan UUID dan format tanggal salah ditolak 400', async () => {
+  it('POST /semester dan PUT siswa: id bukan UUID dan format tanggal salah ditolak 400 (nama semester opsional)', async () => {
     const s = await request(app.getHttpServer()).post('/api/v1/semester').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
-      .send({ id_tahun_ajaran: 'x', semester_ke: 3, nama: 'Ganjil', tgl_mulai: '13-07-2026', tgl_selesai: '2026-12-19' }).expect(400);
-    expect(s.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['id_tahun_ajaran', 'semester_ke', 'tgl_mulai']));
+      .send({ id_tahun_ajaran: 'x', semester_ke: 3, tgl_mulai: '13-07-2026', tgl_selesai: '2026-12-19' }).expect(400);
+    const fields = s.body.errors.map((e: { field: string }) => e.field);
+    expect(fields).toEqual(expect.arrayContaining(['id_tahun_ajaran', 'semester_ke', 'tgl_mulai']));
+    expect(fields).not.toContain('nama');
     await request(app.getHttpServer()).put('/api/v1/rombel/bukan-uuid/siswa').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').send({ siswa: [] }).expect(400);
   });
 

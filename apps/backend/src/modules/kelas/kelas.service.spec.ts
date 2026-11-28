@@ -122,6 +122,24 @@ describe('TahunAjaranService', () => {
       .rejects.toThrow(/di dalam periode tahun ajaran/);
   });
 
+  it('buatSemester tanpa nama mengisi otomatis "Semester Ganjil" / "Semester Genap"', async () => {
+    const dibuat: Baris[] = [];
+    const semester = {
+      findMany: async () => [],
+      create: async (a: Baris) => {
+        dibuat.push(a.data);
+        return { id: `s-${a.data.semester_ke}`, ...a.data, is_active: false, created_at: tgl, tahun_ajaran: { kode: '2026/2027' } };
+      },
+    };
+    const svc = new TahunAjaranService(tenant('SD', { tahunAjaran: { findUnique: async () => ta() }, semester }) as never);
+    const ganjil = await svc.buatSemester({ id_tahun_ajaran: 'ta-1', semester_ke: 1, tgl_mulai: '2026-07-13', tgl_selesai: '2026-12-19' }, aktor);
+    const genap = await svc.buatSemester({ id_tahun_ajaran: 'ta-1', semester_ke: 2, tgl_mulai: '2027-01-04', tgl_selesai: '2027-06-19' }, aktor);
+    expect(dibuat[0]?.nama).toBe('Semester Ganjil');
+    expect(dibuat[1]?.nama).toBe('Semester Genap');
+    expect(ganjil.data.nama).toBe('Semester Ganjil');
+    expect(genap.data.nama).toBe('Semester Genap');
+  });
+
   /** Semester milik tahun ajaran yang diaktifkan, sebagaimana dibaca service (BUG-113). */
   const semesterTa = (...s: Baris[]) => s.map((x, i) => ({ id: `s-${i}`, semester_ke: 1, is_active: false, ...x }));
 
@@ -230,15 +248,15 @@ describe('TahunAjaranService', () => {
     const pw = { verify: async (plain: string) => plain === 'Benar#2026' };
     const svc = new TahunAjaranService(t as never, pw as never);
 
-    await expect(svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: '2026/2027 · Genap', kata_sandi: 'Salah' }, admin, aktor))
+    await expect(svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: '2026/2027 · Semester Genap', kata_sandi: 'Salah' }, admin, aktor))
       .rejects.toBeInstanceOf(UnprocessableEntityException);
     await expect(svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: 'Salah Nama', kata_sandi: 'Benar#2026' }, admin, aktor))
       .rejects.toBeInstanceOf(UnprocessableEntityException);
 
-    const okRes = await svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: '2026/2027 · Genap', kata_sandi: 'Benar#2026' }, admin, aktor);
+    const okRes = await svc.naikSemester({ id_semester_tujuan: 's-2', konfirmasi_nama: '2026/2027 · Semester Genap', kata_sandi: 'Benar#2026' }, admin, aktor);
     expect(sql).toContain('sp_naik_semester');
     expect(okRes.data).toMatchObject({ id_semester_lama: 's-1', id_semester_baru: 's-2', kenaikan: { DIPINDAH: 10 } });
-    expect(okRes.message).toContain('2026/2027 · Genap');
+    expect(okRes.message).toContain('2026/2027 · Semester Genap');
   });
 });
 

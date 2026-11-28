@@ -116,7 +116,7 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
             </span>
             <CHeaderNav className="ms-auto align-items-center gap-3">
               {/* SEMENTARA: GAP-04. Tahun ajaran dan semester aktif belum punya endpoint; nilai ini placeholder. */}
-              <CBadge color="light" textColor="dark" className="d-none d-sm-inline-block">TA 2026/2027 · Ganjil</CBadge>
+              <CBadge color="light" textColor="dark" className="d-none d-sm-inline-block">TA 2026/2027 · Semester Ganjil</CBadge>
               <CDropdown variant="nav-item" alignment="end">
                 <CDropdownToggle caret={false} className="text-white d-flex align-items-center">
                   <AvatarPengguna nama={me?.nama_lengkap ?? ''} avatarUrl={me?.avatar_url} ukuran={32} className="me-2" />

@@ -13,9 +13,9 @@ describe('naik-semester (K-14: BUG-053, BUG-112, BUG-114, PRM-16)', () => {
 
   it('label konfirmasi dan pencocokan tidak peka huruf besar/kecil serta spasi ujung', () => {
     const label = labelKonfirmasiSemester({ kode_tahun_ajaran: '2026/2027', semester_ke: 2 });
-    expect(label).toBe('2026/2027 · Genap');
-    expect(konfirmasiCocok('  2026/2027 · genap ', label)).toBe(true);
-    expect(konfirmasiCocok('2026/2027 · Ganjil', label)).toBe(false);
+    expect(label).toBe('2026/2027 · Semester Genap');
+    expect(konfirmasiCocok('  2026/2027 · semester genap ', label)).toBe(true);
+    expect(konfirmasiCocok('2026/2027 · Semester Ganjil', label)).toBe(false);
   });
 
   it('meringkas rekap pemindahan siswa hasil sp_kenaikan_otomatis', () => {
