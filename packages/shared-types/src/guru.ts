@@ -131,3 +131,31 @@ export interface PegawaiLintasJenjang {
   jenjang: Jenjang[];
   roles: { role: Role; jenjang: Jenjang | null }[];
 }
+
+/** Jenis tenaga pendidik/kependidikan pada Direktori Tendik (R8 / F3-13 / N11). */
+export const JENIS_TENDIK_LIST = ['GURU', 'STAF'] as const;
+export type JenisTendik = (typeof JENIS_TENDIK_LIST)[number];
+
+/**
+ * Data umum tenaga pendidik/kependidikan untuk Direktori Tendik (R8 / F3-13 / N11).
+ * Sengaja tidak memuat data pribadi/sensitif (NIP, NUPTK, tanggal lahir, alamat, agama, no HP, email, username, id_user).
+ */
+export interface DirektoriTendikItem {
+  id: string;
+  jenis: JenisTendik;
+  nama_lengkap: string;
+  jabatan: string | null;
+  bagian: string | null;
+  mata_pelajaran: string[];
+  jenjang: Jenjang;
+}
+
+// GET /guru/direktori?q=&jenis=&jabatan=&id_mata_pelajaran=&page=&limit= (R8 / F3-13).
+export interface DirektoriTendikQuery {
+  q?: string;
+  jenis?: JenisTendik;
+  jabatan?: string;
+  id_mata_pelajaran?: string;
+  page?: number;
+  limit?: number;
+}

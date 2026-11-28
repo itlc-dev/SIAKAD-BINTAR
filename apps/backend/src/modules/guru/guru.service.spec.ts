@@ -2,7 +2,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { bentrokUnik } from './akun-pegawai.service';
-import { CreateGuruDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
+import { CreateGuruDto, DirektoriTendikQueryDto, ListPegawaiQueryDto, UpdateGuruDto } from './guru.dto';
 import { GuruService } from './guru.service';
 import { CreateStafDto } from './staf.dto';
 
@@ -321,5 +321,98 @@ describe('GuruService.tautkan (BUG-094)', () => {
   it('akun yang sudah menjadi guru di jenjang ini atau NIP yang dipakai = 409', async () => {
     await expect(siap({ sudahGuru: true }).svc.tautkan({ username: 'budi' }, aktor)).rejects.toThrow('Akun ini sudah menjadi guru di jenjang ini');
     await expect(siap({ nipAda: true }).svc.tautkan({ username: 'budi', nip: '1980' }, aktor)).rejects.toThrow('NIP sudah dipakai');
+  });
+});
+
+describe('GuruService.direktori (F3-13 / R8)', () => {
+  function buatDir() {
+    const panggilan: Baris = {};
+    const tenant = {
+      jenjang: 'SMP',
+      db: {
+        guru: {
+          findMany: async (a: Baris) => {
+            panggilan.guru = a;
+            return [
+              { id: 'g-2', nama_lengkap: 'Dewi Pane', jabatan: 'Guru Mata Pelajaran' },
+              { id: 'g-1', nama_lengkap: 'Ahmad Rahman', jabatan: 'Wali Kelas' },
+            ];
+          },
+        },
+        staf: {
+          findMany: async (a: Baris) => {
+            panggilan.staf = a;
+            return [{ id: 's-1', nama_lengkap: 'Budi TU', jabatan: 'Staf TU', bagian: 'Tata Usaha' }];
+          },
+        },
+        pengampuMapel: {
+          findMany: async (a: Baris) => {
+            panggilan.pengampu = a;
+            return [
+              { id_guru: 'g-1', mata_pelajaran: { nama_mapel: 'Matematika' } },
+              { id_guru: 'g-1', mata_pelajaran: { nama_mapel: 'IPA' } },
+              { id_guru: 'g-1', mata_pelajaran: { nama_mapel: 'Matematika' } },
+            ];
+          },
+        },
+      },
+      yayasan: {},
+    };
+    return { svc: new GuruService(tenant as never, {} as never), panggilan };
+  }
+
+  it('menggabungkan guru dan staf aktif, urut nama, mapel unik terurut, dan tidak memuat data pribadi', async () => {
+    const { svc, panggilan } = buatDir();
+    const r = await svc.direktori({ page: 1, limit: 2 });
+    expect(r.meta).toEqual({ page: 1, limit: 2, total: 3, total_pages: 2 });
+    expect(r.data).toEqual([
+      { id: 'g-1', jenis: 'GURU', nama_lengkap: 'Ahmad Rahman', jabatan: 'Wali Kelas', bagian: null, mata_pelajaran: ['IPA', 'Matematika'], jenjang: 'SMP' },
+      { id: 's-1', jenis: 'STAF', nama_lengkap: 'Budi TU', jabatan: 'Staf TU', bagian: 'Tata Usaha', mata_pelajaran: [], jenjang: 'SMP' },
+    ]);
+    // Hanya mengambil kolom non-sensitif dari DB dan tidak ada field pribadi pada respons.
+    expect(panggilan.guru.where).toMatchObject({ deleted_at: null, is_active: true });
+    expect(panggilan.staf.where).toMatchObject({ deleted_at: null, is_active: true });
+    expect(Object.keys(panggilan.guru.select)).toEqual(['id', 'nama_lengkap', 'jabatan']);
+    expect(Object.keys(panggilan.staf.select)).toEqual(['id', 'nama_lengkap', 'jabatan', 'bagian']);
+    for (const item of r.data) {
+      for (const pribadi of ['nip', 'nuptk', 'tanggal_lahir', 'tempat_lahir', 'no_hp', 'email', 'agama', 'username', 'id_user']) {
+        expect(item).not.toHaveProperty(pribadi);
+      }
+    }
+  });
+
+  it('filter jenis, jabatan, q, dan id_mata_pelajaran (filter mapel melewati staf)', async () => {
+    const a = buatDir();
+    await a.svc.direktori({ jenis: 'GURU', jabatan: 'wali', q: 'mat' });
+    expect(a.panggilan.staf).toBeUndefined();
+    expect(a.panggilan.guru.where).toMatchObject({
+      jabatan: { contains: 'wali', mode: 'insensitive' },
+      OR: expect.arrayContaining([
+        { nama_lengkap: { contains: 'mat', mode: 'insensitive' } },
+        { jabatan: { contains: 'mat', mode: 'insensitive' } },
+      ]),
+    });
+
+    const b = buatDir();
+    await b.svc.direktori({ jenis: 'STAF', q: 'tata' });
+    expect(b.panggilan.guru).toBeUndefined();
+    expect(b.panggilan.staf.where.OR).toHaveLength(3);
+
+    const c = buatDir();
+    const idMp = '11111111-1111-4111-8111-111111111111';
+    await c.svc.direktori({ id_mata_pelajaran: idMp });
+    expect(c.panggilan.staf).toBeUndefined();
+    expect(c.panggilan.guru.where.pengampu_mapel).toEqual({
+      some: { is_active: true, semester: { is_active: true }, id_mata_pelajaran: idMp },
+    });
+  });
+
+  it('DTO DirektoriTendikQueryDto memvalidasi jenis, id_mata_pelajaran UUID, dan limit', async () => {
+    const cek = async (plain: object) =>
+      (await validate(plainToInstance(DirektoriTendikQueryDto, plain), { whitelist: true, forbidNonWhitelisted: true })).map((e) => e.property);
+    expect(await cek({ q: 'ahmad', jenis: 'GURU', limit: '50' })).toEqual([]);
+    expect(await cek({ jenis: 'LAIN', id_mata_pelajaran: 'bukan-uuid', limit: '101' })).toEqual(
+      expect.arrayContaining(['jenis', 'id_mata_pelajaran', 'limit']),
+    );
   });
 });

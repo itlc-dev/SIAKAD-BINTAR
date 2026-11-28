@@ -4,7 +4,7 @@ import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
-import { CreateGuruDto, ListGuruQueryDto, TautkanGuruDto, UpdateGuruDto } from './guru.dto';
+import { CreateGuruDto, DirektoriTendikQueryDto, ListGuruQueryDto, TautkanGuruDto, UpdateGuruDto } from './guru.dto';
 import { GuruService } from './guru.service';
 
 /** Route jenjang: wajib X-Jenjang dan hak akses ke jenjang itu. SUPER_ADMIN lolos semua @Roles(). */
@@ -22,11 +22,21 @@ export class GuruController {
     return this.guru.list(q);
   }
 
-  /** `GET /guru/me` harus dideklarasikan sebelum `:id`, kalau tidak "me" ditolak ParseUUIDPipe. */
+  /** `GET /guru/me` dan `GET /guru/direktori` harus dideklarasikan sebelum `:id`, kalau tidak ditolak ParseUUIDPipe. */
   @ApiOperation({ summary: 'GET /guru/me (saya)', description: 'SQL: guru (baris milik user di token). Halaman Profil Saya guru.' })
   @Roles('GURU', 'WALI_KELAS', 'GURU_BK') @Get('me')
   saya(@CurrentUser() user: AuthUser) {
     return this.guru.saya(user.sub);
+  }
+
+  @ApiOperation({
+    summary: 'GET /guru/direktori (direktori)',
+    description: 'SQL: guru, staf, pengampu_mapel, mata_pelajaran. Direktori tendik (R8 / F3-13): data umum tanpa data pribadi.',
+  })
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU', 'BENDAHARA', 'KASIR', 'GURU_BK', 'WALI_KELAS', 'GURU', 'SEKRETARIS_KELAS', 'SISWA', 'ORANG_TUA')
+  @Get('direktori')
+  direktori(@Query() q: DirektoriTendikQueryDto) {
+    return this.guru.direktori(q);
   }
 
   @ApiOperation({ summary: 'GET /guru/:id (get)', description: 'SQL: guru.' })

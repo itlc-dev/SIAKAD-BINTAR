@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { FASE_LIST, JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, type Fase, type JenisKelamin } from '@siakad/shared-types';
+import { FASE_LIST, JENIS_KELAMIN_LIST, JENIS_TENDIK_LIST, PESAN_NO_HP, POLA_NO_HP, type Fase, type JenisKelamin, type JenisTendik } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 import { POLA_USERNAME } from '../user/username';
 
@@ -28,6 +28,16 @@ export class ListGuruQueryDto extends ListPegawaiQueryDto {
 /** `GET /staf` (PRM-18): ditambah bagian. */
 export class ListStafQueryDto extends ListPegawaiQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(100) bagian?: string;
+}
+
+/** `GET /guru/direktori` (R8 / F3-13 / N11): pencarian data umum guru & staf tanpa data pribadi. */
+export class DirektoriTendikQueryDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @Transform(trim) @IsIn(JENIS_TENDIK_LIST) jenis?: JenisTendik;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(100) jabatan?: string;
+  @IsOptional() @IsUUID() id_mata_pelajaran?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 
 /** Kolom bersama guru dan staf. Batas panjang mengikuti kolom tabel (VarChar). */
