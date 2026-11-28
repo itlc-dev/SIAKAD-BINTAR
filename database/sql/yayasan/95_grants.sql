@@ -34,6 +34,11 @@ BEGIN
   -- Log reset sandi append-only (D36, T2-02): aplikasi hanya INSERT dan SELECT. Koreksi dilakukan dengan baris baru.
   REVOKE UPDATE, DELETE, TRUNCATE ON schema_yayasan.riwayat_reset_sandi FROM siakad_app;
 
+  -- Pemantauan lock (80_monitor.sql): view mentah hanya untuk siakad_owner/pg_monitor, aplikasi lewat fn_lock_tunggu().
+  IF to_regclass('schema_yayasan.v_lock_tunggu') IS NOT NULL THEN
+    REVOKE ALL ON schema_yayasan.v_lock_tunggu FROM siakad_app;
+  END IF;
+
   -- Fungsi: tutup untuk PUBLIC, buka hanya yang dipakai aplikasi.
   REVOKE ALL ON ALL FUNCTIONS IN SCHEMA schema_yayasan FROM PUBLIC;
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_actor_id() TO siakad_app, siakad_backup;
@@ -42,5 +47,8 @@ BEGIN
   -- GC berkas (10_storage.sql). fn_guard_signed_pdf adalah fungsi trigger dan tidak dipanggil langsung.
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_gc_tandai_orphan() TO siakad_app;
   GRANT EXECUTE ON FUNCTION schema_yayasan.fn_gc_kandidat(integer) TO siakad_app;
+  IF to_regprocedure('schema_yayasan.fn_lock_tunggu()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION schema_yayasan.fn_lock_tunggu() TO siakad_app;
+  END IF;
 END
 $grants$;
