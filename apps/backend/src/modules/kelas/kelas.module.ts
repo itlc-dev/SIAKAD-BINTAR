@@ -4,10 +4,11 @@ import { KelasController, RombelController, SemesterController, TahunAjaranContr
 import { KelasService } from './kelas.service';
 import { RombelService } from './rombel.service';
 import { TahunAjaranService } from './tahun-ajaran.service';
+import { TemplateKelasService } from './template-kelas.service';
 
 @Module({
   imports: [AuthModule],
   controllers: [TahunAjaranController, SemesterController, KelasController, RombelController],
-  providers: [TahunAjaranService, KelasService, RombelService],
+  providers: [TahunAjaranService, KelasService, TemplateKelasService, RombelService],
 })
 export class KelasModule {}

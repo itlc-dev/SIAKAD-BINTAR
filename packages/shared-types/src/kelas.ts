@@ -79,6 +79,29 @@ export interface Kelas {
   updated_at: string;
 }
 
+/** Template akhiran/paralel nama kelas per jenjang (ADM-11), mis. `A`, `B`, `1`, `Unggulan`. */
+export interface TemplateKelas {
+  id: string;
+  nama_template: string;
+  urutan: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Membentuk nama kelas dari tingkat, akhiran template, dan peminatan (khusus SMK):
+ * - Non-SMK: `Kelas 7 A`, `Kelas 1 Unggulan`
+ * - SMK: `Kelas 10 TKR 1`, `Kelas 11 AKL A`
+ */
+export function formatNamaKelas(tingkat: string, namaTemplate: string, programKeahlian?: string | null): string {
+  const t = tingkat.trim();
+  const suf = namaTemplate.trim();
+  const prog = programKeahlian?.trim().toUpperCase() || '';
+  if (!t || !suf) return '';
+  return prog ? `Kelas ${t} ${prog} ${suf}` : `Kelas ${t} ${suf}`;
+}
+
 export interface Rombel {
   id: string;
   id_kelas: string;

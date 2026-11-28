@@ -72,6 +72,24 @@ export class UpdateKelasDto {
   @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
+// ─── Template kelas (akhiran/paralel nama kelas untuk dropdown ADM-11) ──────────────────────────
+
+export class ListTemplateKelasQueryDto {
+  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() is_active?: boolean;
+}
+
+export class CreateTemplateKelasDto {
+  /** Akhiran/paralel kelas, mis. `A`, `B`, `1`, `Unggulan`. */
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nama_template!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999) urutan?: number;
+}
+
+export class UpdateTemplateKelasDto {
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nama_template?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999) urutan?: number;
+  @WajibBilaAda() @IsBoolean() is_active?: boolean;
+}
+
 // ─── Rombel ─────────────────────────────────────────────────────────────────────────────────────
 
 export class ListRombelQueryDto extends PaginasiQueryDto {
