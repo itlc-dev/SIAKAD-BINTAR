@@ -21,10 +21,10 @@ let tahunAjaran: TahunAjaran[] = [
 ];
 
 let semester: Semester[] = [
-  { id: uuid('51000000', 1), id_tahun_ajaran: uuid('50000000', 1), semester_ke: 1, nama: 'Ganjil 2025/2026', tgl_mulai: '2025-07-14', tgl_selesai: '2025-12-20', is_active: false },
-  { id: uuid('51000000', 2), id_tahun_ajaran: uuid('50000000', 1), semester_ke: 2, nama: 'Genap 2025/2026', tgl_mulai: '2026-01-05', tgl_selesai: '2026-06-27', is_active: false },
-  { id: uuid('51000000', 3), id_tahun_ajaran: uuid('50000000', 2), semester_ke: 1, nama: 'Ganjil 2026/2027', tgl_mulai: '2026-07-13', tgl_selesai: '2026-12-19', is_active: true },
-  { id: uuid('51000000', 4), id_tahun_ajaran: uuid('50000000', 2), semester_ke: 2, nama: 'Genap 2026/2027', tgl_mulai: '2027-01-04', tgl_selesai: '2027-06-26', is_active: false },
+  { id: uuid('51000000', 1), id_tahun_ajaran: uuid('50000000', 1), semester_ke: 1, nama: 'Semester Ganjil', tgl_mulai: '2025-07-14', tgl_selesai: '2025-12-20', is_active: false },
+  { id: uuid('51000000', 2), id_tahun_ajaran: uuid('50000000', 1), semester_ke: 2, nama: 'Semester Genap', tgl_mulai: '2026-01-05', tgl_selesai: '2026-06-27', is_active: false },
+  { id: uuid('51000000', 3), id_tahun_ajaran: uuid('50000000', 2), semester_ke: 1, nama: 'Semester Ganjil', tgl_mulai: '2026-07-13', tgl_selesai: '2026-12-19', is_active: true },
+  { id: uuid('51000000', 4), id_tahun_ajaran: uuid('50000000', 2), semester_ke: 2, nama: 'Semester Genap', tgl_mulai: '2027-01-04', tgl_selesai: '2027-06-26', is_active: false },
 ];
 
 interface RombelDb { id: string; id_kelas: string; id_semester: string; id_wali_kelas: string | null; nama_rombel: string; is_active: boolean }
@@ -99,7 +99,9 @@ export const akademikHandlers = [
     if (!penggunaDari(request)) return galat(401, 'Unauthorized');
     const b = (await request.json()) as Record<string, unknown>;
     if (semester.some((s) => s.id_tahun_ajaran === b.id_tahun_ajaran && s.semester_ke === b.semester_ke)) return galat(409, 'Data sudah ada');
-    const baru: Semester = { id: crypto.randomUUID(), id_tahun_ajaran: String(b.id_tahun_ajaran), semester_ke: b.semester_ke === 2 ? 2 : 1, nama: String(b.nama), tgl_mulai: String(b.tgl_mulai), tgl_selesai: String(b.tgl_selesai), is_active: false };
+    const semKe = b.semester_ke === 2 ? 2 : 1;
+    const namaSem = str(b.nama) ?? (semKe === 2 ? 'Semester Genap' : 'Semester Ganjil');
+    const baru: Semester = { id: crypto.randomUUID(), id_tahun_ajaran: String(b.id_tahun_ajaran), semester_ke: semKe, nama: namaSem, tgl_mulai: String(b.tgl_mulai), tgl_selesai: String(b.tgl_selesai), is_active: false };
     semester = [...semester, baru];
     return ok(baru, 'OK', 201);
   }),

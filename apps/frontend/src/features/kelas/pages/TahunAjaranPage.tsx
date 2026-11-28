@@ -1,7 +1,7 @@
 import {
   CAlert, CBadge, CButton, CFormInput, CListGroup, CListGroupItem, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable,
 } from '@coreui/react';
-import { labelSemester, type ApiFieldError } from '@siakad/shared-types';
+import { labelSemester, namaSemester, type ApiFieldError } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -28,14 +28,12 @@ const FIELD_TA: FieldDef[] = [
 ];
 
 const FIELD_SEMESTER: FieldDef[] = [
-  { nama: 'semester_ke', label: 'Semester', tipe: 'select', wajib: true, pilihan: [{ nilai: '1', label: '1 (Ganjil)' }, { nilai: '2', label: '2 (Genap)' }] },
-  { nama: 'nama', label: 'Nama', wajib: true, maxLength: 50 },
+  { nama: 'semester_ke', label: 'Semester', tipe: 'select', wajib: true, pilihan: [{ nilai: '1', label: 'Semester Ganjil' }, { nilai: '2', label: 'Semester Genap' }] },
   { nama: 'tgl_mulai', label: 'Tanggal Mulai', tipe: 'date', wajib: true },
   { nama: 'tgl_selesai', label: 'Tanggal Selesai', tipe: 'date', wajib: true },
 ];
 
 const urutan = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
-const NAMA_SEMESTER = { 1: 'Ganjil', 2: 'Genap' } as const;
 
 function rentangSalah(n: NilaiForm): ApiFieldError[] {
   const mulai = teks(n.tgl_mulai);
@@ -237,18 +235,17 @@ export function TahunAjaranPage() {
                 </div>
                 <CTable small bordered className="table-aksen mb-0">
                   <thead>
-                    <tr><th>Semester</th><th>Nama</th><th>Mulai</th><th>Selesai</th><th className="text-center">Status</th><th className="text-center">Aksi</th></tr>
+                    <tr><th>Semester</th><th>Mulai</th><th>Selesai</th><th className="text-center">Status</th><th className="text-center">Aksi</th></tr>
                   </thead>
                   <tbody>
                     {semester.length === 0 ? (
-                      <tr><td colSpan={6} className="text-center text-body-secondary">Belum ada semester</td></tr>
+                      <tr><td colSpan={5} className="text-center text-body-secondary">Belum ada semester</td></tr>
                     ) : (
                       semester.map((s: Semester) => {
                         const st = statusPeriodeSemester(s, semAktif);
                         return (
                           <tr key={s.id}>
-                            <td>{s.semester_ke} ({NAMA_SEMESTER[s.semester_ke]})</td>
-                            <td>{s.nama}</td>
+                            <td>{namaSemester(s.semester_ke)}</td>
                             <td>{tanggalIndonesia(s.tgl_mulai)}</td>
                             <td>{tanggalIndonesia(s.tgl_selesai)}</td>
                             <td className="text-center">
@@ -336,13 +333,12 @@ export function TahunAjaranPage() {
           key={formSemester.id}
           judul={`Tambah Semester · ${formSemester.kode}`}
           fields={FIELD_SEMESTER}
-          awal={{ semester_ke: '', nama: '', tgl_mulai: '', tgl_selesai: '' }}
+          awal={{ semester_ke: '', tgl_mulai: '', tgl_selesai: '' }}
           periksa={periksaSemester(formSemester)}
           simpan={(n) =>
             buatSemester({
               id_tahun_ajaran: formSemester.id,
               semester_ke: Number(n.semester_ke) === 2 ? 2 : 1,
-              nama: teks(n.nama),
               tgl_mulai: teks(n.tgl_mulai),
               tgl_selesai: teks(n.tgl_selesai),
             })

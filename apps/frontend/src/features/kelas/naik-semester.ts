@@ -9,7 +9,7 @@ export function statusPeriodeSemester(s: Pick<Semester, 'id' | 'is_active' | 'tg
   return s.tgl_mulai < aktif.tgl_mulai ? 'LAMPAU' : 'MENDATANG';
 }
 
-/** Label konfirmasi yang wajib diketik admin di dialog Naik Semester (PRM-16), mis. `2026/2027 · Genap`. */
+/** Label konfirmasi yang wajib diketik admin di dialog Naik Semester (PRM-16), mis. `2026/2027 · Semester Genap`. */
 export function labelKonfirmasiSemester(s: Pick<Semester, 'kode_tahun_ajaran' | 'semester_ke'>): string {
   return labelSemester(s);
 }
