@@ -224,8 +224,8 @@ export class RaporPdfService implements OnModuleInit {
   /** Semester yang pernah diikuti siswa beserta status dan kesiapan PDF. Isi nilai tidak ditampilkan (SO-02: PDF satu-satunya bentuk). */
   async saya(q: RaporSayaQueryDto, user: AuthUser) {
     const idSiswa = await this.siswaMilikUser(q.id_siswa, user);
-    const baris = await this.tenant.db.$queryRaw<{ id_semester: string; nama_semester: string; nama_tahun_ajaran: string; status_rapor: StatusRapor; pdf_siap: boolean }[]>`
-      SELECT sm.id AS id_semester, sm.nama AS nama_semester, ta.nama AS nama_tahun_ajaran, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor,
+    const baris = await this.tenant.db.$queryRaw<{ id_semester: string; semester_ke: number; nama_tahun_ajaran: string; status_rapor: StatusRapor; pdf_siap: boolean }[]>`
+      SELECT sm.id AS id_semester, sm.semester_ke, ta.nama AS nama_tahun_ajaran, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor,
              EXISTS (SELECT 1 FROM rapor_intrakurikuler r WHERE r.id_siswa = ${idSiswa}::uuid AND r.id_semester = sm.id AND r.id_storage_object_pdf IS NOT NULL) AS pdf_siap
       FROM (SELECT DISTINCT ro.id_semester FROM penempatan_siswa ps JOIN rombel ro ON ro.id = ps.id_rombel WHERE ps.id_siswa = ${idSiswa}::uuid) x
       JOIN semester sm ON sm.id = x.id_semester
@@ -233,7 +233,7 @@ export class RaporPdfService implements OnModuleInit {
       LEFT JOIN rapor_catatan c ON c.id_siswa = ${idSiswa}::uuid AND c.id_semester = sm.id
       ORDER BY sm.tgl_mulai DESC`;
     const hasil: RaporSayaItem[] = baris.map((b) => ({
-      id_siswa: idSiswa, id_semester: b.id_semester, nama_semester: b.nama_semester, nama_tahun_ajaran: b.nama_tahun_ajaran,
+      id_siswa: idSiswa, id_semester: b.id_semester, nama_semester: namaSemester(b.semester_ke), nama_tahun_ajaran: b.nama_tahun_ajaran,
       status_rapor: b.status_rapor, pdf: statusPdf(b.status_rapor, b.pdf_siap),
     }));
     return ok(hasil);
