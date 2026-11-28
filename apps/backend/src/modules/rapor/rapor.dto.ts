@@ -75,9 +75,15 @@ export class BukaPersetujuanRaporDto extends AksiRaporDto {
   @IsString() @MinLength(3) @MaxLength(500) alasan!: string;
 }
 
-/** `GET /rapor/saya`. ORANG_TUA wajib mengirim `id_siswa` anak. */
+/** `GET /rapor/saya` dan `GET /rapor/transkrip-saya`. ORANG_TUA wajib mengirim `id_siswa` anak. */
 export class RaporSayaQueryDto {
   @IsOptional() @IsUUID() id_siswa?: string;
+}
+
+/** `GET /rapor/transkrip-saya/pdf`. Tanpa `id_semester` = seluruh semester disetujui; dengan `id_semester` = satu semester tersebut. */
+export class TranskripPdfQueryDto {
+  @IsOptional() @IsUUID() id_siswa?: string;
+  @IsOptional() @IsUUID() id_semester?: string;
 }
 
 /** `GET /rapor/:id_siswa/pdf`. */
