@@ -1,10 +1,25 @@
-import { BadRequestException, type INestApplication, StreamableFile, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  type INestApplication,
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+  RequestMethod,
+  StreamableFile,
+  ValidationPipe,
+} from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { AccessTokenPayload } from '@siakad/shared-types';
 import request from 'supertest';
-import { AppModule } from '../src/app.module';
-import { ok, paged } from '../src/common/api-result';
+import { ok, paged, ResponseInterceptor } from '../src/common/api-result';
+import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
+import { JenjangScopeGuard, RolesGuard } from '../src/common/guards/access';
+import { FiturDikunciGuard } from '../src/common/guards/fitur-dikunci.guard';
+import { JenjangMiddleware } from '../src/common/middleware/jenjang.middleware';
+import { JwtAuthGuard } from '../src/modules/auth/jwt-auth.guard';
 import { TokenService } from '../src/modules/auth/token.service';
+import { SuratController } from '../src/modules/surat/surat.controller';
 import { SuratService } from '../src/modules/surat/surat.service';
 
 const validationPipe = new ValidationPipe({
@@ -25,6 +40,46 @@ const token = (p: Partial<AccessTokenPayload>) =>
 
 const ID = '11111111-1111-4111-8111-111111111111';
 
+const stubSuratService = {
+  daftarTemplate: async () => paged([], 1, 20, 0),
+  detailTemplate: async () => ok({ id: ID }),
+  buatTemplate: async () => ok({ id: ID }, 'Template surat dibuat'),
+  ubahTemplate: async () => ok({ id: ID }, 'Template surat diperbarui'),
+  daftar: async () => paged([], 1, 20, 0),
+  saya: async () => paged([], 1, 20, 0),
+  detail: async () => ok({ id: ID }),
+  buat: async () => ok({ id: ID }, 'Draf surat dibuat'),
+  ubah: async () => ok({ id: ID }, 'Draf surat diperbarui'),
+  ajukan: async () => ok({ id: ID }, 'Surat diajukan'),
+  tandaTangani: async () => ok({ id: ID }, 'Surat ditandatangani'),
+  bukaPdf: async () =>
+    new StreamableFile(Buffer.from('%PDF-1.4'), { type: 'application/pdf', disposition: 'inline; filename="surat.pdf"', length: 8 }),
+};
+
+/**
+ * Modul uji ringan (tanpa memuat seluruh 24 modul & PrismaClient agar worker Jest ESM tidak menabrak batas heap V8 di CI),
+ * sambil tetap memasang rantai guard/middleware/filter/interceptor global identik dengan AppModule.
+ * Registrasi penuh di AppModule & Swagger tetap diverifikasi oleh `test/swagger.e2e-spec.ts` dan `test/auth.e2e-spec.ts`.
+ */
+@Module({
+  controllers: [SuratController],
+  providers: [
+    TokenService,
+    { provide: SuratService, useValue: stubSuratService },
+    { provide: APP_GUARD, useClass: FiturDikunciGuard },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: JenjangScopeGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+  ],
+})
+class SuratE2eAppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(JenjangMiddleware).forRoutes({ path: '{*path}', method: RequestMethod.ALL });
+  }
+}
+
 describe('/surat: gerbang akses & routing (tanpa database)', () => {
   let app: INestApplication;
   const aj = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SMP' }] });
@@ -42,25 +97,11 @@ describe('/surat: gerbang akses & routing (tanpa database)', () => {
   };
 
   beforeAll(async () => {
-    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const mod = await Test.createTestingModule({ imports: [SuratE2eAppModule] }).compile();
     app = mod.createNestApplication();
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(validationPipe);
     await app.init();
-
-    const svc = app.get(SuratService) as unknown as Record<string, unknown>;
-    svc.daftarTemplate = async () => paged([], 1, 20, 0);
-    svc.detailTemplate = async () => ok({ id: ID });
-    svc.buatTemplate = async () => ok({ id: ID }, 'Template surat dibuat');
-    svc.ubahTemplate = async () => ok({ id: ID }, 'Template surat diperbarui');
-    svc.daftar = async () => paged([], 1, 20, 0);
-    svc.saya = async () => paged([], 1, 20, 0);
-    svc.detail = async () => ok({ id: ID });
-    svc.buat = async () => ok({ id: ID }, 'Draf surat dibuat');
-    svc.ubah = async () => ok({ id: ID }, 'Draf surat diperbarui');
-    svc.ajukan = async () => ok({ id: ID }, 'Surat diajukan');
-    svc.tandaTangani = async () => ok({ id: ID }, 'Surat ditandatangani');
-    svc.bukaPdf = async () => new StreamableFile(Buffer.from('%PDF-1.4'), { type: 'application/pdf', disposition: 'inline; filename="surat.pdf"', length: 8 });
   });
   afterAll(async () => app.close());
 
