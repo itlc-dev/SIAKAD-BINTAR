@@ -116,6 +116,56 @@ BEGIN
          || CASE WHEN p_eksekutif THEN jsonb_build_object('eksekutif', v_eks) ELSE '{}'::jsonb END;
 END $$;
 
+-- ─── Q5: Progres input nilai per pengampu pada satu semester (ADM-51) ──────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION fn_progres_input_nilai(p_id_semester uuid)
+RETURNS TABLE (
+  id_pengampu uuid,
+  id_rombel uuid,
+  id_mata_pelajaran uuid,
+  id_guru uuid,
+  jumlah_siswa bigint,
+  lm_total bigint,
+  lm_dinilai bigint,
+  siswa_ber_sas bigint,
+  persen_sas numeric
+)
+LANGUAGE sql STABLE SET search_path FROM CURRENT AS $$
+  WITH pm AS (
+    SELECT pm.id, pm.id_rombel, pm.id_mata_pelajaran, pm.id_guru, k.tingkat
+    FROM pengampu_mapel pm
+    JOIN rombel r ON r.id = pm.id_rombel
+    JOIN kelas k ON k.id = r.id_kelas
+    WHERE pm.id_semester = p_id_semester AND pm.is_active
+  ),
+  anggota AS (
+    SELECT ps.id_rombel, COUNT(*) AS n
+    FROM penempatan_siswa ps
+    JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+    WHERE ps.status = 'AKTIF' AND ps.id_rombel IN (SELECT id_rombel FROM pm)
+    GROUP BY ps.id_rombel
+  ),
+  sumatif AS (
+    SELECT s.id_pengampu,
+           COUNT(DISTINCT s.id_lingkup_materi) FILTER (WHERE s.jenis_sumatif = 'SLM') AS lm_dinilai,
+           COUNT(DISTINCT s.id_siswa)          FILTER (WHERE s.jenis_sumatif = 'SAS') AS siswa_sas
+    FROM penilaian_sumatif s
+    WHERE s.id_semester = p_id_semester
+    GROUP BY s.id_pengampu
+  ),
+  lm AS (
+    SELECT id_mata_pelajaran, tingkat, COUNT(*) AS n
+    FROM lingkup_materi
+    GROUP BY id_mata_pelajaran, tingkat
+  )
+  SELECT pm.id, pm.id_rombel, pm.id_mata_pelajaran, pm.id_guru,
+         COALESCE(a.n, 0), COALESCE(lm.n, 0), COALESCE(su.lm_dinilai, 0), COALESCE(su.siswa_sas, 0),
+         ROUND(100.0 * COALESCE(su.siswa_sas, 0) / NULLIF(a.n, 0), 1)
+  FROM pm
+  LEFT JOIN anggota a  ON a.id_rombel = pm.id_rombel
+  LEFT JOIN sumatif su ON su.id_pengampu = pm.id
+  LEFT JOIN lm         ON lm.id_mata_pelajaran = pm.id_mata_pelajaran AND lm.tingkat = pm.tingkat
+$$;
+
 -- siakad_app tidak mendapat EXECUTE otomatis (95_grants.sql mencabut dari PUBLIC), sama dengan 70_import.sql dan 71_import_dapodik.sql.
 DO $grant$
 DECLARE s text := current_schema();
