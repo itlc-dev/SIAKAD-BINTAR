@@ -65,7 +65,7 @@ DECLARE
     'mutasi_siswa',
     -- BUG-075: pegawai, kasir, sarana, tahun ajaran/semester, kurikulum, jadwal, dan ujian
     'guru', 'staf', 'shift_kasir', 'ruangan', 'kategori_aset', 'inventaris_aset',
-    'tahun_ajaran', 'semester', 'kelas', 'rombel', 'kurikulum_berlaku',
+    'tahun_ajaran', 'semester', 'kelas', 'template_kelas', 'rombel', 'kurikulum_berlaku',
     'mata_pelajaran', 'lingkup_materi', 'tujuan_pembelajaran', 'pengampu_mapel',
     'slot_jam', 'jadwal_pelajaran',
     'periode_ujian', 'sesi_ujian', 'ruang_ujian', 'jadwal_ujian', 'peserta_ujian', 'pengawas_ujian'

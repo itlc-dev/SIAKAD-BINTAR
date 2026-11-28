@@ -307,6 +307,19 @@ model Kelas {
   @@map("kelas")
 }
 
+// Template akhiran/paralel nama kelas per jenjang (ADM-11: dropdown Nama Kelas mengikuti template + pengelolaan admin).
+model TemplateKelas {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_template String   @unique @db.VarChar(30)
+  urutan        Int      @default(0)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([is_active, urutan])
+  @@map("template_kelas")
+}
+
 // D6: id_ruangan = ruang induk (kelas tetap). D10: id_kurikulum diisi trigger trg_rombel_kurikulum_default bila klien
 // tidak mengirim. Kolom ditulis opsional di Prisma supaya INSERT tanpa nilai lolos ke trigger; NOT NULL dipasang
 // 06_kurikulum.sql setelah trigger ada.
