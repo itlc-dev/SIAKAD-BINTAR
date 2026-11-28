@@ -67,6 +67,8 @@ export const HALAMAN: Record<string, Halaman> = {
   // Profil Saya: satu berkas, dua halaman (siswa dan guru).
   'SO-11': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilSiswaPage })),
   'ADM-55': () => import('../features/profil/pages/ProfilSayaPage').then((m) => ({ default: m.ProfilGuruPage })),
+  // Gelombang 1 · N1 Arsip Dokumen (R9).
+  'ADM-30': () => import('../features/arsip/pages/ArsipPage').then((m) => ({ default: m.ArsipPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
