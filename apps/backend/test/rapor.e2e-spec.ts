@@ -37,4 +37,8 @@ describe('modul rapor: gerbang akses transkrip nilai dan rapor resmi (tanpa data
   it.each(rute)('%s tanpa token: 401', async (url) => {
     await request(app.getHttpServer()).get(url).set('X-Jenjang', 'SD').expect(401);
   });
+
+  it.each(rute)('%s untuk GURU: 403 (hanya SISWA dan ORANG_TUA)', async (url) => {
+    await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
+  });
 });
