@@ -1,6 +1,6 @@
 import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
 
-/** Resolusi host (PLAN frontend §4.1 + SSO internal USL-032): label pertama hostname menentukan mode dan jenjang. */
+/** Resolusi host (PLAN frontend §4.1 + SSO internal USL-033): label pertama hostname menentukan mode dan jenjang. */
 export type HostMode = 'jenjang' | 'yayasan' | 'sso' | 'siakad' | 'invalid';
 
 /** Subdomain gerbang autentikasi SSO & launcher aplikasi lintas yayasan (`sso.<domain>`). */

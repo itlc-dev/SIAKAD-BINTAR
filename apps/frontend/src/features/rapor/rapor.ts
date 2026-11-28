@@ -154,11 +154,28 @@ export function labelStatusTranskrip(status: StatusRapor): { teks: string; warna
     : { teks: 'Menunggu persetujuan Kepala Sekolah', warna: 'secondary' };
 }
 
-/** Ringkasan kumulatif lintas semester yang sudah disetujui untuk kartu statistik Transkrip Nilai siswa. */
+/** Nilai satu semester terbuka bagi siswa hanya bila rapornya DISETUJUI dan SPP semester itu lunas (server menyembunyikan isinya bila tidak). */
+export const semesterTerbuka = (s: Pick<TranskripSemesterItem, 'status_rapor' | 'spp_lunas'>): boolean =>
+  s.status_rapor === 'DISETUJUI' && s.spp_lunas;
+
+/** Semester disetujui tetapi tertahan karena SPP belum lunas. */
+export const tertahanSpp = (s: Pick<TranskripSemesterItem, 'status_rapor' | 'spp_lunas'>): boolean =>
+  s.status_rapor === 'DISETUJUI' && !s.spp_lunas;
+
+/** Lencana tab semester pada Transkrip Nilai: Disetujui (terbuka), SPP belum lunas (tertahan), atau Belum (menunggu persetujuan). */
+export function labelTabTranskrip(s: Pick<TranskripSemesterItem, 'status_rapor' | 'spp_lunas'>): { teks: string; warna: 'success' | 'warning' | 'secondary' } {
+  if (semesterTerbuka(s)) return { teks: 'Disetujui', warna: 'success' };
+  if (tertahanSpp(s)) return { teks: 'SPP belum lunas', warna: 'warning' };
+  return { teks: 'Belum', warna: 'secondary' };
+}
+
+export const rupiah = (n: number): string => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
+
+/** Ringkasan kumulatif lintas semester yang terbuka (disetujui dan SPP lunas) untuk kartu statistik Transkrip Nilai siswa. */
 export function ringkasTranskrip(
-  semesters: readonly Pick<TranskripSemesterItem, 'status_rapor' | 'mapel'>[],
+  semesters: readonly Pick<TranskripSemesterItem, 'status_rapor' | 'spp_lunas' | 'mapel'>[],
 ): { semesterDisetujui: number; totalMapel: number; rataKumulatif: number | null } {
-  const disetujui = semesters.filter((s) => s.status_rapor === 'DISETUJUI');
+  const disetujui = semesters.filter(semesterTerbuka);
   const nilai: number[] = [];
   for (const s of disetujui) {
     for (const m of s.mapel) {

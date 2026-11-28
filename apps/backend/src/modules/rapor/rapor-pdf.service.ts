@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnModuleInit, ServiceUnavailableException, StreamableFile } from '@nestjs/common';
 import {
-  JENJANG_LIST, type HasilAksiRapor, type Jenjang, type KeputusanRapor, type RaporSayaItem, type StatusRapor,
+  JENJANG_LIST, namaSemester, type HasilAksiRapor, type Jenjang, type KeputusanRapor, type RaporSayaItem, type StatusRapor,
   type TranskripMapelItem, type TranskripNilaiSiswa, type TranskripSemesterItem,
 } from '@siakad/shared-types';
 import QRCode from 'qrcode';
@@ -224,8 +224,8 @@ export class RaporPdfService implements OnModuleInit {
   /** Semester yang pernah diikuti siswa beserta status dan kesiapan PDF. Isi nilai tidak ditampilkan (SO-02: PDF satu-satunya bentuk). */
   async saya(q: RaporSayaQueryDto, user: AuthUser) {
     const idSiswa = await this.siswaMilikUser(q.id_siswa, user);
-    const baris = await this.tenant.db.$queryRaw<{ id_semester: string; nama_semester: string; nama_tahun_ajaran: string; status_rapor: StatusRapor; pdf_siap: boolean }[]>`
-      SELECT sm.id AS id_semester, sm.nama AS nama_semester, ta.nama AS nama_tahun_ajaran, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor,
+    const baris = await this.tenant.db.$queryRaw<{ id_semester: string; semester_ke: number; nama_tahun_ajaran: string; status_rapor: StatusRapor; pdf_siap: boolean }[]>`
+      SELECT sm.id AS id_semester, sm.semester_ke, ta.nama AS nama_tahun_ajaran, COALESCE(c.status_rapor, 'DRAFT') AS status_rapor,
              EXISTS (SELECT 1 FROM rapor_intrakurikuler r WHERE r.id_siswa = ${idSiswa}::uuid AND r.id_semester = sm.id AND r.id_storage_object_pdf IS NOT NULL) AS pdf_siap
       FROM (SELECT DISTINCT ro.id_semester FROM penempatan_siswa ps JOIN rombel ro ON ro.id = ps.id_rombel WHERE ps.id_siswa = ${idSiswa}::uuid) x
       JOIN semester sm ON sm.id = x.id_semester
@@ -233,7 +233,7 @@ export class RaporPdfService implements OnModuleInit {
       LEFT JOIN rapor_catatan c ON c.id_siswa = ${idSiswa}::uuid AND c.id_semester = sm.id
       ORDER BY sm.tgl_mulai DESC`;
     const hasil: RaporSayaItem[] = baris.map((b) => ({
-      id_siswa: idSiswa, id_semester: b.id_semester, nama_semester: b.nama_semester, nama_tahun_ajaran: b.nama_tahun_ajaran,
+      id_siswa: idSiswa, id_semester: b.id_semester, nama_semester: namaSemester(b.semester_ke), nama_tahun_ajaran: b.nama_tahun_ajaran,
       status_rapor: b.status_rapor, pdf: statusPdf(b.status_rapor, b.pdf_siap),
     }));
     return ok(hasil);
@@ -262,6 +262,7 @@ export class RaporPdfService implements OnModuleInit {
         tingkat: string | null;
         fase: string | null;
         status_rapor: StatusRapor;
+        sisa_spp: unknown;
         sakit: number;
         izin: number;
         alpha: number;
@@ -272,6 +273,7 @@ export class RaporPdfService implements OnModuleInit {
                sm.id AS id_semester, ta.kode AS kode_tahun_ajaran, ta.nama AS nama_tahun_ajaran,
                sm.semester_ke, sm.nama AS nama_semester, ro.nama_rombel, kl.tingkat, kl.fase,
                COALESCE(c.status_rapor, 'DRAFT') AS status_rapor,
+               COALESCE(spp.sisa, 0) AS sisa_spp,
                CASE WHEN COALESCE(c.sakit, 0) + COALESCE(c.izin, 0) + COALESCE(c.alpha, 0) > 0 THEN c.sakit ELSE COALESCE(rk.sakit, 0)::int END AS sakit,
                CASE WHEN COALESCE(c.sakit, 0) + COALESCE(c.izin, 0) + COALESCE(c.alpha, 0) > 0 THEN c.izin ELSE COALESCE(rk.izin, 0)::int END AS izin,
                CASE WHEN COALESCE(c.sakit, 0) + COALESCE(c.izin, 0) + COALESCE(c.alpha, 0) > 0 THEN c.alpha ELSE COALESCE(rk.alpha, 0)::int END AS alpha,
@@ -286,6 +288,12 @@ export class RaporPdfService implements OnModuleInit {
           SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
           FROM rekap_absensi_bulanan r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = sm.id
         ) rk ON true
+        LEFT JOIN LATERAL (
+          SELECT sum(t.sisa_tagihan) AS sisa
+          FROM tagihan_spp t
+          JOIN jenis_tagihan j ON j.id = t.id_jenis_tagihan AND j.kategori = 'SPP'
+          WHERE t.id_siswa = ps.id_siswa AND t.id_semester = sm.id AND t.status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN')
+        ) spp ON true
         WHERE ps.id_siswa = ${idSiswa}::uuid
         ORDER BY sm.id, ps.created_at DESC`,
     ]);
@@ -293,7 +301,10 @@ export class RaporPdfService implements OnModuleInit {
 
     // Urutkan semester terbaru di atas (kode TA desc, semester_ke desc).
     const semUrut = [...barisSem].sort((a, b) => b.kode_tahun_ajaran.localeCompare(a.kode_tahun_ajaran) || b.semester_ke - a.semester_ke);
-    const idDisetujui = semUrut.filter((s) => s.status_rapor === 'DISETUJUI').map((s) => s.id_semester);
+    const sisaSpp = (s: (typeof barisSem)[number]) => Number(s.sisa_spp ?? 0);
+    // Nilai dibuka hanya bila rapor DISETUJUI dan SPP semester itu lunas (tidak ada sisa tagihan SPP).
+    const terbuka = (s: (typeof barisSem)[number]) => s.status_rapor === 'DISETUJUI' && sisaSpp(s) <= 0;
+    const idDisetujui = semUrut.filter(terbuka).map((s) => s.id_semester);
 
     const mapelPerSem = new Map<string, TranskripMapelItem[]>();
     if (idDisetujui.length > 0) {
@@ -332,7 +343,7 @@ export class RaporPdfService implements OnModuleInit {
     }
 
     const semester: TranskripSemesterItem[] = semUrut.map((s) => {
-      const disetujui = s.status_rapor === 'DISETUJUI';
+      const disetujui = terbuka(s);
       const mapel = disetujui ? (mapelPerSem.get(s.id_semester) ?? []) : [];
       const angka = mapel.map((m) => m.nilai_akhir_angka).filter((n): n is number => n !== null);
       const rata = angka.length > 0 ? Math.round((angka.reduce((a, b) => a + b, 0) / angka.length) * 100) / 100 : null;
@@ -341,11 +352,14 @@ export class RaporPdfService implements OnModuleInit {
         kode_tahun_ajaran: s.kode_tahun_ajaran,
         nama_tahun_ajaran: s.nama_tahun_ajaran,
         semester_ke: s.semester_ke === 2 ? 2 : 1,
-        nama_semester: s.nama_semester,
+        // Nama semester dibakukan dari semester_ke (data lama bisa saja bernama "Ganjil"/"Genap"); sama dengan labelSemester di UI.
+        nama_semester: namaSemester(s.semester_ke),
         nama_rombel: s.nama_rombel,
         tingkat: s.tingkat,
         fase: s.fase,
         status_rapor: s.status_rapor,
+        spp_lunas: sisaSpp(s) <= 0,
+        sisa_spp: sisaSpp(s),
         mapel,
         rata_rata: disetujui ? rata : null,
         sakit: disetujui ? s.sakit : null,
@@ -366,14 +380,19 @@ export class RaporPdfService implements OnModuleInit {
     return ok(data);
   }
 
-  /** Mengunduh PDF Transkrip Nilai Akademik (desain non-rapor) hanya untuk semester yang sudah disetujui. */
+  /** Mengunduh PDF Transkrip Nilai Akademik (desain non-rapor) hanya untuk semester yang rapornya disetujui dan SPP-nya lunas. */
   async unduhPdfTranskrip(q: TranskripPdfQueryDto, user: AuthUser): Promise<StreamableFile> {
     const res = await this.transkripSaya({ id_siswa: q.id_siswa }, user);
     const data = res.data;
     const disetujui = data.semester.filter((s) => s.status_rapor === 'DISETUJUI');
-    const terpilih = q.id_semester ? disetujui.filter((s) => s.id_semester === q.id_semester) : disetujui;
-    if (terpilih.length === 0) {
+    const kandidat = q.id_semester ? disetujui.filter((s) => s.id_semester === q.id_semester) : disetujui;
+    if (kandidat.length === 0) {
       throw new NotFoundException('Transkrip nilai belum tersedia karena rapor belum disetujui');
+    }
+    // Hanya semester dengan SPP lunas yang boleh dicetak; semester yang masih menunggak dilewati.
+    const terpilih = kandidat.filter((s) => s.spp_lunas);
+    if (terpilih.length === 0) {
+      throw new ForbiddenException('Transkrip nilai belum dapat dibuka: SPP semester ini belum lunas. Selesaikan pembayaran di kasir.');
     }
     const buf = bangunPdfTranskrip({ ...data, semester: terpilih });
     const sufiks = q.id_semester ? `-${terpilih[0]!.kode_tahun_ajaran.replace('/', '-')}-s${terpilih[0]!.semester_ke}` : '';
@@ -388,6 +407,10 @@ export class RaporPdfService implements OnModuleInit {
   async bukaPdf(idSiswa: string, q: RaporPdfQueryDto, user: AuthUser): Promise<StreamableFile> {
     const db = this.tenant.db;
     const jenjang = this.tenant.jenjang;
+    // Siswa murni ditolak sebelum menyentuh data, supaya tidak ada beda 404/403 yang membocorkan ada-tidaknya rapor.
+    if (!hasRole(user, [...ROLE_LIHAT_SEMUA, 'WALI_KELAS', 'ORANG_TUA'], jenjang) && hasRole(user, ['SISWA'], jenjang)) {
+      throw new ForbiddenException('Siswa tidak diizinkan mengunduh rapor resmi; gunakan halaman Transkrip Nilai');
+    }
     const [row] = await db.$queryRaw<{ status_rapor: StatusRapor; id_rombel: string; nis: string; id_pdf: string | null }[]>`
       SELECT c.status_rapor, c.id_rombel, s.nis,
              (SELECT r.id_storage_object_pdf FROM rapor_intrakurikuler r

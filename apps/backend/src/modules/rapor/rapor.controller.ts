@@ -130,7 +130,7 @@ export class RaporController {
     summary: 'GET /rapor/:id_siswa/pdf',
     description: 'SQL: rapor_catatan, storage_objects. PDF rapor resmi dialirkan dari disk setelah cek hak (USL-018). Role SISWA diblokir (diarahkan ke Transkrip Nilai). Hanya bila ATTACHED: diproses = 409, belum disetujui = 404.',
   })
-  @Roles('ORANG_TUA', 'WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get(':id_siswa/pdf')
+  @Roles('SISWA', 'ORANG_TUA', 'WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get(':id_siswa/pdf')
   unduhPdf(@Param('id_siswa', ParseUUIDPipe) idSiswa: string, @Query() q: RaporPdfQueryDto, @CurrentUser() user: AuthUser) {
     return this.pdf.bukaPdf(idSiswa, q, user);
   }

@@ -2,7 +2,7 @@ import type { HasilAksiRapor, RaporCatatanSiswa } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
   absensiBerubah, adaLmKurang, adaNilaiBasi, BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, kurangKeputusan,
-  labelRaporSiswa, labelStatusTranskrip, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanAjukan,
+  labelRaporSiswa, labelStatusTranskrip, labelTabTranskrip, rupiah, semesterTerbuka, tertahanSpp, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanAjukan,
   peringatanKeputusan, peringatanKkmAjukan, periksaIsianCatatan, labelKeputusan, ringkasHitungRombel, ringkasStatus, ringkasTranskrip,
   tampilanPdf, teksKelengkapan, teksLmMapel,
 } from './rapor';
@@ -113,10 +113,29 @@ describe('label SO-02', () => {
       jenis_kurikulum: 'MERDEKA' as const, nilai_akhir_angka: n, predikat: 'A', deskripsi_capaian: null,
     });
     expect(ringkasTranskrip([
-      { status_rapor: 'DISETUJUI', mapel: [mp(90), mp(80)] },
-      { status_rapor: 'DRAFT', mapel: [mp(50)] },
+      { status_rapor: 'DISETUJUI', spp_lunas: true, mapel: [mp(90), mp(80)] },
+      { status_rapor: 'DRAFT', spp_lunas: true, mapel: [mp(50)] },
+      { status_rapor: 'DISETUJUI', spp_lunas: false, mapel: [mp(10)] }, // tertahan SPP: tidak ikut dihitung
     ])).toEqual({ semesterDisetujui: 1, totalMapel: 2, rataKumulatif: 85 });
-    expect(ringkasTranskrip([{ status_rapor: 'DRAFT', mapel: [] }])).toEqual({ semesterDisetujui: 0, totalMapel: 0, rataKumulatif: null });
+    expect(ringkasTranskrip([{ status_rapor: 'DRAFT', spp_lunas: true, mapel: [] }])).toEqual({ semesterDisetujui: 0, totalMapel: 0, rataKumulatif: null });
+  });
+
+  it('labelTabTranskrip: Disetujui, SPP belum lunas, atau Belum', () => {
+    expect(labelTabTranskrip({ status_rapor: 'DISETUJUI', spp_lunas: true })).toEqual({ teks: 'Disetujui', warna: 'success' });
+    expect(labelTabTranskrip({ status_rapor: 'DISETUJUI', spp_lunas: false })).toEqual({ teks: 'SPP belum lunas', warna: 'warning' });
+    expect(labelTabTranskrip({ status_rapor: 'DIAJUKAN', spp_lunas: true })).toEqual({ teks: 'Belum', warna: 'secondary' });
+    // Belum disetujui tetap "Belum" walau SPP menunggak: alasan yang tampil adalah persetujuan, bukan SPP.
+    expect(labelTabTranskrip({ status_rapor: 'DRAFT', spp_lunas: false })).toEqual({ teks: 'Belum', warna: 'secondary' });
+  });
+
+  it('semesterTerbuka dan tertahanSpp: nilai dibuka hanya bila DISETUJUI dan SPP lunas', () => {
+    expect(semesterTerbuka({ status_rapor: 'DISETUJUI', spp_lunas: true })).toBe(true);
+    expect(semesterTerbuka({ status_rapor: 'DISETUJUI', spp_lunas: false })).toBe(false);
+    expect(semesterTerbuka({ status_rapor: 'DRAFT', spp_lunas: true })).toBe(false);
+    expect(tertahanSpp({ status_rapor: 'DISETUJUI', spp_lunas: false })).toBe(true);
+    expect(tertahanSpp({ status_rapor: 'DISETUJUI', spp_lunas: true })).toBe(false);
+    expect(tertahanSpp({ status_rapor: 'DRAFT', spp_lunas: false })).toBe(false); // belum disetujui: alasannya persetujuan, bukan SPP
+    expect(rupiah(150000)).toMatch(/^Rp 150[.,s]?000$/);
   });
 });
 
