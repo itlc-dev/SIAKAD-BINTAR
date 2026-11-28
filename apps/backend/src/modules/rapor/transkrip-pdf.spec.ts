@@ -17,6 +17,8 @@ const contoh = (jumlahMapel = 3): TranskripNilaiSiswa => ({
       tingkat: '7',
       fase: 'D',
       status_rapor: 'DISETUJUI',
+      spp_lunas: true,
+      sisa_spp: 0,
       mapel: Array.from({ length: jumlahMapel }, (_, i) => ({
         id_mata_pelajaran: `mp-${i + 1}`,
         nama_mapel: `Mata Pelajaran ${i + 1}`,

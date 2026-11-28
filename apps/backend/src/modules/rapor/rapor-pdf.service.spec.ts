@@ -177,6 +177,10 @@ describe('RaporPdfService.saya dan bukaPdf', () => {
     await expect(buat({ rowPdf: row, waliRombel: 'u-lain' }).svc.bukaPdf(S1, { id_semester: SEM }, user('WALI_KELAS', 'u-wali'))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('siswa meminta rapor resmi yang tidak ada tetap 403 (bukan 404), jadi keberadaan rapor tidak bocor', async () => {
+    await expect(buat({ rowPdf: undefined }).svc.bukaPdf(S1, { id_semester: SEM }, user('SISWA', 'u-s'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('belum ada baris 404; disetujui tetapi PDF belum terlampir 409; belum disetujui 404', async () => {
     await expect(buat({ rowPdf: null }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(NotFoundException);
     await expect(buat({ rowPdf: { ...row, id_pdf: null } }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(ConflictException);
@@ -257,6 +261,82 @@ describe('RaporPdfService.transkripSaya dan unduhPdfTranskrip', () => {
     expect(teks).toContain('BUKAN RAPOR RESMI');
 
     await expect(svc.unduhPdfTranskrip({ id_semester: SEM2 }, user('SISWA', 'u-s'))).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('RaporPdfService.transkrip: syarat SPP lunas dan nama semester', () => {
+  const SEM2 = '88888888-8888-4888-8888-888888888888';
+  const semBase = {
+    kode_tahun_ajaran: '2026/2027', nama_tahun_ajaran: 'Tahun Ajaran 2026/2027', nama_rombel: '7-A', tingkat: '7', fase: 'D',
+    status_rapor: 'DISETUJUI', sakit: 1, izin: 0, alpha: 0, catatan_wali_kelas: 'Catatan', keputusan: null,
+  };
+  const mapel = (id: string) => ({
+    id_semester: id, id_mata_pelajaran: 'mp-1', nama_mapel_rapor: 'Matematika', kelompok_mapel: 'UMUM',
+    urutan_rapor: 1, jenis_kurikulum: 'MERDEKA', nilai_akhir_angka: '90', predikat: 'A', deskripsi_capaian: 'Baik',
+  });
+
+  function buat(sem: Record<string, unknown>[]) {
+    const db = {
+      siswa: { findFirst: async () => ({ id: S1, nama_lengkap: 'Ani Budi', nis: '2026001', nisn: '0012345678' }) },
+      siswaOrtu: { findFirst: async () => ({ id: 'so-1' }) },
+      $queryRaw: async (st: TemplateStringsArray, ...nilai: unknown[]) => {
+        const teks = st.join('?');
+        if (teks.includes('SELECT DISTINCT ON')) {
+          expect(teks).toContain("j.kategori = 'SPP'"); // gerbang SPP ada di query yang sama dengan data semester
+          return sem;
+        }
+        if (teks.includes('FROM v_rapor_intrakurikuler')) {
+          const ids = nilai.flat() as string[]; // hanya semester terbuka yang boleh ikut diminta
+          return ids.filter((i) => typeof i === 'string' && (i === SEM || i === SEM2)).map(mapel);
+        }
+        return [];
+      },
+    };
+    const manager = { yayasan: { unitJenjang: { findUnique: async () => ({ alamat: 'Jl. Contoh' }) } } };
+    return new RaporPdfService({ jenjang: 'SMP' as Jenjang, db } as never, manager as never, {} as never, {} as never);
+  }
+
+  it('semester DISETUJUI tetapi SPP belum lunas: nilai disembunyikan, spp_lunas=false, sisa_spp terisi', async () => {
+    const svc = buat([{ ...semBase, id_semester: SEM, semester_ke: 1, nama_semester: 'Semester Ganjil', sisa_spp: '150000' }]);
+    const sem = (await svc.transkripSaya({}, user('SISWA', 'u-s'))).data.semester[0]!;
+    expect(sem).toMatchObject({ status_rapor: 'DISETUJUI', spp_lunas: false, sisa_spp: 150000, mapel: [], rata_rata: null, catatan_wali_kelas: null, keputusan: null, sakit: null });
+  });
+
+  it('SPP lunas (atau belum ada tagihan): nilai tampil', async () => {
+    const svc = buat([
+      { ...semBase, id_semester: SEM, semester_ke: 1, nama_semester: 'Semester Ganjil', sisa_spp: '0' },
+      { ...semBase, id_semester: SEM2, semester_ke: 2, nama_semester: 'Semester Genap', sisa_spp: null },
+    ]);
+    const semua = (await svc.transkripSaya({}, user('SISWA', 'u-s'))).data.semester;
+    expect(semua.every((s) => s.spp_lunas && s.sisa_spp === 0 && s.mapel.length === 1)).toBe(true);
+  });
+
+  it('PDF: semester menunggak ditolak 403 dengan pesan SPP; tanpa id_semester hanya semester lunas yang dicetak', async () => {
+    const campur = buat([
+      { ...semBase, id_semester: SEM, semester_ke: 1, nama_semester: 'Semester Ganjil', sisa_spp: '100000' },
+      { ...semBase, id_semester: SEM2, semester_ke: 2, nama_semester: 'Semester Genap', sisa_spp: '0' },
+    ]);
+    await expect(campur.unduhPdfTranskrip({ id_semester: SEM }, user('SISWA', 'u-s'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(campur.unduhPdfTranskrip({ id_semester: SEM }, user('SISWA', 'u-s'))).rejects.toThrow(/SPP.*belum lunas/);
+    const file = await campur.unduhPdfTranskrip({}, user('SISWA', 'u-s'));
+    const chunks: Buffer[] = [];
+    for await (const c of file.getStream()) chunks.push(Buffer.from(c));
+    const teks = Buffer.concat(chunks).toString('latin1');
+    expect(teks.startsWith('%PDF-1.4')).toBe(true);
+    expect(teks).toContain('Semester Genap');
+    expect(teks).not.toContain('Semester Ganjil');
+
+    const semuaTunggak = buat([{ ...semBase, id_semester: SEM, semester_ke: 1, nama_semester: 'Semester Ganjil', sisa_spp: '100000' }]);
+    await expect(semuaTunggak.unduhPdfTranskrip({}, user('SISWA', 'u-s'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('nama_semester dibakukan dari semester_ke walau data lama bernama "Ganjil"/"Genap"', async () => {
+    const svc = buat([
+      { ...semBase, id_semester: SEM, semester_ke: 1, nama_semester: 'Ganjil', sisa_spp: '0' },
+      { ...semBase, id_semester: SEM2, semester_ke: 2, nama_semester: 'genap 26', sisa_spp: '0' },
+    ]);
+    const nama = (await svc.transkripSaya({}, user('SISWA', 'u-s'))).data.semester.map((s) => s.nama_semester).sort();
+    expect(nama).toEqual(['Semester Ganjil', 'Semester Genap']);
   });
 });
 
