@@ -1,4 +1,10 @@
-import type { ApiFieldError, ArsipDokumen, UpdateArsipRequest } from '@siakad/shared-types';
+import type {
+  ApiFieldError,
+  ArsipDokumen,
+  ArsipSortBy,
+  ArsipSortOrder,
+  UpdateArsipRequest,
+} from '@siakad/shared-types';
 
 /**
  * Logika murni ADM-30 Arsip Dokumen (R9, tanpa React dan tanpa `window`).
@@ -31,7 +37,8 @@ export type UrutArsip =
   | 'judul_desc'
   | 'tahun_desc'
   | 'tahun_asc'
-  | 'kategori_asc';
+  | 'kategori_asc'
+  | 'nomor_asc';
 
 export const PILIHAN_URUT_ARSIP: { nilai: UrutArsip; label: string }[] = [
   { nilai: 'terbaru', label: 'Terbaru diunggah' },
@@ -41,7 +48,49 @@ export const PILIHAN_URUT_ARSIP: { nilai: UrutArsip; label: string }[] = [
   { nilai: 'tahun_desc', label: 'Tahun (Terbaru)' },
   { nilai: 'tahun_asc', label: 'Tahun (Terlama)' },
   { nilai: 'kategori_asc', label: 'Kategori (A–Z)' },
+  { nilai: 'nomor_asc', label: 'Nomor Dokumen (A–Z)' },
 ];
+
+/** Memetakan pilihan urutan UI ke parameter query server (`GET /arsip?sort_by=&sort_order=`). */
+export function urutKeQueryServer(urut: UrutArsip): { sort_by: ArsipSortBy; sort_order: ArsipSortOrder } {
+  switch (urut) {
+    case 'terbaru':
+      return { sort_by: 'created_at', sort_order: 'desc' };
+    case 'terlama':
+      return { sort_by: 'created_at', sort_order: 'asc' };
+    case 'judul_asc':
+      return { sort_by: 'judul', sort_order: 'asc' };
+    case 'judul_desc':
+      return { sort_by: 'judul', sort_order: 'desc' };
+    case 'tahun_desc':
+      return { sort_by: 'tahun', sort_order: 'desc' };
+    case 'tahun_asc':
+      return { sort_by: 'tahun', sort_order: 'asc' };
+    case 'kategori_asc':
+      return { sort_by: 'kategori', sort_order: 'asc' };
+    case 'nomor_asc':
+      return { sort_by: 'nomor_dokumen', sort_order: 'asc' };
+  }
+}
+
+/** Jenis pratinjau berkas berdasarkan MIME type. */
+export function tipePratinjauBerkas(mime: string | null | undefined): 'gambar' | 'pdf' | 'lainnya' {
+  if (!mime) return 'lainnya';
+  const m = mime.trim().toLowerCase();
+  if (m === 'application/pdf') return 'pdf';
+  if (m === 'image/jpeg' || m === 'image/png') return 'gambar';
+  return 'lainnya';
+}
+
+/** Nama berkas aman untuk unduhan (prioritaskan `nama_berkas` dari server, jatuh ke judul + ekstensi MIME). */
+export function namaUnduhArsip(a: Pick<ArsipDokumen, 'nama_berkas' | 'judul' | 'mime_type'>): string {
+  const asli = a.nama_berkas?.trim();
+  if (asli) return asli;
+  const ekstensi =
+    a.mime_type === 'image/jpeg' ? '.jpg' : a.mime_type === 'image/png' ? '.png' : '.pdf';
+  const dasar = a.judul.trim().replace(/[/\\:*?"<>|]+/g, '-').slice(0, 80) || 'arsip';
+  return `${dasar}${ekstensi}`;
+}
 
 export interface FormArsipNilai {
   judul: string;
@@ -213,6 +262,8 @@ export function urutkanArsip(daftar: readonly ArsipDokumen[], urut: UrutArsip): 
       }
       case 'kategori_asc':
         return bandingKategori(a, b) || bandingJudul(a, b) || bandingId(a, b);
+      case 'nomor_asc':
+        return (a.nomor_dokumen ?? '\uffff').localeCompare(b.nomor_dokumen ?? '\uffff', 'id', { sensitivity: 'base' }) || bandingId(a, b);
     }
   });
   return salinan;

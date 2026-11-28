@@ -27,7 +27,16 @@ import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
 import { useSesi } from '../../auth/sesi';
-import { daftarArsip, detailArsip, hapusArsip, ubahArsip, unggahArsip } from '../api';
+import {
+  ambilBerkasArsip,
+  bukaBerkasArsipTab,
+  daftarArsip,
+  detailArsip,
+  hapusArsip,
+  ubahArsip,
+  unduhBerkasArsip,
+  unggahArsip,
+} from '../api';
 import {
   buatFormDataArsip,
   dariArsipKeForm,
@@ -36,10 +45,12 @@ import {
   keBodyUpdateArsip,
   MAKS_DESKRIPSI_UBAH,
   MAKS_DESKRIPSI_UNGGAH,
+  namaUnduhArsip,
   PILIHAN_URUT_ARSIP,
   SARAN_KATEGORI_ARSIP,
   tahunFilterValid,
-  urutkanArsip,
+  tipePratinjauBerkas,
+  urutKeQueryServer,
   validasiFormArsip,
   type FormArsipNilai,
   type UrutArsip,
@@ -86,12 +97,18 @@ export function ArsipPage() {
   const tahunKirim = tahunSah && tahun.trim().length === 4 ? tahun.trim() : undefined;
   const kunciQuery = [jenjang, 'arsip'] as const;
 
+  const queryUrut = urutKeQueryServer(urut);
+
   const query = useQuery({
-    queryKey: [...kunciQuery, { halaman, batas, q: cariTunda, kategori: kategoriTunda, tahun: tahunKirim }],
+    queryKey: [
+      ...kunciQuery,
+      { halaman, batas, q: cariTunda, kategori: kategoriTunda, tahun: tahunKirim, ...queryUrut },
+    ],
     queryFn: () =>
       daftarArsip({
         page: halaman,
         limit: batas,
+        ...queryUrut,
         ...(cariTunda ? { q: cariTunda } : {}),
         ...(kategoriTunda ? { kategori: kategoriTunda } : {}),
         ...(tahunKirim ? { tahun: tahunKirim } : {}),
@@ -115,7 +132,7 @@ export function ArsipPage() {
     if (ya) hapusMut.mutate(a.id);
   }
 
-  const barisUrut = useMemo(() => urutkanArsip(query.data?.data ?? [], urut), [query.data, urut]);
+  const barisUrut = query.data?.data ?? [];
 
   const daftarKategoriSaran = useMemo(() => {
     const set = new Set<string>(SARAN_KATEGORI_ARSIP);
@@ -166,9 +183,20 @@ export function ArsipPage() {
       sel: (a) => a.tahun ?? '-',
     },
     {
+      judul: 'Pengunggah',
+      sel: (a) => a.nama_uploader ?? '-',
+    },
+    {
       judul: 'Tanggal Unggah',
       lebar: '10rem',
-      sel: (a) => tanggalIndonesia(a.created_at),
+      sel: (a) => (
+        <div>
+          <div>{tanggalIndonesia(a.created_at)}</div>
+          {a.ukuran_berkas !== null && a.ukuran_berkas !== undefined && (
+            <small className="text-body-secondary">{formatUkuranBerkas(a.ukuran_berkas)}</small>
+          )}
+        </div>
+      ),
     },
     {
       judul: 'Aksi',
@@ -251,8 +279,11 @@ export function ArsipPage() {
               id="filter-arsip-urut"
               size="sm"
               value={urut}
-              onChange={(e) => setUrut(e.target.value as UrutArsip)}
-              style={{ width: '12.5rem' }}
+              onChange={(e) => {
+                setUrut(e.target.value as UrutArsip);
+                setHalaman(1);
+              }}
+              style={{ width: '13rem' }}
             >
               {PILIHAN_URUT_ARSIP.map((p) => (
                 <option key={p.nilai} value={p.nilai}>
@@ -554,6 +585,7 @@ function ModalPratinjauArsip(p: {
   onTutup: () => void;
 }) {
   const jenjang = host.jenjang ?? 'YAYASAN';
+  const dialog = useDialog();
   const detailQ = useQuery({
     queryKey: [jenjang, 'arsip', 'detail', p.arsipAwal.id],
     queryFn: () => detailArsip(p.arsipAwal.id),
@@ -561,9 +593,52 @@ function ModalPratinjauArsip(p: {
   });
 
   const data = detailQ.data?.data ?? p.arsipAwal;
+  const namaUnduh = namaUnduhArsip(data);
+
+  const [urlPratinjau, setUrlPratinjau] = useState<string | null>(null);
+  const [mimePratinjau, setMimePratinjau] = useState<string | null>(data.mime_type ?? null);
+  const [memuatBerkas, setMemuatBerkas] = useState(true);
+  const [galatBerkas, setGalatBerkas] = useState<string | null>(null);
+
+  useEffect(() => {
+    let aktif = true;
+    let urlLokal: string | null = null;
+    setMemuatBerkas(true);
+    setGalatBerkas(null);
+    ambilBerkasArsip(p.arsipAwal.id, false)
+      .then((blob) => {
+        if (!aktif) return;
+        urlLokal = URL.createObjectURL(blob);
+        setUrlPratinjau(urlLokal);
+        setMimePratinjau(blob.type || data.mime_type || null);
+      })
+      .catch((err) => {
+        if (!aktif) return;
+        setGalatBerkas(pesanGalat(err));
+      })
+      .finally(() => {
+        if (aktif) setMemuatBerkas(false);
+      });
+    return () => {
+      aktif = false;
+      if (urlLokal) URL.revokeObjectURL(urlLokal);
+    };
+  }, [p.arsipAwal.id, data.mime_type]);
+
+  const unduhMut = useMutation({
+    mutationFn: () => unduhBerkasArsip(data.id, namaUnduh),
+    onError: (err) => dialog.gagal(pesanGalat(err)),
+  });
+
+  const tabMut = useMutation({
+    mutationFn: () => bukaBerkasArsipTab(data.id),
+    onError: (err) => dialog.gagal(pesanGalat(err)),
+  });
+
+  const tipe = tipePratinjauBerkas(mimePratinjau ?? data.mime_type);
 
   return (
-    <CModal visible size="lg" onClose={p.onTutup}>
+    <CModal visible size="xl" onClose={p.onTutup}>
       <CModalHeader>
         <CModalTitle>Pratinjau Arsip Dokumen</CModalTitle>
       </CModalHeader>
@@ -571,37 +646,83 @@ function ModalPratinjauArsip(p: {
         {detailQ.isFetching && <CSpinner size="sm" className="mb-2" />}
         {detailQ.isError && <CAlert color="warning" className="py-2 small">{pesanGalat(detailQ.error)}</CAlert>}
 
-        <dl className="row mb-3">
-          <dt className="col-sm-4 text-body-secondary">Judul</dt>
-          <dd className="col-sm-8 fw-medium">{data.judul}</dd>
+        <dl className="row mb-3 small">
+          <dt className="col-sm-3 text-body-secondary">Judul</dt>
+          <dd className="col-sm-9 fw-medium">{data.judul}</dd>
 
-          <dt className="col-sm-4 text-body-secondary">Kategori</dt>
-          <dd className="col-sm-8"><CBadge color="info">{data.kategori}</CBadge></dd>
+          <dt className="col-sm-3 text-body-secondary">Kategori</dt>
+          <dd className="col-sm-9"><CBadge color="info">{data.kategori}</CBadge></dd>
 
-          <dt className="col-sm-4 text-body-secondary">Nomor Dokumen</dt>
-          <dd className="col-sm-8">{data.nomor_dokumen ?? '-'}</dd>
+          <dt className="col-sm-3 text-body-secondary">Nomor Dokumen</dt>
+          <dd className="col-sm-9">{data.nomor_dokumen ?? '-'}</dd>
 
-          <dt className="col-sm-4 text-body-secondary">Tahun</dt>
-          <dd className="col-sm-8">{data.tahun ?? '-'}</dd>
+          <dt className="col-sm-3 text-body-secondary">Tahun</dt>
+          <dd className="col-sm-9">{data.tahun ?? '-'}</dd>
 
-          <dt className="col-sm-4 text-body-secondary">Deskripsi</dt>
-          <dd className="col-sm-8" style={{ whiteSpace: 'pre-wrap' }}>{data.deskripsi ?? '-'}</dd>
+          <dt className="col-sm-3 text-body-secondary">Pengunggah</dt>
+          <dd className="col-sm-9">{data.nama_uploader ?? '-'}</dd>
 
-          <dt className="col-sm-4 text-body-secondary">Tanggal Unggah</dt>
-          <dd className="col-sm-8">{tanggalIndonesia(data.created_at)}</dd>
+          <dt className="col-sm-3 text-body-secondary">Berkas</dt>
+          <dd className="col-sm-9">
+            {data.nama_berkas ?? '-'}
+            {data.ukuran_berkas !== null && data.ukuran_berkas !== undefined
+              ? ` (${formatUkuranBerkas(data.ukuran_berkas)})`
+              : ''}
+          </dd>
 
-          <dt className="col-sm-4 text-body-secondary">Terakhir Diperbarui</dt>
-          <dd className="col-sm-8">{tanggalIndonesia(data.updated_at)}</dd>
+          <dt className="col-sm-3 text-body-secondary">Tanggal Unggah</dt>
+          <dd className="col-sm-9">
+            {tanggalIndonesia(data.created_at)}
+            {data.updated_at !== data.created_at ? ` · Diperbarui ${tanggalIndonesia(data.updated_at)}` : ''}
+          </dd>
 
-          <dt className="col-sm-4 text-body-secondary">Referensi Berkas</dt>
-          <dd className="col-sm-8"><code className="small">{data.id_storage_object}</code></dd>
+          {data.deskripsi && (
+            <>
+              <dt className="col-sm-3 text-body-secondary">Deskripsi</dt>
+              <dd className="col-sm-9" style={{ whiteSpace: 'pre-wrap' }}>{data.deskripsi}</dd>
+            </>
+          )}
         </dl>
 
-        <CAlert color="secondary" className="mb-0 small">
-          Berkas digital tersimpan aman di server. Pratinjau isi berkas langsung dan tombol unduh akan aktif otomatis setelah endpoint aliran berkas arsip (<code>GET /arsip/:id/berkas</code>, GAP-11) tersedia di backend.
-        </CAlert>
+        <div className="border rounded p-2 bg-body-tertiary">
+          {memuatBerkas ? (
+            <div className="text-center py-5">
+              <CSpinner size="sm" className="me-2" />
+              Memuat pratinjau berkas…
+            </div>
+          ) : galatBerkas ? (
+            <CAlert color="warning" className="mb-0 small">
+              Pratinjau berkas tidak dapat dimuat: {galatBerkas}
+            </CAlert>
+          ) : urlPratinjau && tipe === 'gambar' ? (
+            <div className="text-center">
+              <img
+                src={urlPratinjau}
+                alt={data.judul}
+                style={{ maxWidth: '100%', maxHeight: '65vh', objectFit: 'contain' }}
+              />
+            </div>
+          ) : urlPratinjau && tipe === 'pdf' ? (
+            <iframe
+              src={urlPratinjau}
+              title={`Pratinjau ${data.judul}`}
+              style={{ width: '100%', height: '65vh', border: 0 }}
+            />
+          ) : (
+            <div className="text-center py-4 small text-body-secondary">
+              Pratinjau langsung tidak tersedia untuk format ini. Gunakan tombol Unduh Berkas di bawah.
+            </div>
+          )}
+        </div>
       </CModalBody>
       <CModalFooter>
+        <CButton color="primary" variant="outline" disabled={tabMut.isPending} onClick={() => tabMut.mutate()}>
+          Buka di Tab Baru
+        </CButton>
+        <CButton color="success" variant="outline" disabled={unduhMut.isPending} onClick={() => unduhMut.mutate()}>
+          {unduhMut.isPending && <CSpinner size="sm" className="me-1" />}
+          Unduh Berkas
+        </CButton>
         {p.bolehKelola && (
           <CButton color="warning" variant="outline" onClick={() => p.onUbah(data)}>
             Ubah Metadata
