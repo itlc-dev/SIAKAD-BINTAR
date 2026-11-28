@@ -72,6 +72,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-34': () => import('../features/inventaris/pages/AsetPage').then((m) => ({ default: m.AsetPage })),
   'ADM-34D': () => import('../features/inventaris/pages/AsetDetailPage').then((m) => ({ default: m.AsetDetailPage })),
   'KSR-07A': () => import('../features/keuangan/pages/LaporanKeuanganPage').then((m) => ({ default: m.LaporanKeuanganPage })),
+  'ADM-53': () => import('../features/rapor/pages/EksporRaporZipPage').then((m) => ({ default: m.EksporRaporZipPage })),
   'YAY-01': () => import('../features/yayasan/pages/DashboardYayasanPage').then((m) => ({ default: m.DashboardYayasanPage })),
   'YAY-05': () => import('../features/yayasan/pages/KeuanganYayasanPage').then((m) => ({ default: m.KeuanganYayasanPage })),
 };
