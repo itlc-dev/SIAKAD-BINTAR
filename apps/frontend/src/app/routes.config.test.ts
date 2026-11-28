@@ -115,4 +115,18 @@ describe('konfigurasi route', () => {
     expect(arsip.roles).toEqual(['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH']);
     expect(HALAMAN['ADM-30']).toBeDefined();
   });
+
+  it('Gelombang 1 · N2: ADM-34 Inventaris Aset & ADM-34D Detail Aset aktif tanpa kunci', () => {
+    const aset = ROUTES.find((r) => r.kode === 'ADM-34')!;
+    const detail = ROUTES.find((r) => r.kode === 'ADM-34D')!;
+    expect(aset.path).toBe('/admin/inventaris');
+    expect(aset.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/inventaris')).toBeUndefined();
+    expect(aset.roles).toEqual(['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH']);
+    expect(detail.path).toBe('/admin/inventaris/:id');
+    expect(detail.induk).toBe('ADM-34');
+    expect(jejakRoute(detail)).toEqual(['Beranda', 'Sarana', 'Aset', 'Detail Aset']);
+    expect(HALAMAN['ADM-34']).toBeDefined();
+    expect(HALAMAN['ADM-34D']).toBeDefined();
+  });
 });
