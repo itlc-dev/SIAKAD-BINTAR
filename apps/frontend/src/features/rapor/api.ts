@@ -1,8 +1,10 @@
 import type {
   AjukanRaporRequest, BukaPersetujuanRaporRequest, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest,
   RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest, SimpanCatatanRaporRequest,
+  TranskripNilaiSiswa,
 } from '@siakad/shared-types';
 import { ambil, http, kirim, taruh } from '../../lib/api-client';
+import { unduhBlob } from '../../lib/download';
 
 /** Endpoint modul `rapor` (F5-05, F5-06). Semua route jenjang: X-Jenjang dipasang interceptor dari subdomain. */
 export const catatanRapor = (id_rombel: string, id_semester: string) => ambil<RaporCatatanSiswa[]>('/rapor/catatan', { params: { id_rombel, id_semester } });
@@ -14,6 +16,16 @@ export const kembalikanRapor = (body: KembalikanRaporRequest) => kirim<HasilAksi
 export const setujuiRapor = (body: AjukanRaporRequest) => kirim<HasilAksiRapor>('/rapor/setujui', body);
 export const bukaPersetujuanRapor = (body: BukaPersetujuanRaporRequest) => kirim<HasilAksiRapor>('/rapor/buka-persetujuan', body);
 export const raporSaya = (id_siswa?: string) => ambil<RaporSayaItem[]>('/rapor/saya', { params: id_siswa ? { id_siswa } : {} });
+export const transkripSaya = (id_siswa?: string) => ambil<TranskripNilaiSiswa>('/rapor/transkrip-saya', { params: id_siswa ? { id_siswa } : {} });
+
+/** Mengunduh PDF Transkrip Nilai Akademik (bukan Rapor resmi) untuk satu semester disetujui atau seluruh semester disetujui. */
+export async function unduhPdfTranskrip(opsi: { idSemester?: string; namaBerkas?: string } = {}): Promise<void> {
+  const res = await http.get<Blob>('/rapor/transkrip-saya/pdf', {
+    params: opsi.idSemester ? { id_semester: opsi.idSemester } : {},
+    responseType: 'blob',
+  });
+  unduhBlob(new Blob([res.data], { type: 'application/pdf' }), opsi.namaBerkas ?? 'transkrip-nilai.pdf');
+}
 
 /** Isi rapor satu rombel (SAS) untuk pratinjau kepala sekolah (ADM-22). */
 export const isiRaporRombel = (id_rombel: string, id_semester: string) =>

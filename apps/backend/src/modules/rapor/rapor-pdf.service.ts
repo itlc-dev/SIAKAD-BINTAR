@@ -1,5 +1,8 @@
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnModuleInit, ServiceUnavailableException, StreamableFile } from '@nestjs/common';
-import { JENJANG_LIST, type HasilAksiRapor, type Jenjang, type RaporSayaItem, type StatusRapor } from '@siakad/shared-types';
+import {
+  JENJANG_LIST, type HasilAksiRapor, type Jenjang, type KeputusanRapor, type RaporSayaItem, type StatusRapor,
+  type TranskripMapelItem, type TranskripNilaiSiswa, type TranskripSemesterItem,
+} from '@siakad/shared-types';
 import QRCode from 'qrcode';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,9 +15,10 @@ import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { QueueService, type PdfRenderJob } from '../queue/queue.service';
 import { StorageService } from '../storage/storage.service';
 import { jalankanPerSiswa } from './galat-db';
-import type { AksiRaporDto, RaporPdfQueryDto, RaporSayaQueryDto } from './rapor.dto';
+import type { AksiRaporDto, RaporPdfQueryDto, RaporSayaQueryDto, TranskripPdfQueryDto } from './rapor.dto';
 import { bangunHtmlRapor, type DataRaporPdf } from './rapor-html';
 import { statusPdf } from './rapor.service';
+import { bangunPdfTranskrip } from './transkrip-pdf';
 import { bacaRahasiaTtd, signTtd, tautanHalamanVerifikasi, tautanVerifikasi } from './ttd.util';
 
 /**
@@ -235,7 +239,152 @@ export class RaporPdfService implements OnModuleInit {
     return ok(hasil);
   }
 
-  /** Mengalirkan PDF dari disk setelah cek hak (USL-018, menggantikan presigned URL R2). Hanya bila `ATTACHED`. */
+  /**
+   * Transkrip Nilai portal siswa (SO-02): menampilkan rincian nilai per mata pelajaran hanya untuk semester
+   * yang rapornya sudah berstatus `DISETUJUI` Kepala Sekolah. Semester yang belum disetujui tetap muncul sebagai
+   * informasi status dengan `mapel: []` agar nilai mentah tidak bocor sebelum pengesahan.
+   */
+  async transkripSaya(q: RaporSayaQueryDto, user: AuthUser) {
+    const idSiswa = await this.siswaMilikUser(q.id_siswa, user);
+    const db = this.tenant.db;
+    const jenjang = this.tenant.jenjang;
+
+    const [siswa, unit, barisSem] = await Promise.all([
+      db.siswa.findFirst({ where: { id: idSiswa, deleted_at: null }, select: { id: true, nama_lengkap: true, nis: true, nisn: true } }),
+      this.manager.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { alamat: true } }),
+      db.$queryRaw<{
+        id_semester: string;
+        kode_tahun_ajaran: string;
+        nama_tahun_ajaran: string;
+        semester_ke: number;
+        nama_semester: string;
+        nama_rombel: string;
+        tingkat: string | null;
+        fase: string | null;
+        status_rapor: StatusRapor;
+        sakit: number;
+        izin: number;
+        alpha: number;
+        catatan_wali_kelas: string | null;
+        keputusan: KeputusanRapor | null;
+      }[]>`
+        SELECT DISTINCT ON (sm.id)
+               sm.id AS id_semester, ta.kode AS kode_tahun_ajaran, ta.nama AS nama_tahun_ajaran,
+               sm.semester_ke, sm.nama AS nama_semester, ro.nama_rombel, kl.tingkat, kl.fase,
+               COALESCE(c.status_rapor, 'DRAFT') AS status_rapor,
+               CASE WHEN COALESCE(c.sakit, 0) + COALESCE(c.izin, 0) + COALESCE(c.alpha, 0) > 0 THEN c.sakit ELSE COALESCE(rk.sakit, 0)::int END AS sakit,
+               CASE WHEN COALESCE(c.sakit, 0) + COALESCE(c.izin, 0) + COALESCE(c.alpha, 0) > 0 THEN c.izin ELSE COALESCE(rk.izin, 0)::int END AS izin,
+               CASE WHEN COALESCE(c.sakit, 0) + COALESCE(c.izin, 0) + COALESCE(c.alpha, 0) > 0 THEN c.alpha ELSE COALESCE(rk.alpha, 0)::int END AS alpha,
+               c.catatan_wali_kelas, c.keputusan
+        FROM penempatan_siswa ps
+        JOIN rombel ro ON ro.id = ps.id_rombel
+        JOIN kelas kl ON kl.id = ro.id_kelas
+        JOIN semester sm ON sm.id = ro.id_semester
+        JOIN tahun_ajaran ta ON ta.id = sm.id_tahun_ajaran
+        LEFT JOIN rapor_catatan c ON c.id_siswa = ps.id_siswa AND c.id_semester = sm.id
+        LEFT JOIN LATERAL (
+          SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
+          FROM rekap_absensi_bulanan r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = sm.id
+        ) rk ON true
+        WHERE ps.id_siswa = ${idSiswa}::uuid
+        ORDER BY sm.id, ps.created_at DESC`,
+    ]);
+    if (!siswa) throw new NotFoundException('Data siswa tidak ditemukan');
+
+    // Urutkan semester terbaru di atas (kode TA desc, semester_ke desc).
+    const semUrut = [...barisSem].sort((a, b) => b.kode_tahun_ajaran.localeCompare(a.kode_tahun_ajaran) || b.semester_ke - a.semester_ke);
+    const idDisetujui = semUrut.filter((s) => s.status_rapor === 'DISETUJUI').map((s) => s.id_semester);
+
+    const mapelPerSem = new Map<string, TranskripMapelItem[]>();
+    if (idDisetujui.length > 0) {
+      const barisMapel = await db.$queryRaw<{
+        id_semester: string;
+        id_mata_pelajaran: string;
+        nama_mapel_rapor: string;
+        kelompok_mapel: string | null;
+        urutan_rapor: number | null;
+        jenis_kurikulum: 'MERDEKA' | 'K13';
+        nilai_akhir_angka: unknown;
+        predikat: string | null;
+        deskripsi_capaian: string | null;
+      }[]>`
+        SELECT v.id_semester, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor,
+               v.jenis_kurikulum, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian
+        FROM v_rapor_intrakurikuler v
+        WHERE v.id_siswa = ${idSiswa}::uuid AND v.jenis_rapor = 'SAS'
+          AND v.id_semester = ANY(${idDisetujui}::uuid[])
+        ORDER BY v.urutan_rapor NULLS LAST, v.nama_mapel_rapor`;
+
+      for (const m of barisMapel) {
+        const list = mapelPerSem.get(m.id_semester) ?? [];
+        list.push({
+          id_mata_pelajaran: m.id_mata_pelajaran,
+          nama_mapel: m.nama_mapel_rapor,
+          kelompok_mapel: m.kelompok_mapel,
+          urutan_rapor: m.urutan_rapor,
+          jenis_kurikulum: m.jenis_kurikulum,
+          nilai_akhir_angka: m.nilai_akhir_angka === null || m.nilai_akhir_angka === undefined ? null : Number(m.nilai_akhir_angka),
+          predikat: m.predikat,
+          deskripsi_capaian: m.deskripsi_capaian,
+        });
+        mapelPerSem.set(m.id_semester, list);
+      }
+    }
+
+    const semester: TranskripSemesterItem[] = semUrut.map((s) => {
+      const disetujui = s.status_rapor === 'DISETUJUI';
+      const mapel = disetujui ? (mapelPerSem.get(s.id_semester) ?? []) : [];
+      const angka = mapel.map((m) => m.nilai_akhir_angka).filter((n): n is number => n !== null);
+      const rata = angka.length > 0 ? Math.round((angka.reduce((a, b) => a + b, 0) / angka.length) * 100) / 100 : null;
+      return {
+        id_semester: s.id_semester,
+        kode_tahun_ajaran: s.kode_tahun_ajaran,
+        nama_tahun_ajaran: s.nama_tahun_ajaran,
+        semester_ke: s.semester_ke === 2 ? 2 : 1,
+        nama_semester: s.nama_semester,
+        nama_rombel: s.nama_rombel,
+        tingkat: s.tingkat,
+        fase: s.fase,
+        status_rapor: s.status_rapor,
+        mapel,
+        rata_rata: disetujui ? rata : null,
+        sakit: disetujui ? s.sakit : null,
+        izin: disetujui ? s.izin : null,
+        alpha: disetujui ? s.alpha : null,
+        catatan_wali_kelas: disetujui ? s.catatan_wali_kelas : null,
+        keputusan: disetujui ? s.keputusan : null,
+      };
+    });
+
+    const data: TranskripNilaiSiswa = {
+      sekolah: `${jenjang} Swasta Bina Taruna Medan`,
+      jenjang,
+      alamat: unit?.alamat?.trim() || 'Jl. Marelan Raya III No. 100',
+      siswa,
+      semester,
+    };
+    return ok(data);
+  }
+
+  /** Mengunduh PDF Transkrip Nilai Akademik (desain non-rapor) hanya untuk semester yang sudah disetujui. */
+  async unduhPdfTranskrip(q: TranskripPdfQueryDto, user: AuthUser): Promise<StreamableFile> {
+    const res = await this.transkripSaya({ id_siswa: q.id_siswa }, user);
+    const data = res.data;
+    const disetujui = data.semester.filter((s) => s.status_rapor === 'DISETUJUI');
+    const terpilih = q.id_semester ? disetujui.filter((s) => s.id_semester === q.id_semester) : disetujui;
+    if (terpilih.length === 0) {
+      throw new NotFoundException('Transkrip nilai belum tersedia karena rapor belum disetujui');
+    }
+    const buf = bangunPdfTranskrip({ ...data, semester: terpilih });
+    const sufiks = q.id_semester ? `-${terpilih[0]!.kode_tahun_ajaran.replace('/', '-')}-s${terpilih[0]!.semester_ke}` : '';
+    return new StreamableFile(buf, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="transkrip-nilai-${data.siswa.nis}${sufiks}.pdf"`,
+      length: buf.length,
+    });
+  }
+
+  /** Mengalirkan PDF rapor resmi dari disk setelah cek hak (USL-018). Role SISWA diblokir (diarahkan ke Transkrip Nilai). */
   async bukaPdf(idSiswa: string, q: RaporPdfQueryDto, user: AuthUser): Promise<StreamableFile> {
     const db = this.tenant.db;
     const jenjang = this.tenant.jenjang;
@@ -252,8 +401,10 @@ export class RaporPdfService implements OnModuleInit {
     } else if (hasRole(user, ['WALI_KELAS'], jenjang)) {
       const rombel = await db.rombel.findUnique({ where: { id: row.id_rombel }, select: { wali_kelas: { select: { id_user: true } } } });
       if (rombel?.wali_kelas?.id_user !== user.sub) throw new ForbiddenException('Anda bukan wali kelas rombel ini');
-    } else if (hasRole(user, ['SISWA', 'ORANG_TUA'], jenjang)) {
-      await this.siswaMilikUser(idSiswa, user); // melempar 403 bila bukan siswa itu sendiri atau anaknya
+    } else if (hasRole(user, ['ORANG_TUA'], jenjang)) {
+      await this.siswaMilikUser(idSiswa, user); // melempar 403 bila bukan anaknya
+    } else if (hasRole(user, ['SISWA'], jenjang)) {
+      throw new ForbiddenException('Siswa tidak diizinkan mengunduh rapor resmi; gunakan halaman Transkrip Nilai');
     } else {
       throw new ForbiddenException('Role Anda tidak diizinkan');
     }

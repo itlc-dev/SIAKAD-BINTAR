@@ -6,7 +6,7 @@ import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
   AjukanRaporDto, AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
-  RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SimpanCatatanDto, UbahDeskripsiDto,
+  RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SimpanCatatanDto, TranskripPdfQueryDto, UbahDeskripsiDto,
 } from './rapor.dto';
 import { RaporPdfService } from './rapor-pdf.service';
 import { RaporService } from './rapor.service';
@@ -107,8 +107,30 @@ export class RaporController {
     return this.pdf.saya(q, user);
   }
 
-  @ApiOperation({ summary: 'GET /rapor/:id_siswa/pdf', description: 'SQL: rapor_catatan, storage_objects. PDF rapor dialirkan dari disk setelah cek hak (USL-018). Hanya bila ATTACHED: diproses = 409, belum disetujui = 404.' })
-  @Roles('SISWA', 'ORANG_TUA', 'WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get(':id_siswa/pdf')
+  /** Sebelum `:id_siswa/pdf` supaya tidak tertangkap ParseUUIDPipe. */
+  @ApiOperation({
+    summary: 'GET /rapor/transkrip-saya',
+    description: 'SQL: penempatan_siswa, semester, rapor_catatan, v_rapor_intrakurikuler. Transkrip nilai per mata pelajaran portal siswa (SO-02); nilai hanya tampil untuk semester berstatus DISETUJUI.',
+  })
+  @Roles('SISWA', 'ORANG_TUA') @Get('transkrip-saya')
+  transkripSaya(@Query() q: RaporSayaQueryDto, @CurrentUser() user: AuthUser) {
+    return this.pdf.transkripSaya(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'GET /rapor/transkrip-saya/pdf',
+    description: 'SQL: penempatan_siswa, semester, rapor_catatan, v_rapor_intrakurikuler. Mengunduh PDF Transkrip Nilai Akademik (desain non-rapor resmi) untuk semester yang sudah disetujui Kepala Sekolah.',
+  })
+  @Roles('SISWA', 'ORANG_TUA') @Get('transkrip-saya/pdf')
+  unduhTranskripPdf(@Query() q: TranskripPdfQueryDto, @CurrentUser() user: AuthUser) {
+    return this.pdf.unduhPdfTranskrip(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'GET /rapor/:id_siswa/pdf',
+    description: 'SQL: rapor_catatan, storage_objects. PDF rapor resmi dialirkan dari disk setelah cek hak (USL-018). Role SISWA diblokir (diarahkan ke Transkrip Nilai). Hanya bila ATTACHED: diproses = 409, belum disetujui = 404.',
+  })
+  @Roles('ORANG_TUA', 'WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get(':id_siswa/pdf')
   unduhPdf(@Param('id_siswa', ParseUUIDPipe) idSiswa: string, @Query() q: RaporPdfQueryDto, @CurrentUser() user: AuthUser) {
     return this.pdf.bukaPdf(idSiswa, q, user);
   }

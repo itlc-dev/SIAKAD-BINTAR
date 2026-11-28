@@ -41,7 +41,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-18': () => import('../features/penilaian/pages/NilaiFormatifPage').then((m) => ({ default: m.NilaiFormatifPage })),
   'ADM-20': () => import('../features/rapor/pages/RaporKelasPage').then((m) => ({ default: m.RaporKelasPage })),
   'ADM-22': () => import('../features/rapor/pages/PersetujuanRaporPage').then((m) => ({ default: m.PersetujuanRaporPage })),
-  'SO-02': () => import('../features/rapor/pages/RaporSiswaPage').then((m) => ({ default: m.RaporSiswaPage })),
+  'SO-02': () => import('../features/rapor/pages/TranskripNilaiPage').then((m) => ({ default: m.TranskripNilaiPage })),
   // Putaran 5: kasir SPP, tagihan, kartu ujian.
   'KSR-01': () => import('../features/keuangan/pages/DashboardShiftPage').then((m) => ({ default: m.DashboardShiftPage })),
   'KSR-02': () => import('../features/keuangan/pages/PembayaranPage').then((m) => ({ default: m.PembayaranPage })),

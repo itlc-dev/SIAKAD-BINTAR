@@ -294,10 +294,10 @@ export const ROUTES: RouteDef[] = [
   },
   {
     kode: 'SO-02',
-    path: '/rapor',
+    path: '/transkrip-nilai',
     portal: 'siswa-ortu',
     roles: ['SISWA'],
-    menu: { grup: 'Akademik', label: 'Rapor', ikon: cilNotes },
+    menu: { grup: 'Akademik', label: 'Transkrip Nilai', ikon: cilSpreadsheet },
   },
 
   // ── Putaran 5 (F4-05, F4-07, F4-10 bagian MVP): kasir SPP, tagihan, kartu ujian. SO-03/SO-04: orang tua menyusul (GAP-22). ──

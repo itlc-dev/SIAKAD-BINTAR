@@ -162,15 +162,16 @@ describe('RaporPdfService.saya dan bukaPdf', () => {
 
   const row = { status_rapor: 'DISETUJUI', id_rombel: 'ro-1', nis: '2026001', id_pdf: 'sto-1' };
 
-  it('mengalirkan PDF bila ATTACHED: siswa sendiri, wali kelas rombelnya, kepala sekolah', async () => {
-    for (const u of [user('SISWA', 'u-s'), user('WALI_KELAS', 'u-wali'), user('KEPALA_SEKOLAH', 'u-ks')]) {
+  it('mengalirkan PDF rapor resmi bila ATTACHED: wali kelas, kepala sekolah, orang tua; SISWA ditolak 403', async () => {
+    for (const u of [user('WALI_KELAS', 'u-wali'), user('KEPALA_SEKOLAH', 'u-ks'), user('ORANG_TUA', 'u-o')]) {
       const f = await buat({ rowPdf: row }).svc.bukaPdf(S1, { id_semester: SEM }, u);
       expect(f).toBeInstanceOf(StreamableFile);
       expect(f.getHeaders()).toMatchObject({ type: 'application/pdf', disposition: 'inline; filename="rapor-2026001.pdf"' });
     }
+    await expect(buat({ rowPdf: row }).svc.bukaPdf(S1, { id_semester: SEM }, user('SISWA', 'u-s'))).rejects.toThrow(/Transkrip Nilai/);
   });
 
-  it('bukan haknya 403: siswa lain, anak orang lain, wali kelas rombel lain', async () => {
+  it('bukan haknya 403: siswa, anak orang lain, wali kelas rombel lain', async () => {
     await expect(buat({ rowPdf: row, siswaSendiri: { id: S2 } }).svc.bukaPdf(S1, { id_semester: SEM }, user('SISWA', 'u-s'))).rejects.toBeInstanceOf(ForbiddenException);
     await expect(buat({ rowPdf: row, anak: null }).svc.bukaPdf(S1, { id_semester: SEM }, user('ORANG_TUA', 'u-o'))).rejects.toBeInstanceOf(ForbiddenException);
     await expect(buat({ rowPdf: row, waliRombel: 'u-lain' }).svc.bukaPdf(S1, { id_semester: SEM }, user('WALI_KELAS', 'u-wali'))).rejects.toBeInstanceOf(ForbiddenException);
@@ -180,6 +181,82 @@ describe('RaporPdfService.saya dan bukaPdf', () => {
     await expect(buat({ rowPdf: null }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(NotFoundException);
     await expect(buat({ rowPdf: { ...row, id_pdf: null } }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(ConflictException);
     await expect(buat({ rowPdf: { ...row, id_pdf: null, status_rapor: 'DRAFT' } }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('RaporPdfService.transkripSaya dan unduhPdfTranskrip', () => {
+  const SEM2 = '88888888-8888-4888-8888-888888888888';
+
+  function buatTranskrip(opsi: { sem?: Record<string, unknown>[]; mapel?: Record<string, unknown>[] } = {}) {
+    const semDefault = [
+      {
+        id_semester: SEM, kode_tahun_ajaran: '2026/2027', nama_tahun_ajaran: 'Tahun Ajaran 2026/2027',
+        semester_ke: 1, nama_semester: 'Semester Ganjil', nama_rombel: '7-A', tingkat: '7', fase: 'D',
+        status_rapor: 'DISETUJUI', sakit: 1, izin: 0, alpha: 0, catatan_wali_kelas: 'Baik sekali', keputusan: null,
+      },
+      {
+        id_semester: SEM2, kode_tahun_ajaran: '2026/2027', nama_tahun_ajaran: 'Tahun Ajaran 2026/2027',
+        semester_ke: 2, nama_semester: 'Semester Genap', nama_rombel: '7-A', tingkat: '7', fase: 'D',
+        status_rapor: 'DRAFT', sakit: 2, izin: 1, alpha: 0, catatan_wali_kelas: 'Rahasia draft', keputusan: 'NAIK',
+      },
+    ];
+    const mapelDefault = [
+      {
+        id_semester: SEM, id_mata_pelajaran: 'mp-1', nama_mapel_rapor: 'Matematika', kelompok_mapel: 'UMUM',
+        urutan_rapor: 1, jenis_kurikulum: 'MERDEKA', nilai_akhir_angka: '90', predikat: 'A', deskripsi_capaian: 'Sangat baik',
+      },
+      {
+        id_semester: SEM, id_mata_pelajaran: 'mp-2', nama_mapel_rapor: 'Bahasa Indonesia', kelompok_mapel: 'UMUM',
+        urutan_rapor: 2, jenis_kurikulum: 'MERDEKA', nilai_akhir_angka: '84', predikat: 'B', deskripsi_capaian: 'Baik',
+      },
+    ];
+    const db = {
+      siswa: { findFirst: async () => ({ id: S1, nama_lengkap: 'Ani Budi', nis: '2026001', nisn: '0012345678' }) },
+      siswaOrtu: { findFirst: async () => ({ id: 'so-1' }) },
+      $queryRaw: async (s: TemplateStringsArray) => {
+        const teks = s.join('?');
+        if (teks.includes('SELECT DISTINCT ON')) return opsi.sem ?? semDefault;
+        if (teks.includes('FROM v_rapor_intrakurikuler')) return opsi.mapel ?? mapelDefault;
+        return [];
+      },
+    };
+    const yayasan = { unitJenjang: { findUnique: async () => ({ alamat: 'Jl. Marelan Raya III No. 100' }) } };
+    const tenant = { jenjang: 'SMP' as Jenjang, db };
+    const manager = { yayasan };
+    return new RaporPdfService(tenant as never, manager as never, {} as never, {} as never);
+  }
+
+  it('transkripSaya menampilkan nilai hanya untuk semester DISETUJUI dan menyembunyikan isi semester DRAFT', async () => {
+    const svc = buatTranskrip();
+    const res = await svc.transkripSaya({}, user('SISWA', 'u-s'));
+    expect(res.data.siswa).toMatchObject({ id: S1, nama_lengkap: 'Ani Budi', nis: '2026001' });
+    const disetujui = res.data.semester.find((s) => s.id_semester === SEM)!;
+    const draft = res.data.semester.find((s) => s.id_semester === SEM2)!;
+    expect(disetujui.mapel).toHaveLength(2);
+    expect(disetujui.rata_rata).toBe(87);
+    expect(disetujui.catatan_wali_kelas).toBe('Baik sekali');
+    expect(draft.mapel).toEqual([]);
+    expect(draft.rata_rata).toBeNull();
+    expect(draft.catatan_wali_kelas).toBeNull();
+    expect(draft.keputusan).toBeNull();
+  });
+
+  it('unduhPdfTranskrip mengalirkan PDF attachment valid untuk semester disetujui dan 404 untuk semester DRAFT', async () => {
+    const svc = buatTranskrip();
+    const file = await svc.unduhPdfTranskrip({ id_semester: SEM }, user('SISWA', 'u-s'));
+    expect(file).toBeInstanceOf(StreamableFile);
+    expect(file.getHeaders()).toMatchObject({
+      type: 'application/pdf',
+      disposition: 'attachment; filename="transkrip-nilai-2026001-2026-2027-s1.pdf"',
+    });
+    const chunks: Buffer[] = [];
+    for await (const c of file.getStream()) chunks.push(Buffer.from(c));
+    const teks = Buffer.concat(chunks).toString('latin1');
+    expect(teks.startsWith('%PDF-1.4')).toBe(true);
+    expect(teks).toContain('TRANSKRIP NILAI AKADEMIK');
+    expect(teks).toContain('BUKAN RAPOR RESMI');
+
+    await expect(svc.unduhPdfTranskrip({ id_semester: SEM2 }, user('SISWA', 'u-s'))).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

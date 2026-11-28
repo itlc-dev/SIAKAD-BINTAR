@@ -207,6 +207,52 @@ export interface RaporSayaItem {
   pdf: StatusPdfRapor;
 }
 
+/** Satu baris mata pelajaran pada Transkrip Nilai siswa (`GET /rapor/transkrip-saya`). */
+export interface TranskripMapelItem {
+  id_mata_pelajaran: string;
+  nama_mapel: string;
+  kelompok_mapel: string | null;
+  urutan_rapor: number | null;
+  jenis_kurikulum: 'MERDEKA' | 'K13';
+  nilai_akhir_angka: number | null;
+  predikat: string | null;
+  deskripsi_capaian: string | null;
+}
+
+/** Satu semester pada Transkrip Nilai siswa. Nilai dan ringkasan hanya diisi bila `status_rapor === 'DISETUJUI'`. */
+export interface TranskripSemesterItem {
+  id_semester: string;
+  kode_tahun_ajaran: string;
+  nama_tahun_ajaran: string;
+  semester_ke: 1 | 2;
+  nama_semester: string;
+  nama_rombel: string;
+  tingkat: string | null;
+  fase: string | null;
+  status_rapor: StatusRapor;
+  mapel: TranskripMapelItem[];
+  rata_rata: number | null;
+  sakit: number | null;
+  izin: number | null;
+  alpha: number | null;
+  catatan_wali_kelas: string | null;
+  keputusan: KeputusanRapor | null;
+}
+
+/** Respons `GET /rapor/transkrip-saya` (SO-02 Transkrip Nilai portal siswa). */
+export interface TranskripNilaiSiswa {
+  sekolah: string;
+  jenjang: string;
+  alamat: string | null;
+  siswa: {
+    id: string;
+    nama_lengkap: string;
+    nis: string;
+    nisn: string | null;
+  };
+  semester: TranskripSemesterItem[];
+}
+
 /**
  * `POST /rapor/intrakurikuler/hitung-rombel` (WLK rombel itu, AJ): menghitung SEMUA mapel aktif satu rombel (ADM-20 "Hitung semua").
  * Satu transaksi per mapel; mapel yang sedang dihitung sesi lain (409) atau ditolak database dicatat di `gagal`, mapel lain tetap jalan.
