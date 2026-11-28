@@ -40,7 +40,7 @@ DECLARE
   t text;
   per_baris text[] := ARRAY[
     'users', 'user_roles', 'user_jenjang_access', 'unit_jenjang', 'master_yayasan',
-    'ppdb_periode', 'ppdb_pendaftar'
+    'ppdb_periode', 'ppdb_pendaftar', 'agenda_kalender'
   ];
 BEGIN
   FOREACH t IN ARRAY per_baris LOOP

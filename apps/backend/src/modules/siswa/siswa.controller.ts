@@ -6,7 +6,8 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import { OrangTuaService } from './orang-tua.service';
 import {
-  CreateOrangTuaDto, CreateSiswaDto, ListOrangTuaQueryDto, ListSiswaQueryDto, SetOrtuSiswaDto, UpdateOrangTuaDto, UpdateSiswaDto,
+  CreateOrangTuaDto, CreateSiswaDto, ListOrangTuaQueryDto, ListSiswaQueryDto, SetOrtuSiswaDto, SimpanNikOrangTuaDto, UpdateOrangTuaDto,
+  UpdateSiswaDto,
 } from './siswa.dto';
 import { SiswaService } from './siswa.service';
 
@@ -91,5 +92,23 @@ export class OrangTuaController {
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Patch(':id')
   ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrangTuaDto, @Aktor() aktor: AktorDb) {
     return this.ortu.ubah(id, dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'PUT /orang-tua/:id/nik',
+    description: 'SQL: sp_simpan_nik_ortu, orang_tua (enkripsi AES-256 + HMAC-SHA256, F3-10).',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Put(':id/nik')
+  simpanNik(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SimpanNikOrangTuaDto, @Aktor() aktor: AktorDb) {
+    return this.ortu.simpanNik(id, dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /orang-tua/:id/nik',
+    description: 'SQL: fn_baca_nik_ortu, orang_tua, schema_yayasan.audit_log (BACA_NIK, F3-10).',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Get(':id/nik')
+  bacaNik(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.ortu.bacaNik(id, aktor);
   }
 }

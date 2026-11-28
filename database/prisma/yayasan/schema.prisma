@@ -49,6 +49,7 @@ model User {
   seleksi_dinilai     PpdbSeleksi[]       @relation("penilai")
   reset_diterima      RiwayatResetSandi[] @relation("reset_target")
   reset_dilakukan     RiwayatResetSandi[] @relation("reset_admin")
+  agenda_kalender     AgendaKalender[]
 
   @@index([nama_lengkap])
   @@map("users")
@@ -410,4 +411,28 @@ model Wilayah {
 
   @@index([kode_induk])
   @@map("wilayah")
+}
+
+// ─── Kalender Akademik (F3-12, R10) ───────────────────────────────────────────
+
+model AgendaKalender {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  judul        String   @db.VarChar(200)
+  deskripsi    String?
+  jenis        String   @default("AKADEMIK") @db.VarChar(20) // CHECK AKADEMIK | LIBUR | UJIAN | KEGIATAN | LAINNYA
+  tgl_mulai    DateTime @db.Date
+  tgl_selesai  DateTime @db.Date
+  kode_jenjang String?  @db.VarChar(10) // NULL = seluruh yayasan
+  tahun_ajaran String?  @db.VarChar(9)
+  warna        String?  @db.VarChar(20)
+  dibuat_oleh  String?  @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  pembuat User? @relation(fields: [dibuat_oleh], references: [id], onDelete: SetNull)
+
+  @@index([tgl_mulai, tgl_selesai])
+  @@index([kode_jenjang, tgl_mulai])
+  @@index([tahun_ajaran])
+  @@map("agenda_kalender")
 }
