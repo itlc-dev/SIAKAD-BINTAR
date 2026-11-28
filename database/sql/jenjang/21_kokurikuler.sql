@@ -29,8 +29,7 @@ DECLARE
   v_r_id uuid; v_r_nama text; v_r_n numeric;
   v_hasil rapor_kokurikuler;
 BEGIN
-  IF session_user = 'siakad_app'
-     AND NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'WALI_KELAS', 'GURU') THEN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'WALI_KELAS', 'GURU') THEN
     RAISE EXCEPTION 'Anda tidak berhak menghitung rapor kokurikuler' USING ERRCODE = 'BT403';
   END IF;
 
