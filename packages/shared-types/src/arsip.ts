@@ -15,10 +15,10 @@ export interface ArsipDokumen {
   tahun: string | null;
   id_storage_object: string;
   id_uploader: string;
-  nama_uploader: string | null;
-  nama_berkas: string | null;
-  mime_type: string | null;
-  ukuran_berkas: number | null;
+  nama_uploader?: string | null;
+  nama_berkas?: string | null;
+  mime_type?: string | null;
+  ukuran_berkas?: number | null;
   created_at: string;
   updated_at: string;
 }
