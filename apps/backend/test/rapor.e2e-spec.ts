@@ -41,4 +41,10 @@ describe('modul rapor: gerbang akses transkrip nilai dan rapor resmi (tanpa data
   it.each(rute)('%s untuk GURU: 403 (hanya SISWA dan ORANG_TUA)', async (url) => {
     await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
   });
+
+  it('GET /rapor/transkrip-saya/pdf: id_semester bukan UUID = 400 dengan error pada field id_semester', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/rapor/transkrip-saya/pdf?id_semester=bukan-uuid')
+      .set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(400);
+    expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(['id_semester']);
+  });
 });
