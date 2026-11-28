@@ -53,4 +53,14 @@ describe('modul rapor: gerbang akses transkrip nilai dan rapor resmi (tanpa data
       .set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(400);
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(['id_siswa']);
   });
+
+  // UUID v4 yang sah: ParseUUIDPipe menolak 1111...-1111 (digit versi dan varian tidak sah).
+  const idSiswa = '3f2b8c1e-5d4a-4e7b-9c3d-2a1b0c9d8e7f';
+  const idSemester = '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d';
+
+  it('GET /rapor/:id_siswa/pdf untuk SISWA: 403 dengan arahan ke Transkrip Nilai, sebelum menyentuh database', async () => {
+    const res = await request(app.getHttpServer()).get(`/api/v1/rapor/${idSiswa}/pdf?id_semester=${idSemester}`)
+      .set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(403);
+    expect(res.body.message).toMatch(/Transkrip Nilai/);
+  });
 });
