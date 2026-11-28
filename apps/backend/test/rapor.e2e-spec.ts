@@ -47,4 +47,10 @@ describe('modul rapor: gerbang akses transkrip nilai dan rapor resmi (tanpa data
       .set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(400);
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(['id_semester']);
   });
+
+  it('GET /rapor/transkrip-saya: id_siswa bukan UUID = 400 dengan error pada field id_siswa', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/rapor/transkrip-saya?id_siswa=123')
+      .set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(400);
+    expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(['id_siswa']);
+  });
 });
