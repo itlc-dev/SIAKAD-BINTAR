@@ -123,4 +123,10 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
     await g(request(app.getHttpServer()).delete(`/api/v1/kelas/template/${id}`)).expect(403);
     await request(app.getHttpServer()).delete(`/api/v1/kelas/template/${id}`).set('X-Jenjang', 'SD').expect(401);
   });
+
+  it('ADM-11: DELETE /kelas/template/:id dengan id bukan UUID = 400, PATCH dengan is_active bukan boolean = 400', async () => {
+    await request(app.getHttpServer()).delete('/api/v1/kelas/template/bukan-uuid').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').expect(400);
+    await request(app.getHttpServer()).patch('/api/v1/kelas/template/3f2b8c1e-5d4a-4e7b-9c3d-2a1b0c9d8e7f')
+      .set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD').send({ is_active: 'ya' }).expect(400);
+  });
 });
