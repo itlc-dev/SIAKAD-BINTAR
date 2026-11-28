@@ -59,6 +59,9 @@ export function fromDatabase(e: PrismaLikeError): GalatDatabase | null {
   if (e.code === 'P2034' || sqlState === '40001' || sqlState === '40P01') {
     return { status: 409, message: 'Data sedang diproses pengguna lain, silakan coba lagi' };
   }
+  if (sqlState === '55P03') {
+    return { status: 409, message: 'Data sedang dikunci pengguna lain, silakan coba lagi' };
+  }
   if (sqlState === '57014') return { status: 503, message: 'Permintaan terlalu lama, coba lagi' };
   if (e.code === 'P2002' || sqlState === '23505') return { status: 409, message: 'Data sudah ada' };
   if (e.code === 'P2003' || sqlState === '23503') return { status: 409, message: 'Data masih dipakai data lain' };

@@ -51,8 +51,8 @@ describe('fromDatabase (BUG-020, CLAUDE.md §3.1)', () => {
     });
   });
 
-  it('40001, 40P01, P2034 (serialisasi/deadlock setelah retry): 409', () => {
-    for (const e of [raw('40001'), raw('40P01'), dikenal('P2034')]) expect(fromDatabase(e)?.status).toBe(409);
+  it('40001, 40P01, P2034 (serialisasi/deadlock setelah retry) dan 55P03 (lock_not_available): 409', () => {
+    for (const e of [raw('40001'), raw('40P01'), dikenal('P2034'), raw('55P03')]) expect(fromDatabase(e)?.status).toBe(409);
   });
 
   it('57014 (statement timeout): 503', () => {
