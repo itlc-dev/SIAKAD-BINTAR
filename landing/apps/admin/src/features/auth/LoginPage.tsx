@@ -102,7 +102,7 @@ export function LoginPage() {
           </CButton>
 
           <p className="small text-body-secondary text-center mt-4 mb-0">
-            Sistem terisolasi dari SIAKAD · Yayasan Pendidikan Bina Taruna
+            CMS Landing Page · Yayasan Pendidikan Bina Taruna
           </p>
         </form>
       </section>

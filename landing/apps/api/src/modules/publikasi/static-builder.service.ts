@@ -2,8 +2,8 @@ import type {
   FasilitasItem,
   PengaturanSekolah,
   PosItem,
-  PrestasiItem,
   ProgramJenjang,
+  TipePos,
 } from '@bintar-cms/types';
 import { LANDING_JS, LANDING_CSS, TOKENS_CSS } from './static-assets';
 
@@ -11,7 +11,6 @@ export interface StaticSiteInput {
   pengaturan: PengaturanSekolah;
   programs: ProgramJenjang[];
   posTerbit: PosItem[];
-  prestasiTerbit: PrestasiItem[];
   fasilitasAktif: FasilitasItem[];
 }
 
@@ -232,6 +231,29 @@ function renderHeader(
   </header>`;
 }
 
+const IKON_SOSIAL: Record<string, string> = {
+  whatsapp:
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.04 2a9.92 9.92 0 0 0-8.57 14.92L2 22l5.25-1.38A9.93 9.93 0 1 0 12.04 2Zm5.78 14.07c-.24.68-1.42 1.3-1.97 1.38-.5.07-1.15.1-1.85-.12-.43-.14-.98-.32-1.69-.63-2.98-1.29-4.92-4.3-5.07-4.5-.15-.2-1.21-1.61-1.21-3.08 0-1.47.77-2.2 1.04-2.5.27-.3.6-.37.8-.37.2 0 .4 0 .57.01.18.01.43-.07.67.51.25.6.85 2.07.92 2.22.08.15.13.33.03.53-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.78 1.28 1.67 2.07 1.15 1.02 2.11 1.34 2.41 1.49.3.15.47.12.65-.08.17-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.08.12.08.72-.16 1.4Z"/></svg>',
+  facebook:
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 22v-8.2h2.76l.41-3.2H13.5V8.56c0-.93.26-1.56 1.59-1.56h1.7V4.14c-.3-.04-1.3-.14-2.47-.14-2.44 0-4.12 1.49-4.12 4.23v2.37H7.44v3.2h2.76V22h3.3Z"/></svg>',
+  instagram:
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.75 2h8.5A5.75 5.75 0 0 1 22 7.75v8.5A5.75 5.75 0 0 1 16.25 22h-8.5A5.75 5.75 0 0 1 2 16.25v-8.5A5.75 5.75 0 0 1 7.75 2Zm0 2A3.75 3.75 0 0 0 4 7.75v8.5A3.75 3.75 0 0 0 7.75 20h8.5A3.75 3.75 0 0 0 20 16.25v-8.5A3.75 3.75 0 0 0 16.25 4h-8.5Zm9.5 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5ZM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg>',
+  youtube:
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 8.9 2 12 2 12s0 3.1.4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8ZM10 15.2V8.8l5.3 3.2-5.3 3.2Z"/></svg>',
+  tiktok:
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48Z"/></svg>',
+};
+
+function renderTombolSosial(nama: keyof typeof IKON_SOSIAL, label: string, url: string, tampilBilaKosong: boolean): string {
+  const bersih = url.trim();
+  const href = bersih ? safeUrl(bersih) : '#';
+  if (bersih && href !== '#') {
+    return `<a class="ft__soc" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${IKON_SOSIAL[nama]}</a>`;
+  }
+  if (!tampilBilaKosong) return '';
+  return `<span class="ft__soc ft__soc--off" role="img" aria-label="${escapeHtml(label)} belum diatur" title="${escapeHtml(label)} (atur tautan di CMS)">${IKON_SOSIAL[nama]}</span>`;
+}
+
 function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[], prefix: string): string {
   const kontakFooter = [
     pengaturan.email.trim()
@@ -245,30 +267,60 @@ function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[],
     .filter(Boolean)
     .join('');
 
+  const waUrl =
+    pengaturan.sosial_whatsapp?.trim() || (pengaturan.nomor_admin.trim() ? waLink(pengaturan.nomor_admin) : '');
+  const tombolSosial = [
+    renderTombolSosial('whatsapp', 'WhatsApp', waUrl, true),
+    renderTombolSosial('facebook', 'Facebook', pengaturan.sosial_facebook ?? '', true),
+    renderTombolSosial('instagram', 'Instagram', pengaturan.sosial_instagram ?? '', true),
+    renderTombolSosial('youtube', 'YouTube', pengaturan.sosial_youtube ?? '', false),
+    renderTombolSosial('tiktok', 'TikTok', pengaturan.sosial_tiktok ?? '', false),
+  ]
+    .filter(Boolean)
+    .join('');
+
   return `<footer class="ft">
-    <div class="wadah">
-      <div>
-        <b>${escapeHtml(pengaturan.nama_singkat)}</b>
-        <p>${escapeHtml(pengaturan.tagline)}. Lembaga pendidikan dalam satu yayasan.</p>
+    <div class="ft__top">
+      <div class="wadah">
+        <a class="ft__brand" href="${prefix}index.html">
+          <img src="${prefix}assets/logo-bintar-putih.png" alt="Logo ${escapeHtml(pengaturan.nama_singkat)}" />
+          <span class="ft__brand-name">${escapeHtml(pengaturan.nama_yayasan)}</span>
+        </a>
       </div>
-      <div>
-        <b>Menu</b>
-        <a href="${prefix}index.html">Beranda</a>
-        <a href="${prefix}fasilitas.html">Fasilitas</a>
-        <a href="${prefix}tentang.html">Tentang Kami</a>
-        <a href="${prefix}kontak.html">Kontak</a>
-        <a href="${prefix}pos/index.html">Berita &amp; Pengumuman</a>
-        <a href="${prefix}prestasi.html">Prestasi</a>
+    </div>
+    <div class="ft__main">
+      <div class="wadah ft__grid">
+        <div class="ft__info">
+          ${pengaturan.alamat.trim() ? `<p class="ft__info-al">${escapeHtml(pengaturan.alamat)}</p>` : ''}
+          ${pengaturan.nomor_admin.trim() ? `<a class="ft__info-row" href="${telLink(pengaturan.nomor_admin)}">${ic('telepon')}<span>${escapeHtml(pengaturan.nomor_admin)}</span></a>` : ''}
+          ${pengaturan.email.trim() ? `<a class="ft__info-row" href="mailto:${escapeHtml(pengaturan.email)}">${ic('surel')}<span>${escapeHtml(pengaturan.email)}</span></a>` : ''}
+          <div class="ft__info-foot">
+            <div class="ft__sos" aria-label="Media sosial">${tombolSosial}</div>
+            <span class="ft__copy">© ${escapeHtml(pengaturan.nama_yayasan)}</span>
+          </div>
+        </div>
+        <div class="ft__col">
+          <b>Menu</b>
+          <a href="${prefix}index.html">Beranda</a>
+          <a href="${prefix}fasilitas.html">Fasilitas</a>
+          <a href="${prefix}tentang.html">Tentang Kami</a>
+          <a href="${prefix}kontak.html">Kontak</a>
+          <a href="${prefix}pos/index.html">Berita &amp; Pengumuman</a>
+        </div>
+        <div class="ft__col">
+          <b>Program</b>
+          ${programs.map((p) => `<a href="${prefix}program/${escapeHtml(p.slug)}.html">${escapeHtml(p.kode)}</a>`).join('')}
+        </div>
+        <div class="ft__col ft__col--kanan">
+          <div>
+            <b>Hubungi Kami</b>
+            ${kontakFooter || '<span class="ft__al">Kontak sekolah belum diatur di CMS.</span>'}
+          </div>
+          <div class="ft__itlc">
+            <img src="${prefix}assets/powered-by-itlc.png" alt="Powered by ITLC, Create Beyond" width="124" height="61" loading="lazy" />
+          </div>
+        </div>
       </div>
-      <div>
-        <b>Program</b>
-        ${programs.map((p) => `<a href="${prefix}program/${escapeHtml(p.slug)}.html">${escapeHtml(p.kode)}</a>`).join('')}
-      </div>
-      <div>
-        <b>Hubungi Kami</b>
-        ${kontakFooter || '<span class="ft__al">Kontak sekolah belum diatur di CMS.</span>'}
-      </div>
-      <div class="c">© ${escapeHtml(pengaturan.nama_yayasan)}</div>
     </div>
   </footer>`;
 }
@@ -309,13 +361,32 @@ function bungkusHtml(opsi: {
 </html>`;
 }
 
-function renderKartuPos(pos: PosItem, prefix: string): string {
-  const labelTipe =
-    pos.tipe === 'PENGUMUMAN' ? 'Pengumuman' : pos.tipe === 'ARTIKEL' ? 'Artikel' : 'Berita';
-  const badgeKelas = pos.tipe === 'PENGUMUMAN' ? 'bt-badge--aksen' : 'bt-badge--light';
+function labelTipePos(tipe: TipePos): string {
+  switch (tipe) {
+    case 'PENGUMUMAN':
+      return 'Pengumuman';
+    case 'ARTIKEL':
+      return 'Artikel';
+    case 'PRESTASI':
+      return 'Prestasi';
+    default:
+      return 'Berita';
+  }
+}
+
+function badgeKelasPos(tipe: TipePos): string {
+  if (tipe === 'PENGUMUMAN') return 'bt-badge--aksen';
+  if (tipe === 'PRESTASI') return 'bt-badge--info';
+  return 'bt-badge--light';
+}
+
+function renderKartuPos(pos: PosItem, prefix: string, extra = false): string {
+  const labelTipe = labelTipePos(pos.tipe);
+  const badgeKelas = badgeKelasPos(pos.tipe);
   const tanggal = formatTanggalId(pos.published_at ?? pos.created_at);
   const metaTeks = pos.waktu_baca ? `${tanggal} · ${pos.waktu_baca}` : tanggal;
-  return `<a href="${prefix}pos/${escapeHtml(pos.slug)}.html" class="kb${pos.disematkan ? ' kb--pin' : ''}" data-filter-target="terbaru" data-filter-tags="${escapeHtml(labelTipe)}">
+  const extraAttr = extra ? ' data-filter-extra="true" hidden' : '';
+  return `<a href="${prefix}pos/${escapeHtml(pos.slug)}.html" class="kb${pos.disematkan ? ' kb--pin' : ''}" data-filter-target="terbaru" data-filter-tags="${escapeHtml(labelTipe)}"${extraAttr}>
     ${renderMediaAtauPenanda(pos.sampul_url, pos.judul, prefix, { className: 'kb__img', muda: true, ratio: '16/9' })}
     <div class="kb__i">
       <div class="kb__b">
@@ -329,18 +400,25 @@ function renderKartuPos(pos: PosItem, prefix: string): string {
   </a>`;
 }
 
-function labelTingkat(t: string): string {
-  const map: Record<string, string> = {
-    KABUPATEN: 'Kabupaten',
-    PROVINSI: 'Provinsi',
-    NASIONAL: 'Nasional',
-    INTERNASIONAL: 'Internasional',
-  };
-  return map[t] ?? t;
+function pilihPosBeranda(posTerbit: PosItem[]): Array<{ pos: PosItem; extra: boolean }> {
+  const utama = posTerbit.slice(0, 6);
+  const sudah = new Set(utama.map((p) => p.id));
+  const hasil: Array<{ pos: PosItem; extra: boolean }> = utama.map((pos) => ({ pos, extra: false }));
+  const jumlahPerTipe: Record<TipePos, number> = { BERITA: 0, PENGUMUMAN: 0, ARTIKEL: 0, PRESTASI: 0 };
+  for (const p of utama) jumlahPerTipe[p.tipe] += 1;
+
+  for (const p of posTerbit.slice(6)) {
+    if (sudah.has(p.id)) continue;
+    if (jumlahPerTipe[p.tipe] >= 6) continue;
+    sudah.add(p.id);
+    jumlahPerTipe[p.tipe] += 1;
+    hasil.push({ pos: p, extra: true });
+  }
+  return hasil;
 }
 
 export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
-  const { pengaturan, programs, posTerbit, prestasiTerbit, fasilitasAktif } = input;
+  const { pengaturan, programs, posTerbit, fasilitasAktif } = input;
   const pages: StaticPageOutput[] = [];
 
   pages.push({ path: 'assets/tokens.css', content: TOKENS_CSS });
@@ -348,26 +426,9 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
   pages.push({ path: 'assets/landing.js', content: LANDING_JS });
 
   // 1. Beranda (index.html)
-  const kartuPosBeranda = posTerbit.slice(0, 6).map((p) => renderKartuPos(p, '')).join('\n');
-  const kartuPrestasiBeranda = prestasiTerbit
-    .slice(0, 3)
-    .map(
-      (pr) => `<a href="prestasi.html" class="kb" data-filter-target="terbaru" data-filter-tags="Prestasi">
-        ${renderMediaAtauPenanda(pr.foto_url, pr.judul, '', { className: 'kb__img', muda: true, ratio: '16/9' })}
-        <div class="kb__i">
-          <div class="kb__b">
-            <span class="bt-badge bt-badge--info">Prestasi</span>
-            <span class="bt-badge bt-badge--light">${escapeHtml(labelTingkat(pr.tingkat))}</span>
-          </div>
-          <span class="meta">${escapeHtml(String(pr.tahun))} · ${escapeHtml(pr.kode_jenjang)}</span>
-          <h3>${escapeHtml(pr.judul)}</h3>
-          <p>${escapeHtml(pr.nama_peraih)}. ${escapeHtml(pr.ringkasan)}</p>
-        </div>
-      </a>`,
-    )
+  const gabunganTerbaru = pilihPosBeranda(posTerbit)
+    .map(({ pos, extra }) => renderKartuPos(pos, '', extra))
     .join('\n');
-
-  const gabunganTerbaru = [kartuPosBeranda, kartuPrestasiBeranda].filter(Boolean).join('\n');
 
   const berandaIsi = `<main>
     <section class="hero">
@@ -762,7 +823,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
 
   // 6. Daftar Pos & Detail Pos (pos/index.html, pos/<slug>.html)
   const isiPosIndex = `<main>
-    <section class="kh"><div class="wadah"><h1>Berita &amp; Pengumuman</h1><p>Informasi resmi, berita kegiatan, dan artikel sekolah.</p></div></section>
+    <section class="kh"><div class="wadah"><h1>Berita &amp; Pengumuman</h1><p>Informasi resmi, berita kegiatan, artikel, dan prestasi sekolah.</p></div></section>
     <section class="seksi">
       <div class="wadah">
         <div class="fil" role="group" aria-label="Saring menurut jenis" data-filter-group="terbaru">
@@ -770,6 +831,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
           <button type="button" data-filter="Berita" aria-pressed="false">Berita</button>
           <button type="button" data-filter="Pengumuman" aria-pressed="false">Pengumuman</button>
           <button type="button" data-filter="Artikel" aria-pressed="false">Artikel</button>
+          <button type="button" data-filter="Prestasi" aria-pressed="false">Prestasi</button>
         </div>
         ${
           posTerbit.length
@@ -785,7 +847,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
     path: 'pos/index.html',
     content: bungkusHtml({
       judul: 'Berita & Pengumuman',
-      deskripsi: 'Kumpulan berita, pengumuman, dan artikel sekolah.',
+      deskripsi: 'Kumpulan berita, pengumuman, artikel, dan prestasi sekolah.',
       prefix: '../',
       pengaturan,
       programs,
@@ -795,8 +857,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
   });
 
   for (const pos of posTerbit) {
-    const labelTipe =
-      pos.tipe === 'PENGUMUMAN' ? 'Pengumuman' : pos.tipe === 'ARTIKEL' ? 'Artikel' : 'Berita';
+    const labelTipe = labelTipePos(pos.tipe);
     const paragrafIsi = pos.isi
       .split(/\n{2,}/)
       .map((s) => s.trim())
@@ -834,48 +895,6 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       }),
     });
   }
-
-  // 7. Prestasi (prestasi.html)
-  const isiPrestasi = `<main>
-    <section class="kh"><div class="wadah"><h1>Prestasi</h1><p>Capaian siswa ${escapeHtml(pengaturan.nama_singkat)} di tingkat kabupaten hingga internasional.</p></div></section>
-    <section class="seksi">
-      <div class="wadah">
-        <div class="fil" role="group" aria-label="Pilih jenjang" data-filter-group="prestasi">
-          <button type="button" class="on" data-filter="semua" aria-pressed="true">Semua</button>
-          ${programs.map((p) => `<button type="button" data-filter="${escapeHtml(p.slug)}" aria-pressed="false">${escapeHtml(p.kode)}</button>`).join('')}
-        </div>
-        ${
-          prestasiTerbit.length
-            ? `<ul class="pr">
-                ${prestasiTerbit
-                  .map(
-                    (pr) => `<li data-filter-target="prestasi" data-filter-tags="${escapeHtml(pr.slug_jenjang)}">
-                      <span class="th">${escapeHtml(String(pr.tahun))}</span>
-                      <h3>${escapeHtml(pr.judul)}</h3>
-                      <div class="meta"><span>${escapeHtml(pr.nama_peraih)}, ${escapeHtml(pr.kode_jenjang)}</span><span class="bt-badge bt-badge--aksen">${escapeHtml(labelTingkat(pr.tingkat))}</span></div>
-                    </li>`,
-                  )
-                  .join('')}
-              </ul>
-              <div class="kosong" data-filter-empty="prestasi" hidden>${ic('kotak')}<span>Tidak ada data yang ditampilkan</span></div>`
-            : `<div class="kosong">${ic('kotak')}<span>Tidak ada data yang ditampilkan</span></div>`
-        }
-      </div>
-    </section>
-  </main>`;
-
-  pages.push({
-    path: 'prestasi.html',
-    content: bungkusHtml({
-      judul: 'Prestasi',
-      deskripsi: `Daftar prestasi siswa ${pengaturan.nama_singkat}.`,
-      prefix: '',
-      pengaturan,
-      programs,
-      aktif: 'beranda',
-      isi: isiPrestasi,
-    }),
-  });
 
   return pages;
 }

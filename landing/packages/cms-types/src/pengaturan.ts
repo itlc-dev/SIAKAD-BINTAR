@@ -39,6 +39,11 @@ export interface PengaturanSekolah {
   url_ppdb: string;
   url_lacak_ppdb: string;
   url_siakad: string;
+  sosial_whatsapp: string;
+  sosial_facebook: string;
+  sosial_instagram: string;
+  sosial_youtube: string;
+  sosial_tiktok: string;
   perlu_publikasi: boolean;
   updated_at: string;
 }

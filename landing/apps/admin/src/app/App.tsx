@@ -11,7 +11,6 @@ import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { FasilitasPage } from '../features/konten/FasilitasPage';
 import { MediaPage } from '../features/konten/MediaPage';
 import { PosPage } from '../features/konten/PosPage';
-import { PrestasiPage } from '../features/konten/PrestasiPage';
 import { PengaturanPage } from '../features/profil/PengaturanPage';
 import { ProgramPage } from '../features/profil/ProgramPage';
 import { PublikasiPage } from '../features/publikasi/PublikasiPage';
@@ -52,7 +51,6 @@ function HalamanTerlindungi({ def, elemen }: { def: RouteDef; elemen: ReactNode 
 const HALAMAN_MAP: Record<string, ReactNode> = {
   'CMS-01': <DashboardPage />,
   'CMS-02': <PosPage />,
-  'CMS-03': <PrestasiPage />,
   'CMS-04': <FasilitasPage />,
   'CMS-05': <MediaPage />,
   'CMS-06': <ProgramPage />,

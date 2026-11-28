@@ -183,7 +183,7 @@ export function AppShell({ def, children }: { def: RouteDef; children: ReactNode
         </main>
 
         <CFooter className="px-4">
-          <small>© Yayasan Pendidikan Bina Taruna · CMS Landing Page (Terisolasi dari SIAKAD)</small>
+          <small>© Yayasan Pendidikan Bina Taruna · CMS Landing Page</small>
         </CFooter>
       </div>
     </>

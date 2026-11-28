@@ -176,4 +176,29 @@ export class UpdatePengaturanDto {
   @IsString()
   @MaxLength(255)
   url_siakad?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  sosial_whatsapp?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  sosial_facebook?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  sosial_instagram?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  sosial_youtube?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  sosial_tiktok?: string;
 }

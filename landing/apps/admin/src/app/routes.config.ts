@@ -8,7 +8,6 @@ import {
   cilPeople,
   cilSettings,
   cilSpeedometer,
-  cilStar,
 } from '@coreui/icons';
 import type { CmsRole } from '@bintar-cms/types';
 
@@ -35,16 +34,9 @@ export const ROUTES: RouteDef[] = [
   {
     kode: 'CMS-02',
     path: '/konten/pos',
-    judul: 'Berita, Pengumuman & Artikel',
+    judul: 'Berita, Pengumuman, Artikel & Prestasi',
     roles: ['SUPER_ADMIN', 'EDITOR'],
     menu: { grup: 'KONTEN', label: 'Pos & Berita', ikon: cilNewspaper },
-  },
-  {
-    kode: 'CMS-03',
-    path: '/konten/prestasi',
-    judul: 'Prestasi Siswa',
-    roles: ['SUPER_ADMIN', 'EDITOR'],
-    menu: { grup: 'KONTEN', label: 'Prestasi', ikon: cilStar },
   },
   {
     kode: 'CMS-04',

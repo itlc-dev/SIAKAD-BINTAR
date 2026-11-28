@@ -10,14 +10,12 @@ import type {
   JenjangSlug,
   PengaturanSekolah,
   PosItem,
-  PrestasiItem,
   ProgramJenjang,
   RingkasanPublikasi,
   RiwayatPublikasiItem,
   StatusKonten,
   StatusPublikasi,
   TemaJenjang,
-  TingkatPrestasi,
   TipePos,
   TonggakSejarah,
 } from '@bintar-cms/types';
@@ -90,7 +88,7 @@ export class PublikasiService {
       this.prisma.pengaturanSekolah.findUnique({ where: { id: 1 }, select: { perlu_publikasi: true } }),
       this.prisma.pos.count({ where: { deleted_at: null, status: 'TERBIT' } }),
       this.prisma.pos.count({ where: { deleted_at: null, status: 'DRAFT' } }),
-      this.prisma.prestasi.count({ where: { deleted_at: null, status: 'TERBIT' } }),
+      this.prisma.pos.count({ where: { deleted_at: null, status: 'TERBIT', tipe: 'PRESTASI' } }),
       this.prisma.fasilitas.count({ where: { deleted_at: null, aktif: true } }),
       this.prisma.programJenjang.count(),
       this.prisma.mediaFile.count(),
@@ -127,16 +125,12 @@ export class PublikasiService {
     const env = getCmsEnv();
 
     try {
-      const [pengaturanRow, programRows, posRows, prestasiRows, fasilitasRows] = await Promise.all([
+      const [pengaturanRow, programRows, posRows, fasilitasRows] = await Promise.all([
         this.prisma.pengaturanSekolah.findUnique({ where: { id: 1 } }),
         this.prisma.programJenjang.findMany({ orderBy: { urutan: 'asc' } }),
         this.prisma.pos.findMany({
           where: { deleted_at: null, status: 'TERBIT' },
           orderBy: [{ disematkan: 'desc' }, { published_at: 'desc' }, { created_at: 'desc' }],
-        }),
-        this.prisma.prestasi.findMany({
-          where: { deleted_at: null, status: 'TERBIT' },
-          orderBy: [{ tahun: 'desc' }, { created_at: 'desc' }],
         }),
         this.prisma.fasilitas.findMany({
           where: { deleted_at: null, aktif: true },
@@ -175,16 +169,6 @@ export class PublikasiService {
         updated_at: p.updated_at.toISOString(),
       }));
 
-      const prestasiTerbit: PrestasiItem[] = prestasiRows.map((pr) => ({
-        ...pr,
-        slug_jenjang: pr.slug_jenjang as JenjangSlug,
-        tingkat: pr.tingkat as TingkatPrestasi,
-        status: pr.status as StatusKonten,
-        tanggal: pr.tanggal ? pr.tanggal.toISOString().slice(0, 10) : null,
-        created_at: pr.created_at.toISOString(),
-        updated_at: pr.updated_at.toISOString(),
-      }));
-
       const fasilitasAktif: FasilitasItem[] = fasilitasRows.map((f) => ({
         ...f,
         jenjang_slugs: f.jenjang_slugs as JenjangSlug[],
@@ -196,11 +180,16 @@ export class PublikasiService {
         pengaturan,
         programs,
         posTerbit,
-        prestasiTerbit,
         fasilitasAktif,
       });
 
       this.salinAsetBawaan(env.assetsDir, env.staticOutDir);
+
+      // Hapus prestasi.html lama bila masih tersisa dari publikasi sebelumnya
+      const legacyPrestasiPath = join(env.staticOutDir, 'prestasi.html');
+      if (existsSync(legacyPrestasiPath)) {
+        unlinkSync(legacyPrestasiPath);
+      }
 
       // Bersihkan file pos/<slug>.html yang sudah tidak terbit
       const posDir = join(env.staticOutDir, 'pos');
