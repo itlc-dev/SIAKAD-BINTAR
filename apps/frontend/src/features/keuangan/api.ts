@@ -1,6 +1,7 @@
 import type {
   BayarHasil, BayarRequest, BukaShiftRequest, GenerateTagihanHasil, GenerateTagihanRequest, JenisTagihan, KwitansiPembayaran,
-  PratinjauGenerateTagihan, Rombel, Semester, ShiftAktif, ShiftKasir, SiswaKasir, StatusTagihan, TagihanBaris, TagihanSaya, TutupShiftRequest,
+  LaporanHarianResponse, LaporanRingkasanKeuanganResponse, PratinjauGenerateTagihan, Rombel, Semester, ShiftAktif, ShiftKasir, SiswaKasir,
+  StatusTagihan, TagihanBaris, TagihanSaya, TutupShiftRequest,
 } from '@siakad/shared-types';
 import { ambil, kirim } from '../../lib/api-client';
 import { ambilSemua } from '../master/semua';
@@ -29,3 +30,9 @@ export const generateTagihan = (body: GenerateTagihanRequest) => kirim<GenerateT
 export const daftarSemesterKeuangan = () => ambilSemua<Semester>('/semester');
 export const daftarRombelSemester = (idSemester: string) => ambilSemua<Rombel>('/rombel', { id_semester: idSemester });
 
+
+// ── Laporan Keuangan Unit (KSR-07A): BND, KS, AJ. Angka uang berupa string desimal dari server. ──
+export const laporanHarian = (tanggal?: string) =>
+  ambil<LaporanHarianResponse>('/keuangan/laporan/harian', { params: tanggal ? { tanggal } : {} });
+export const laporanRingkasan = (dari?: string, sampai?: string) =>
+  ambil<LaporanRingkasanKeuanganResponse>('/keuangan/laporan/ringkasan', { params: { ...(dari ? { dari } : {}), ...(sampai ? { sampai } : {}) } });

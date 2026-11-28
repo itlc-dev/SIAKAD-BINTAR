@@ -345,6 +345,14 @@ export const ROUTES: RouteDef[] = [
     roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'STAF_TU'],
     menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
   },
+  // ── Gelombang 1 · N3 Laporan Keuangan Unit (KSR-07A, R5): baca-saja untuk BND, KS, AJ. ──
+  {
+    kode: 'KSR-07A',
+    path: '/admin/keuangan/laporan',
+    portal: 'admin',
+    roles: ['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG'],
+    menu: { grup: 'Keuangan', label: 'Laporan Keuangan', ikon: cilChartLine },
+  },
   // ── KSR-03 dispensasi kartu ujian (kasir) dan KSR-09 riwayatnya (bendahara di portal kasir; AJ, KS, bendahara di portal admin). ──
   {
     kode: 'KSR-03',
@@ -516,8 +524,6 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Data Master', label: 'Prestasi Siswa', ikon: cilStar }, dikunci: { keterangan: 'Pencatatan prestasi siswa dijadwalkan untuk versi berikutnya.' } },
   { kode: 'ADM-53', path: '/admin/rapor/ekspor', portal: 'admin', roles: ['ADMIN_JENJANG'],
     menu: { grup: 'Rapor', label: 'Ekspor Rapor ZIP', ikon: cilCloudDownload }, dikunci: { keterangan: 'Ekspor rapor PDF per jenjang dalam satu berkas ZIP.' } },
-  { kode: 'KSR-07A', path: '/admin/keuangan/laporan', portal: 'admin', roles: ['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG'],
-    menu: { grup: 'Keuangan', label: 'Laporan Keuangan', ikon: cilChartLine }, dikunci: { keterangan: 'Laporan harian, tunggakan, dan dispensasi. Pembayaran SPP tetap tersedia.' } },
   { kode: 'ADM-31', path: '/admin/perpustakaan', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
   { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],
