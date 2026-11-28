@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
-import { labelSemester, type HasilNaikSemester, type KesiapanNaikSemester, type Semester, type TahunAjaran } from '@siakad/shared-types';
+import { labelSemester, namaSemester, type HasilNaikSemester, type KesiapanNaikSemester, type Semester, type TahunAjaran } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { AuthUser } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
@@ -148,8 +148,9 @@ export class TahunAjaranService {
         const saudara = lain.find((x) => x.id_tahun_ajaran === dto.id_tahun_ajaran && x.semester_ke !== dto.semester_ke);
         if (saudara && dto.semester_ke === 2 && mulai <= saudara.tgl_selesai) throw new UnprocessableEntityException('Semester Genap harus mulai setelah semester Ganjil selesai');
         if (saudara && dto.semester_ke === 1 && selesai >= saudara.tgl_mulai) throw new UnprocessableEntityException('Semester Ganjil harus selesai sebelum semester Genap mulai');
+        const nama = dto.nama?.trim() || namaSemester(dto.semester_ke);
         return tx.semester.create({
-          data: { id_tahun_ajaran: dto.id_tahun_ajaran, semester_ke: dto.semester_ke, nama: dto.nama, tgl_mulai: mulai, tgl_selesai: selesai },
+          data: { id_tahun_ajaran: dto.id_tahun_ajaran, semester_ke: dto.semester_ke, nama, tgl_mulai: mulai, tgl_selesai: selesai },
           include: DENGAN_TA,
         });
       });
@@ -218,7 +219,7 @@ export class TahunAjaranService {
       throw new UnprocessableEntityException([{ field: 'kata_sandi', message: 'Kata sandi konfirmasi salah' }]);
     }
 
-    // 2. Verifikasi ketikan label semester tujuan (mis. "2026/2027 · Genap").
+    // 2. Verifikasi ketikan label semester tujuan (mis. "2026/2027 · Semester Genap").
     const tujuan = await this.tenant.db.semester.findUnique({ where: { id: dto.id_semester_tujuan }, include: DENGAN_TA });
     if (!tujuan) throw new NotFoundException('Semester tujuan tidak ditemukan');
     const diharapkan = labelSemester({ kode_tahun_ajaran: tujuan.tahun_ajaran.kode, semester_ke: tujuan.semester_ke });

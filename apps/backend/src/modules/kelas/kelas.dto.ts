@@ -34,7 +34,8 @@ export class ListSemesterQueryDto extends PaginasiQueryDto {
 export class CreateSemesterDto {
   @IsUUID() id_tahun_ajaran!: string;
   @Type(() => Number) @IsIn([1, 2]) semester_ke!: 1 | 2;
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama!: string;
+  /** Opsional: bila tidak dikirim, diisi otomatis oleh server menjadi "Semester Ganjil" / "Semester Genap". */
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama?: string;
   @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_mulai!: string;
   @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_selesai!: string;
 }
