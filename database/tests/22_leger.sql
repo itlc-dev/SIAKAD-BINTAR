@@ -211,6 +211,7 @@ SELECT pg_temp.cek('Q12 LATERAL 3 terbaik per rombel mengembalikan tepat 3 siswa
    WHERE r.id = (SELECT id_rombel FROM fx)));
 
 -- ─── Hak akses runtime siakad_app ──────────────────────────────────────────────────────────────────────────────────
+GRANT SELECT ON fx, sw TO siakad_app;
 SET LOCAL ROLE siakad_app;
 SELECT pg_temp.cek('APP1 siakad_app dapat memanggil seluruh fungsi dan view 22_leger + 60_dashboard Q5-Q11',
   (SELECT count(*) = 5 FROM fn_leger_rombel((SELECT id_rombel FROM fx)))
@@ -223,5 +224,6 @@ SELECT pg_temp.cek('APP1 siakad_app dapat memanggil seluruh fungsi dan view 22_l
   AND (SELECT count(*) = 1 FROM fn_alpha_beruntun((SELECT id_rombel FROM fx), DATE '2031-03-01', DATE '2031-03-31', 3))
   AND (SELECT count(*) >= 1 FROM v_kohort_angkatan)
   AND (SELECT count(*) = 5 FROM fn_kalender_absensi((SELECT id_rombel FROM fx), DATE '2031-03-01')));
+RESET ROLE;
 
 ROLLBACK;
