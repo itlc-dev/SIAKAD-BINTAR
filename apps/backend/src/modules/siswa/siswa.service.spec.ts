@@ -169,14 +169,16 @@ describe('SiswaService.ubah dan hapus', () => {
     await expect(svc.ubah('s-1', { tanggal_lahir: '1990-01-01' }, aktor)).rejects.toThrow(/melampaui batas wajar/);
   });
 
-  it('ubahStatus: mengubah status siswa (termasuk DIKELUARKAN), menyelaraskan penempatan AKTIF, dan mencatat alasan', async () => {
-    const catatan: Baris = { statusSiswa: undefined, statusPenempatan: undefined, jumlah: {}, alasan: undefined };
+  it('ubahStatus: mengubah status siswa (termasuk DIKELUARKAN), menyelaraskan penempatan AKTIF, menyinkronkan mutasi KELUAR, dan mencatat alasan', async () => {
+    const catatan: Baris = { statusSiswa: undefined, statusPenempatan: undefined, jumlah: {}, alasan: undefined, mutasiDibuat: [] };
     const svc = buatSvc({
       $executeRaw: async (_tpl: TemplateStringsArray, ...vals: unknown[]) => { catatan.alasan = vals[0]; return 1; },
       siswa: {
         findFirst: async () => siswaBaris(),
         update: async (a: Baris) => { catatan.statusSiswa = a.data.status_siswa; return siswaBaris({ status_siswa: a.data.status_siswa }); },
       },
+      semester: { findFirst: async () => ({ id: 'sem-aktif' }) },
+      mutasiSiswa: { create: async (a: Baris) => { catatan.mutasiDibuat.push(a.data); return a.data; } },
       penempatanSiswa: {
         findMany: async () => [{ id_rombel: 'r-1' }],
         updateMany: async (a: Baris) => { catatan.statusPenempatan = a.data.status; },
@@ -189,19 +191,67 @@ describe('SiswaService.ubah dan hapus', () => {
     expect(catatan.statusPenempatan).toBe('KELUAR');
     expect(catatan.jumlah).toEqual({ 'r-1': 12 });
     expect(catatan.alasan).toBe('Pelanggaran berat');
+    expect(catatan.mutasiDibuat).toHaveLength(1);
+    expect(catatan.mutasiDibuat[0]).toMatchObject({
+      id_siswa: 's-1',
+      id_semester: 'sem-aktif',
+      jenis: 'KELUAR',
+      alasan: 'Pelanggaran berat',
+    });
     expect(r.message).toBe('Status siswa diubah menjadi Dikeluarkan');
   });
 
-  it('ubahStatus: siswa tidak ada = 404; status LULUS memetakan penempatan menjadi SELESAI', async () => {
+  it('ubahStatus: mengubah antar status keluar memperbarui mutasi KELUAR terakhir (tanpa duplikat), dan aktivasi kembali mencatat mutasi MASUK', async () => {
+    const mutasiDibuat: Baris[] = [];
+    const mutasiDiubah: Baris[] = [];
+    const svcAntarKeluar = buatSvc({
+      siswa: {
+        findFirst: async () => siswaBaris({ status_siswa: 'PINDAH' }),
+        update: async (a: Baris) => siswaBaris({ status_siswa: a.data.status_siswa }),
+      },
+      semester: { findFirst: async () => ({ id: 'sem-aktif' }) },
+      mutasiSiswa: {
+        findFirst: async () => ({ id: 'm-1', jenis: 'KELUAR' }),
+        update: async (a: Baris) => { mutasiDiubah.push(a); return a; },
+        create: async (a: Baris) => { mutasiDibuat.push(a.data); return a.data; },
+      },
+      penempatanSiswa: { findMany: async () => [] },
+    });
+    await svcAntarKeluar.ubahStatus('s-1', { status_siswa: 'KELUAR', alasan: 'Mengundurkan diri' }, aktor);
+    expect(mutasiDibuat).toHaveLength(0);
+    expect(mutasiDiubah).toEqual([{ where: { id: 'm-1' }, data: { alasan: 'Mengundurkan diri' } }]);
+
+    const svcMasukKembali = buatSvc({
+      siswa: {
+        findFirst: async () => siswaBaris({ status_siswa: 'PINDAH' }),
+        update: async (a: Baris) => siswaBaris({ status_siswa: a.data.status_siswa }),
+      },
+      semester: { findFirst: async () => ({ id: 'sem-aktif' }) },
+      mutasiSiswa: { create: async (a: Baris) => { mutasiDibuat.push(a.data); return a.data; } },
+    });
+    await svcMasukKembali.ubahStatus('s-1', { status_siswa: 'AKTIF' }, aktor);
+    expect(mutasiDibuat).toHaveLength(1);
+    expect(mutasiDibuat[0]).toMatchObject({
+      id_siswa: 's-1',
+      id_semester: 'sem-aktif',
+      jenis: 'MASUK',
+      alasan: 'Diaktifkan kembali dari status Pindah',
+    });
+  });
+
+  it('ubahStatus: siswa tidak ada = 404; status LULUS memetakan penempatan menjadi SELESAI tanpa mencatat mutasi', async () => {
     await expect(buatSvc({ siswa: { findFirst: async () => null } }).ubahStatus('s-x', { status_siswa: 'LULUS' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
     let statusPenempatan: string | undefined;
+    let mutasiDipanggil = false;
     const svc = buatSvc({
       siswa: { findFirst: async () => siswaBaris(), update: async (a: Baris) => siswaBaris({ status_siswa: a.data.status_siswa }) },
+      mutasiSiswa: { create: async () => { mutasiDipanggil = true; } },
       penempatanSiswa: { findMany: async () => [{ id_rombel: 'r-1' }], updateMany: async (a: Baris) => { statusPenempatan = a.data.status; }, count: async () => 0 },
       rombel: { update: async () => {} },
     });
     await svc.ubahStatus('s-1', { status_siswa: 'LULUS' }, aktor);
     expect(statusPenempatan).toBe('SELESAI');
+    expect(mutasiDipanggil).toBe(false);
   });
 
   it('hapus: menolak konfirmasi tidak cocok (422) dan menolak siswa berriwayat transaksi (409)', async () => {

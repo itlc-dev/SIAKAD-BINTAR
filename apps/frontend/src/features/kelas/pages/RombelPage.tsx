@@ -1,60 +1,72 @@
-import { CBadge, CFormSelect, CProgress } from '@coreui/react';
-import { labelSemester, type KandidatSekretaris } from '@siakad/shared-types';
+import { CBadge, CButton, CFormSelect, CProgress } from '@coreui/react';
+import { adalahSmk, labelSemester, TINGKAT_JENJANG, type KandidatSekretaris } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
 import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
+import { hasRole } from '../../../lib/access';
 import { ambil } from '../../../lib/api-client';
+import { useSesi } from '../../auth/sesi';
 import { ambilSemua } from '../../master/semua';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
 import type { Guru, Kelas, Rombel, Semester } from '../../master/tipe';
 import { keIsian, teks, teksNullable, teksOpsional } from '../../master/util';
-import { daftarSemester } from '../api';
+import { daftarSemester, daftarTemplateKelas } from '../api';
+import { pilihanNamaRombel, placeholderNamaRombel } from '../template-kelas';
+import { TemplateKelasModal } from '../TemplateKelasModal';
 
 /**
  * ADM-12. `SemesterPicker` di atas (default semester aktif). Kontrak tidak punya hapus rombel, jadi tidak ada tombol Hapus.
  * `jumlah_siswa` dari server, tidak dihitung di frontend. Nama wali dan kapasitas diambil dari `/guru` dan `/kelas` (GAP-06);
  * bila role tidak boleh membacanya, kolomnya menampilkan "-" dan halaman tetap jalan.
+ * Nama rombel (ujung rombel) dipilih melalui template rombel aktif (`/kelas/template`); detail rombel dibuka dari tombol Detail di kolom Aksi.
  * Akun sekretaris (KEP-25): AJ memilih akun khusus dari `GET /rombel/kandidat-sekretaris` (akun dibuat dulu di halaman User).
  * Role SEKRETARIS_KELAS diberikan dan dicabut server. Bagi GM/WLK endpoint itu 403, jadi kolomnya "-".
  */
 export function RombelPage() {
-  const jenjang = host.jenjang ?? 'YAYASAN';
+  const jenjang = host.jenjang;
+  const kunciJenjang = jenjang ?? 'YAYASAN';
+  const adaProgram = adalahSmk(jenjang);
+  const tingkatSah = jenjang ? TINGKAT_JENJANG[jenjang] : [];
+  const navigate = useNavigate();
+  const me = useSesi((s) => s.me);
+  const bolehKelola = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const [pilihan, setPilihan] = useState('');
+  const [modalTemplate, setModalTemplate] = useState(false);
 
   // GAP-04: `GET /semester` hanya untuk AJ. Bagi GM/WLK pemilih kosong dan daftar tampil tanpa filter semester.
-  const semester = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
+  const semester = useQuery({ queryKey: [kunciJenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const daftarSemesterRombel: Semester[] = useMemo(() => semester.data?.data ?? [], [semester.data]);
   const idSemester = pilihan || daftarSemesterRombel.find((s) => s.is_active)?.id || daftarSemesterRombel[0]?.id || '';
 
-  const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
-  const kelas = useQuery({ queryKey: [jenjang, 'kelas', 'pilihan'], queryFn: () => ambilSemua<Kelas>('/kelas'), retry: false });
+  const guru = useQuery({ queryKey: [kunciJenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
+  const kelas = useQuery({ queryKey: [kunciJenjang, 'kelas', 'pilihan'], queryFn: () => ambilSemua<Kelas>('/kelas'), retry: false });
   const sekretaris = useQuery({
-    queryKey: [jenjang, 'rombel', 'kandidat-sekretaris'],
+    queryKey: [kunciJenjang, 'rombel', 'kandidat-sekretaris'],
     queryFn: () => ambil<KandidatSekretaris[]>('/rombel/kandidat-sekretaris'),
+    enabled: bolehKelola,
+    retry: false,
+  });
+  const templateQ = useQuery({
+    queryKey: [kunciJenjang, 'template-kelas'],
+    queryFn: () => daftarTemplateKelas(),
+    enabled: bolehKelola,
     retry: false,
   });
   const daftarGuru = guru.data?.data;
   const daftarKelas = kelas.data?.data;
   const daftarSekretaris = sekretaris.data?.data;
+  const daftarTemplate = templateQ.data?.data;
 
   const konfig = useMemo<MasterConfig<Rombel>>(() => {
     const namaGuru = new Map((daftarGuru ?? []).map((g) => [g.id, g.nama_lengkap]));
     const namaSekretaris = new Map((daftarSekretaris ?? []).map((a) => [a.id, a.nama_lengkap]));
+    const kelasById = new Map((daftarKelas ?? []).map((k) => [k.id, k]));
     const kapasitas = new Map((daftarKelas ?? []).map((k) => [k.id, k.kapasitas]));
-    const namaKelas = new Map((daftarKelas ?? []).map((k) => [k.id, k.nama_kelas]));
-    const fields = (mode: 'tambah' | 'ubah'): FieldDef[] => [
-      ...(mode === 'tambah'
-        ? [{ nama: 'id_kelas', label: 'Kelas', tipe: 'select' as const, wajib: true,
-            pilihan: (daftarKelas ?? []).filter((k) => k.is_active).map((k) => ({ nilai: k.id, label: k.nama_kelas })) }]
-        : []),
-      { nama: 'nama_rombel', label: 'Nama Rombel', wajib: true, maxLength: 50 },
-      { nama: 'id_wali_kelas', label: 'Wali Kelas', tipe: 'select', pilihan: (daftarGuru ?? []).filter((g) => g.is_active).map((g) => ({ nilai: g.id, label: g.nama_lengkap })) },
-      { nama: 'id_user_sekretaris', label: 'Akun Sekretaris', tipe: 'select',
-        pilihan: (daftarSekretaris ?? []).map((a) => ({ nilai: a.id, label: `${a.nama_lengkap} (${a.username})` })) },
-      ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
-    ];
+    const templates = daftarTemplate ?? [];
+    const jumlahAktif = templates.filter((t) => t.is_active).length;
+
     return {
       judul: 'Data Rombel',
       item: 'Rombel',
@@ -62,8 +74,22 @@ export function RombelPage() {
       path: '/rombel',
       paramTetap: { id_semester: idSemester || undefined },
       tanpaCari: true,
+      catatanForm:
+        jumlahAktif === 0
+          ? 'Belum ada template rombel aktif. Klik tombol "Template Rombel" di halaman Rombel terlebih dahulu.'
+          : undefined,
+      aksiHeader: (
+        <CButton size="sm" color="secondary" variant="outline" onClick={() => setModalTemplate(true)}>
+          Template Rombel
+        </CButton>
+      ),
+      aksiBarisPublik: (r) => (
+        <CButton size="sm" color="info" variant="outline" onClick={() => void navigate(`/admin/rombel/${r.id}`)}>
+          Detail
+        </CButton>
+      ),
       kolom: [
-        { judul: 'Nama Rombel', sel: (r) => <Link to={`/admin/rombel/${r.id}`}>{r.nama_rombel}</Link> },
+        { judul: 'Nama Rombel', sel: (r) => r.nama_rombel },
         { judul: 'Kelas', sel: (r) => `${r.nama_kelas} (tingkat ${r.tingkat})` },
         {
           judul: 'Wali Kelas',
@@ -86,11 +112,48 @@ export function RombelPage() {
         },
         { judul: 'Aktif', rata: 'tengah', sel: (r) => <CBadge color={r.is_active ? 'success' : 'secondary'}>{r.is_active ? 'Aktif' : 'Nonaktif'}</CBadge> },
       ],
-      // `fields` bergantung mode, jadi dibungkus fungsi. id_semester tidak jadi field: terkunci ke semester terpilih.
-      fields: (_nilai, mode) => fields(mode),
+      // `fields` bergantung nilai kelas & mode: ujung rombel wajib dipilih dari template rombel aktif.
+      fields: (nilai, mode): FieldDef[] => {
+        const kelasTerpilih = kelasById.get(teks(nilai.id_kelas));
+        const opsiRombel = pilihanNamaRombel({
+          tingkat: kelasTerpilih?.tingkat ?? '',
+          programKeahlian: kelasTerpilih?.program_keahlian,
+          adaProgram,
+          templates,
+          nilaiSaatIni: mode === 'ubah' ? teks(nilai.nama_rombel) : undefined,
+        });
+        return [
+          ...(mode === 'tambah'
+            ? [{
+                nama: 'id_kelas',
+                label: 'Kelas',
+                tipe: 'select' as const,
+                wajib: true,
+                pilihan: (daftarKelas ?? []).filter((k) => k.is_active).map((k) => ({ nilai: k.id, label: k.nama_kelas })),
+              }]
+            : []),
+          {
+            nama: 'nama_rombel',
+            label: 'Nama Rombel',
+            tipe: 'select',
+            wajib: true,
+            pilihan: opsiRombel,
+            kosong: placeholderNamaRombel(Boolean(kelasTerpilih), jumlahAktif),
+            dikunci: opsiRombel.length === 0,
+          },
+          { nama: 'id_wali_kelas', label: 'Wali Kelas', tipe: 'select', pilihan: (daftarGuru ?? []).filter((g) => g.is_active).map((g) => ({ nilai: g.id, label: g.nama_lengkap })) },
+          {
+            nama: 'id_user_sekretaris',
+            label: 'Akun Sekretaris',
+            tipe: 'select',
+            pilihan: (daftarSekretaris ?? []).map((a) => ({ nilai: a.id, label: `${a.nama_lengkap} (${a.username})` })),
+          },
+          ...(mode === 'ubah' ? [{ nama: 'is_active', label: 'Aktif', tipe: 'switch' as const }] : []),
+        ];
+      },
       awal: { id_kelas: '', nama_rombel: '', id_wali_kelas: '', id_user_sekretaris: '', is_active: true },
-      // Nama rombel disalin dari nama kelas, masih bisa diubah.
-      efek: (nama, nilai): NilaiForm => (nama === 'id_kelas' && typeof nilai === 'string' ? { nama_rombel: namaKelas.get(nilai) ?? '' } : {}),
+      // Ganti kelas mengosongkan nama_rombel agar pilihan dropdown sesuai tingkat/peminatan kelas terpilih.
+      efek: (nama): NilaiForm => (nama === 'id_kelas' ? { nama_rombel: '' } : {}),
       keBody: (n, mode) =>
         mode === 'tambah'
           ? {
@@ -105,9 +168,9 @@ export function RombelPage() {
         id_kelas: r.id_kelas, nama_rombel: r.nama_rombel, id_wali_kelas: keIsian(r.id_wali_kelas), id_user_sekretaris: keIsian(r.id_user_sekretaris),
         is_active: r.is_active,
       }),
-      roleUbah: ['ADMIN_JENJANG'], // GM dan WLK melihat tanpa tombol tambah/ubah
+      roleUbah: ['ADMIN_JENJANG'], // GM dan WLK melihat tombol Detail tanpa tombol tambah/ubah
     };
-  }, [daftarGuru, daftarKelas, daftarSekretaris, idSemester]);
+  }, [adaProgram, daftarGuru, daftarKelas, daftarSekretaris, daftarTemplate, idSemester, navigate]);
 
   return (
     <>
@@ -123,6 +186,12 @@ export function RombelPage() {
         </label>
       )}
       <MasterCrud config={konfig} />
+      <TemplateKelasModal
+        visible={modalTemplate}
+        onClose={() => setModalTemplate(false)}
+        adaProgram={adaProgram}
+        contohTingkat={tingkatSah[0] ?? '7'}
+      />
     </>
   );
 }

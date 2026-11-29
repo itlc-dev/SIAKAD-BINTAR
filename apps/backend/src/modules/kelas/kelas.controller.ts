@@ -103,25 +103,25 @@ export class KelasController {
   }
 
   /** Sebelum `:id` supaya tidak tertangkap ParseUUIDPipe. */
-  @ApiOperation({ summary: 'GET /kelas/template (daftar template nama kelas)', description: 'SQL: template_kelas. Urut urutan lalu nama_template.' })
+  @ApiOperation({ summary: 'GET /kelas/template (daftar template nama rombel)', description: 'SQL: template_kelas. Urut urutan lalu nama_template.' })
   @Roles('ADMIN_JENJANG') @Get('template')
   listTemplate(@Query() q: ListTemplateKelasQueryDto) {
     return this.templateSvc.list(q);
   }
 
-  @ApiOperation({ summary: 'POST /kelas/template (tambah template nama kelas)', description: 'SQL: template_kelas.' })
+  @ApiOperation({ summary: 'POST /kelas/template (tambah template nama rombel)', description: 'SQL: template_kelas.' })
   @Roles('ADMIN_JENJANG') @Post('template')
   buatTemplate(@Body() dto: CreateTemplateKelasDto, @Aktor() aktor: AktorDb) {
     return this.templateSvc.buat(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /kelas/template/:id (ubah template nama kelas)', description: 'SQL: template_kelas.' })
+  @ApiOperation({ summary: 'PATCH /kelas/template/:id (ubah template nama rombel)', description: 'SQL: template_kelas.' })
   @Roles('ADMIN_JENJANG') @Patch('template/:id')
   ubahTemplate(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTemplateKelasDto, @Aktor() aktor: AktorDb) {
     return this.templateSvc.ubah(id, dto, aktor);
   }
 
-  @ApiOperation({ summary: 'DELETE /kelas/template/:id (hapus template nama kelas)', description: 'SQL: template_kelas.' })
+  @ApiOperation({ summary: 'DELETE /kelas/template/:id (hapus template nama rombel)', description: 'SQL: template_kelas.' })
   @Roles('ADMIN_JENJANG') @Delete('template/:id') @HttpCode(200)
   hapusTemplate(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
     return this.templateSvc.hapus(id, aktor);

@@ -105,6 +105,15 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
     expect(bad.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['id_semester_tujuan', 'konfirmasi_nama', 'kata_sandi']));
   });
 
+  it('POST /tahun-ajaran menolak kode selain XXXX/XXXX berurutan (400)', async () => {
+    const bad = await request(app.getHttpServer()).post('/api/v1/tahun-ajaran').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ kode: 'bebas', tgl_mulai: '2026-07-13', tgl_selesai: '2027-06-19' }).expect(400);
+    expect(bad.body.errors.map((e: { field: string }) => e.field)).toContain('kode');
+    const badSeq = await request(app.getHttpServer()).post('/api/v1/tahun-ajaran').set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ kode: '2026/2028', tgl_mulai: '2026-07-13', tgl_selesai: '2027-06-19' }).expect(400);
+    expect(badSeq.body.errors.map((e: { field: string }) => e.field)).toContain('kode');
+  });
+
   it('ADM-11: /kelas/template hanya ADMIN_JENJANG dan validasi DTO 400', async () => {
     await request(app.getHttpServer()).get('/api/v1/kelas/template').set('X-Jenjang', 'SD').expect(401);
     await request(app.getHttpServer()).get('/api/v1/kelas/template').set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);

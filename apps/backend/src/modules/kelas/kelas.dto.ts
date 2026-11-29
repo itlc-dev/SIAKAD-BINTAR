@@ -1,14 +1,30 @@
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested,
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateBy,
+  ValidateNested,
 } from 'class-validator';
-import { POLA_PEMINATAN, STATUS_PENEMPATAN_SISWA_LIST, type StatusPenempatanSiswa } from '@siakad/shared-types';
+import {
+  POLA_PEMINATAN, POSISI_TEMPLATE_KELAS_LIST, STATUS_PENEMPATAN_SISWA_LIST, validasiKodeTahunAjaran,
+  type PosisiTemplateKelas, type StatusPenempatanSiswa,
+} from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** Tanggal kalender `YYYY-MM-DD`. Kebenaran tanggalnya (mis. 31 Februari) diperiksa di `tanggal.ts`. */
 const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const PESAN_TANGGAL = 'Format tanggal YYYY-MM-DD';
+
+function KodeTahunAjaranSah() {
+  return ValidateBy({
+    name: 'kodeTahunAjaranSah',
+    validator: {
+      validate: (v: unknown) => typeof v === 'string' && validasiKodeTahunAjaran(v) === null,
+      defaultMessage: (args) =>
+        (typeof args?.value === 'string' && validasiKodeTahunAjaran(args.value)) ||
+        'Format kode tahun ajaran harus XXXX/XXXX (mis. 2026/2027)',
+    },
+  });
+}
 
 class PaginasiQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
@@ -20,9 +36,10 @@ class PaginasiQueryDto {
 export class ListTahunAjaranQueryDto extends PaginasiQueryDto {}
 
 export class CreateTahunAjaranDto {
-  /** Contoh `2026/2027`. Batas panjang mengikuti kolom `kode` (VarChar 20). */
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) kode!: string;
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama!: string;
+  /** Wajib format `XXXX/XXXX` dengan tahun kedua = tahun pertama + 1, mis. `2026/2027`. */
+  @Transform(trim) @KodeTahunAjaranSah() kode!: string;
+  /** Opsional: selalu dibentuk otomatis mengikuti template `"Tahun Ajaran XXXX/XXXX (tgl mulai - tgl selesai)"`. */
+  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama?: string;
   @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_mulai!: string;
   @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_selesai!: string;
 }
@@ -73,21 +90,28 @@ export class UpdateKelasDto {
   @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 
-// ─── Template kelas (akhiran/paralel nama kelas untuk dropdown ADM-11) ──────────────────────────
+// ─── Template rombel (akhiran/paralel nama rombel untuk dropdown ADM-12) ────────────────────────
 
 export class ListTemplateKelasQueryDto {
   @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() is_active?: boolean;
 }
 
 export class CreateTemplateKelasDto {
-  /** Akhiran/paralel kelas, mis. `A`, `B`, `1`, `Unggulan`. */
+  /** Akhiran/paralel rombel, mis. `A`, `B`, `1`, `Unggulan`. */
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nama_template!: string;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999) urutan?: number;
+  /** Penempatan urutan: `ATAS` (urutan 1), `BAWAH` (urutan terakhir, bawaan), atau `TUKAR` (tukar dengan `tukar_dengan_id`). */
+  @IsOptional() @IsIn(POSISI_TEMPLATE_KELAS_LIST) posisi?: PosisiTemplateKelas;
+  /** Wajib saat `posisi = 'TUKAR'`: ID template yang posisinya ditukar dengan template baru. */
+  @IsOptional() @IsUUID() tukar_dengan_id?: string;
+  /** Opsional (kompatibilitas): dirapatkan otomatis ke 1..N tanpa loncat atau ganda. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(999) urutan?: number;
 }
 
 export class UpdateTemplateKelasDto {
   @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(30) nama_template?: string;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(999) urutan?: number;
+  @IsOptional() @IsIn(POSISI_TEMPLATE_KELAS_LIST) posisi?: PosisiTemplateKelas;
+  @IsOptional() @IsUUID() tukar_dengan_id?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(999) urutan?: number;
   @WajibBilaAda() @IsBoolean() is_active?: boolean;
 }
 

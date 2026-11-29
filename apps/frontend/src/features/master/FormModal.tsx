@@ -3,7 +3,7 @@ import type { ApiFieldError } from '@siakad/shared-types';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDialog } from '../../components/ui/Dialogs';
-import { FormBuilder, validasi, type FieldDef, type NilaiForm } from '../../components/ui/FormBuilder';
+import { FormBuilder, validasi, type FieldDef, type NilaiField, type NilaiForm } from '../../components/ui/FormBuilder';
 import { ApiError } from '../../lib/api-client';
 
 /**
@@ -16,6 +16,8 @@ export function FormModal(p: {
   awal: NilaiForm;
   /** Validasi tambahan yang butuh lebih dari satu field (mis. rentang tanggal). */
   periksa?: (nilai: NilaiForm) => ApiFieldError[];
+  /** Efek samping perubahan satu field (mis. format otomatis dan nama turunan). */
+  efek?: (nama: string, nilai: NilaiField, sekarang: NilaiForm) => NilaiForm;
   simpan: (nilai: NilaiForm) => Promise<unknown>;
   onTutup: () => void;
   onSukses?: () => void | Promise<void>;
@@ -51,7 +53,12 @@ export function FormModal(p: {
       </CModalHeader>
       <CModalBody>
         {p.catatan && <p className="text-body-secondary small">{p.catatan}</p>}
-        <FormBuilder fields={p.fields} nilai={nilai} errors={galat} onUbah={(nama, v) => setNilai((s) => ({ ...s, [nama]: v }))} />
+        <FormBuilder
+          fields={p.fields}
+          nilai={nilai}
+          errors={galat}
+          onUbah={(nama, v) => setNilai((s) => ({ ...s, [nama]: v, ...p.efek?.(nama, v, s) }))}
+        />
       </CModalBody>
       <CModalFooter>
         <CButton color="secondary" variant="outline" onClick={p.onTutup} disabled={mut.isPending}>Batal</CButton>

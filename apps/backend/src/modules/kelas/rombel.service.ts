@@ -1,5 +1,9 @@
 import { ConflictException, Injectable, InternalServerErrorException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { AnggotaRombel, HasilPenempatan, JenisKelamin, Jenjang, KandidatSekretaris, Rombel, StatusPenempatanSiswa } from '@siakad/shared-types';
+import {
+  formatNamaRombel,
+  type AnggotaRombel, type HasilPenempatan, type JenisKelamin, type Jenjang, type KandidatSekretaris, type Rombel,
+  type StatusPenempatanSiswa,
+} from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
@@ -93,13 +97,17 @@ export class RombelService {
   async buat(dto: CreateRombelDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     const row = await this.tenant.transaksi(aktor, async (tx) => {
-      const kelas = await tx.kelas.findUnique({ where: { id: dto.id_kelas }, select: { is_active: true } });
+      const kelas = await tx.kelas.findUnique({
+        where: { id: dto.id_kelas },
+        select: { is_active: true, tingkat: true, program_keahlian: true },
+      });
       if (!kelas) throw new UnprocessableEntityException('Kelas tidak ditemukan');
       if (!kelas.is_active) throw new ConflictException('Kelas sudah nonaktif');
       if (!(await tx.semester.findUnique({ where: { id: dto.id_semester }, select: { id: true } }))) {
         throw new UnprocessableEntityException('Semester tidak ditemukan');
       }
       await pastikanSemesterBelumLampau(tx, dto.id_semester);
+      await this.pastikanSesuaiTemplate(tx, dto.nama_rombel, kelas.tingkat, kelas.program_keahlian ?? null);
       const wali = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
       if (dto.id_user_sekretaris) await this.pastikanAkunSekretaris(tx, dto.id_user_sekretaris, dto.id_semester, jenjang, null);
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
@@ -127,13 +135,20 @@ export class RombelService {
   async ubah(id: string, dto: UpdateRombelDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     const row = await this.tenant.transaksi(aktor, async (tx) => {
-      const lama = await tx.rombel.findUnique({ where: { id } });
+      const lama = await tx.rombel.findUnique({
+        where: { id },
+        include: { kelas: { select: { tingkat: true, program_keahlian: true } } },
+      });
       if (!lama) throw new NotFoundException('Rombel tidak ditemukan');
       await pastikanSemesterBelumLampau(tx, lama.id_semester);
       const waliBaru = dto.id_wali_kelas ? await this.pastikanGuru(tx, dto.id_wali_kelas) : null;
       const sekBaru = dto.id_user_sekretaris; // undefined = tidak disentuh, null = lepas, uuid = tautkan
       if (sekBaru) await this.pastikanAkunSekretaris(tx, sekBaru, lama.id_semester, jenjang, id);
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
+      // Nama lama di luar template tetap boleh disimpan ulang; hanya nama yang BERUBAH wajib mengikuti template aktif.
+      if (dto.nama_rombel && dto.nama_rombel !== lama.nama_rombel) {
+        await this.pastikanSesuaiTemplate(tx, dto.nama_rombel, lama.kelas.tingkat, lama.kelas.program_keahlian ?? null);
+      }
       if (dto.nama_rombel && dto.nama_rombel !== lama.nama_rombel
         && (await tx.rombel.findFirst({
           where: { id_kelas: lama.id_kelas, id_semester: lama.id_semester, nama_rombel: dto.nama_rombel, id: { not: id } },
@@ -389,6 +404,20 @@ export class RombelService {
       USING schema_yayasan.roles r, schema_yayasan.unit_jenjang un
       WHERE ur.id_user = ${idUser}::uuid AND r.id = ur.id_role AND r.nama_role = 'SEKRETARIS_KELAS'
         AND un.id = ur.id_unit_jenjang AND un.kode_jenjang = ${jenjang}`;
+  }
+
+  /** ADM-12: nama rombel wajib hasil `formatNamaRombel` dari salah satu template AKTIF jenjang ini (dropdown di UI hanya menawarkan ini). */
+  private async pastikanSesuaiTemplate(tx: Tx, nama: string, tingkat: string, program: string | null) {
+    const templates = await tx.templateKelas.findMany({ where: { is_active: true }, select: { nama_template: true } });
+    const sah = templates.map((t) => formatNamaRombel(tingkat, t.nama_template, program));
+    if (!sah.includes(nama)) {
+      throw new UnprocessableEntityException([{
+        field: 'nama_rombel',
+        message: sah.length === 0
+          ? 'Belum ada template rombel aktif; tambahkan template rombel terlebih dahulu'
+          : `Nama rombel harus dipilih dari template rombel aktif (mis. ${sah[0]})`,
+      }]);
+    }
   }
 
   private async pastikanRuangan(tx: Tx, id: string) {

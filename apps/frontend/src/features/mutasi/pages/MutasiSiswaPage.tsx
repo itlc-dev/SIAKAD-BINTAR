@@ -69,6 +69,7 @@ export function MutasiSiswaPage() {
     onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: kunciMutasi() });
       await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'siswa'] });
+      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'rombel'] });
       dialog.sukses(pesanHapusMutasi(res.data.status_siswa_dipulihkan));
     },
     onError: (err) => dialog.gagal(pesanGalat(err)),

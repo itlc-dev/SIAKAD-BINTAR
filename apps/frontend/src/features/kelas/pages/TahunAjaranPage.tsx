@@ -1,13 +1,13 @@
 import {
   CAlert, CBadge, CButton, CFormInput, CListGroup, CListGroupItem, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable,
 } from '@coreui/react';
-import { labelSemester, namaSemester, type ApiFieldError } from '@siakad/shared-types';
+import { formatNamaTahunAjaran, labelSemester, namaSemester, validasiKodeTahunAjaran, type ApiFieldError } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
-import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
+import type { FieldDef, NilaiField, NilaiForm } from '../../../components/ui/FormBuilder';
 import { InputSandi } from '../../../components/ui/InputSandi';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
@@ -21,10 +21,16 @@ import { konfirmasiCocok, labelKonfirmasiSemester, ringkasanKenaikan, statusPeri
 import type { Semester, TahunAjaran } from '../../master/tipe';
 
 const FIELD_TA: FieldDef[] = [
-  { nama: 'kode', label: 'Kode', wajib: true, maxLength: 20, placeholder: '2026/2027' },
-  { nama: 'nama', label: 'Nama', wajib: true, maxLength: 100 },
+  { nama: 'kode', label: 'Kode (XXXX/XXXX)', wajib: true, maxLength: 9, placeholder: '2026/2027' },
   { nama: 'tgl_mulai', label: 'Tanggal Mulai', tipe: 'date', wajib: true },
   { nama: 'tgl_selesai', label: 'Tanggal Selesai', tipe: 'date', wajib: true },
+  {
+    nama: 'nama',
+    label: 'Nama (otomatis)',
+    dikunci: true,
+    maxLength: 100,
+    placeholder: 'Tahun Ajaran 2026/2027 (13 Juli 2026 - 19 Juni 2027)',
+  },
 ];
 
 const FIELD_SEMESTER: FieldDef[] = [
@@ -35,10 +41,41 @@ const FIELD_SEMESTER: FieldDef[] = [
 
 const urutan = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 
+/** Menyaring input kode tahun ajaran ke pola `XXXX/XXXX` (hanya digit & garis miring, tidak mengganggu Backspace). */
+function formatInputKodeTA(mentah: string, sebelumnya: string): string {
+  const digit = mentah.replace(/\D/g, '').slice(0, 8);
+  if (digit.length > 4) return `${digit.slice(0, 4)}/${digit.slice(4)}`;
+  if (digit.length === 4) {
+    if (mentah.endsWith('/')) return `${digit}/`;
+    // Saat mengetik digit ke-4 secara maju, tambahkan `/` otomatis; saat menghapus dari `2026/`, biarkan `2026`.
+    if (mentah.length > sebelumnya.length && !sebelumnya.endsWith('/')) return `${digit}/`;
+  }
+  return digit;
+}
+
 function rentangSalah(n: NilaiForm): ApiFieldError[] {
   const mulai = teks(n.tgl_mulai);
   const selesai = teks(n.tgl_selesai);
   return mulai && selesai && selesai < mulai ? [{ field: 'tgl_selesai', message: 'Tanggal selesai tidak boleh sebelum tanggal mulai' }] : [];
+}
+
+function periksaTA(n: NilaiForm): ApiFieldError[] {
+  const galat = rentangSalah(n);
+  const kode = teks(n.kode);
+  if (kode) {
+    const errKode = validasiKodeTahunAjaran(kode);
+    if (errKode) galat.push({ field: 'kode', message: errKode });
+  }
+  return galat;
+}
+
+function efekTA(namaField: string, nilaiBaru: NilaiField, sekarang: NilaiForm): NilaiForm {
+  const kodeLama = teks(sekarang.kode);
+  const kode = namaField === 'kode' && typeof nilaiBaru === 'string' ? formatInputKodeTA(nilaiBaru, kodeLama) : kodeLama;
+  const mulai = namaField === 'tgl_mulai' && typeof nilaiBaru === 'string' ? nilaiBaru : teks(sekarang.tgl_mulai);
+  const selesai = namaField === 'tgl_selesai' && typeof nilaiBaru === 'string' ? nilaiBaru : teks(sekarang.tgl_selesai);
+  const namaOtomatis = formatNamaTahunAjaran(kode, mulai, selesai);
+  return namaField === 'kode' ? { kode, nama: namaOtomatis } : { nama: namaOtomatis };
 }
 
 /**
@@ -215,12 +252,14 @@ export function TahunAjaranPage() {
           daftarTA.map((t) => {
             const semester = semuaSemester.filter((s) => s.id_tahun_ajaran === t.id).sort((a, b) => a.semester_ke - b.semester_ke);
             const taLampau = semAktif !== null && !t.is_active && t.tgl_selesai < semAktif.tgl_mulai;
+            const rentang = `(${tanggalIndonesia(t.tgl_mulai)} - ${tanggalIndonesia(t.tgl_selesai)})`;
+            const sudahAdaTanggal = t.nama.includes(rentang);
             return (
               <div key={t.id} className="mb-4">
                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                   <div>
                     <strong>{t.kode}</strong> · {t.nama}{' '}
-                    <span className="text-body-secondary">({tanggalIndonesia(t.tgl_mulai)} - {tanggalIndonesia(t.tgl_selesai)})</span>{' '}
+                    {!sudahAdaTanggal && <span className="text-body-secondary">{rentang}</span>}{' '}
                     {t.is_active && <CBadge color="success">Aktif</CBadge>}
                     {taLampau && <CBadge color="secondary">Selesai · Terkunci</CBadge>}
                   </div>
@@ -321,11 +360,23 @@ export function TahunAjaranPage() {
         <FormModal
           judul="Tambah Tahun Ajaran"
           fields={FIELD_TA}
-          awal={{ kode: '', nama: '', tgl_mulai: '', tgl_selesai: '' }}
-          periksa={rentangSalah}
-          simpan={(n) => buatTahunAjaran({ kode: teks(n.kode), nama: teks(n.nama), tgl_mulai: teks(n.tgl_mulai), tgl_selesai: teks(n.tgl_selesai) })}
+          awal={{ kode: '', tgl_mulai: '', tgl_selesai: '', nama: '' }}
+          efek={efekTA}
+          periksa={periksaTA}
+          simpan={(n) => {
+            const kode = teks(n.kode);
+            const tgl_mulai = teks(n.tgl_mulai);
+            const tgl_selesai = teks(n.tgl_selesai);
+            return buatTahunAjaran({
+              kode,
+              nama: formatNamaTahunAjaran(kode, tgl_mulai, tgl_selesai),
+              tgl_mulai,
+              tgl_selesai,
+            });
+          }}
           onSukses={muatUlangSemua}
           onTutup={() => setFormTA(false)}
+          catatan='Kode harus berformat XXXX/XXXX (mis. 2026/2027). Nama tahun ajaran otomatis mengikuti kode dan rentang tanggal.'
         />
       )}
       {formSemester && (

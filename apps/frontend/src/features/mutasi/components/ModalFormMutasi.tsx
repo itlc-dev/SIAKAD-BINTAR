@@ -104,6 +104,7 @@ export function ModalFormMutasi(p: { mutasi?: MutasiSiswa; onTutup: () => void }
       await qc.invalidateQueries({ queryKey: kunciMutasi() });
       // Status siswa dan penempatan berubah: daftar siswa dan rombel perlu dimuat ulang.
       await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'siswa'] });
+      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'rombel'] });
       p.onTutup();
       dialog.sukses(res.message || 'Mutasi siswa tersimpan');
     },

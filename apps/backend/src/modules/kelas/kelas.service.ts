@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { adalahSmk, faseUntukTingkat, formatNamaKelas, TINGKAT_JENJANG, type Kelas } from '@siakad/shared-types';
+import { adalahSmk, faseUntukTingkat, TINGKAT_JENJANG, type Kelas } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
@@ -54,7 +54,6 @@ export class KelasService {
 
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const program = dto.program_keahlian ?? null;
-      await this.pastikanSesuaiTemplate(tx, dto.nama_kelas, dto.tingkat, program);
       if (await tx.kelas.findFirst({ where: { nama_kelas: dto.nama_kelas, tingkat: dto.tingkat, program_keahlian: program }, select: { id: true } })) {
         throw new ConflictException('Kelas dengan nama, tingkat, dan program yang sama sudah ada');
       }
@@ -78,8 +77,6 @@ export class KelasService {
       const lama = await tx.kelas.findUnique({ where: { id } });
       if (!lama) throw new NotFoundException('Kelas tidak ditemukan');
       if (dto.id_ruangan) await this.pastikanRuangan(tx, dto.id_ruangan);
-      // Nama lama yang tidak ada di template tetap boleh disimpan ulang; hanya nama yang BERUBAH wajib mengikuti template (sama dengan dropdown UI).
-      if (dto.nama_kelas && dto.nama_kelas !== lama.nama_kelas) await this.pastikanSesuaiTemplate(tx, dto.nama_kelas, lama.tingkat, lama.program_keahlian);
       if (dto.nama_kelas && dto.nama_kelas !== lama.nama_kelas
         && (await tx.kelas.findFirst({
           where: { nama_kelas: dto.nama_kelas, tingkat: lama.tingkat, program_keahlian: lama.program_keahlian, id: { not: id } },
@@ -106,20 +103,6 @@ export class KelasService {
       await tx.kelas.delete({ where: { id } });
     });
     return ok(null, 'Kelas dihapus');
-  }
-
-  /** ADM-11: nama kelas wajib hasil `formatNamaKelas` dari salah satu template AKTIF jenjang ini (dropdown di UI hanya menawarkan ini). */
-  private async pastikanSesuaiTemplate(tx: Prisma.TransactionClient, nama: string, tingkat: string, program: string | null) {
-    const templates = await tx.templateKelas.findMany({ where: { is_active: true }, select: { nama_template: true } });
-    const sah = templates.map((t) => formatNamaKelas(tingkat, t.nama_template, program));
-    if (!sah.includes(nama)) {
-      throw new UnprocessableEntityException([{
-        field: 'nama_kelas',
-        message: sah.length === 0
-          ? 'Belum ada template kelas aktif; tambahkan template kelas terlebih dahulu'
-          : `Nama kelas harus dipilih dari template kelas aktif (mis. ${sah[0]})`,
-      }]);
-    }
   }
 
   private async pastikanRuangan(tx: Prisma.TransactionClient, id: string) {

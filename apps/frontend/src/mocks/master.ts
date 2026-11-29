@@ -300,7 +300,7 @@ export const masterHandlers = [
         ? galat(409, 'Kode kategori sudah dipakai')
         : { id: crypto.randomUUID(), kode_kategori: String(b.kode_kategori), nama_kategori: String(b.nama_kategori) },
   }),
-  // Template akhiran/paralel nama kelas (ADM-11). Didaftarkan sebelum /kelas/:id supaya tidak tertangkap parameter :id.
+  // Template akhiran/paralel nama rombel (ADM-12). Didaftarkan sebelum /kelas/:id supaya tidak tertangkap parameter :id.
   ...(() => {
     let daftarTemplate: TemplateKelas[] = [
       { id: uuid('49000000', 1), nama_template: 'A', urutan: 1, is_active: true, created_at: WAKTU, updated_at: WAKTU },
@@ -308,6 +308,7 @@ export const masterHandlers = [
       { id: uuid('49000000', 3), nama_template: 'C', urutan: 3, is_active: true, created_at: WAKTU, updated_at: WAKTU },
       { id: uuid('49000000', 4), nama_template: 'Unggulan', urutan: 4, is_active: true, created_at: WAKTU, updated_at: WAKTU },
     ];
+    const rapikan = (items: TemplateKelas[]) => items.map((t, i) => ({ ...t, urutan: i + 1 }));
     return [
       http.get(`${API}/kelas/template`, ({ request }) => {
         if (!penggunaDari(request)) return galat(401, 'Unauthorized');
@@ -320,34 +321,57 @@ export const masterHandlers = [
         const b = (await request.json()) as Record<string, unknown>;
         const nama = String(b.nama_template ?? '').trim();
         if (!nama) return galatField('nama_template', 'nama_template tidak boleh kosong');
-        if (daftarTemplate.some((t) => t.nama_template.toLowerCase() === nama.toLowerCase())) return galat(409, 'Template kelas dengan nama tersebut sudah ada');
-        const baru: TemplateKelas = { id: crypto.randomUUID(), nama_template: nama, urutan: typeof b.urutan === 'number' ? b.urutan : 0, is_active: true, created_at: WAKTU, updated_at: WAKTU };
-        daftarTemplate = [...daftarTemplate, baru];
-        return ok(baru, 'Template kelas dibuat', 201);
+        if (daftarTemplate.some((t) => t.nama_template.toLowerCase() === nama.toLowerCase())) return galat(409, 'Template rombel dengan nama tersebut sudah ada');
+        const baru: TemplateKelas = { id: crypto.randomUUID(), nama_template: nama, urutan: daftarTemplate.length + 1, is_active: true, created_at: WAKTU, updated_at: WAKTU };
+        const susunan = [...daftarTemplate];
+        if (b.posisi === 'ATAS') {
+          susunan.unshift(baru);
+        } else if (b.posisi === 'TUKAR' && typeof b.tukar_dengan_id === 'string') {
+          const idx = susunan.findIndex((t) => t.id === b.tukar_dengan_id);
+          if (idx < 0) return galat(422, 'Template tujuan tukar tidak ditemukan');
+          susunan.push(baru);
+          [susunan[idx], susunan[susunan.length - 1]] = [susunan[susunan.length - 1]!, susunan[idx]!];
+        } else {
+          susunan.push(baru);
+        }
+        daftarTemplate = rapikan(susunan);
+        return ok(daftarTemplate.find((t) => t.id === baru.id)!, 'Template rombel dibuat', 201);
       }),
       http.patch(`${API}/kelas/template/:id`, async ({ request, params }) => {
         if (!penggunaDari(request)) return galat(401, 'Unauthorized');
         const lama = daftarTemplate.find((t) => t.id === params.id);
-        if (!lama) return galat(404, 'Template kelas tidak ditemukan');
+        if (!lama) return galat(404, 'Template rombel tidak ditemukan');
         const b = (await request.json()) as Record<string, unknown>;
         const nama = typeof b.nama_template === 'string' ? b.nama_template.trim() : lama.nama_template;
         if (daftarTemplate.some((t) => t.id !== lama.id && t.nama_template.toLowerCase() === nama.toLowerCase())) {
-          return galat(409, 'Template kelas dengan nama tersebut sudah ada');
+          return galat(409, 'Template rombel dengan nama tersebut sudah ada');
         }
-        const baru: TemplateKelas = {
+        const terbarui: TemplateKelas = {
           ...lama,
           nama_template: nama,
-          urutan: typeof b.urutan === 'number' ? b.urutan : lama.urutan,
           is_active: typeof b.is_active === 'boolean' ? b.is_active : lama.is_active,
         };
-        daftarTemplate = daftarTemplate.map((t) => (t.id === baru.id ? baru : t));
-        return ok(baru, 'Template kelas diperbarui');
+        const susunan = daftarTemplate.map((t) => (t.id === terbarui.id ? terbarui : t));
+        const curIdx = susunan.findIndex((t) => t.id === terbarui.id);
+        if (b.posisi === 'ATAS') {
+          const [it] = susunan.splice(curIdx, 1);
+          susunan.unshift(it!);
+        } else if (b.posisi === 'BAWAH') {
+          const [it] = susunan.splice(curIdx, 1);
+          susunan.push(it!);
+        } else if (b.posisi === 'TUKAR' && typeof b.tukar_dengan_id === 'string') {
+          const tIdx = susunan.findIndex((t) => t.id === b.tukar_dengan_id);
+          if (tIdx < 0) return galat(422, 'Template tujuan tukar tidak ditemukan');
+          [susunan[curIdx], susunan[tIdx]] = [susunan[tIdx]!, susunan[curIdx]!];
+        }
+        daftarTemplate = rapikan(susunan);
+        return ok(daftarTemplate.find((t) => t.id === terbarui.id)!, 'Template rombel diperbarui');
       }),
       http.delete(`${API}/kelas/template/:id`, ({ request, params }) => {
         if (!penggunaDari(request)) return galat(401, 'Unauthorized');
-        if (!daftarTemplate.some((t) => t.id === params.id)) return galat(404, 'Template kelas tidak ditemukan');
-        daftarTemplate = daftarTemplate.filter((t) => t.id !== params.id);
-        return ok(null, 'Template kelas dihapus');
+        if (!daftarTemplate.some((t) => t.id === params.id)) return galat(404, 'Template rombel tidak ditemukan');
+        daftarTemplate = rapikan(daftarTemplate.filter((t) => t.id !== params.id));
+        return ok(null, 'Template rombel dihapus');
       }),
     ];
   })(),
