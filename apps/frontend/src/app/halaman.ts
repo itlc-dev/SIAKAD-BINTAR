@@ -97,6 +97,9 @@ export const HALAMAN: Record<string, Halaman> = {
   // Gelombang 2 · N12 Prestasi Siswa: PRESTASI untuk staf/guru, SO-15 untuk siswa.
   'PRESTASI': () => import('../features/prestasi/pages/PrestasiPage').then((m) => ({ default: m.PrestasiPage })),
   'SO-15': () => import('../features/prestasi/pages/PrestasiSayaPage').then((m) => ({ default: m.PrestasiSayaPage })),
+  // Gelombang 3 · S1 PPDB Online: layar admin unit (portal pendaftar publik dirutekan di router.tsx).
+  'ADM-35': () => import('../features/ppdb/pages/PpdbPeriodePage').then((m) => ({ default: m.PpdbPeriodePage })),
+  'ADM-36': () => import('../features/ppdb/pages/PpdbPendaftarPage').then((m) => ({ default: m.PpdbPendaftarPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */

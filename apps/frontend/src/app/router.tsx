@@ -4,6 +4,9 @@ import { LauncherSsoPage } from '../features/auth/pages/LauncherSsoPage';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { PilihUnitPage } from '../features/auth/pages/PilihUnitPage';
 import { HalamanSistemPage } from '../features/sistem/pages/HalamanSistemPage';
+import { PpdbBerandaPage } from '../features/ppdb/pages/PpdbBerandaPage';
+import { PpdbFormulirPage } from '../features/ppdb/pages/PpdbFormulirPage';
+import { PpdbLacakPage } from '../features/ppdb/pages/PpdbLacakPage';
 import { VerifikasiBerandaPage } from '../features/verifikasi/pages/VerifikasiBerandaPage';
 import { VerifikasiDokumenPage } from '../features/verifikasi/pages/VerifikasiDokumenPage';
 import { Beranda, BerandaSiakad, BerandaSso, WajibLogin, WajibRole } from './guards';
@@ -34,13 +37,21 @@ const halaman: RouteObject[] = ROUTES.flatMap((r) => {
 const rute: RouteObject[] =
   host.mode === 'invalid'
     ? [{ path: '*', element: <HalamanSistemPage jenis="alamat-tidak-dikenal" /> }]
-    : host.mode === 'verifikasi'
+    : host.mode === 'ppdb'
       ? [
-          // Gelombang 3 · S3: verifikasi.<domain>, publik tanpa login. QR dokumen membuka /verifikasi/:token (PUB-05).
-          { path: '/', element: <PublicLayout polos><VerifikasiBerandaPage /></PublicLayout> },
-          { path: '/verifikasi/:token', element: <PublicLayout polos><VerifikasiDokumenPage /></PublicLayout> },
+          // Gelombang 3 · S1: portal pendaftar publik ppdb.<domain>, tanpa login (PUB-02, PUB-03, PUB-04).
+          { path: '/', element: <PublicLayout><PpdbBerandaPage /></PublicLayout> },
+          { path: '/daftar/:idPeriode', element: <PublicLayout><PpdbFormulirPage /></PublicLayout> },
+          { path: '/lacak', element: <PublicLayout><PpdbLacakPage /></PublicLayout> },
           { path: '*', element: <HalamanSistemPage jenis="404" /> },
         ]
+      : host.mode === 'verifikasi'
+        ? [
+            // Gelombang 3 · S3: verifikasi.<domain>, publik tanpa login. QR dokumen membuka /verifikasi/:token (PUB-05).
+            { path: '/', element: <PublicLayout polos><VerifikasiBerandaPage /></PublicLayout> },
+            { path: '/verifikasi/:token', element: <PublicLayout polos><VerifikasiDokumenPage /></PublicLayout> },
+            { path: '*', element: <HalamanSistemPage jenis="404" /> },
+          ]
       : host.mode === 'sso'
       ? [
           {

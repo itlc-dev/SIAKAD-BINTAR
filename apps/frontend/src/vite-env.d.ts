@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_ENABLE_MSW?: string;
   /** "false" sampai Google Workspace disetujui (GAP-03). */
   readonly VITE_GOOGLE_SSO?: string;
+  /** Kunci situs Cloudflare Turnstile untuk pendaftaran PPDB. Kosong = tanpa captcha (server juga harus tanpa TURNSTILE_SECRET_KEY). */
+  readonly VITE_TURNSTILE_SITE_KEY?: string;
 }
 
 interface ImportMeta {
