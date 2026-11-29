@@ -20,7 +20,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
+// `demo` = sekolah fiktif untuk demo (database/seeds/demo). Boleh dipilih lewat --jenjang demo, tetapi BUKAN bagian dari bawaan
+// (semua jenjang nyata), supaya seed biasa di laptop tim tidak ikut mengisi sekolah demo.
+const JENJANG_NYATA = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
+const JENJANG = [...JENJANG_NYATA, 'demo'];
 const SKALA_MAKS = 30; // sama dengan pemeriksaan di database/seeds/sintetis/*.sql
 const PDF_SAMPEL_MAKS = 500; // sama dengan pemeriksaan di database/seeds/sintetis/80_riwayat_rapor.sql
 const root = dirname(fileURLToPath(import.meta.url));
@@ -32,7 +35,7 @@ const { values: opsi } = parseArgs({
     'riwayat-rapor': { type: 'boolean', default: false },
     'pdf-sampel': { type: 'string', default: '15' },
     skala: { type: 'string', default: '1' },
-    jenjang: { type: 'string', default: JENJANG.join(',') },
+    jenjang: { type: 'string', default: JENJANG_NYATA.join(',') },
     lingkungan: { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
   },

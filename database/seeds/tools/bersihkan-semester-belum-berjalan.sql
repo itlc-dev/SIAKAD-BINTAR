@@ -12,7 +12,7 @@ BEGIN
   IF coalesce(current_setting('seed.lingkungan', true), '') NOT IN ('dev', 'uji') THEN
     RAISE EXCEPTION 'Hanya untuk database dev/uji: jalankan dengan PGOPTIONS="-c seed.lingkungan=dev"';
   END IF;
-  FOREACH j IN ARRAY ARRAY['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'] LOOP
+  FOREACH j IN ARRAY ARRAY['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm', 'demo'] LOOP
     EXECUTE format('SET LOCAL search_path = %I', 'schema_' || j);
     SELECT tgl_mulai INTO v_aktif FROM semester WHERE is_active;
     IF v_aktif IS NULL THEN CONTINUE; END IF;

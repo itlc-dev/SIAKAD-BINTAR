@@ -17,6 +17,8 @@ seeds/
 ├── tools/buat-wilayah-sql.mjs        membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
 ├── tools/bersihkan-semester-belum-berjalan.sql   membersihkan seed lama (BUG-023)
 └── tools/samakan-nama-seed.sql       memperbaiki NAMA data sintetis yang sudah ada tanpa menghapus data (BUG-042)
+
+demo/                              lapisan "bercerita" untuk sekolah fiktif DEMO (demo.<domain>), lihat demo/README.md
 ```
 
 ## Menjalankan (runner)
@@ -39,7 +41,7 @@ node database/seeds/seed.mjs --sintetis --dry-run     # hanya menampilkan urutan
 | `--riwayat-rapor` | Menjalankan `sintetis/80_riwayat_rapor.sql` (2 TA sebelumnya: `2024/2025` & `2025/2026`, hingga 4 semester lampau). Bila tanpa `--sintetis`, hanya menambal DB dev yang sudah berisi seed utama |
 | `--pdf-sampel N` | Jumlah siswa sampel pertama per jenjang yang disiapkan `storage_objects` `PENDING` untuk render PDF ber-QR otomatis oleh backend + `pdf-worker` (0..500, bawaan 15; `0` = murni data rapor DB saja) |
 | `--skala N` | 1 sampai 30 (bawaan 1) |
-| `--jenjang sd,smktr` | Hanya jenjang tertentu (bawaan semua) |
+| `--jenjang sd,smktr` | Hanya jenjang tertentu (bawaan: enam jenjang nyata). `demo` = sekolah fiktif untuk demo; hanya terisi bila dipilih eksplisit (`--jenjang demo`) |
 | `--lingkungan dev\|uji` | Wajib eksplisit bila host bukan localhost; bawaan `dev` di laptop. Ditolak bila `NODE_ENV=production` |
 | `--dry-run` | Cetak urutan tanpa menyentuh database |
 
