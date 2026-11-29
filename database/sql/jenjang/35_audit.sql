@@ -13,6 +13,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   v_rahasia text[] := ARRAY['nik_enc', 'nik_hash', 'password_hash', 'token_hash'];
   v_lama jsonb; v_baru jsonb; v_sebelum jsonb; v_sesudah jsonb;
+  v_aksi text := TG_OP;
+  v_alasan text := NULLIF(btrim(current_setting('app.alasan_aksi', true)), '');
 BEGIN
   IF TG_OP IN ('UPDATE', 'DELETE') THEN v_lama := to_jsonb(OLD) - v_rahasia; END IF;
   IF TG_OP IN ('INSERT', 'UPDATE') THEN v_baru := to_jsonb(NEW) - v_rahasia; END IF;
@@ -24,14 +26,28 @@ BEGIN
     FROM jsonb_each(v_baru) b JOIN jsonb_each(v_lama) l USING (key)
     WHERE b.value IS DISTINCT FROM l.value AND b.key NOT IN ('updated_at', 'versi');
     IF v_sesudah IS NULL THEN RETURN NULL; END IF;   -- hanya updated_at/versi yang berubah
+
+    IF TG_TABLE_NAME = 'siswa' THEN
+      IF v_lama ->> 'deleted_at' IS NULL AND v_baru ->> 'deleted_at' IS NOT NULL THEN
+        v_aksi := 'HAPUS_SISWA';
+        v_sebelum := v_sebelum || jsonb_build_object('nisn', v_lama -> 'nisn', 'nis', v_lama -> 'nis', 'nama_lengkap', v_lama -> 'nama_lengkap');
+      ELSIF (v_lama ->> 'status_siswa') IS DISTINCT FROM (v_baru ->> 'status_siswa') THEN
+        v_aksi := 'UBAH_STATUS_SISWA';
+        v_sesudah := v_sesudah || jsonb_build_object('nisn', v_baru -> 'nisn', 'nama_lengkap', v_baru -> 'nama_lengkap');
+      END IF;
+    END IF;
   ELSE
     v_sebelum := v_lama;   -- DELETE: baris lengkap, dipakai sp_pulihkan_dari_audit (07 §3)
     v_sesudah := v_baru;
   END IF;
 
+  IF v_alasan IS NOT NULL THEN
+    v_sesudah := COALESCE(v_sesudah, '{}'::jsonb) || jsonb_build_object('alasan', v_alasan);
+  END IF;
+
   INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target,
                                         data_sebelum, data_sesudah, ip_address)
-  VALUES (schema_yayasan.fn_actor_id(), TG_OP, TG_TABLE_SCHEMA, TG_TABLE_NAME,
+  VALUES (schema_yayasan.fn_actor_id(), v_aksi, TG_TABLE_SCHEMA, TG_TABLE_NAME,
           COALESCE(COALESCE(v_baru, v_lama) ->> 'id', COALESCE(v_baru, v_lama) ->> 'id_rapor')::uuid,
           v_sebelum, v_sesudah, NULLIF(current_setting('app.actor_ip', true), ''));
   RETURN NULL;
