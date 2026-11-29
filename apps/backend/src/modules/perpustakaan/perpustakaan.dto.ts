@@ -101,6 +101,18 @@ export class UpdateEksemplarDto {
   @ValidateIf((_, v) => v !== undefined) @Transform(trimUpper) @IsIn(STATUS_EKSEMPLAR_UBAH) status?: (typeof STATUS_EKSEMPLAR_UBAH)[number];
 }
 
+export class CariEksemplarQueryDto {
+  @Transform(trimUpper)
+  @Matches(POLA_KODE_EKSEMPLAR, { message: 'kode 2-50 karakter: huruf kapital, angka, titik, garis miring, garis bawah, atau strip' })
+  kode!: string;
+}
+
+export class ListPeminjamQueryDto {
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @Transform(trimUpper) @IsIn(JENJANG_LIST) jenjang?: Jenjang;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
+}
+
 export class ListPeminjamanQueryDto {
   @IsOptional() @Transform(trimUpper) @IsIn(STATUS_PEMINJAMAN_LIST) status?: StatusPeminjaman;
   @IsOptional() @Transform(trimUpper) @IsIn(JENJANG_LIST) jenjang?: Jenjang;

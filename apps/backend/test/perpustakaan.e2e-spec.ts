@@ -53,6 +53,7 @@ const stubSvc = {
   cariEksemplarByKode: async () => ok({ id: ID }),
   ubahEksemplar: async () => ok({ id: ID }),
   importBuku: async () => ok({ berhasil: 1, eksemplar_dibuat: 0, gagal: [] }),
+  daftarPeminjam: async () => ok([{ id_user: ID, username: 'smp.s0004', nama_lengkap: 'Siswa Uji', kode_jenjang: 'SMP', jenjang_akses: ['SMP'], roles: ['SISWA'], pinjaman_aktif: 0 }]),
   peminjamanSaya: async () => paged([], 1, 20, 0),
   daftarPeminjaman: async () => paged([], 1, 20, 0),
   bebasPustaka: async () => ok({ bebas_pustaka: true }),
@@ -119,18 +120,28 @@ describe('/perpustakaan: gerbang akses Perpustakaan Yayasan [Y] & validasi (tanp
     await kirim('post', '/kategori', pustakawan).send({ kode_kategori: 'IPA', nama_kategori: 'Sains' }).expect(201);
     await kirim('post', '/buku', pustakawan).send({ id_kategori: ID, judul: 'Biologi' }).expect(201);
     await kirim('post', `/buku/${ID}/eksemplar`, pustakawan).send({ kode_eksemplar: 'BK-01' }).expect(201);
+    await kirim('get', '/eksemplar/cari?kode=BK-001/1', pustakawan).expect(200);
     await kirim('get', '/eksemplar/kode/BK-01', pustakawan).expect(200);
+    await kirim('get', '/peminjam?q=siswa&jenjang=SMP&limit=10', pustakawan).expect(200);
+    await kirim('patch', `/buku/${ID}`, pustakawan)
+      .send({ id_kategori: ID, judul: 'Biologi', isbn: null, pengarang: null, penerbit: null, tahun_terbit: null, lokasi_rak: null })
+      .expect(200);
     await kirim('post', '/pinjam', pustakawan).send({ id_peminjam: ID, id_eksemplar: ID }).expect(201);
-    await kirim('post', `/peminjaman/${ID}/kembali`, pustakawan).send({ kondisi: 'BAIK' }).expect(200);
+    await kirim('post', `/peminjaman/${ID}/kembali`, pustakawan).send({}).expect(200);
+    await kirim('post', `/peminjaman/${ID}/kembali`, pustakawan).send({ kondisi: 'HILANG', catatan: 'Hilang' }).expect(200);
     await kirim('get', `/bebas-pustaka/${ID}`, pustakawan).expect(200);
 
     // STAF_TU dari portal unit dengan X-Jenjang juga lolos
+    await kirim('get', '/peminjam?q=guru', tu, 'SMP').expect(200);
     await kirim('post', '/pinjam', tu, 'SMP').send({ id_peminjam: ID, kode_eksemplar: 'BK-01' }).expect(201);
-    // KEPALA_SEKOLAH hanya baca (peminjaman, ringkasan, bebas-pustaka)
+    // KEPALA_SEKOLAH hanya baca (peminjam, peminjaman, ringkasan, bebas-pustaka)
+    await kirim('get', '/peminjam?q=siswa', ks, 'SMP').expect(200);
     await kirim('get', '/peminjaman', ks, 'SMP').expect(200);
     await kirim('post', '/pinjam', ks, 'SMP').send({ id_peminjam: ID, kode_eksemplar: 'BK-01' }).expect(403);
 
     // SISWA & GURU ditolak pada route pengelola
+    await kirim('get', '/peminjam?q=a', siswa).expect(403);
+    await kirim('get', '/eksemplar/cari?kode=BK-01', siswa).expect(403);
     await kirim('get', '/peminjaman', siswa).expect(403);
     await kirim('post', '/buku', siswa).send({ id_kategori: ID, judul: 'X' }).expect(403);
     await kirim('post', '/pinjam', guru, 'SMP').send({ id_peminjam: ID, id_eksemplar: ID }).expect(403);
@@ -138,6 +149,9 @@ describe('/perpustakaan: gerbang akses Perpustakaan Yayasan [Y] & validasi (tanp
 
   it('validasi DTO & UUID menolak input tidak valid dengan 400', async () => {
     await kirim('get', '/buku/bukan-uuid', siswa).expect(400);
+    await kirim('get', '/eksemplar/cari?kode=x', pustakawan).expect(400);
+    await kirim('get', '/peminjam?jenjang=TIDAK_ADA', pustakawan).expect(400);
+    await kirim('get', '/peminjam?limit=99', pustakawan).expect(400);
     await kirim('post', '/kategori', pustakawan).send({ kode_kategori: 'spasi salah', nama_kategori: 'a' }).expect(400);
     await kirim('post', '/buku', pustakawan).send({ id_kategori: 'bukan-uuid', judul: '', jumlah_tersedia: 99 }).expect(400);
     await kirim('patch', `/eksemplar/${ID}`, pustakawan).send({ status: 'DIPINJAM' }).expect(400);

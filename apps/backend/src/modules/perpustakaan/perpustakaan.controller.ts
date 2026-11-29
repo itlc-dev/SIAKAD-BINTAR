@@ -5,6 +5,7 @@ import { Authenticated, CurrentUser, Roles, type AuthUser } from '../../common/g
 import { SKEMA_BEARER } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
+  CariEksemplarQueryDto,
   CreateBukuDto,
   CreateEksemplarDto,
   CreateKategoriBukuDto,
@@ -13,6 +14,7 @@ import {
   KembalikanPeminjamanDto,
   ListBukuQueryDto,
   ListKategoriBukuQueryDto,
+  ListPeminjamQueryDto,
   ListPeminjamanQueryDto,
   ListPeminjamanSayaQueryDto,
   UpdateBukuDto,
@@ -138,6 +140,16 @@ export class PerpustakaanController {
   }
 
   @ApiOperation({
+    summary: 'GET /perpustakaan/eksemplar/cari (cariEksemplar)',
+    description: 'SQL: schema_yayasan.eksemplar_buku, buku, peminjaman. Pencarian eksemplar lewat query kode (aman untuk barcode berisi garis miring "/").',
+  })
+  @Roles('PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG')
+  @Get('eksemplar/cari')
+  cariEksemplar(@Query() q: CariEksemplarQueryDto) {
+    return this.svc.cariEksemplarByKode(q.kode);
+  }
+
+  @ApiOperation({
     summary: 'GET /perpustakaan/eksemplar/kode/:kode (cariEksemplarByKode)',
     description: 'SQL: schema_yayasan.eksemplar_buku, buku, peminjaman. Pencarian eksemplar berdasarkan kode barcode meja sirkulasi (ADM-32).',
   })
@@ -168,6 +180,16 @@ export class PerpustakaanController {
   }
 
   // ─── Sirkulasi Peminjaman & Bebas Pustaka ────────────────────────
+
+  @ApiOperation({
+    summary: 'GET /perpustakaan/peminjam (daftarPeminjam)',
+    description: 'SQL: schema_yayasan.users, user_jenjang_access, user_roles, peminjaman. Pencarian peminjam lintas jenjang (siswa, guru, tendik) untuk meja sirkulasi.',
+  })
+  @Roles('PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH')
+  @Get('peminjam')
+  daftarPeminjam(@Query() q: ListPeminjamQueryDto) {
+    return this.svc.daftarPeminjam(q);
+  }
 
   @ApiOperation({
     summary: 'GET /perpustakaan/peminjaman/saya (peminjamanSaya)',
