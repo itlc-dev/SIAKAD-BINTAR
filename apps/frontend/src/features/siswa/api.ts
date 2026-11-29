@@ -1,4 +1,4 @@
-import type { Siswa, SiswaDetail } from '@siakad/shared-types';
+import type { HapusSiswaRequest, Siswa, SiswaDetail, UbahStatusSiswaRequest } from '@siakad/shared-types';
 import { ambil, hapus, kirim, taruh, ubah } from '../../lib/api-client';
 import { paramDaftarSiswa, type ListSiswaQuery } from './query';
 
@@ -6,7 +6,8 @@ export { paramDaftarSiswa, type ListSiswaQuery } from './query';
 
 /** `GET /siswa` mengirim `Siswa` (kontrak F2-03). Tidak ada `rombel` maupun `punya_akun` (BUG-003). */
 export const daftarSiswa = (q: ListSiswaQuery) => ambil<Siswa[]>('/siswa', { params: paramDaftarSiswa(q) });
-export const hapusSiswa = (id: string) => hapus<null>(`/siswa/${id}`);
+export const ubahStatusSiswa = (id: string, body: UbahStatusSiswaRequest) => ubah<Siswa>(`/siswa/${id}/status`, body);
+export const hapusSiswa = (id: string, body: HapusSiswaRequest) => hapus<null>(`/siswa/${id}`, { data: body });
 
 export type { Siswa, SiswaDetail }; // Kontrak F2-03. Orang tua ikut di `orang_tua`; tidak ada GET /siswa/:id/orang-tua (BUG-001).
 

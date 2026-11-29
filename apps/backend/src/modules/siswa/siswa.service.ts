@@ -1,11 +1,11 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { validasiUsiaSiswa, type Jenjang, type Siswa, type SiswaDetail } from '@siakad/shared-types';
+import { cocokKonfirmasiHapusSiswa, LABEL_STATUS_SISWA, validasiUsiaSiswa, type Jenjang, type Siswa, type SiswaDetail, type StatusSiswa } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AkunSiswaService } from './akun-siswa.service';
-import type { CreateSiswaDto, ListSiswaQueryDto, UpdateSiswaDto } from './siswa.dto';
+import type { CreateSiswaDto, HapusSiswaDto, ListSiswaQueryDto, UbahStatusSiswaDto, UpdateSiswaDto } from './siswa.dto';
 import { bentrokUnik, keTanggal, parseTanggal } from './tanggal';
 import { emailUbah } from './ubah-nilai';
 
@@ -218,14 +218,61 @@ export class SiswaService {
   }
 
   /**
-   * Soft delete. Penempatan AKTIF menjadi KELUAR dan `jumlah_siswa` rombel dihitung ulang; akun siswa dicabut haknya di
-   * jenjang ini dan di-soft-delete bila tidak punya hak lain (username NISN dibebaskan).
+   * Ubah status siswa (`AKTIF`, `LULUS`, `PINDAH`, `KELUAR`, `DIKELUARKAN`) alih-alih menghapus data akademik.
+   * Bila menjadi non-aktif, penempatan rombel AKTIF otomatis disesuaikan (`SELESAI`/`PINDAH`/`KELUAR`) dan `jumlah_siswa`
+   * dihitung ulang. Perubahan dicatat otomatis di `schema_yayasan.audit_log` (`UBAH_STATUS_SISWA`) beserta aktor, waktu, dan alasan.
    */
-  async hapus(id: string, aktor: Aktor) {
+  async ubahStatus(id: string, dto: UbahStatusSiswaDto, aktor: Aktor) {
+    const statusPenempatan = (s: StatusSiswa): 'SELESAI' | 'PINDAH' | 'KELUAR' =>
+      s === 'LULUS' ? 'SELESAI' : s === 'PINDAH' ? 'PINDAH' : 'KELUAR';
+
+    const row = await this.tenant.transaksi(aktor, async (tx) => {
+      const lama = await tx.siswa.findFirst({ where: { id, deleted_at: null } });
+      if (!lama) throw new NotFoundException('Siswa tidak ditemukan');
+      if (lama.status_siswa === dto.status_siswa) return lama;
+
+      if (dto.alasan) {
+        await tx.$executeRaw`SELECT set_config('app.alasan_aksi', ${dto.alasan}, true)`;
+      }
+      const baru = await tx.siswa.update({ where: { id }, data: { status_siswa: dto.status_siswa } });
+
+      if (dto.status_siswa !== 'AKTIF') {
+        const aktif = await tx.penempatanSiswa.findMany({ where: { id_siswa: id, status: 'AKTIF' }, select: { id_rombel: true } });
+        if (aktif.length) {
+          await tx.penempatanSiswa.updateMany({ where: { id_siswa: id, status: 'AKTIF' }, data: { status: statusPenempatan(dto.status_siswa) } });
+          for (const idRombel of new Set(aktif.map((p) => p.id_rombel))) {
+            const jumlah = await tx.penempatanSiswa.count({ where: { id_rombel: idRombel, status: 'AKTIF' } });
+            await tx.rombel.update({ where: { id: idRombel }, data: { jumlah_siswa: jumlah } });
+          }
+        }
+      }
+      return baru;
+    });
+    return ok(keSiswa(row), `Status siswa diubah menjadi ${LABEL_STATUS_SISWA[dto.status_siswa]}`);
+  }
+
+  /**
+   * Soft delete — HANYA diizinkan untuk data salah input yang belum memiliki riwayat transaksi apa pun (dijaga juga di DB oleh
+   * `trg_guard_hapus_siswa`). Wajib konfirmasi ganda (ketik ulang NISN atau nama lengkap siswa). Penempatan AKTIF menjadi KELUAR,
+   * `jumlah_siswa` rombel dihitung ulang, akun dicabut, dan dicatat di `schema_yayasan.audit_log` (`HAPUS_SISWA`).
+   */
+  async hapus(id: string, dto: HapusSiswaDto, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     await this.tenant.transaksi(aktor, async (tx) => {
       const s = await tx.siswa.findFirst({ where: { id, deleted_at: null } });
       if (!s) throw new NotFoundException('Siswa tidak ditemukan');
+      if (!cocokKonfirmasiHapusSiswa(dto.konfirmasi, s)) {
+        throw new UnprocessableEntityException('Konfirmasi tidak cocok. Ketik ulang NISN atau nama lengkap siswa persis seperti data tercatat.');
+      }
+      const [cek] = await tx.$queryRaw<{ riwayat: string | null }[]>`SELECT fn_siswa_punya_riwayat(${id}::uuid) AS riwayat`;
+      if (cek?.riwayat) {
+        throw new ConflictException(
+          `Siswa sudah memiliki riwayat ${cek.riwayat} sehingga tidak dapat dihapus. Ubah status siswa menjadi Lulus, Pindah, Keluar, atau Dikeluarkan.`,
+        );
+      }
+      if (dto.alasan) {
+        await tx.$executeRaw`SELECT set_config('app.alasan_aksi', ${dto.alasan}, true)`;
+      }
       const aktif = await tx.penempatanSiswa.findMany({ where: { id_siswa: id, status: 'AKTIF' }, select: { id_rombel: true } });
       await tx.siswa.update({ where: { id }, data: { deleted_at: new Date() } });
       if (aktif.length) {
