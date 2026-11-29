@@ -144,4 +144,53 @@ describe('rapor-html', () => {
     expect(h).toContain('<div class="watermark"><img alt="" src="data:image/png;base64,BBB"></div>');
     expect(h).toContain('z-index: -1');
   });
+
+  it('format Kurikulum 2013 menampilkan A. Sikap, B. Pengetahuan, C. Keterampilan dengan KKM & predikat, dan meng-escape HTML', () => {
+    const d = dasar();
+    d.jenjang = 'SMA';
+    d.kurikulum = '2013';
+    d.siswa.kelas = '11-A';
+    d.sikap_k13 = {
+      predikat_spiritual: 'SB',
+      deskripsi_spiritual: 'Taat beribadah <b>aman</b>.',
+      predikat_sosial: 'B',
+      deskripsi_sosial: 'Disiplin dan bertanggung jawab.',
+    };
+    d.mapel = [
+      {
+        nama: 'Matematika',
+        nilai: 84.13,
+        predikat: 'B',
+        deskripsi: null,
+        kelompok: 'UMUM',
+        kkm: 75,
+        nilai_pengetahuan: 83.5,
+        predikat_pengetahuan: 'B',
+        deskripsi_pengetahuan: 'Menguasai konsep fungsi dengan baik.',
+        nilai_keterampilan: 84.75,
+        predikat_keterampilan: 'B',
+        deskripsi_keterampilan: 'Terampil menyelesaikan soal terapan.',
+      },
+    ];
+    d.catatan.keputusan = 'NAIK';
+    const h = bangunHtmlRapor(d);
+    expect(h).toContain('Kurikulum 2013');
+    expect(h).toContain('A. Sikap');
+    expect(h).toContain('1. Sikap Spiritual');
+    expect(h).toContain('Sangat Baik (SB)');
+    expect(h).toContain('Taat beribadah &lt;b&gt;aman&lt;/b&gt;.');
+    expect(h).not.toContain('<b>aman</b>');
+    expect(h).toContain('2. Sikap Sosial');
+    expect(h).toContain('B. Pengetahuan');
+    expect(h).toContain('C. Keterampilan');
+    expect(h).toContain('>75<');
+    expect(h).toContain('>84<');
+    expect(h).toContain('>85<');
+    expect(h).toContain('Menguasai konsep fungsi dengan baik.');
+    expect(h).toContain('Terampil menyelesaikan soal terapan.');
+    expect(h).toContain('D. Ekstrakurikuler');
+    expect(h).toContain('E. Ketidakhadiran');
+    expect(h).toContain('F. Catatan Wali Kelas');
+    expect(h).toContain('G. Keputusan');
+  });
 });

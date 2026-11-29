@@ -1,18 +1,20 @@
-import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type {
-  HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, RaporBarisIntrakurikuler, RaporCatatanSiswa, SegarkanAbsensiRaporHasil,
+  HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, LegerBarisSiswa, LegerMapelInfo, LegerNilaiMapel, LegerRombel,
+  PredikatSikapK13, RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSikapK13Siswa, SegarkanAbsensiRaporHasil,
   StatusPdfRapor, StatusRapor,
 } from '@siakad/shared-types';
 import { hariSemester, kalimatKeputusan, pilihanKeputusan, tingkatAkhirJenjang } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
 import { pasangAlasanOverridePeriode } from '../../common/periode-override';
+import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { jalankanPerSiswa, petakanGalatDb } from './galat-db';
 import type {
   AjukanRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
-  SegarkanAbsensiDto, SimpanCatatanDto, UbahDeskripsiDto,
+  LegerQueryDto, SegarkanAbsensiDto, SikapK13QueryDto, SimpanCatatanDto, SimpanSikapK13Dto, UbahDeskripsiDto,
 } from './rapor.dto';
 
 type Db = Prisma.TransactionClient;
@@ -46,6 +48,9 @@ interface BarisCatatanSql {
   rekap_alpha?: number;
   catatan_pengembalian?: string | null;
   dikembalikan_pada?: Date | null;
+  jenis_kurikulum?: 'MERDEKA' | 'K13' | null;
+  predikat_spiritual?: PredikatSikapK13 | null;
+  predikat_sosial?: PredikatSikapK13 | null;
   pdf_siap: boolean;
 }
 
@@ -123,9 +128,16 @@ export class RaporService {
     const page = q.page ?? 1;
     const limit = q.limit ?? 500;
     const [baris, total] = await Promise.all([
-      db.$queryRaw<(Omit<RaporBarisIntrakurikuler, 'nilai_akhir_angka'> & { nilai_akhir_angka: unknown })[]>`
+      db.$queryRaw<(Omit<RaporBarisIntrakurikuler, 'nilai_akhir_angka' | 'kkm' | 'nilai_pengetahuan' | 'nilai_keterampilan'> & {
+        nilai_akhir_angka: unknown;
+        kkm?: unknown;
+        nilai_pengetahuan?: unknown;
+        nilai_keterampilan?: unknown;
+      })[]>`
         SELECT v.id, v.id_siswa, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor, v.jenis_rapor, v.jenis_kurikulum,
                v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.is_locked,
+               v.kkm, v.nilai_pengetahuan, v.predikat_pengetahuan, v.deskripsi_pengetahuan,
+               v.nilai_keterampilan, v.predikat_keterampilan, v.deskripsi_keterampilan,
                CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN m.jumlah_lm ELSE NULL END AS jumlah_lm,
                CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN (
                  SELECT count(*)::int FROM lingkup_materi lm
@@ -143,30 +155,232 @@ export class RaporService {
         SELECT count(*)::int AS n FROM v_rapor_intrakurikuler v
         WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar`,
     ]);
-    const rows: RaporBarisIntrakurikuler[] = baris.map((b) => ({ ...b, nilai_akhir_angka: num(b.nilai_akhir_angka) }));
+    const rows: RaporBarisIntrakurikuler[] = baris.map(({ kkm, nilai_pengetahuan, nilai_keterampilan, ...b }) => ({
+      ...b,
+      nilai_akhir_angka: num(b.nilai_akhir_angka),
+      ...(kkm !== undefined ? { kkm: num(kkm) } : {}),
+      ...(nilai_pengetahuan !== undefined ? { nilai_pengetahuan: num(nilai_pengetahuan) } : {}),
+      ...(nilai_keterampilan !== undefined ? { nilai_keterampilan: num(nilai_keterampilan) } : {}),
+    }));
     return paged(rows, page, limit, total[0]?.n ?? 0);
   }
 
-  /** Mengubah deskripsi custom. Rapor terkunci = 423 (trigger `trg_guard_locked` menjamin walau service dilewati). */
+  /**
+   * Mengubah deskripsi custom (Merdeka: `deskripsi_capaian_custom`; K13: terpisah `deskripsi_pengetahuan_custom` &
+   * `deskripsi_keterampilan_custom`). Rapor terkunci = 423 (trigger `trg_guard_locked` menjamin walau service dilewati).
+   */
   async ubahDeskripsi(id: string, dto: UbahDeskripsiDto, user: AuthUser, aktor: Aktor) {
-    const diubah = await this.tenant.transaksi(aktor, async (tx) => {
+    const ubahCapaian = dto.deskripsi_capaian_custom !== undefined;
+    const ubahK13 = dto.deskripsi_pengetahuan_custom !== undefined || dto.deskripsi_keterampilan_custom !== undefined;
+    if (!ubahCapaian && !ubahK13) {
+      throw new BadRequestException('Minimal satu kolom deskripsi harus dikirim');
+    }
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
       // FOR UPDATE mencegah balapan dengan persetujuan kepala sekolah yang mengunci rapor.
-      const [row] = await tx.$queryRaw<{ id_rombel: string; is_locked: boolean }[]>`
-        SELECT id_rombel, is_locked FROM rapor_intrakurikuler WHERE id = ${id}::uuid FOR UPDATE`;
+      const [row] = await tx.$queryRaw<{ id_rombel: string; is_locked: boolean; jenis_kurikulum?: string; id_pengampu?: string | null }[]>`
+        SELECT id_rombel, is_locked, jenis_kurikulum, id_pengampu FROM rapor_intrakurikuler WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) throw new NotFoundException('Rapor tidak ditemukan');
       if (row.is_locked) throw new HttpException('Rapor sudah terkunci dan tidak dapat diubah', 423);
-      await this.bolehKelolaRombel(tx, row.id_rombel, user);
+      await this.bolehUbahDeskripsi(tx, row.id_rombel, row.id_pengampu ?? null, user);
+      if (ubahK13 && row.jenis_kurikulum !== 'K13') {
+        throw new UnprocessableEntityException('Deskripsi pengetahuan dan keterampilan hanya berlaku untuk rapor Kurikulum 2013');
+      }
       await pasangAlasanOverridePeriode(tx, dto.alasan_override);
-      return tx.raporIntrakurikuler.update({
-        where: { id },
-        data: { deskripsi_capaian_custom: dto.deskripsi_capaian_custom },
-        select: { id: true, deskripsi_capaian_custom: true, deskripsi_capaian_otomatis: true },
+
+      let deskripsiCapaian: string | null = null;
+      if (ubahCapaian) {
+        const u = await tx.raporIntrakurikuler.update({
+          where: { id },
+          data: { deskripsi_capaian_custom: dto.deskripsi_capaian_custom },
+          select: { id: true, deskripsi_capaian_custom: true, deskripsi_capaian_otomatis: true },
+        });
+        deskripsiCapaian = u.deskripsi_capaian_custom?.trim() ? u.deskripsi_capaian_custom : u.deskripsi_capaian_otomatis;
+      }
+
+      if (!ubahK13) return { id, deskripsi_capaian: deskripsiCapaian };
+
+      const dataK13 = {
+        ...(dto.deskripsi_pengetahuan_custom !== undefined
+          ? { deskripsi_pengetahuan_custom: dto.deskripsi_pengetahuan_custom?.trim() || null }
+          : {}),
+        ...(dto.deskripsi_keterampilan_custom !== undefined
+          ? { deskripsi_keterampilan_custom: dto.deskripsi_keterampilan_custom?.trim() || null }
+          : {}),
+      };
+      const k13 = await tx.raporDetailK13.update({
+        where: { id_rapor: id },
+        data: dataK13,
+        select: {
+          deskripsi_pengetahuan: true, deskripsi_pengetahuan_custom: true,
+          deskripsi_keterampilan: true, deskripsi_keterampilan_custom: true,
+        },
       });
+      return {
+        id,
+        deskripsi_capaian: deskripsiCapaian,
+        deskripsi_pengetahuan: k13.deskripsi_pengetahuan_custom?.trim() ? k13.deskripsi_pengetahuan_custom : k13.deskripsi_pengetahuan,
+        deskripsi_keterampilan: k13.deskripsi_keterampilan_custom?.trim() ? k13.deskripsi_keterampilan_custom : k13.deskripsi_keterampilan,
+      };
     });
-    return ok(
-      { id: diubah.id, deskripsi_capaian: diubah.deskripsi_capaian_custom?.trim() ? diubah.deskripsi_capaian_custom : diubah.deskripsi_capaian_otomatis },
-      'Deskripsi rapor diperbarui',
-    );
+    return ok(hasil, 'Deskripsi rapor diperbarui');
+  }
+
+  // ─── Sikap K13 (Spiritual & Sosial) ──────────────────────────────
+
+  /** Daftar sikap spiritual & sosial K13 satu rombel (ADM-20 tab Sikap, ADM-22 pratinjau). */
+  async daftarSikapK13(q: SikapK13QueryDto, user: AuthUser) {
+    const db = this.tenant.db;
+    await this.bolehLihatRombel(db, q.id_rombel, user);
+    const rows = await db.$queryRaw<RaporSikapK13Siswa[]>`
+      SELECT ps.id_siswa, ps.nomor_urut, s.nama_lengkap,
+             sk.predikat_spiritual, sk.deskripsi_spiritual,
+             sk.predikat_sosial, sk.deskripsi_sosial,
+             COALESCE(c.status_rapor, 'DRAFT') AS status_rapor,
+             COALESCE(sk.is_locked, c.is_locked, false) AS is_locked
+      FROM penempatan_siswa ps
+      JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+      LEFT JOIN rapor_sikap_k13 sk ON sk.id_siswa = ps.id_siswa AND sk.id_semester = ${q.id_semester}::uuid
+      LEFT JOIN rapor_catatan c ON c.id_siswa = ps.id_siswa AND c.id_semester = ${q.id_semester}::uuid
+      WHERE ps.id_rombel = ${q.id_rombel}::uuid
+      ORDER BY ps.nomor_urut NULLS LAST, s.nama_lengkap`;
+    return ok(rows);
+  }
+
+  /**
+   * Upsert sikap spiritual & sosial K13 satu siswa (`rapor_sikap_k13`). Hanya saat DRAFT; terkunci atau periode SAS ditutup = 423.
+   * Memakai INSERT/UPDATE raw berkolom minimal karena `siakad_app` dilarang menulis `is_locked` (95_grants.sql).
+   */
+  async simpanSikapK13(dto: SimpanSikapK13Dto, user: AuthUser, aktor: Aktor) {
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      const [k] = await tx.$queryRaw<{ id_rombel: string | null }[]>`
+        SELECT id_rombel FROM fn_kelengkapan_rapor(${dto.id_siswa}::uuid, ${dto.id_semester}::uuid)`;
+      if (!k?.id_rombel) throw new NotFoundException('Siswa tidak terdaftar di rombel pada semester ini');
+      await this.bolehKelolaRombel(tx, k.id_rombel, user);
+      await pastikanSemesterBelumLampau(tx, dto.id_semester);
+
+      const catatan = await tx.raporCatatan.findUnique({
+        where: { id_siswa_id_semester: { id_siswa: dto.id_siswa, id_semester: dto.id_semester } },
+        select: { status_rapor: true, is_locked: true },
+      });
+      if (catatan?.status_rapor === 'DIAJUKAN') {
+        throw new ConflictException('Rapor sedang diajukan. Minta kepala sekolah mengembalikannya sebelum mengubah nilai sikap');
+      }
+      if (catatan?.is_locked) throw new HttpException('Rapor sudah terkunci dan tidak dapat diubah', 423);
+
+      const lama = await tx.raporSikapK13.findUnique({
+        where: { id_siswa_id_semester: { id_siswa: dto.id_siswa, id_semester: dto.id_semester } },
+        select: { predikat_spiritual: true, deskripsi_spiritual: true, predikat_sosial: true, deskripsi_sosial: true, is_locked: true },
+      });
+      if (lama?.is_locked) throw new HttpException('Nilai sikap sudah terkunci dan tidak dapat diubah', 423);
+
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
+
+      const predSp = dto.predikat_spiritual !== undefined ? dto.predikat_spiritual : (lama?.predikat_spiritual ?? null);
+      const deskSp = dto.deskripsi_spiritual !== undefined ? (dto.deskripsi_spiritual?.trim() || null) : (lama?.deskripsi_spiritual ?? null);
+      const predSo = dto.predikat_sosial !== undefined ? dto.predikat_sosial : (lama?.predikat_sosial ?? null);
+      const deskSo = dto.deskripsi_sosial !== undefined ? (dto.deskripsi_sosial?.trim() || null) : (lama?.deskripsi_sosial ?? null);
+
+      const [tersimpan] = await tx.$queryRaw<{
+        id_siswa: string; id_semester: string;
+        predikat_spiritual: PredikatSikapK13 | null; deskripsi_spiritual: string | null;
+        predikat_sosial: PredikatSikapK13 | null; deskripsi_sosial: string | null;
+      }[]>`
+        INSERT INTO rapor_sikap_k13 (id_siswa, id_semester, predikat_spiritual, deskripsi_spiritual, predikat_sosial, deskripsi_sosial)
+        VALUES (${dto.id_siswa}::uuid, ${dto.id_semester}::uuid, ${predSp}::varchar, ${deskSp}::text, ${predSo}::varchar, ${deskSo}::text)
+        ON CONFLICT (id_siswa, id_semester) DO UPDATE SET
+          predikat_spiritual = EXCLUDED.predikat_spiritual,
+          deskripsi_spiritual = EXCLUDED.deskripsi_spiritual,
+          predikat_sosial = EXCLUDED.predikat_sosial,
+          deskripsi_sosial = EXCLUDED.deskripsi_sosial,
+          updated_at = now()
+        RETURNING id_siswa, id_semester, predikat_spiritual, deskripsi_spiritual, predikat_sosial, deskripsi_sosial`;
+      return tersimpan!;
+    });
+    return ok(hasil, 'Nilai sikap K13 disimpan');
+  }
+
+  // ─── Leger Nilai Rombel (Merdeka & K13) ──────────────────────────
+
+  /** Leger nilai satu rombel dari `fn_leger_rombel` + rincian P/K/KKM dari `v_rapor_intrakurikuler`. */
+  async leger(q: LegerQueryDto, user: AuthUser) {
+    const db = this.tenant.db;
+    await this.bolehLihatRombel(db, q.id_rombel, user);
+    const jenis = q.jenis_rapor ?? 'SAS';
+    const [kurRows, mapelRows, legerRows, detailRows] = await Promise.all([
+      db.$queryRaw<{ jenis_kurikulum: 'MERDEKA' | 'K13' | null }[]>`
+        SELECT ku.jenis_penilaian AS jenis_kurikulum
+        FROM rombel ro
+        LEFT JOIN schema_yayasan.kurikulum ku ON ku.id = ro.id_kurikulum
+        WHERE ro.id = ${q.id_rombel}::uuid`,
+      db.$queryRaw<{ id_mata_pelajaran: string; kode_mapel: string; nama_mapel: string; kkm: unknown }[]>`
+        SELECT DISTINCT ON (mp.urutan_rapor, mp.kode_mapel, mp.id)
+               mp.id AS id_mata_pelajaran, mp.kode_mapel, COALESCE(mp.nama_rapor, mp.nama_mapel) AS nama_mapel,
+               (SELECT MAX(v.kkm) FROM v_rapor_intrakurikuler v
+                WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid
+                  AND v.jenis_rapor = ${jenis}::varchar AND v.id_mata_pelajaran = mp.id) AS kkm
+        FROM pengampu_mapel pm
+        JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+        WHERE pm.id_rombel = ${q.id_rombel}::uuid AND pm.id_semester = ${q.id_semester}::uuid AND pm.is_active
+        ORDER BY mp.urutan_rapor NULLS LAST, mp.kode_mapel, mp.id`,
+      db.$queryRaw<{
+        nomor_urut: number | null; id_siswa: string; nisn: string | null; nama_lengkap: string;
+        jumlah: unknown; rata_rata: unknown; peringkat: unknown; peringkat_unik: unknown;
+      }[]>`
+        SELECT nomor_urut, id_siswa, nisn, nama_lengkap, jumlah, rata_rata, peringkat, peringkat_unik
+        FROM fn_leger_rombel(${q.id_rombel}::uuid, ${jenis}::varchar)`,
+      db.$queryRaw<{
+        id_siswa: string; kode_mapel: string; nilai_akhir_angka: unknown; predikat: string | null;
+        nilai_pengetahuan: unknown; predikat_pengetahuan: string | null;
+        nilai_keterampilan: unknown; predikat_keterampilan: string | null; kkm: unknown;
+      }[]>`
+        SELECT v.id_siswa, mp.kode_mapel, v.nilai_akhir_angka, v.predikat,
+               v.nilai_pengetahuan, v.predikat_pengetahuan, v.nilai_keterampilan, v.predikat_keterampilan, v.kkm
+        FROM v_rapor_intrakurikuler v
+        JOIN mata_pelajaran mp ON mp.id = v.id_mata_pelajaran
+        WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar`,
+    ]);
+
+    const petaNilai = new Map<string, Record<string, LegerNilaiMapel>>();
+    for (const d of detailRows) {
+      const rec = petaNilai.get(d.id_siswa) ?? {};
+      rec[d.kode_mapel] = {
+        akhir: num(d.nilai_akhir_angka),
+        predikat: d.predikat,
+        pengetahuan: num(d.nilai_pengetahuan),
+        predikat_pengetahuan: d.predikat_pengetahuan,
+        keterampilan: num(d.nilai_keterampilan),
+        predikat_keterampilan: d.predikat_keterampilan,
+        kkm: num(d.kkm),
+      };
+      petaNilai.set(d.id_siswa, rec);
+    }
+
+    const mapel: LegerMapelInfo[] = mapelRows.map((m) => ({
+      id_mata_pelajaran: m.id_mata_pelajaran,
+      kode_mapel: m.kode_mapel,
+      nama_mapel: m.nama_mapel,
+      kkm: num(m.kkm),
+    }));
+    const baris: LegerBarisSiswa[] = legerRows.map((r) => ({
+      nomor_urut: r.nomor_urut,
+      id_siswa: r.id_siswa,
+      nisn: r.nisn,
+      nama_lengkap: r.nama_lengkap,
+      nilai: petaNilai.get(r.id_siswa) ?? {},
+      jumlah: num(r.jumlah),
+      rata_rata: num(r.rata_rata),
+      peringkat: Number(r.peringkat),
+      peringkat_unik: Number(r.peringkat_unik),
+    }));
+    const data: LegerRombel = {
+      id_rombel: q.id_rombel,
+      id_semester: q.id_semester,
+      jenis_rapor: jenis,
+      jenis_kurikulum: kurRows[0]?.jenis_kurikulum ?? null,
+      mapel,
+      baris,
+    };
+    return ok(data);
   }
 
   // ─── Catatan wali kelas ──────────────────────────────────────────
@@ -194,6 +408,8 @@ export class RaporService {
              COALESCE(bs.n, 0)::int AS mapel_basi,
              COALESCE(lmk.n, 0)::int AS mapel_lm_kurang,
              kb.catatan AS catatan_pengembalian, kb.created_at AS dikembalikan_pada,
+             ku.jenis_penilaian AS jenis_kurikulum,
+             sk.predikat_spiritual, sk.predikat_sosial,
              EXISTS (SELECT 1 FROM rapor_intrakurikuler r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid
                      AND r.id_storage_object_pdf IS NOT NULL) AS pdf_siap
       FROM penempatan_siswa ps
@@ -201,6 +417,8 @@ export class RaporService {
       JOIN rombel ro ON ro.id = ps.id_rombel
       JOIN kelas kl ON kl.id = ro.id_kelas
       JOIN semester sm ON sm.id = ${q.id_semester}::uuid
+      LEFT JOIN schema_yayasan.kurikulum ku ON ku.id = ro.id_kurikulum
+      LEFT JOIN rapor_sikap_k13 sk ON sk.id_siswa = ps.id_siswa AND sk.id_semester = ${q.id_semester}::uuid
       LEFT JOIN rapor_catatan c ON c.id_siswa = ps.id_siswa AND c.id_semester = ${q.id_semester}::uuid
       LEFT JOIN LATERAL (SELECT sum(r.total_sakit) AS sakit, sum(r.total_izin) AS izin, sum(r.total_alpha) AS alpha
                          FROM rekap_absensi_bulanan r WHERE r.id_siswa = ps.id_siswa AND r.id_semester = ${q.id_semester}::uuid) rk ON true
@@ -261,6 +479,9 @@ export class RaporService {
       rekap_alpha: b.rekap_alpha ?? b.alpha,
       catatan_pengembalian: b.catatan_pengembalian ?? null,
       dikembalikan_pada: b.dikembalikan_pada ? b.dikembalikan_pada.toISOString() : null,
+      ...(b.jenis_kurikulum !== undefined ? { jenis_kurikulum: b.jenis_kurikulum } : {}),
+      ...(b.predikat_spiritual !== undefined ? { predikat_spiritual: b.predikat_spiritual } : {}),
+      ...(b.predikat_sosial !== undefined ? { predikat_sosial: b.predikat_sosial } : {}),
     }));
     return ok(hasil);
   }
@@ -421,6 +642,19 @@ export class RaporService {
   private async bolehLihatRombel(db: Db, idRombel: string, user: AuthUser): Promise<void> {
     if (hasRole(user, [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'], this.tenant.jenjang)) return;
     await this.waliRombel(db, idRombel, user);
+  }
+
+  /** Mengubah deskripsi rapor: admin, wali kelas rombel itu, atau guru pengampu mapel tersebut. */
+  private async bolehUbahDeskripsi(tx: Db, idRombel: string, idPengampu: string | null, user: AuthUser): Promise<void> {
+    if (hasRole(user, [...ROLE_ADMIN], this.tenant.jenjang)) return;
+    const rombel = await tx.rombel.findUnique({ where: { id: idRombel }, select: { wali_kelas: { select: { id_user: true } } } });
+    if (!rombel) throw new NotFoundException('Rombel tidak ditemukan');
+    if (rombel.wali_kelas?.id_user === user.sub) return;
+    if (idPengampu) {
+      const pm = await tx.pengampuMapel.findUnique({ where: { id: idPengampu }, select: { guru: { select: { id_user: true } } } });
+      if (pm?.guru.id_user === user.sub) return;
+    }
+    throw new ForbiddenException('Anda bukan wali kelas rombel ini atau pengampu mata pelajarannya');
   }
 
   /** Mengubah: admin dan wali kelas rombel itu (kepala sekolah hanya menyetujui, bukan mengisi). Mengembalikan rombel. */

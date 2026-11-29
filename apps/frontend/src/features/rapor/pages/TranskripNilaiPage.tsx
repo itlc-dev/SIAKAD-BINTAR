@@ -1,7 +1,7 @@
 import {
   CAlert, CBadge, CButton, CCard, CCardBody, CCardHeader, CCol, CNav, CNavItem, CNavLink, CRow, CSpinner, CTable,
 } from '@coreui/react';
-import { labelSemester, type TranskripSemesterItem } from '@siakad/shared-types';
+import { LABEL_PREDIKAT_SIKAP_K13, labelSemester, type TranskripSemesterItem } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { host } from '../../../app/host';
@@ -180,53 +180,129 @@ export function TranskripNilaiPage() {
                       </CAlert>
                     ) : (
                       <>
-                        <div className="table-responsive">
-                          <CTable small bordered hover className="align-middle mb-3">
-                            <thead className="table-light">
-                              <tr>
-                                <th className="text-center" style={{ width: 48 }}>No</th>
-                                <th>Mata Pelajaran</th>
-                                <th style={{ width: 130 }}>Kelompok</th>
-                                <th className="text-center" style={{ width: 96 }}>Nilai Akhir</th>
-                                <th className="text-center" style={{ width: 90 }}>Predikat</th>
-                                <th>Capaian Kompetensi</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {semAktif.mapel.length === 0 ? (
-                                <tr>
-                                  <td colSpan={6} className="text-center text-body-secondary py-3">Belum ada nilai mata pelajaran tercatat.</td>
-                                </tr>
-                              ) : (
-                                semAktif.mapel.map((m, idx) => (
-                                  <tr key={m.id_mata_pelajaran}>
-                                    <td className="text-center text-body-secondary">{idx + 1}</td>
-                                    <td className="fw-semibold">{m.nama_mapel}</td>
-                                    <td className="small text-body-secondary">
-                                      {m.kelompok_mapel ? (LABEL_KELOMPOK[m.kelompok_mapel] ?? m.kelompok_mapel) : '-'}
-                                    </td>
-                                    <td className="text-center fw-bold">
-                                      {m.nilai_akhir_angka === null ? '-' : Math.round(m.nilai_akhir_angka)}
-                                    </td>
-                                    <td className="text-center">
-                                      {m.predikat ? <CBadge color="primary">{m.predikat}</CBadge> : '-'}
-                                    </td>
-                                    <td className="small" style={{ whiteSpace: 'pre-line' }}>{m.deskripsi_capaian || '-'}</td>
-                                  </tr>
-                                ))
-                              )}
-                            </tbody>
-                            {semAktif.rata_rata !== null && (
-                              <tfoot>
-                                <tr className="table-light">
-                                  <th colSpan={3} className="text-end">Rata-Rata Semester</th>
-                                  <th className="text-center">{semAktif.rata_rata.toFixed(2)}</th>
-                                  <th colSpan={2} />
-                                </tr>
-                              </tfoot>
+                        {semAktif.mapel.some((m) => m.jenis_kurikulum === 'K13') ? (
+                          <>
+                            {semAktif.sikap_k13 && (
+                              <div className="border rounded p-2 mb-3 small">
+                                <div className="fw-semibold mb-1">Sikap Spiritual &amp; Sosial (Kurikulum 2013)</div>
+                                <div>
+                                  <strong>Spiritual:</strong>{' '}
+                                  {semAktif.sikap_k13.predikat_spiritual
+                                    ? `${semAktif.sikap_k13.predikat_spiritual} (${LABEL_PREDIKAT_SIKAP_K13[semAktif.sikap_k13.predikat_spiritual]})`
+                                    : '-'}
+                                  {semAktif.sikap_k13.deskripsi_spiritual ? ` — ${semAktif.sikap_k13.deskripsi_spiritual}` : ''}
+                                </div>
+                                <div className="mt-1">
+                                  <strong>Sosial:</strong>{' '}
+                                  {semAktif.sikap_k13.predikat_sosial
+                                    ? `${semAktif.sikap_k13.predikat_sosial} (${LABEL_PREDIKAT_SIKAP_K13[semAktif.sikap_k13.predikat_sosial]})`
+                                    : '-'}
+                                  {semAktif.sikap_k13.deskripsi_sosial ? ` — ${semAktif.sikap_k13.deskripsi_sosial}` : ''}
+                                </div>
+                              </div>
                             )}
-                          </CTable>
-                        </div>
+                            <div className="table-responsive">
+                              <CTable small bordered hover className="align-middle mb-3">
+                                <thead className="table-light">
+                                  <tr>
+                                    <th className="text-center" style={{ width: 44 }}>No</th>
+                                    <th>Mata Pelajaran</th>
+                                    <th className="text-center" style={{ width: 64 }}>KKM</th>
+                                    <th className="text-center" style={{ width: 100 }}>Pengetahuan</th>
+                                    <th className="text-center" style={{ width: 100 }}>Keterampilan</th>
+                                    <th className="text-center" style={{ width: 88 }}>Nilai Akhir</th>
+                                    <th>Deskripsi P &amp; K</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {semAktif.mapel.map((m, idx) => (
+                                    <tr key={m.id_mata_pelajaran}>
+                                      <td className="text-center text-body-secondary">{idx + 1}</td>
+                                      <td className="fw-semibold">{m.nama_mapel}</td>
+                                      <td className="text-center text-body-secondary">{m.kkm ?? '-'}</td>
+                                      <td className="text-center">
+                                        {m.nilai_pengetahuan !== null && m.nilai_pengetahuan !== undefined
+                                          ? <>{Math.round(m.nilai_pengetahuan)} {m.predikat_pengetahuan && <CBadge color="info">{m.predikat_pengetahuan}</CBadge>}</>
+                                          : '-'}
+                                      </td>
+                                      <td className="text-center">
+                                        {m.nilai_keterampilan !== null && m.nilai_keterampilan !== undefined
+                                          ? <>{Math.round(m.nilai_keterampilan)} {m.predikat_keterampilan && <CBadge color="info">{m.predikat_keterampilan}</CBadge>}</>
+                                          : '-'}
+                                      </td>
+                                      <td className="text-center fw-bold">
+                                        {m.nilai_akhir_angka === null ? '-' : (
+                                          <>{Math.round(m.nilai_akhir_angka)} {m.predikat && <CBadge color="primary">{m.predikat}</CBadge>}</>
+                                        )}
+                                      </td>
+                                      <td className="small">
+                                        <div><strong>P:</strong> {m.deskripsi_pengetahuan || '-'}</div>
+                                        <div className="mt-1"><strong>K:</strong> {m.deskripsi_keterampilan || '-'}</div>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                {semAktif.rata_rata !== null && (
+                                  <tfoot>
+                                    <tr className="table-light">
+                                      <th colSpan={5} className="text-end">Rata-Rata Semester</th>
+                                      <th className="text-center">{semAktif.rata_rata.toFixed(2)}</th>
+                                      <th />
+                                    </tr>
+                                  </tfoot>
+                                )}
+                              </CTable>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="table-responsive">
+                            <CTable small bordered hover className="align-middle mb-3">
+                              <thead className="table-light">
+                                <tr>
+                                  <th className="text-center" style={{ width: 48 }}>No</th>
+                                  <th>Mata Pelajaran</th>
+                                  <th style={{ width: 130 }}>Kelompok</th>
+                                  <th className="text-center" style={{ width: 96 }}>Nilai Akhir</th>
+                                  <th className="text-center" style={{ width: 90 }}>Predikat</th>
+                                  <th>Capaian Kompetensi</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {semAktif.mapel.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={6} className="text-center text-body-secondary py-3">Belum ada nilai mata pelajaran tercatat.</td>
+                                  </tr>
+                                ) : (
+                                  semAktif.mapel.map((m, idx) => (
+                                    <tr key={m.id_mata_pelajaran}>
+                                      <td className="text-center text-body-secondary">{idx + 1}</td>
+                                      <td className="fw-semibold">{m.nama_mapel}</td>
+                                      <td className="small text-body-secondary">
+                                        {m.kelompok_mapel ? (LABEL_KELOMPOK[m.kelompok_mapel] ?? m.kelompok_mapel) : '-'}
+                                      </td>
+                                      <td className="text-center fw-bold">
+                                        {m.nilai_akhir_angka === null ? '-' : Math.round(m.nilai_akhir_angka)}
+                                      </td>
+                                      <td className="text-center">
+                                        {m.predikat ? <CBadge color="primary">{m.predikat}</CBadge> : '-'}
+                                      </td>
+                                      <td className="small" style={{ whiteSpace: 'pre-line' }}>{m.deskripsi_capaian || '-'}</td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                              {semAktif.rata_rata !== null && (
+                                <tfoot>
+                                  <tr className="table-light">
+                                    <th colSpan={3} className="text-end">Rata-Rata Semester</th>
+                                    <th className="text-center">{semAktif.rata_rata.toFixed(2)}</th>
+                                    <th colSpan={2} />
+                                  </tr>
+                                </tfoot>
+                              )}
+                            </CTable>
+                          </div>
+                        )}
 
                         <CRow className="g-3 small">
                           <CCol md={4}>

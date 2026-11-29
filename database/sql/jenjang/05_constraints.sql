@@ -342,6 +342,19 @@ ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_aspek CHECK (aspek IN ('PENGETA
 ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_jenis;
 ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_jenis
   CHECK (jenis IN ('HARIAN', 'PTS', 'PAS', 'PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO'));
+ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_aspek_jenis;
+ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_aspek_jenis CHECK (
+  (aspek = 'PENGETAHUAN' AND jenis IN ('HARIAN', 'PTS', 'PAS')) OR
+  (aspek = 'KETERAMPILAN' AND jenis IN ('PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO')));
+ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_urutan;
+ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_urutan CHECK (urutan >= 1);
+-- Sikap K13: predikat standar SB (Sangat Baik), B (Baik), C (Cukup), K (Kurang).
+ALTER TABLE rapor_sikap_k13 DROP CONSTRAINT IF EXISTS ck_sikap_k13_spiritual;
+ALTER TABLE rapor_sikap_k13 ADD  CONSTRAINT ck_sikap_k13_spiritual
+  CHECK (predikat_spiritual IS NULL OR predikat_spiritual IN ('SB', 'B', 'C', 'K'));
+ALTER TABLE rapor_sikap_k13 DROP CONSTRAINT IF EXISTS ck_sikap_k13_sosial;
+ALTER TABLE rapor_sikap_k13 ADD  CONSTRAINT ck_sikap_k13_sosial
+  CHECK (predikat_sosial IS NULL OR predikat_sosial IN ('SB', 'B', 'C', 'K'));
 -- Kokurikuler (erd.md §8.3)
 ALTER TABLE kegiatan_kokurikuler DROP CONSTRAINT IF EXISTS ck_kegiatan_jenis;
 ALTER TABLE kegiatan_kokurikuler ADD  CONSTRAINT ck_kegiatan_jenis CHECK (jenis IN ('LINTAS_DISIPLIN', 'KAIH', 'CARA_LAIN'));

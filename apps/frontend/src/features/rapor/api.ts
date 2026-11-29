@@ -1,9 +1,10 @@
 import type {
-  AjukanRaporRequest, BukaPersetujuanRaporRequest, EksporRaporQuery, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest,
-  RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, RingkasanEksporRapor, SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest,
-  SimpanCatatanRaporRequest, TranskripNilaiSiswa,
+  AjukanRaporRequest, BukaPersetujuanRaporRequest, EksporRaporQuery, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, JenisRapor,
+  KembalikanRaporRequest, LegerRombel, RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, RaporSikapK13Siswa, RingkasanEksporRapor,
+  SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest, SimpanCatatanRaporRequest, SimpanSikapK13Request, TranskripNilaiSiswa,
+  UbahDeskripsiRaporRequest,
 } from '@siakad/shared-types';
-import { ambil, http, kirim, taruh } from '../../lib/api-client';
+import { ambil, http, kirim, taruh, ubah } from '../../lib/api-client';
 import { unduhBlob } from '../../lib/download';
 import { ekstrakNamaBerkasDisposition } from './ekspor-zip';
 
@@ -28,9 +29,22 @@ export async function unduhPdfTranskrip(opsi: { idSemester?: string; namaBerkas?
   unduhBlob(new Blob([res.data], { type: 'application/pdf' }), opsi.namaBerkas ?? 'transkrip-nilai.pdf');
 }
 
-/** Isi rapor satu rombel (SAS) untuk pratinjau kepala sekolah (ADM-22). */
-export const isiRaporRombel = (id_rombel: string, id_semester: string) =>
-  ambil<RaporBarisIntrakurikuler[]>('/rapor/intrakurikuler', { params: { id_rombel, id_semester, jenis_rapor: 'SAS', limit: 1000 } });
+/** Isi rapor satu rombel (SAS/STS) untuk ADM-20 tab Nilai & Deskripsi dan pratinjau kepala sekolah (ADM-22). */
+export const isiRaporRombel = (id_rombel: string, id_semester: string, jenis_rapor: JenisRapor = 'SAS') =>
+  ambil<RaporBarisIntrakurikuler[]>('/rapor/intrakurikuler', { params: { id_rombel, id_semester, jenis_rapor, limit: 1000 } });
+
+/** Ubah deskripsi custom rapor (Merdeka: capaian umum; K13: Pengetahuan & Keterampilan terpisah). */
+export const ubahDeskripsiRapor = (id: string, body: UbahDeskripsiRaporRequest) =>
+  ubah<unknown>(`/rapor/intrakurikuler/${id}/deskripsi`, body);
+
+/** Nilai sikap spiritual & sosial K13 satu rombel (ADM-20 tab Sikap K13, ADM-22 pratinjau). */
+export const daftarSikapK13 = (id_rombel: string, id_semester: string) =>
+  ambil<RaporSikapK13Siswa[]>('/rapor/sikap-k13', { params: { id_rombel, id_semester } });
+export const simpanSikapK13 = (body: SimpanSikapK13Request) => taruh<unknown>('/rapor/sikap-k13', body);
+
+/** Leger nilai satu rombel (Merdeka & K13, ADM-20 tab Leger). */
+export const legerRapor = (id_rombel: string, id_semester: string, jenis_rapor: JenisRapor = 'SAS') =>
+  ambil<LegerRombel>('/rapor/leger', { params: { id_rombel, id_semester, jenis_rapor } });
 
 /**
  * Mengunduh PDF rapor dan membukanya di tab baru. Backend mengalirkan berkas dari disk setelah cek hak (USL-018), jadi tidak ada URL

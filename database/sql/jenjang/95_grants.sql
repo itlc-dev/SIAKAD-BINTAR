@@ -31,6 +31,11 @@ BEGIN
   -- Rapor: nilai, predikat, dan lock hanya lewat sp_hitung_* dan sp_setujui_rapor. Aplikasi hanya boleh mengubah deskripsi custom.
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.rapor_intrakurikuler, %I.rapor_detail_merdeka, %I.rapor_detail_k13 FROM siakad_app', s, s, s);
   EXECUTE format('GRANT UPDATE (deskripsi_capaian_custom, updated_at) ON %I.rapor_intrakurikuler TO siakad_app', s);
+  EXECUTE format('GRANT UPDATE (deskripsi_pengetahuan_custom, deskripsi_keterampilan_custom, updated_at) ON %I.rapor_detail_k13 TO siakad_app', s);
+  -- Sikap K13: wali kelas hanya mengisi predikat dan deskripsi spiritual/sosial; is_locked hanya lewat sp_setujui_rapor / sp_buka_persetujuan_rapor.
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON %I.rapor_sikap_k13 FROM siakad_app', s);
+  EXECUTE format('GRANT INSERT (id_siswa, id_semester, predikat_spiritual, deskripsi_spiritual, predikat_sosial, deskripsi_sosial) ON %I.rapor_sikap_k13 TO siakad_app', s);
+  EXECUTE format('GRANT UPDATE (predikat_spiritual, deskripsi_spiritual, predikat_sosial, deskripsi_sosial, updated_at) ON %I.rapor_sikap_k13 TO siakad_app', s);
   -- Putaran 4: catatan rapor. Wali kelas hanya mengisi kolom isian; status_rapor dan is_locked berubah lewat sp_ajukan_rapor,
   -- sp_kembalikan_rapor, sp_setujui_rapor (40_ttd_pdf.sql). Tanpa ini aplikasi bisa menulis status_rapor = 'DISETUJUI' langsung
   -- dan memicu kenaikan otomatis (KEP-21) tanpa pemeriksaan kelengkapan nilai atau penguncian.

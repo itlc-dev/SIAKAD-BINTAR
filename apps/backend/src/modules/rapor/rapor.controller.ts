@@ -6,7 +6,7 @@ import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
   AjukanRaporDto, AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, EksporRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
-  RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SimpanCatatanDto, TranskripPdfQueryDto, UbahDeskripsiDto,
+  LegerQueryDto, RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SikapK13QueryDto, SimpanCatatanDto, SimpanSikapK13Dto, TranskripPdfQueryDto, UbahDeskripsiDto,
 } from './rapor.dto';
 import { RaporEksporService } from './rapor-ekspor.service';
 import { RaporPdfService } from './rapor-pdf.service';
@@ -48,10 +48,40 @@ export class RaporController {
     return this.svc.daftar(q, user);
   }
 
-  @ApiOperation({ summary: 'PATCH /rapor/intrakurikuler/:id/deskripsi', description: 'SQL: rapor_intrakurikuler.deskripsi_capaian_custom (null = otomatis). Rapor terkunci atau periode ditutup = 423 (admin wajib alasan_override).' })
-  @Roles('WALI_KELAS', 'ADMIN_JENJANG') @Patch('intrakurikuler/:id/deskripsi')
+  @ApiOperation({
+    summary: 'PATCH /rapor/intrakurikuler/:id/deskripsi',
+    description: 'SQL: rapor_intrakurikuler.deskripsi_capaian_custom & rapor_detail_k13.deskripsi_{pengetahuan,keterampilan}_custom (null = otomatis). Rapor terkunci atau periode ditutup = 423 (admin wajib alasan_override).',
+  })
+  @Roles('GURU', 'WALI_KELAS', 'ADMIN_JENJANG') @Patch('intrakurikuler/:id/deskripsi')
   ubahDeskripsi(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UbahDeskripsiDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.ubahDeskripsi(id, dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /rapor/sikap-k13',
+    description: 'SQL: penempatan_siswa, siswa, rapor_sikap_k13, rapor_catatan. Nilai sikap spiritual dan sosial K13 per siswa satu rombel.',
+  })
+  @Roles('WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get('sikap-k13')
+  daftarSikapK13(@Query() q: SikapK13QueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.daftarSikapK13(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'PUT /rapor/sikap-k13',
+    description: 'SQL: rapor_sikap_k13 (INSERT/UPDATE kolom isian, ck_sikap_k13_*). Hanya saat DRAFT (diajukan = 409, terkunci / periode SAS tutup = 423).',
+  })
+  @Roles('WALI_KELAS', 'ADMIN_JENJANG') @Put('sikap-k13')
+  simpanSikapK13(@Body() dto: SimpanSikapK13Dto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.simpanSikapK13(dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /rapor/leger',
+    description: 'SQL: fn_leger_rombel, v_rapor_intrakurikuler. Leger nilai satu rombel beserta jumlah, rata-rata, peringkat, dan rincian P/K (khusus K13).',
+  })
+  @Roles('WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get('leger')
+  leger(@Query() q: LegerQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.leger(q, user);
   }
 
   @ApiOperation({ summary: 'GET /rapor/catatan', description: 'SQL: rapor_catatan, fn_kelengkapan_rapor, storage_objects. Satu baris per siswa rombel: catatan, kehadiran, keputusan, status, kelengkapan nilai, status PDF.' })

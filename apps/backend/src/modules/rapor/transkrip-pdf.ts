@@ -275,35 +275,63 @@ export function bangunPdfTranskrip(data: TranskripNilaiSiswa, dicetakPada = new 
   const kolPred = 56;
   const kolMapel = CONTENT_W - kolNo - kolKel - kolNilai - kolPred;
 
-  const gambarHeaderTabel = () => {
+  const kolK13Kkm = 34;
+  const kolK13P = 48;
+  const kolK13K = 48;
+  const kolK13Akhir = 46;
+  const kolK13Pred = 44;
+  const kolK13Mapel = CONTENT_W - kolNo - kolK13Kkm - kolK13P - kolK13K - kolK13Akhir - kolK13Pred;
+
+  const gambarHeaderTabel = (adalahK13: boolean) => {
     const h = 18;
     pdf.kotak(MARGIN_X, pdf.y, CONTENT_W, h, [226, 232, 240], [148, 163, 184], 0.5);
     let x = MARGIN_X;
     pdf.teks('No', x, pdf.y - 12, 8, { tebal: true, rata: 'tengah', lebarKotak: kolNo, warna: [30, 41, 59] });
     x += kolNo;
-    pdf.teks('Mata Pelajaran', x + 5, pdf.y - 12, 8, { tebal: true, warna: [30, 41, 59] });
-    x += kolMapel;
-    pdf.teks('Kelompok', x + 5, pdf.y - 12, 8, { tebal: true, warna: [30, 41, 59] });
-    x += kolKel;
-    pdf.teks('Nilai', x, pdf.y - 12, 8, { tebal: true, rata: 'tengah', lebarKotak: kolNilai, warna: [30, 41, 59] });
-    x += kolNilai;
-    pdf.teks('Predikat', x, pdf.y - 12, 8, { tebal: true, rata: 'tengah', lebarKotak: kolPred, warna: [30, 41, 59] });
+    if (adalahK13) {
+      pdf.teks('Mata Pelajaran', x + 5, pdf.y - 12, 8, { tebal: true, warna: [30, 41, 59] });
+      x += kolK13Mapel;
+      pdf.teks('KKM', x, pdf.y - 12, 7.8, { tebal: true, rata: 'tengah', lebarKotak: kolK13Kkm, warna: [30, 41, 59] });
+      x += kolK13Kkm;
+      pdf.teks('Peng. (P)', x, pdf.y - 12, 7.8, { tebal: true, rata: 'tengah', lebarKotak: kolK13P, warna: [30, 41, 59] });
+      x += kolK13P;
+      pdf.teks('Ket. (K)', x, pdf.y - 12, 7.8, { tebal: true, rata: 'tengah', lebarKotak: kolK13K, warna: [30, 41, 59] });
+      x += kolK13K;
+      pdf.teks('Akhir', x, pdf.y - 12, 7.8, { tebal: true, rata: 'tengah', lebarKotak: kolK13Akhir, warna: [30, 41, 59] });
+      x += kolK13Akhir;
+      pdf.teks('Pred.', x, pdf.y - 12, 7.8, { tebal: true, rata: 'tengah', lebarKotak: kolK13Pred, warna: [30, 41, 59] });
+    } else {
+      pdf.teks('Mata Pelajaran', x + 5, pdf.y - 12, 8, { tebal: true, warna: [30, 41, 59] });
+      x += kolMapel;
+      pdf.teks('Kelompok', x + 5, pdf.y - 12, 8, { tebal: true, warna: [30, 41, 59] });
+      x += kolKel;
+      pdf.teks('Nilai', x, pdf.y - 12, 8, { tebal: true, rata: 'tengah', lebarKotak: kolNilai, warna: [30, 41, 59] });
+      x += kolNilai;
+      pdf.teks('Predikat', x, pdf.y - 12, 8, { tebal: true, rata: 'tengah', lebarKotak: kolPred, warna: [30, 41, 59] });
+    }
     pdf.y -= h;
+  };
+
+  const fmtNilai = (n: number | null | undefined, p?: string | null) => {
+    if (n === null || n === undefined) return '-';
+    return p ? `${Math.round(n)} (${p})` : String(Math.round(n));
   };
 
   for (const sem of semDisetujui) {
     pdf.pastikanRuang(72);
+    const adalahK13 = sem.mapel.some((m) => m.jenis_kurikulum === 'K13');
 
     // Strip judul semester (biru slate gelap)
     const stripH = 22;
     pdf.kotak(MARGIN_X, pdf.y, CONTENT_W, stripH, [30, 58, 95]);
-    const labelSem = `${sem.kode_tahun_ajaran} - ${sem.nama_semester}  |  Rombel ${sem.nama_rombel}${sem.fase ? ` (Fase ${sem.fase})` : ''}`;
+    const labelKur = adalahK13 ? ' · Kurikulum 2013' : (sem.fase ? ` (Fase ${sem.fase})` : '');
+    const labelSem = `${sem.kode_tahun_ajaran} - ${sem.nama_semester}  |  Rombel ${sem.nama_rombel}${labelKur}`;
     pdf.teks(potongTeks(labelSem, CONTENT_W - 115, 8.5, true), MARGIN_X + 8, pdf.y - 14, 8.5, { tebal: true, warna: [255, 255, 255] });
     const teksRata = sem.rata_rata !== null ? `Rata-rata: ${sem.rata_rata.toFixed(2)}` : 'Rata-rata: -';
     pdf.teks(teksRata, PAGE_W - MARGIN_X - 108, pdf.y - 14, 8.2, { tebal: true, warna: [186, 230, 253], rata: 'kanan', lebarKotak: 100 });
     pdf.y -= stripH;
 
-    gambarHeaderTabel();
+    gambarHeaderTabel(adalahK13);
 
     if (sem.mapel.length === 0) {
       const rowH = 18;
@@ -318,29 +346,52 @@ export function bangunPdfTranskrip(data: TranskripNilaiSiswa, dicetakPada = new 
           pdf.halamanBaru();
           pdf.teks(`${sem.kode_tahun_ajaran} - ${sem.nama_semester} (lanjutan)`, MARGIN_X, pdf.y - 10, 8, { tebal: true, warna: [30, 58, 95] });
           pdf.y -= 16;
-          gambarHeaderTabel();
+          gambarHeaderTabel(adalahK13);
         }
         const latar: [number, number, number] = idx % 2 === 1 ? [248, 250, 252] : [255, 255, 255];
         pdf.kotak(MARGIN_X, pdf.y, CONTENT_W, rowH, latar, [203, 213, 224], 0.4);
         let x = MARGIN_X;
         pdf.teks(String(idx + 1), x, pdf.y - 11.5, 8, { rata: 'tengah', lebarKotak: kolNo, warna: [71, 85, 105] });
         x += kolNo;
-        pdf.teks(potongTeks(m.nama_mapel, kolMapel - 10, 8), x + 5, pdf.y - 11.5, 8);
-        x += kolMapel;
-        const kel = m.kelompok_mapel ? (LABEL_KELOMPOK[m.kelompok_mapel] ?? m.kelompok_mapel) : '-';
-        pdf.teks(potongTeks(kel, kolKel - 8, 7.6), x + 5, pdf.y - 11.5, 7.6, { warna: [71, 85, 105] });
-        x += kolKel;
         const nilaiTxt = m.nilai_akhir_angka === null ? '-' : String(Math.round(m.nilai_akhir_angka));
-        pdf.teks(nilaiTxt, x, pdf.y - 11.5, 8.2, { tebal: true, rata: 'tengah', lebarKotak: kolNilai, warna: [19, 41, 75] });
-        x += kolNilai;
-        pdf.teks(m.predikat ?? '-', x, pdf.y - 11.5, 8, { tebal: true, rata: 'tengah', lebarKotak: kolPred, warna: [43, 84, 126] });
+        if (adalahK13) {
+          pdf.teks(potongTeks(m.nama_mapel, kolK13Mapel - 10, 8), x + 5, pdf.y - 11.5, 8);
+          x += kolK13Mapel;
+          pdf.teks(m.kkm === null || m.kkm === undefined ? '-' : String(Math.round(m.kkm)), x, pdf.y - 11.5, 7.8, { rata: 'tengah', lebarKotak: kolK13Kkm, warna: [71, 85, 105] });
+          x += kolK13Kkm;
+          pdf.teks(fmtNilai(m.nilai_pengetahuan, m.predikat_pengetahuan), x, pdf.y - 11.5, 7.8, { rata: 'tengah', lebarKotak: kolK13P, warna: [30, 41, 59] });
+          x += kolK13P;
+          pdf.teks(fmtNilai(m.nilai_keterampilan, m.predikat_keterampilan), x, pdf.y - 11.5, 7.8, { rata: 'tengah', lebarKotak: kolK13K, warna: [30, 41, 59] });
+          x += kolK13K;
+          pdf.teks(nilaiTxt, x, pdf.y - 11.5, 8.2, { tebal: true, rata: 'tengah', lebarKotak: kolK13Akhir, warna: [19, 41, 75] });
+          x += kolK13Akhir;
+          pdf.teks(m.predikat ?? '-', x, pdf.y - 11.5, 8, { tebal: true, rata: 'tengah', lebarKotak: kolK13Pred, warna: [43, 84, 126] });
+        } else {
+          pdf.teks(potongTeks(m.nama_mapel, kolMapel - 10, 8), x + 5, pdf.y - 11.5, 8);
+          x += kolMapel;
+          const kel = m.kelompok_mapel ? (LABEL_KELOMPOK[m.kelompok_mapel] ?? m.kelompok_mapel) : '-';
+          pdf.teks(potongTeks(kel, kolKel - 8, 7.6), x + 5, pdf.y - 11.5, 7.6, { warna: [71, 85, 105] });
+          x += kolKel;
+          pdf.teks(nilaiTxt, x, pdf.y - 11.5, 8.2, { tebal: true, rata: 'tengah', lebarKotak: kolNilai, warna: [19, 41, 75] });
+          x += kolNilai;
+          pdf.teks(m.predikat ?? '-', x, pdf.y - 11.5, 8, { tebal: true, rata: 'tengah', lebarKotak: kolPred, warna: [43, 84, 126] });
+        }
         pdf.y -= rowH;
       }
     }
 
-    // Ringkasan kehadiran, keputusan, dan catatan wali kelas per semester
+    // Ringkasan kehadiran, sikap K13 (bila ada), keputusan, dan catatan wali kelas per semester
+    const barisSikap = sem.sikap_k13
+      ? bungkusTeks(
+          `Sikap K13: Spiritual ${sem.sikap_k13.predikat_spiritual ?? '-'}${sem.sikap_k13.deskripsi_spiritual ? ` (${sem.sikap_k13.deskripsi_spiritual})` : ''} · Sosial ${sem.sikap_k13.predikat_sosial ?? '-'}${sem.sikap_k13.deskripsi_sosial ? ` (${sem.sikap_k13.deskripsi_sosial})` : ''}`,
+          CONTENT_W - 16,
+          7.5,
+          2,
+        )
+      : [];
     const barisCatatan = sem.catatan_wali_kelas ? bungkusTeks(`Catatan Wali Kelas: ${sem.catatan_wali_kelas}`, CONTENT_W - 16, 7.6, 2) : [];
-    const ringkasanH = 19 + barisCatatan.length * 10;
+    const ekstraBaris = [...barisSikap, ...barisCatatan];
+    const ringkasanH = 19 + ekstraBaris.length * 10;
     pdf.pastikanRuang(ringkasanH + 8);
     pdf.kotak(MARGIN_X, pdf.y, CONTENT_W, ringkasanH, [241, 245, 249], [203, 213, 224], 0.4);
     const hadir = `Kehadiran: Sakit ${sem.sakit ?? 0} hari · Izin ${sem.izin ?? 0} hari · Tanpa Keterangan ${sem.alpha ?? 0} hari`;
@@ -350,8 +401,8 @@ export function bangunPdfTranskrip(data: TranskripNilaiSiswa, dicetakPada = new 
       const kep = `Keputusan: ${teksKeputusan(sem.keputusan, data.jenjang, tingkatNum)}`;
       pdf.teks(kep, PAGE_W - MARGIN_X - 188, pdf.y - 12, 7.6, { tebal: true, warna: [19, 41, 75], rata: 'kanan', lebarKotak: 180 });
     }
-    for (let i = 0; i < barisCatatan.length; i++) {
-      pdf.teks(barisCatatan[i]!, MARGIN_X + 8, pdf.y - 23 - i * 10, 7.5, { warna: [71, 85, 105] });
+    for (let i = 0; i < ekstraBaris.length; i++) {
+      pdf.teks(ekstraBaris[i]!, MARGIN_X + 8, pdf.y - 23 - i * 10, 7.5, { warna: [71, 85, 105] });
     }
     pdf.y -= ringkasanH + 14;
   }

@@ -12,6 +12,7 @@ import { useSesi } from '../../auth/sesi';
 import { daftarPeriodeInput, gridSumatif, hitungRapor, simpanSumatif } from '../api';
 import { BannerPeriodeInput } from '../BannerPeriodeInput';
 import { GridNilai } from '../GridNilai';
+import { GridNilaiK13Section } from '../GridNilaiK13Section';
 import { ModalAlasanOverride } from '../ModalAlasanOverride';
 import { adaGalat, buangDraf, keItem, kelengkapan, kelompokLm, kunciSel, kunciTersimpan, ringkasHitung, selBerubah, selKonflik, type PetaDraf } from '../nilai';
 import { PemilihPengampu } from '../PemilihPengampu';
@@ -41,6 +42,7 @@ export function NilaiSumatifPage() {
   const [jenisRapor, setJenisRapor] = useState<JenisRapor>('SAS');
   const [hasilHitung, setHasilHitung] = useState<HitungRaporHasil | null>(null);
   const [overrideAksi, setOverrideAksi] = useState<'simpan' | 'hitung' | null>(null);
+  const [berubahK13, setBerubahK13] = useState(0);
 
   const q = useQuery({
     queryKey: [jenjang, 'penilaian', 'sumatif', idPengampu],
@@ -123,7 +125,9 @@ export function NilaiSumatifPage() {
   };
 
   const gantiPengampu = async (id: string): Promise<boolean> => {
-    if (berubah.length && !(await dialog.konfirmasi({ pesan: `${berubah.length} nilai belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return false;
+    const jumlah = berubah.length || berubahK13;
+    if (jumlah && !(await dialog.konfirmasi({ pesan: `${jumlah} nilai belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return false;
+    setBerubahK13(0);
     const p = new URLSearchParams(params);
     p.set('id_pengampu', id);
     setParams(p, { replace: true });
@@ -151,10 +155,7 @@ export function NilaiSumatifPage() {
 
       {idPengampu && (q.isLoading ? <CSpinner size="sm" /> : q.isError ? <CAlert color="danger">{pesanGalat(q.error)}</CAlert> : grid && (
         grid.pengampu.jenis_kurikulum === 'K13' ? (
-          <CAlert color="info">
-            {grid.pengampu.nama_rombel} memakai Kurikulum 2013. Grid nilai K13 (pengetahuan dan keterampilan) sedang dalam pengembangan;
-            untuk demo gunakan rombel Kurikulum Merdeka.
-          </CAlert>
+          <GridNilaiK13Section idPengampu={idPengampu} onPerubahanChange={setBerubahK13} />
         ) : grid.pengampu.jenis_kurikulum === null ? (
           <CAlert color="warning">Kurikulum rombel {grid.pengampu.nama_rombel} belum diatur. Hubungi admin jenjang.</CAlert>
         ) : (

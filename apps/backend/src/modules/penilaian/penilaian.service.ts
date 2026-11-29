@@ -1,9 +1,11 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
-import type {
-  ApiFieldError, BarisNilai, FormatifGrid, JenisKurikulum, JenisSumatif, KolomSumatif, PengampuNilaiInfo, PeriodeInputNilai, SelNilai,
-  SelTersimpan, SimpanNilaiHasil, SumatifGrid,
+import {
+  aspekUntukJenisK13, JENIS_K13_KETERAMPILAN_LIST, kunciK13,
+  type ApiFieldError, type AspekK13, type BarisNilai, type FormatifGrid, type JenisKurikulum, type JenisNilaiK13, type JenisSumatif,
+  type K13BobotInfo, type K13Grid, type KolomK13, type KolomSumatif, type PengampuNilaiInfo, type PeriodeInputNilai, type SelNilai,
+  type SelTersimpan, type SimpanNilaiHasil, type SumatifGrid,
 } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
@@ -12,7 +14,7 @@ import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type {
-  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, ListPeriodeInputQueryDto, SimpanFormatifDto, SimpanSumatifDto,
+  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, ListPeriodeInputQueryDto, SimpanFormatifDto, SimpanK13Dto, SimpanSumatifDto,
 } from './penilaian.dto';
 
 type Db = Prisma.TransactionClient;
@@ -32,6 +34,49 @@ interface PengampuLengkap {
   id_user_guru: string | null;
   id_user_wali: string | null;
   untuk_agama: string | null;
+  fase: string | null;
+  program_keahlian: string | null;
+}
+
+const LABEL_JENIS_K13: Record<JenisNilaiK13, { kode: string; nama: string }> = {
+  HARIAN: { kode: 'PH', nama: 'Penilaian Harian' },
+  PTS: { kode: 'PTS', nama: 'Penilaian Tengah Semester' },
+  PAS: { kode: 'PAS', nama: 'Penilaian Akhir Semester' },
+  PRAKTIK: { kode: 'PRK', nama: 'Praktik' },
+  PRODUK: { kode: 'PRD', nama: 'Produk' },
+  PROYEK: { kode: 'PRY', nama: 'Proyek' },
+  PORTOFOLIO: { kode: 'PRT', nama: 'Portofolio' },
+};
+
+/** Menyusun kolom K13 baku (PH1..min 3, PTS, PAS; Praktik, Produk, Proyek, Portofolio) plus urutan tambahan yang sudah tersimpan di DB. */
+export function bangunKolomK13(tersimpan: readonly { aspek: string; jenis: string; urutan: number }[]): KolomK13[] {
+  const maks = new Map<string, number>();
+  for (const r of tersimpan) {
+    const k = `${r.aspek}|${r.jenis}`;
+    maks.set(k, Math.max(maks.get(k) ?? 0, r.urutan));
+  }
+  const buat = (aspek: AspekK13, jenis: JenisNilaiK13, minKolom: number): KolomK13[] => {
+    const n = Math.max(minKolom, maks.get(`${aspek}|${jenis}`) ?? 0);
+    const meta = LABEL_JENIS_K13[jenis];
+    return Array.from({ length: n }, (_, i) => {
+      const urutan = i + 1;
+      const tunggal = (jenis === 'PTS' || jenis === 'PAS') && urutan === 1;
+      return {
+        kunci: kunciK13(aspek, jenis, urutan),
+        aspek,
+        jenis,
+        urutan,
+        kode: tunggal ? meta.kode : `${meta.kode}${urutan}`,
+        label: tunggal ? meta.nama : `${meta.nama} ${urutan}`,
+      };
+    });
+  };
+  return [
+    ...buat('PENGETAHUAN', 'HARIAN', 3),
+    ...buat('PENGETAHUAN', 'PTS', 1),
+    ...buat('PENGETAHUAN', 'PAS', 1),
+    ...JENIS_K13_KETERAMPILAN_LIST.flatMap((j) => buat('KETERAMPILAN', j, 1)),
+  ];
 }
 
 /** Baris tersimpan yang diambil dengan FOR UPDATE untuk dibandingkan versinya. */
@@ -245,6 +290,111 @@ export class PenilaianService {
     return ok(hasil, `${hasil.disimpan} nilai disimpan${hasil.dihapus ? `, ${hasil.dihapus} dihapus` : ''}`);
   }
 
+  // ─── K13 (Pengetahuan & Keterampilan) ───────────────────────────────────────
+
+  async gridK13(q: GridQueryDto, user: AuthUser): Promise<K13Grid> {
+    const db = this.tenant.db;
+    const pm = await this.pengampu(db, q.id_pengampu);
+    this.bolehBaca(pm, user);
+    if (pm.info.jenis_kurikulum !== 'K13') return { pengampu: pm.info, bobot: null, kolom: [], baris: [] };
+
+    const [anggota, nilai, terkunci, bobot] = await Promise.all([
+      this.anggota(db, pm),
+      db.penilaianK13.findMany({
+        where: { id_pengampu: pm.info.id, id_semester: pm.info.id_semester },
+        select: { id_siswa: true, aspek: true, jenis: true, urutan: true, nilai: true, versi: true },
+        orderBy: [{ aspek: 'asc' }, { jenis: 'asc' }, { urutan: 'asc' }],
+      }),
+      this.siswaTerkunci(db, pm.info),
+      this.bobotK13Aktif(db, pm),
+    ]);
+    const kolom = bangunKolomK13(nilai);
+    const sel = new Map<string, SelNilai>();
+    for (const n of nilai) {
+      const k = `${n.id_siswa}|${kunciK13(n.aspek as AspekK13, n.jenis as JenisNilaiK13, n.urutan)}`;
+      sel.set(k, { nilai: angka(n.nilai), versi: n.versi });
+    }
+    const kosong: SelNilai = { nilai: null, versi: null };
+    return {
+      pengampu: pm.info,
+      bobot,
+      kolom,
+      baris: anggota.map((a) => ({
+        ...a,
+        terkunci: terkunci.has(a.id_siswa),
+        sel: Object.fromEntries(kolom.map((c) => [c.kunci, sel.get(`${a.id_siswa}|${c.kunci}`) ?? kosong])),
+      })),
+    };
+  }
+
+  async simpanK13(q: GridQueryDto, dto: SimpanK13Dto, user: AuthUser, aktor: Aktor) {
+    const items = dto.items.map((i) => ({ ...i, kunci: kunciK13(i.aspek, i.jenis, i.urutan) }));
+    for (const i of items) {
+      const sah = aspekUntukJenisK13(i.jenis);
+      if (i.aspek !== sah) {
+        throw new BadRequestException([{ field: fieldSel(i.id_siswa, i.kunci), message: `Jenis ${i.jenis} hanya berlaku untuk aspek ${sah}` }]);
+      }
+    }
+    this.tolakGanda(items);
+
+    const hasil = await this.tenant.transaksi(aktor, async (tx) => {
+      const pm = await this.pengampu(tx, q.id_pengampu);
+      this.bolehTulis(pm, user);
+      await pastikanSemesterBelumLampau(tx, pm.info.id_semester);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
+      if (pm.info.jenis_kurikulum !== 'K13') {
+        throw new UnprocessableEntityException('Rombel ini memakai Kurikulum Merdeka; gunakan grid nilai sumatif');
+      }
+      await this.periksaSiswa(tx, pm, items.map((i) => i.id_siswa));
+
+      const tersimpan = await tx.$queryRaw<{ id: string; id_siswa: string; aspek: string; jenis: string; urutan: number; versi: number }[]>`
+        SELECT id, id_siswa, aspek, jenis, urutan, versi FROM penilaian_k13
+        WHERE id_pengampu = ${pm.info.id}::uuid AND id_semester = ${pm.info.id_semester}::uuid
+          AND id_siswa = ANY(${[...new Set(items.map((i) => i.id_siswa))]}::uuid[])
+        ORDER BY id
+        FOR UPDATE`;
+      const lama = this.petakan(tersimpan.map((t) => ({
+        id: t.id, id_siswa: t.id_siswa, versi: t.versi, kunci: kunciK13(t.aspek as AspekK13, t.jenis as JenisNilaiK13, t.urutan),
+      })));
+      const rencana = this.rencanakan(items, lama);
+
+      const sel: SelTersimpan[] = [];
+      if (rencana.ubah.length) {
+        const isi = JSON.stringify(rencana.ubah.map((u) => ({ id: u.id, nilai: u.nilai })));
+        const rows = await tx.$queryRaw<{ id_siswa: string; aspek: string; jenis: string; urutan: number; nilai: Prisma.Decimal; versi: number }[]>`
+          UPDATE penilaian_k13 p SET nilai = x.nilai
+          FROM jsonb_to_recordset(${isi}::jsonb) AS x(id uuid, nilai numeric)
+          WHERE p.id = x.id
+          RETURNING p.id_siswa, p.aspek, p.jenis, p.urutan, p.nilai, p.versi`;
+        sel.push(...rows.map((r) => ({
+          id_siswa: r.id_siswa, kunci: kunciK13(r.aspek as AspekK13, r.jenis as JenisNilaiK13, r.urutan), nilai: angka(r.nilai), versi: r.versi,
+        })));
+      }
+      if (rencana.hapus.length) {
+        await tx.$executeRaw`DELETE FROM penilaian_k13 WHERE id = ANY(${rencana.hapus.map((h) => h.id)}::uuid[])`;
+        sel.push(...rencana.hapus.map((h) => ({ id_siswa: h.id_siswa, kunci: h.kunci, nilai: null, versi: null })));
+      }
+      if (rencana.baru.length) {
+        const isi = JSON.stringify(rencana.baru.map((b) => ({
+          id_siswa: b.id_siswa, aspek: b.aspek, jenis: b.jenis, urutan: b.urutan, nilai: b.nilai,
+        })));
+        const rows = await tx.$queryRaw<{ id_siswa: string; aspek: string; jenis: string; urutan: number; nilai: Prisma.Decimal; versi: number }[]>`
+          INSERT INTO penilaian_k13 (id_siswa, id_pengampu, id_semester, aspek, jenis, urutan, nilai)
+          SELECT x.id_siswa, ${pm.info.id}::uuid, ${pm.info.id_semester}::uuid, x.aspek, x.jenis, x.urutan, x.nilai
+          FROM jsonb_to_recordset(${isi}::jsonb) AS x(id_siswa uuid, aspek varchar, jenis varchar, urutan smallint, nilai numeric)
+          ON CONFLICT DO NOTHING
+          RETURNING id_siswa, aspek, jenis, urutan, nilai, versi`;
+        const masuk = rows.map((r) => ({
+          id_siswa: r.id_siswa, kunci: kunciK13(r.aspek as AspekK13, r.jenis as JenisNilaiK13, r.urutan), nilai: angka(r.nilai), versi: r.versi,
+        }));
+        this.tolakBaruBentrok(rencana.baru, masuk);
+        sel.push(...masuk);
+      }
+      return { disimpan: rencana.ubah.length + rencana.baru.length, dihapus: rencana.hapus.length, sel } satisfies SimpanNilaiHasil;
+    });
+    return ok(hasil, `${hasil.disimpan} nilai K13 disimpan${hasil.dihapus ? `, ${hasil.dihapus} dihapus` : ''}`);
+  }
+
   // ─── Periode input ──────────────────────────────────────────────────────────
 
   async listPeriode(q: ListPeriodeInputQueryDto): Promise<PeriodeInputNilai[]> {
@@ -309,7 +459,14 @@ export class PenilaianService {
       include: {
         guru: { select: { id_user: true } },
         mata_pelajaran: { select: { nama_mapel: true, untuk_agama: true } },
-        rombel: { select: { nama_rombel: true, id_kurikulum: true, kelas: { select: { tingkat: true } }, wali_kelas: { select: { id_user: true } } } },
+        rombel: {
+          select: {
+            nama_rombel: true,
+            id_kurikulum: true,
+            kelas: { select: { tingkat: true, fase: true, program_keahlian: true } },
+            wali_kelas: { select: { id_user: true } },
+          },
+        },
       },
     });
     if (!pm) throw new NotFoundException('Pengampu tidak ditemukan');
@@ -326,7 +483,33 @@ export class PenilaianService {
       id_user_guru: pm.guru.id_user,
       id_user_wali: pm.rombel.wali_kelas?.id_user ?? null,
       untuk_agama: pm.mata_pelajaran.untuk_agama,
+      fase: pm.rombel.kelas.fase ?? null,
+      program_keahlian: pm.rombel.kelas.program_keahlian ?? null,
     };
+  }
+
+  /** Konfigurasi bobot paling spesifik untuk pengampu & kelas ini (aturan sama dengan `fn_konfigurasi_bobot` di 20_rapor.sql). */
+  private async bobotK13Aktif(db: Db, pm: PengampuLengkap): Promise<K13BobotInfo | null> {
+    const [row] = await db.$queryRaw<{ kkm: Prisma.Decimal | null; bobot_tambahan: Prisma.JsonValue }[]>`
+      SELECT b.kkm, b.bobot_tambahan
+      FROM konfigurasi_bobot_nilai b
+      WHERE (b.id_mata_pelajaran = ${pm.info.id_mata_pelajaran}::uuid OR b.id_mata_pelajaran IS NULL)
+        AND (b.tingkat = ${pm.info.tingkat}::varchar OR b.tingkat IS NULL)
+        AND (b.fase = ${pm.fase}::varchar OR b.fase IS NULL)
+        AND (b.program_keahlian = ${pm.program_keahlian}::varchar OR b.program_keahlian IS NULL)
+        AND (b.id_semester = ${pm.info.id_semester}::uuid OR b.id_semester IS NULL)
+      ORDER BY (b.id_mata_pelajaran IS NOT NULL) DESC, (b.tingkat IS NOT NULL) DESC, (b.fase IS NOT NULL) DESC,
+               (b.program_keahlian IS NOT NULL) DESC, (b.id_semester IS NOT NULL) DESC
+      LIMIT 1`;
+    if (!row) return null;
+    const bt: Record<string, number> = {};
+    if (row.bobot_tambahan && typeof row.bobot_tambahan === 'object' && !Array.isArray(row.bobot_tambahan)) {
+      for (const [k, v] of Object.entries(row.bobot_tambahan)) {
+        const n = Number(v);
+        if (Number.isFinite(n)) bt[k] = n;
+      }
+    }
+    return { kkm: row.kkm === null ? null : Number(row.kkm), bobot_tambahan: bt };
   }
 
   /** Baca: guru pengampu, wali kelas rombel, atau pimpinan/admin. */

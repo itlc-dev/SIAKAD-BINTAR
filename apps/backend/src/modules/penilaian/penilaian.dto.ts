@@ -3,7 +3,10 @@ import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength,
   ValidateIf, ValidateNested,
 } from 'class-validator';
-import { JENIS_PERIODE_INPUT_LIST, JENIS_SUMATIF_LIST, NILAI_MAKS, NILAI_MIN, type JenisPeriodeInput, type JenisSumatif } from '@siakad/shared-types';
+import {
+  ASPEK_K13_LIST, JENIS_K13_LIST, JENIS_PERIODE_INPUT_LIST, JENIS_SUMATIF_LIST, NILAI_MAKS, NILAI_MIN,
+  type AspekK13, type JenisNilaiK13, type JenisPeriodeInput, type JenisSumatif,
+} from '@siakad/shared-types';
 
 /** Batas satu PUT grid: 60 siswa × (16 TP + STS + SAS) dengan cadangan. */
 const MAKS_SEL = 1500;
@@ -56,6 +59,21 @@ export class SimpanFormatifItemDto {
 export class SimpanFormatifDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAKS_SEL) @ValidateNested({ each: true }) @Type(() => SimpanFormatifItemDto)
   items!: SimpanFormatifItemDto[];
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
+}
+
+export class SimpanK13ItemDto {
+  @IsUUID() id_siswa!: string;
+  @IsIn(ASPEK_K13_LIST) aspek!: AspekK13;
+  @IsIn(JENIS_K13_LIST) jenis!: JenisNilaiK13;
+  @Type(() => Number) @IsInt() @Min(1) @Max(20) urutan!: number;
+  @Nilai() nilai!: number | null;
+  @Versi() versi!: number | null;
+}
+
+export class SimpanK13Dto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAKS_SEL) @ValidateNested({ each: true }) @Type(() => SimpanK13ItemDto)
+  items!: SimpanK13ItemDto[];
   @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }
 

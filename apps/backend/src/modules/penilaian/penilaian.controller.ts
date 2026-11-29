@@ -5,7 +5,7 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, ListPeriodeInputQueryDto, SimpanFormatifDto, SimpanSumatifDto,
+  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, ListPeriodeInputQueryDto, SimpanFormatifDto, SimpanK13Dto, SimpanSumatifDto,
 } from './penilaian.dto';
 import { PenilaianService } from './penilaian.service';
 
@@ -55,6 +55,24 @@ export class PenilaianController {
   @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Put('formatif')
   simpanFormatif(@Query() q: FormatifQueryDto, @Body() dto: SimpanFormatifDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.simpanFormatif(q, dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /penilaian/k13/grid',
+    description: 'SQL: pengampu_mapel, penempatan_siswa, penilaian_k13, konfigurasi_bobot_nilai, rapor_intrakurikuler (is_locked). Kolom Pengetahuan (PH1..N, PTS, PAS) & Keterampilan (Praktik, Produk, Proyek, Portofolio); sel membawa versi.',
+  })
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS') @Get('k13/grid')
+  gridK13(@Query() q: GridQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.gridK13(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'PUT /penilaian/k13/grid (simpan sel)',
+    description: 'SQL: penilaian_k13 (SELECT FOR UPDATE, UPDATE/INSERT/DELETE, trg_naikkan_versi, trg_a_periode_input, trg_z_audit). Versi usang = 409; periode ditutup = 423 (admin wajib alasan_override); nilai di luar 0-100 = 400.',
+  })
+  @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Put('k13/grid')
+  simpanK13(@Query() q: GridQueryDto, @Body() dto: SimpanK13Dto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.simpanK13(q, dto, user, aktor);
   }
 
   @ApiOperation({ summary: 'GET /penilaian/periode-input', description: 'SQL: periode_input_nilai, rombel. Kosong id_semester = semester aktif.' })

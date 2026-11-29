@@ -1,8 +1,8 @@
-import type { SelNilai } from '@siakad/shared-types';
+import type { KolomK13, SelNilai } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  adaGalat, bacaNilai, buangDraf, keItem, kelengkapan, kelompokLm, kelompokRombel, kelompokTp, kunciSel, pecahKunci, ringkasHitung, selBerubah, selKonflik,
-  tampilNilai, tebakTingkatDariNamaRombel, tempelKolom, ubahSel, type PetaDraf,
+  adaGalat, bacaNilai, buangDraf, hitungPratinjauK13, keItem, kelengkapan, kelompokLm, kelompokRombel, kelompokTp, kunciSel, pecahKunci, ringkasHitung,
+  selBerubah, selKonflik, tambahBanyakKolomK13, tambahKolomK13, tampilNilai, tebakTingkatDariNamaRombel, tempelKolom, ubahSel, type PetaDraf,
 } from './nilai';
 
 const SERVER = new Map<string, SelNilai>([
@@ -120,6 +120,69 @@ describe('ringkasan', () => {
   it('hasil hitung rapor ditampilkan apa adanya', () => {
     expect(ringkasHitung({ dihitung: 28, belum_lengkap: 3, terkunci: 1, dilewati_agama: 0 })).toBe('28 siswa dihitung · 3 belum lengkap · 1 sudah terkunci');
     expect(ringkasHitung({ dihitung: 5, belum_lengkap: 0, terkunci: 0, dilewati_agama: 2 })).toContain('2 dilewati (mapel agama)');
+  });
+});
+
+describe('K13 (tambahKolomK13 & hitungPratinjauK13)', () => {
+  const kolomK13: KolomK13[] = [
+    { kunci: 'PENGETAHUAN:HARIAN:1', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 1, kode: 'PH1', label: 'Penilaian Harian 1' },
+    { kunci: 'PENGETAHUAN:HARIAN:2', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 2, kode: 'PH2', label: 'Penilaian Harian 2' },
+    { kunci: 'PENGETAHUAN:PTS:1', aspek: 'PENGETAHUAN', jenis: 'PTS', urutan: 1, kode: 'PTS', label: 'Penilaian Tengah Semester' },
+    { kunci: 'PENGETAHUAN:PAS:1', aspek: 'PENGETAHUAN', jenis: 'PAS', urutan: 1, kode: 'PAS', label: 'Penilaian Akhir Semester' },
+    { kunci: 'KETERAMPILAN:PRAKTIK:1', aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: 1, kode: 'PRK1', label: 'Praktik 1' },
+    { kunci: 'KETERAMPILAN:PRODUK:1', aspek: 'KETERAMPILAN', jenis: 'PRODUK', urutan: 1, kode: 'PRD1', label: 'Produk 1' },
+    { kunci: 'KETERAMPILAN:PROYEK:1', aspek: 'KETERAMPILAN', jenis: 'PROYEK', urutan: 1, kode: 'PRY1', label: 'Proyek 1' },
+  ];
+
+  it('tambahKolomK13 menaikkan urutan dan berhenti di batas 20', () => {
+    expect(tambahKolomK13(kolomK13, 'PENGETAHUAN', 'HARIAN')).toEqual({
+      kunci: 'PENGETAHUAN:HARIAN:3',
+      aspek: 'PENGETAHUAN',
+      jenis: 'HARIAN',
+      urutan: 3,
+      kode: 'PH3',
+      label: 'Penilaian Harian 3',
+    });
+    const penuh: KolomK13[] = [{ kunci: 'PENGETAHUAN:HARIAN:20', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 20, kode: 'PH20', label: 'Penilaian Harian 20' }];
+    expect(tambahKolomK13(penuh, 'PENGETAHUAN', 'HARIAN')).toBeNull();
+  });
+
+  it('tambahBanyakKolomK13 membuat beberapa kolom lintas jenis keterampilan dan menghormati batas 20', () => {
+    const tambahan = tambahBanyakKolomK13(kolomK13, { PRAKTIK: 2, PROYEK: 1, PORTOFOLIO: 1 });
+    expect(tambahan.map((c) => c.kode)).toEqual(['PRK2', 'PRK3', 'PRY2', 'PRT1']);
+    const hampirPenuh: KolomK13[] = [{ kunci: 'KETERAMPILAN:PRAKTIK:19', aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: 19, kode: 'PRK19', label: 'Praktik 19' }];
+    expect(tambahBanyakKolomK13(hampirPenuh, { PRAKTIK: 5 }).map((c) => c.kode)).toEqual(['PRK20']);
+  });
+
+  it('hitungPratinjauK13 cocok dengan rumus fn_hitung_rapor_k13 untuk SAS dan STS', () => {
+    const nilai: Record<string, number | null> = {
+      'PENGETAHUAN:HARIAN:1': 80,
+      'PENGETAHUAN:HARIAN:2': 90,
+      'PENGETAHUAN:PTS:1': 76,
+      'PENGETAHUAN:PAS:1': 88,
+      'KETERAMPILAN:PRAKTIK:1': 90,
+      'KETERAMPILAN:PRODUK:1': 75,
+      'KETERAMPILAN:PROYEK:1': 84,
+    };
+    const bobot = { HARIAN: 2, PTS: 1, PAS: 1, PRAKTIK: 2, PRODUK: 1 };
+    expect(hitungPratinjauK13(kolomK13, (k) => nilai[k] ?? null, bobot, 'SAS')).toEqual({
+      pengetahuan: 83.5,
+      keterampilan: 84.75,
+      akhir: 84.13,
+      lengkap: true,
+    });
+    expect(hitungPratinjauK13(kolomK13, (k) => nilai[k] ?? null, bobot, 'STS')).toEqual({
+      pengetahuan: 82,
+      keterampilan: 84.75,
+      akhir: 83.38,
+      lengkap: true,
+    });
+    expect(hitungPratinjauK13(kolomK13, (k) => (k.startsWith('PENGETAHUAN') ? nilai[k] ?? null : null), bobot, 'SAS')).toEqual({
+      pengetahuan: 83.5,
+      keterampilan: null,
+      akhir: null,
+      lengkap: false,
+    });
   });
 });
 

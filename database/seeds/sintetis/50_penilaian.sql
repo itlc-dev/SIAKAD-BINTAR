@@ -37,7 +37,7 @@ CREATE FUNCTION pg_temp.nilai(kunci text, dasar float8) RETURNS numeric LANGUAGE
 $$ SELECT LEAST(100, GREATEST(40, round(78 + dasar + 9 * (pg_temp.acak(kunci || ':1') + pg_temp.acak(kunci || ':2')
                                                          + pg_temp.acak(kunci || ':3') + pg_temp.acak(kunci || ':4') - 2) * 1.73)))::numeric $$;
 
--- Satu baris per (siswa, pengampu): siswa pada rombel pengampu itu di semester yang sama.
+-- Satu baris per (siswa, pengampu): siswa pada rombel pengampu itu di semester yang sama (melewati rapor mapel yang sudah terkunci agar idempoten setelah riwayat rapor).
 CREATE TEMP TABLE _sp AS
 SELECT ps.id_siswa, pm.id AS id_pengampu, pm.id_semester, pm.id_mata_pelajaran, k.tingkat, s.tgl_mulai,
        -- kemampuan dasar siswa: normal ≈ (0, 5)
@@ -47,7 +47,12 @@ FROM pengampu_mapel pm
 JOIN rombel r ON r.id = pm.id_rombel
 JOIN kelas k ON k.id = r.id_kelas
 JOIN semester s ON s.id = pm.id_semester
-JOIN penempatan_siswa ps ON ps.id_rombel = pm.id_rombel AND ps.status = 'AKTIF';
+JOIN penempatan_siswa ps ON ps.id_rombel = pm.id_rombel AND ps.status = 'AKTIF'
+WHERE NOT EXISTS (
+  SELECT 1 FROM rapor_intrakurikuler ri
+  WHERE ri.id_siswa = ps.id_siswa AND ri.id_semester = pm.id_semester
+    AND ri.id_mata_pelajaran = pm.id_mata_pelajaran AND ri.is_locked
+);
 CREATE INDEX ON _sp (id_mata_pelajaran, tingkat);
 
 -- TP per (mapel, tingkat), dengan lingkup materinya.
@@ -85,5 +90,67 @@ SELECT pg_temp.uid(j.jenis || ':' || x.id_siswa || ':' || x.id_pengampu),
 FROM _sp x, (VALUES ('STS', 75), ('SAS', 150)) AS j(jenis, hari)
 ON CONFLICT DO NOTHING;
 
+-- Nilai & sikap Kurikulum 2013 (K13) untuk rombel berkurikulum K13 (mis. kelas 11-12 SMA/SMKTR/SMKBM).
+CREATE TEMP TABLE _sp_k13 AS
+SELECT x.id_siswa, x.id_pengampu, x.id_semester, x.dasar
+FROM _sp x
+JOIN pengampu_mapel pm ON pm.id = x.id_pengampu
+JOIN rombel r ON r.id = pm.id_rombel
+JOIN schema_yayasan.kurikulum ku ON ku.id = r.id_kurikulum AND ku.jenis_penilaian = 'K13'
+JOIN mata_pelajaran mp ON mp.id = x.id_mata_pelajaran
+JOIN siswa sw ON sw.id = x.id_siswa
+WHERE mp.untuk_agama IS NULL OR mp.untuk_agama = sw.agama;
+
+INSERT INTO penilaian_k13 (id, id_siswa, id_pengampu, id_semester, aspek, jenis, urutan, nilai)
+SELECT pg_temp.uid('k13:' || x.id_siswa || ':' || x.id_pengampu || ':' || k.aspek || ':' || k.jenis || ':' || k.urutan),
+       x.id_siswa, x.id_pengampu, x.id_semester, k.aspek, k.jenis, k.urutan,
+       pg_temp.nilai('k13:' || x.id_siswa || ':' || x.id_pengampu || ':' || k.jenis || ':' || k.urutan, x.dasar)
+FROM _sp_k13 x,
+     (VALUES
+       ('PENGETAHUAN',  'HARIAN',     1),
+       ('PENGETAHUAN',  'HARIAN',     2),
+       ('PENGETAHUAN',  'HARIAN',     3),
+       ('PENGETAHUAN',  'PTS',        1),
+       ('PENGETAHUAN',  'PAS',        1),
+       ('KETERAMPILAN', 'PRAKTIK',    1),
+       ('KETERAMPILAN', 'PRODUK',     1),
+       ('KETERAMPILAN', 'PROYEK',     1),
+       ('KETERAMPILAN', 'PORTOFOLIO', 1)
+     ) AS k(aspek, jenis, urutan)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO rapor_sikap_k13 (id, id_siswa, id_semester, predikat_spiritual, deskripsi_spiritual, predikat_sosial, deskripsi_sosial)
+SELECT pg_temp.uid('sikap-k13:' || sk.id_siswa || ':' || sk.id_semester),
+       sk.id_siswa,
+       sk.id_semester,
+       CASE WHEN pg_temp.acak('sikap-sp:' || sk.id_siswa || ':' || sk.id_semester) < 0.35 THEN 'SB' ELSE 'B' END,
+       CASE WHEN pg_temp.acak('sikap-sp:' || sk.id_siswa || ':' || sk.id_semester) < 0.35
+            THEN 'Sangat baik dalam berdoa sebelum dan sesudah belajar, menjalankan ibadah sesuai agama yang dianut, serta bersyukur atas nikmat yang diberikan.'
+            ELSE 'Baik dalam berdoa sebelum dan sesudah belajar serta taat menjalankan ibadah sesuai agama yang dianut.'
+       END,
+       CASE WHEN pg_temp.acak('sikap-so:' || sk.id_siswa || ':' || sk.id_semester) < 0.35 THEN 'SB' ELSE 'B' END,
+       CASE WHEN pg_temp.acak('sikap-so:' || sk.id_siswa || ':' || sk.id_semester) < 0.35
+            THEN 'Sangat baik dalam bersikap jujur, disiplin, bertanggung jawab, santun, peduli, dan percaya diri dalam berinteraksi di lingkungan sekolah.'
+            ELSE 'Baik dalam bersikap disiplin, bertanggung jawab, santun, serta mampu bekerja sama dengan teman di lingkungan sekolah.'
+       END
+FROM (
+  SELECT DISTINCT ps.id_siswa, r.id_semester
+  FROM penempatan_siswa ps
+  JOIN rombel r ON r.id = ps.id_rombel
+  JOIN schema_yayasan.kurikulum ku ON ku.id = r.id_kurikulum AND ku.jenis_penilaian = 'K13'
+  WHERE ps.status = 'AKTIF'
+    AND NOT EXISTS (
+      SELECT 1 FROM rapor_sikap_k13 rs
+      WHERE rs.id_siswa = ps.id_siswa AND rs.id_semester = r.id_semester AND rs.is_locked
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM rapor_catatan rc
+      WHERE rc.id_siswa = ps.id_siswa AND rc.id_semester = r.id_semester AND rc.is_locked
+    )
+) sk
+ON CONFLICT DO NOTHING;
+
 ANALYZE penilaian_formatif;
 ANALYZE penilaian_sumatif;
+ANALYZE penilaian_k13;
+ANALYZE rapor_sikap_k13;

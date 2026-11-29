@@ -1,6 +1,9 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
-import { JENIS_RAPOR_LIST, KEPUTUSAN_RAPOR_LIST, type JenisRapor, type KeputusanRapor } from '@siakad/shared-types';
+import {
+  JENIS_RAPOR_LIST, KEPUTUSAN_RAPOR_LIST, PREDIKAT_SIKAP_K13_LIST,
+  type JenisRapor, type KeputusanRapor, type PredikatSikapK13,
+} from '@siakad/shared-types';
 
 export class HitungRaporDto {
   @IsUUID() id_pengampu!: string;
@@ -39,9 +42,37 @@ export class SegarkanAbsensiDto {
 }
 
 export class UbahDeskripsiDto {
-  @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000)
-  deskripsi_capaian_custom!: string | null; // null = kembali ke deskripsi otomatis
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000)
+  deskripsi_capaian_custom?: string | null; // null = kembali ke deskripsi otomatis
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000)
+  deskripsi_pengetahuan_custom?: string | null; // khusus K13; null = kembali ke otomatis
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000)
+  deskripsi_keterampilan_custom?: string | null; // khusus K13; null = kembali ke otomatis
   @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
+}
+
+/** `GET /rapor/sikap-k13`: sikap spiritual & sosial K13 satu rombel. */
+export class SikapK13QueryDto {
+  @IsUUID() id_rombel!: string;
+  @IsUUID() id_semester!: string;
+}
+
+/** `PUT /rapor/sikap-k13` (WLK, AJ). */
+export class SimpanSikapK13Dto {
+  @IsUUID() id_siswa!: string;
+  @IsUUID() id_semester!: string;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(PREDIKAT_SIKAP_K13_LIST) predikat_spiritual?: PredikatSikapK13 | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000) deskripsi_spiritual?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsIn(PREDIKAT_SIKAP_K13_LIST) predikat_sosial?: PredikatSikapK13 | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(2000) deskripsi_sosial?: string | null;
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
+}
+
+/** `GET /rapor/leger`: leger nilai satu rombel (Merdeka & K13). */
+export class LegerQueryDto {
+  @IsUUID() id_rombel!: string;
+  @IsUUID() id_semester!: string;
+  @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
 }
 
 export class SimpanCatatanDto {

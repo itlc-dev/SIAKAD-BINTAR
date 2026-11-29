@@ -76,6 +76,17 @@ export function hariSemester(mulai: string, selesai: string): number {
 export const STATUS_PDF_RAPOR_LIST = ['BELUM', 'DIPROSES', 'SIAP'] as const;
 export type StatusPdfRapor = (typeof STATUS_PDF_RAPOR_LIST)[number];
 
+/** `rapor_sikap_k13.predikat_spiritual` & `predikat_sosial` (CHECK `ck_sikap_k13_*`). */
+export const PREDIKAT_SIKAP_K13_LIST = ['SB', 'B', 'C', 'K'] as const;
+export type PredikatSikapK13 = (typeof PREDIKAT_SIKAP_K13_LIST)[number];
+
+export const LABEL_PREDIKAT_SIKAP_K13: Record<PredikatSikapK13, string> = {
+  SB: 'Sangat Baik',
+  B: 'Baik',
+  C: 'Cukup',
+  K: 'Kurang',
+};
+
 /** Satu baris `GET /rapor/intrakurikuler?id_rombel=&id_semester=` (dari `v_rapor_intrakurikuler`, KEP-12). */
 export interface RaporBarisIntrakurikuler {
   id: string;
@@ -94,11 +105,25 @@ export interface RaporBarisIntrakurikuler {
   /** Kurikulum Merdeka (BUG-056): jumlah LM yang memiliki nilai sumatif dan total LM terdaftar untuk mapel+tingkat rombel itu. */
   jumlah_lm?: number | null;
   total_lm_terdaftar?: number | null;
+  /** Kurikulum 2013 (`rapor_detail_k13`): KKM, nilai & predikat Pengetahuan/Keterampilan, serta deskripsi efektif masing-masing. */
+  kkm?: number | null;
+  nilai_pengetahuan?: number | null;
+  predikat_pengetahuan?: string | null;
+  deskripsi_pengetahuan?: string | null;
+  nilai_keterampilan?: number | null;
+  predikat_keterampilan?: string | null;
+  deskripsi_keterampilan?: string | null;
 }
 
-/** `PATCH /rapor/intrakurikuler/:id/deskripsi`. `null` = kembali memakai deskripsi otomatis. 423 bila rapor terkunci atau periode ditutup. */
+/**
+ * `PATCH /rapor/intrakurikuler/:id/deskripsi`. `null` = kembali memakai deskripsi otomatis.
+ * Untuk Merdeka: kirim `deskripsi_capaian_custom`. Untuk K13: boleh kirim `deskripsi_pengetahuan_custom` dan/atau `deskripsi_keterampilan_custom`.
+ * 423 bila rapor terkunci atau periode ditutup.
+ */
 export interface UbahDeskripsiRaporRequest {
-  deskripsi_capaian_custom: string | null;
+  deskripsi_capaian_custom?: string | null;
+  deskripsi_pengetahuan_custom?: string | null;
+  deskripsi_keterampilan_custom?: string | null;
   alasan_override?: string;
 }
 
@@ -139,6 +164,76 @@ export interface RaporCatatanSiswa {
   /** Alasan pengembalian terakhir kepala sekolah dari `audit_log` (`KEMBALIKAN_RAPOR`) selama status masih DRAFT (BUG-058). */
   catatan_pengembalian?: string | null;
   dikembalikan_pada?: string | null;
+  /** Kurikulum rombel (`MERDEKA` atau `K13`), untuk menyesuaikan tampilan ADM-20 (Sikap K13, KKM, Leger). */
+  jenis_kurikulum?: 'MERDEKA' | 'K13' | null;
+  /** Ringkasan predikat sikap K13 (`rapor_sikap_k13`), bila rombel memakai Kurikulum 2013. */
+  predikat_spiritual?: PredikatSikapK13 | null;
+  predikat_sosial?: PredikatSikapK13 | null;
+}
+
+/** Satu baris `GET /rapor/sikap-k13?id_rombel=&id_semester=` (WLK, AJ, KS, WK). */
+export interface RaporSikapK13Siswa {
+  id_siswa: string;
+  nomor_urut: number | null;
+  nama_lengkap: string;
+  predikat_spiritual: PredikatSikapK13 | null;
+  deskripsi_spiritual: string | null;
+  predikat_sosial: PredikatSikapK13 | null;
+  deskripsi_sosial: string | null;
+  status_rapor: StatusRapor;
+  is_locked: boolean;
+}
+
+/** `PUT /rapor/sikap-k13` (WLK rombel itu, AJ). Hanya saat DRAFT; terkunci atau periode SAS ditutup = 423. */
+export interface SimpanSikapK13Request {
+  id_siswa: string;
+  id_semester: string;
+  predikat_spiritual?: PredikatSikapK13 | null;
+  deskripsi_spiritual?: string | null;
+  predikat_sosial?: PredikatSikapK13 | null;
+  deskripsi_sosial?: string | null;
+  alasan_override?: string;
+}
+
+/** Kolom mapel pada Leger Rombel (`GET /rapor/leger`). */
+export interface LegerMapelInfo {
+  id_mata_pelajaran: string;
+  kode_mapel: string;
+  nama_mapel: string;
+  kkm: number | null;
+}
+
+export interface LegerNilaiMapel {
+  akhir: number | null;
+  predikat: string | null;
+  pengetahuan?: number | null;
+  predikat_pengetahuan?: string | null;
+  keterampilan?: number | null;
+  predikat_keterampilan?: string | null;
+  kkm?: number | null;
+}
+
+export interface LegerBarisSiswa {
+  nomor_urut: number | null;
+  id_siswa: string;
+  nisn: string | null;
+  nama_lengkap: string;
+  /** Peta `kode_mapel` -> rincian nilai akhir (dan P/K untuk K13). */
+  nilai: Record<string, LegerNilaiMapel>;
+  jumlah: number | null;
+  rata_rata: number | null;
+  peringkat: number;
+  peringkat_unik: number;
+}
+
+/** Respons `GET /rapor/leger?id_rombel=&id_semester=&jenis_rapor=`. */
+export interface LegerRombel {
+  id_rombel: string;
+  id_semester: string;
+  jenis_rapor: JenisRapor;
+  jenis_kurikulum: 'MERDEKA' | 'K13' | null;
+  mapel: LegerMapelInfo[];
+  baris: LegerBarisSiswa[];
 }
 
 /** `POST /rapor/catatan/segarkan-absensi` (WLK, AJ; BUG-057). Menyinkronkan kehadiran rapor DRAFT dari `rekap_absensi_bulanan`. */
@@ -217,6 +312,20 @@ export interface TranskripMapelItem {
   nilai_akhir_angka: number | null;
   predikat: string | null;
   deskripsi_capaian: string | null;
+  kkm?: number | null;
+  nilai_pengetahuan?: number | null;
+  predikat_pengetahuan?: string | null;
+  deskripsi_pengetahuan?: string | null;
+  nilai_keterampilan?: number | null;
+  predikat_keterampilan?: string | null;
+  deskripsi_keterampilan?: string | null;
+}
+
+export interface TranskripSikapK13 {
+  predikat_spiritual: PredikatSikapK13 | null;
+  deskripsi_spiritual: string | null;
+  predikat_sosial: PredikatSikapK13 | null;
+  deskripsi_sosial: string | null;
 }
 
 /** Satu semester pada Transkrip Nilai siswa. Nilai dan ringkasan hanya diisi bila `status_rapor === 'DISETUJUI'`. */
@@ -244,6 +353,8 @@ export interface TranskripSemesterItem {
   alpha: number | null;
   catatan_wali_kelas: string | null;
   keputusan: KeputusanRapor | null;
+  /** Sikap Spiritual & Sosial K13 (hanya diisi bila semester K13 dan disetujui + SPP lunas). */
+  sikap_k13?: TranskripSikapK13 | null;
 }
 
 /** Respons `GET /rapor/transkrip-saya` (SO-02 Transkrip Nilai portal siswa). */
