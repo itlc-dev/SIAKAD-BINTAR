@@ -80,8 +80,8 @@ INSERT INTO semester (id, id_tahun_ajaran, nama, semester_ke, tgl_mulai, tgl_sel
 SELECT id_sem, id_ta, 'Ganjil 2099', 1, '2099-07-01', '2099-12-31', false FROM fx;
 INSERT INTO jenis_tagihan (id, kode, nama, kategori, nominal_default, frekuensi)
 SELECT id_jt, 'UJI33-SPP', 'SPP Uji 33', 'SPP', 150000, 'BULANAN' FROM fx;
-INSERT INTO tagihan_spp (id_siswa, id_jenis_tagihan, id_semester, bulan, total_tagihan, diskon, total_dibayar, sisa_tagihan, status_tagihan, tgl_jatuh_tempo)
-SELECT id_s2, id_jt, id_sem, '2099-07', 150000, 0, 0, 150000, 'BELUM_BAYAR', '2099-07-10' FROM fx;
+INSERT INTO tagihan_spp (id_siswa, id_jenis_tagihan, id_semester, bulan, nominal_tagihan, nominal_diskon, total_tagihan, total_dibayar, sisa_tagihan, status_tagihan, tgl_jatuh_tempo)
+SELECT id_s2, id_jt, id_sem, '2099-07', 150000, 0, 150000, 0, 150000, 'BELUM_BAYAR', '2099-07-10' FROM fx;
 
 GRANT SELECT ON fx TO siakad_app;
 SET LOCAL ROLE siakad_app;
