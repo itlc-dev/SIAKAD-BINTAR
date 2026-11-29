@@ -229,6 +229,8 @@ CREATE INDEX IF NOT EXISTS ix_penempatan_rombel_aktif ON penempatan_siswa (id_ro
 CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_riwayat ON mutasi_siswa (id_siswa, tanggal DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_daftar ON mutasi_siswa (jenis, tanggal DESC, created_at DESC)
   INCLUDE (id_siswa, id_semester);
+CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_semester ON mutasi_siswa (id_semester, tanggal DESC, created_at DESC, id DESC)
+  INCLUDE (id_siswa, jenis);
 -- Gelombang 2 (N7 ADM-27, ADM-28, SO-08): daftar template aktif, daftar surat menurut status/waktu, dan arsip surat bertanda tangan per siswa.
 CREATE INDEX IF NOT EXISTS ix_template_surat_daftar ON template_surat (is_active DESC, jenis_surat, nama_template, id);
 CREATE INDEX IF NOT EXISTS ix_surat_digital_status_created ON surat_digital (status_surat, created_at DESC, id DESC)
@@ -245,6 +247,10 @@ CREATE INDEX IF NOT EXISTS ix_guru_direktori_aktif ON guru (nama_lengkap, id)
   INCLUDE (jabatan) WHERE deleted_at IS NULL AND is_active;
 CREATE INDEX IF NOT EXISTS ix_staf_direktori_aktif ON staf (nama_lengkap, id)
   INCLUDE (jabatan, bagian) WHERE deleted_at IS NULL AND is_active;
+-- Gelombang 2 (N12 Prestasi Siswa GET /prestasi & GET /prestasi/saya): daftar prestasi terurut terbaru menurut semester/tingkat/jenis dan portofolio siswa.
+CREATE INDEX IF NOT EXISTS ix_prestasi_siswa_daftar ON prestasi_siswa (id_semester, tingkat, jenis, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_prestasi_siswa_riwayat ON prestasi_siswa (id_siswa, created_at DESC, id DESC)
+  INCLUDE (id_semester, jenis, tingkat);
 -- SK9 (F5-08, spesifikasi-msbd/10 §4): id_pengampu menentukan id_semester secara fungsional; tanpa extended statistics
 -- planner mengalikan selektivitas kedua kolom (underestimasi ~6x pada 6 semester).
 CREATE STATISTICS IF NOT EXISTS st_sumatif_dep (dependencies) ON id_pengampu, id_semester FROM penilaian_sumatif;
