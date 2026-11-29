@@ -169,9 +169,61 @@ describe('SiswaService.ubah dan hapus', () => {
     await expect(svc.ubah('s-1', { tanggal_lahir: '1990-01-01' }, aktor)).rejects.toThrow(/melampaui batas wajar/);
   });
 
-  it('hapus: soft delete, penempatan AKTIF menjadi KELUAR, jumlah_siswa dihitung ulang per rombel, akun dicabut', async () => {
-    const catatan: Baris = { jumlah: {}, cabut: undefined, status: undefined, deleted: undefined };
+  it('ubahStatus: mengubah status siswa (termasuk DIKELUARKAN), menyelaraskan penempatan AKTIF, dan mencatat alasan', async () => {
+    const catatan: Baris = { statusSiswa: undefined, statusPenempatan: undefined, jumlah: {}, alasan: undefined };
     const svc = buatSvc({
+      $executeRaw: async (_tpl: TemplateStringsArray, ...vals: unknown[]) => { catatan.alasan = vals[0]; return 1; },
+      siswa: {
+        findFirst: async () => siswaBaris(),
+        update: async (a: Baris) => { catatan.statusSiswa = a.data.status_siswa; return siswaBaris({ status_siswa: a.data.status_siswa }); },
+      },
+      penempatanSiswa: {
+        findMany: async () => [{ id_rombel: 'r-1' }],
+        updateMany: async (a: Baris) => { catatan.statusPenempatan = a.data.status; },
+        count: async () => 12,
+      },
+      rombel: { update: async (a: Baris) => { catatan.jumlah[a.where.id] = a.data.jumlah_siswa; } },
+    });
+    const r = await svc.ubahStatus('s-1', { status_siswa: 'DIKELUARKAN', alasan: 'Pelanggaran berat' }, aktor);
+    expect(catatan.statusSiswa).toBe('DIKELUARKAN');
+    expect(catatan.statusPenempatan).toBe('KELUAR');
+    expect(catatan.jumlah).toEqual({ 'r-1': 12 });
+    expect(catatan.alasan).toBe('Pelanggaran berat');
+    expect(r.message).toBe('Status siswa diubah menjadi Dikeluarkan');
+  });
+
+  it('ubahStatus: siswa tidak ada = 404; status LULUS memetakan penempatan menjadi SELESAI', async () => {
+    await expect(buatSvc({ siswa: { findFirst: async () => null } }).ubahStatus('s-x', { status_siswa: 'LULUS' }, aktor)).rejects.toBeInstanceOf(NotFoundException);
+    let statusPenempatan: string | undefined;
+    const svc = buatSvc({
+      siswa: { findFirst: async () => siswaBaris(), update: async (a: Baris) => siswaBaris({ status_siswa: a.data.status_siswa }) },
+      penempatanSiswa: { findMany: async () => [{ id_rombel: 'r-1' }], updateMany: async (a: Baris) => { statusPenempatan = a.data.status; }, count: async () => 0 },
+      rombel: { update: async () => {} },
+    });
+    await svc.ubahStatus('s-1', { status_siswa: 'LULUS' }, aktor);
+    expect(statusPenempatan).toBe('SELESAI');
+  });
+
+  it('hapus: menolak konfirmasi tidak cocok (422) dan menolak siswa berriwayat transaksi (409)', async () => {
+    let terhapus = false;
+    const svcSalah = buatSvc({
+      siswa: { findFirst: async () => siswaBaris(), update: async () => { terhapus = true; } },
+    });
+    await expect(svcSalah.hapus('s-1', { konfirmasi: 'salah-ketik' }, aktor)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(terhapus).toBe(false);
+
+    const svcBerriwayat = buatSvc({
+      $queryRaw: async () => [{ riwayat: 'tagihan/keuangan' }],
+      siswa: { findFirst: async () => siswaBaris(), update: async () => { terhapus = true; } },
+    });
+    await expect(svcBerriwayat.hapus('s-1', { konfirmasi: '0012345678' }, aktor)).rejects.toThrow(/tagihan\/keuangan/);
+    expect(terhapus).toBe(false);
+  });
+
+  it('hapus: soft delete siswa salah input tanpa transaksi dengan konfirmasi NISN/nama, penempatan AKTIF -> KELUAR, akun dicabut', async () => {
+    const catatan: Baris = { jumlah: {}, cabut: undefined, status: undefined, deleted: undefined, alasan: undefined };
+    const svc = buatSvc({
+      $executeRaw: async (_tpl: TemplateStringsArray, ...vals: unknown[]) => { catatan.alasan = vals[0]; return 1; },
       siswa: { findFirst: async () => siswaBaris(), update: async (a: Baris) => { catatan.deleted = a.data.deleted_at; } },
       penempatanSiswa: {
         findMany: async () => [{ id_rombel: 'r-1' }, { id_rombel: 'r-2' }],
@@ -180,11 +232,12 @@ describe('SiswaService.ubah dan hapus', () => {
       },
       rombel: { update: async (a: Baris) => { catatan.jumlah[a.where.id] = a.data.jumlah_siswa; } },
     }, { cabut: async (_tx: never, id: string, j: string) => { catatan.cabut = [id, j]; } });
-    const r = await svc.hapus('s-1', aktor);
+    const r = await svc.hapus('s-1', { konfirmasi: 'budi', alasan: 'Salah input ganda' }, aktor);
     expect(catatan.deleted).toBeInstanceOf(Date);
     expect(catatan.status).toBe('KELUAR');
     expect(catatan.jumlah).toEqual({ 'r-1': 7, 'r-2': 7 });
     expect(catatan.cabut).toEqual(['usr-1', 'SD']);
+    expect(catatan.alasan).toBe('Salah input ganda');
     expect(r.message).toBe('Siswa dihapus');
   });
 });
