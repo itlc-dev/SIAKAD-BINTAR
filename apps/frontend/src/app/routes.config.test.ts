@@ -226,4 +226,14 @@ describe('konfigurasi route', () => {
     expect(r.roles).toEqual(['ADMIN_JENJANG']);
     expect(HALAMAN['ADM-53']).toBeDefined();
   });
+
+  it('K13 & Bobot Nilai (R3/R4): ADM-17 Bobot Nilai & KKM aktif tanpa kunci untuk AJ, WK, dan KS', () => {
+    const r = ROUTES.find((x) => x.kode === 'ADM-17')!;
+    expect(r.path).toBe('/admin/bobot-nilai');
+    expect(r.portal).toBe('admin');
+    expect(r.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/bobot-nilai')).toBeUndefined();
+    expect(r.roles).toEqual(['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH']);
+    expect(HALAMAN['ADM-17']).toBeDefined();
+  });
 });

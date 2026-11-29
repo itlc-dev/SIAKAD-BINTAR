@@ -158,3 +158,17 @@ export interface CreatePeriodeInputRequest {
   mulai: string;
   selesai: string;
 }
+
+// ─── Penilaian Kurikulum 2013 (K13: Pengetahuan & Keterampilan) ──────────────────────────────────────────────────
+
+/** Aspek penilaian K13 (`penilaian_k13.aspek`). */
+export const ASPEK_K13_LIST = ['PENGETAHUAN', 'KETERAMPILAN'] as const;
+export type AspekK13 = (typeof ASPEK_K13_LIST)[number];
+
+/** Jenis nilai K13 per aspek (`penilaian_k13.jenis`, CHECK `ck_k13_aspek_jenis`). */
+export const JENIS_K13_PENGETAHUAN_LIST = ['HARIAN', 'PTS', 'PAS'] as const;
+export const JENIS_K13_KETERAMPILAN_LIST = ['PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO'] as const;
+export const JENIS_K13_LIST = [...JENIS_K13_PENGETAHUAN_LIST, ...JENIS_K13_KETERAMPILAN_LIST] as const;
+export type JenisK13Pengetahuan = (typeof JENIS_K13_PENGETAHUAN_LIST)[number];
+export type JenisK13Keterampilan = (typeof JENIS_K13_KETERAMPILAN_LIST)[number];
+export type JenisNilaiK13 = (typeof JENIS_K13_LIST)[number];

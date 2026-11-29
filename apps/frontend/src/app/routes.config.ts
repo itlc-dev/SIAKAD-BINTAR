@@ -206,6 +206,13 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akademik', label: 'Rentang Predikat', ikon: cilStar },
   },
   {
+    kode: 'ADM-17',
+    path: '/admin/bobot-nilai',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Akademik', label: 'Bobot Nilai & KKM', ikon: cilChartLine },
+  },
+  {
     kode: 'ADM-33',
     path: '/admin/inventaris/master',
     portal: 'admin',
