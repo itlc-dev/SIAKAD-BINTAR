@@ -2,8 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { SimpanSumatifDto } from './penilaian.dto';
-import { PenilaianService, kunciSumatif } from './penilaian.service';
+import { SimpanK13Dto, SimpanSumatifDto } from './penilaian.dto';
+import { PenilaianService, bangunKolomK13, kunciSumatif } from './penilaian.service';
 
 // Tabel palsu di test: bentuknya sengaja longgar.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -34,13 +34,17 @@ function tenant(opsi: { tabel?: Baris; tersimpan?: Baris[]; kurikulum?: string; 
     penempatanSiswa: { findMany: async () => anggota },
     penilaianSumatif: { findMany: async () => [] },
     penilaianFormatif: { findMany: async () => [] },
+    penilaianK13: { findMany: async () => [] },
     raporIntrakurikuler: { findMany: async () => [] },
     $executeRaw: async (s: string[]) => { sql.push(s.join('?')); return 1; },
     $queryRaw: async (s: string[], ...v: unknown[]) => {
       const q = s.join('?');
       sql.push(q);
       if (q.includes('FOR UPDATE')) return opsi.tersimpan ?? [];
+      if (q.includes('FROM konfigurasi_bobot_nilai')) return [{ kkm: '75', bobot_tambahan: { HARIAN: 2, PTS: 1, PAS: 1, PRAKTIK: 1 } }];
       const isi = JSON.parse(String(v.find((x) => typeof x === 'string' && x.startsWith('[')) ?? '[]')) as Baris[];
+      if (q.includes('UPDATE penilaian_k13')) return isi.map((x) => ({ id_siswa: 's-1', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 1, nilai: x.nilai, versi: 2 }));
+      if (q.includes('INSERT INTO penilaian_k13')) return (opsi.masuk ?? ((r) => r))(isi).map((x) => ({ id_siswa: x.id_siswa, aspek: x.aspek, jenis: x.jenis, urutan: x.urutan, nilai: x.nilai, versi: 1 }));
       if (q.startsWith('\n          UPDATE')) return isi.map((x) => ({ id_siswa: 's-1', jenis_sumatif: 'SLM', id_tujuan_pembelajaran: 'tp-1', nilai: x.nilai, versi: 2 }));
       if (q.includes('INSERT INTO')) return (opsi.masuk ?? ((r) => r))(isi).map((x) => ({ id_siswa: x.id_siswa, jenis_sumatif: x.jenis ?? 'SLM', id_tujuan_pembelajaran: x.id_tp ?? null, nilai: x.nilai, versi: 1 }));
       return [];
@@ -227,5 +231,103 @@ describe('SimpanSumatifDto', () => {
     expect(await cek('abc')).not.toHaveLength(0);
     expect(await cek(87.5)).toHaveLength(0);
     expect(await cek(null)).toHaveLength(0);
+  });
+});
+
+describe('bangunKolomK13', () => {
+  it('menyediakan kolom standar (PH 1-3, PTS, PAS, Praktik, Produk, Proyek, Portofolio) dan memperluas urutan terisi', () => {
+    const dasar = bangunKolomK13([]);
+    expect(dasar.map((k) => k.kunci)).toEqual([
+      'PENGETAHUAN:HARIAN:1', 'PENGETAHUAN:HARIAN:2', 'PENGETAHUAN:HARIAN:3', 'PENGETAHUAN:PTS:1', 'PENGETAHUAN:PAS:1',
+      'KETERAMPILAN:PRAKTIK:1', 'KETERAMPILAN:PRODUK:1', 'KETERAMPILAN:PROYEK:1', 'KETERAMPILAN:PORTOFOLIO:1',
+    ]);
+    const ekstra = bangunKolomK13([{ aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 4 }, { aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: 2 }]);
+    expect(ekstra.some((k) => k.kunci === 'PENGETAHUAN:HARIAN:4')).toBe(true);
+    expect(ekstra.some((k) => k.kunci === 'KETERAMPILAN:PRAKTIK:2')).toBe(true);
+  });
+});
+
+describe('PenilaianService K13 (gridK13 & simpanK13)', () => {
+  const itemK13 = (o: Baris = {}) => ({
+    id_siswa: 's-1', aspek: 'PENGETAHUAN' as const, jenis: 'HARIAN' as const, urutan: 1, nilai: 85, versi: null, ...o,
+  });
+
+  it('gridK13 rombel Merdeka mengembalikan kolom/baris kosong; rombel K13 memuat kolom, sel, bobot, dan terkunci', async () => {
+    const svcMerdeka = new PenilaianService(tenant({ kurikulum: 'MERDEKA' }) as never);
+    const gm = await svcMerdeka.gridK13({ id_pengampu: 'pm-1' }, user('GURU'));
+    expect(gm.kolom).toEqual([]);
+    expect(gm.bobot).toBeNull();
+
+    const svcK13 = new PenilaianService(tenant({
+      kurikulum: 'K13',
+      tabel: {
+        penilaianK13: {
+          findMany: async () => [
+            { id_siswa: 's-1', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 1, nilai: 88, versi: 2 },
+            { id_siswa: 's-2', aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: 1, nilai: 91, versi: 1 },
+          ],
+        },
+        raporIntrakurikuler: { findMany: async () => [{ id_siswa: 's-2' }] },
+      },
+    }) as never);
+    const gk = await svcK13.gridK13({ id_pengampu: 'pm-1' }, user('GURU'));
+    expect(gk.pengampu.jenis_kurikulum).toBe('K13');
+    expect(gk.bobot?.kkm).toBe(75);
+    expect(gk.baris[0]!.sel['PENGETAHUAN:HARIAN:1']).toEqual({ nilai: 88, versi: 2 });
+    expect(gk.baris[1]!.sel['KETERAMPILAN:PRAKTIK:1']).toEqual({ nilai: 91, versi: 1 });
+    expect(gk.baris.map((b) => b.terkunci)).toEqual([false, true]);
+  });
+
+  it('simpanK13 menjalankan INSERT/UPDATE/DELETE, menolak aspek-jenis salah (400), Merdeka (422), dan versi usang (409)', async () => {
+    const sql: string[] = [];
+    const svc = new PenilaianService(tenant({
+      kurikulum: 'K13',
+      tersimpan: [
+        { id: 'k-1', id_siswa: 's-1', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 1, versi: 1 },
+        { id: 'k-2', id_siswa: 's-2', aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: 1, versi: 3 },
+      ],
+    }, sql) as never);
+
+    const r = await svc.simpanK13({ id_pengampu: 'pm-1' }, {
+      items: [
+        itemK13({ nilai: 90, versi: 1 }),
+        itemK13({ id_siswa: 's-2', aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: 1, nilai: null, versi: 3 }),
+        itemK13({ id_siswa: 's-2', aspek: 'PENGETAHUAN', jenis: 'PAS', urutan: 1, nilai: 82 }),
+      ],
+    }, user('GURU'), aktor);
+    expect(r.data).toMatchObject({ disimpan: 2, dihapus: 1 });
+    expect(sql.some((q) => q.includes('UPDATE penilaian_k13'))).toBe(true);
+    expect(sql.some((q) => q.includes('DELETE FROM penilaian_k13'))).toBe(true);
+    expect(sql.some((q) => q.includes('INSERT INTO penilaian_k13'))).toBe(true);
+
+    // Pasangan aspek dan jenis tidak cocok -> 400
+    await expect(svc.simpanK13({ id_pengampu: 'pm-1' }, {
+      items: [itemK13({ aspek: 'PENGETAHUAN', jenis: 'PRAKTIK' })],
+    }, user('GURU'), aktor)).rejects.toBeInstanceOf(BadRequestException);
+
+    // Rombel Merdeka ditolak 422
+    const svcMerdeka = new PenilaianService(tenant({ kurikulum: 'MERDEKA' }) as never);
+    await expect(svcMerdeka.simpanK13({ id_pengampu: 'pm-1' }, { items: [itemK13()] }, user('GURU'), aktor))
+      .rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    // Versi usang -> 409
+    const svcKonflik = new PenilaianService(tenant({
+      kurikulum: 'K13',
+      tersimpan: [{ id: 'k-1', id_siswa: 's-1', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 1, versi: 5 }],
+    }) as never);
+    await expect(svcKonflik.simpanK13({ id_pengampu: 'pm-1' }, { items: [itemK13({ versi: 2 })] }, user('GURU'), aktor))
+      .rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('SimpanK13Dto memvalidasi urutan 1..20 dan nilai 0..100 atau null', async () => {
+    const valid = plainToInstance(SimpanK13Dto, {
+      items: [{ id_siswa: '6f1c5b0e-1b1a-4a8e-9a43-0c5f3b2e7d11', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 3, nilai: 88.5, versi: null }],
+    });
+    expect(await validate(valid)).toHaveLength(0);
+
+    const invalid = plainToInstance(SimpanK13Dto, {
+      items: [{ id_siswa: '6f1c5b0e-1b1a-4a8e-9a43-0c5f3b2e7d11', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 21, nilai: 88.5, versi: null }],
+    });
+    expect(await validate(invalid)).not.toHaveLength(0);
   });
 });

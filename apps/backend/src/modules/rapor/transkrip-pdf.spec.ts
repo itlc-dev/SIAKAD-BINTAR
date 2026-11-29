@@ -63,4 +63,42 @@ describe('bangunPdfTranskrip', () => {
     expect(teks).toContain('Halaman 1 / 2');
     expect(teks).toContain('Halaman 2 / 2');
   });
+
+  it('semester Kurikulum 2013 menampilkan kolom KKM, P, K, Akhir dan ringkasan Sikap K13', () => {
+    const data = contoh(1);
+    data.jenjang = 'SMA';
+    data.semester[0]!.tingkat = '11';
+    data.semester[0]!.nama_rombel = '11-A';
+    data.semester[0]!.sikap_k13 = {
+      predikat_spiritual: 'SB',
+      deskripsi_spiritual: 'Taat beribadah.',
+      predikat_sosial: 'B',
+      deskripsi_sosial: 'Disiplin.',
+    };
+    data.semester[0]!.mapel = [{
+      id_mata_pelajaran: 'mp-1',
+      nama_mapel: 'Matematika',
+      kelompok_mapel: 'UMUM',
+      urutan_rapor: 1,
+      jenis_kurikulum: 'K13',
+      nilai_akhir_angka: 84.13,
+      predikat: 'B',
+      deskripsi_capaian: null,
+      kkm: 75,
+      nilai_pengetahuan: 83.5,
+      predikat_pengetahuan: 'B',
+      deskripsi_pengetahuan: 'Baik.',
+      nilai_keterampilan: 84.75,
+      predikat_keterampilan: 'B',
+      deskripsi_keterampilan: 'Terampil.',
+    }];
+    const buf = bangunPdfTranskrip(data, new Date('2026-11-28T05:00:00Z'));
+    const teks = buf.toString('latin1');
+    expect(teks.startsWith('%PDF-1.4')).toBe(true);
+    expect(teks).toContain('Kurikulum 2013');
+    expect(teks).toContain('KKM');
+    expect(teks).toContain('Sikap K13');
+    expect(teks).toContain('Spiritual SB');
+    expect(teks).toContain('Sosial B');
+  });
 });

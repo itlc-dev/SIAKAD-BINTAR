@@ -2,7 +2,7 @@ import { CAlert, CBadge, CButton, CFormSelect, CSpinner } from '@coreui/react';
 import type { SelNilai } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
@@ -140,7 +140,16 @@ export function NilaiFormatifPage() {
       )}
 
       {idPengampu && (q.isLoading ? <CSpinner size="sm" /> : q.isError ? <CAlert color="danger">{pesanGalat(q.error)}</CAlert> : grid && (
-        tp.length === 0 ? (
+        grid.pengampu.jenis_kurikulum === 'K13' ? (
+          <CAlert color="info">
+            Rombel <strong>{grid.pengampu.nama_rombel}</strong> memakai <strong>Kurikulum 2013</strong> (penilaian Pengetahuan &amp; Keterampilan, bukan asesmen formatif per TP).
+            <div className="mt-2">
+              <Link className="btn btn-sm btn-primary" to={`/admin/penilaian/sumatif?id_pengampu=${encodeURIComponent(idPengampu)}`}>
+                Buka Grid Nilai K13
+              </Link>
+            </div>
+          </CAlert>
+        ) : tp.length === 0 ? (
           <CAlert color="warning">Mapel ini belum punya tujuan pembelajaran untuk tingkat {grid.pengampu.tingkat}.</CAlert>
         ) : (
           <>

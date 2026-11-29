@@ -1,6 +1,6 @@
 import type { PeriodeInputNilai } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { jenisPeriodeSumatif, keIsoWib, periodeTertutup, statusPeriode, waktuWib } from './periode';
+import { jenisPeriodeK13, jenisPeriodeSumatif, keIsoWib, periodeTertutup, statusPeriode, waktuWib } from './periode';
 
 const SEM = 'sem-1';
 const p = (o: Partial<PeriodeInputNilai>): PeriodeInputNilai => ({
@@ -52,6 +52,18 @@ describe('jenisPeriodeSumatif', () => {
     expect(jenisPeriodeSumatif('SLM')).toBe('HARIAN');
     expect(jenisPeriodeSumatif('STS')).toBe('STS');
     expect(jenisPeriodeSumatif('SAS')).toBe('SAS');
+  });
+});
+
+describe('jenisPeriodeK13', () => {
+  it('PTS memakai STS, PAS memakai SAS, dan HARIAN/Keterampilan memakai HARIAN (sama dengan 25_periode_input.sql)', () => {
+    expect(jenisPeriodeK13('HARIAN')).toBe('HARIAN');
+    expect(jenisPeriodeK13('PTS')).toBe('STS');
+    expect(jenisPeriodeK13('PAS')).toBe('SAS');
+    expect(jenisPeriodeK13('PRAKTIK')).toBe('HARIAN');
+    expect(jenisPeriodeK13('PRODUK')).toBe('HARIAN');
+    expect(jenisPeriodeK13('PROYEK')).toBe('HARIAN');
+    expect(jenisPeriodeK13('PORTOFOLIO')).toBe('HARIAN');
   });
 });
 

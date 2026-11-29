@@ -1,4 +1,4 @@
-import type { JenisPeriodeInput, JenisSumatif, PeriodeInputNilai } from '@siakad/shared-types';
+import type { JenisNilaiK13, JenisPeriodeInput, JenisSumatif, PeriodeInputNilai } from '@siakad/shared-types';
 
 /**
  * Status periode input nilai untuk satu jenis, satu semester, dan satu rombel (BUG-116). Meniru `fn_guard_periode_input`
@@ -36,6 +36,9 @@ export function periodeTertutup(
 
 /** Jenis periode untuk satu jenis sumatif: SLM, formatif, dan nilai harian memakai HARIAN; STS dan SAS memakai jenisnya sendiri. */
 export const jenisPeriodeSumatif = (j: JenisSumatif): JenisPeriodeInput => (j === 'STS' ? 'STS' : j === 'SAS' ? 'SAS' : 'HARIAN');
+
+/** Jenis periode untuk satu jenis nilai K13 (sama dengan `fn_guard_periode_input`, 25_periode_input.sql). */
+export const jenisPeriodeK13 = (j: JenisNilaiK13): JenisPeriodeInput => (j === 'PTS' ? 'STS' : j === 'PAS' ? 'SAS' : 'HARIAN');
 
 export const NAMA_JENIS_PERIODE: Record<JenisPeriodeInput, string> = {
   HARIAN: 'Nilai harian (formatif dan SLM)',

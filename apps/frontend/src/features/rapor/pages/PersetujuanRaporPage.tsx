@@ -2,7 +2,7 @@ import {
   CAlert, CBadge, CButton, CFormCheck, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner,
   CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
 } from '@coreui/react';
-import { labelSemester, type RaporCatatanSiswa } from '@siakad/shared-types';
+import { LABEL_PREDIKAT_SIKAP_K13, labelSemester, type RaporCatatanSiswa } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -12,7 +12,7 @@ import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { usePilihanRombel } from '../../absensi/pilihan-rombel';
 import { daftarSemester } from '../../kelas/api';
-import { bukaPdfRapor, catatanRapor, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
+import { bukaPdfRapor, catatanRapor, daftarSikapK13, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
 import {
   adaLmKurang, adaNilaiBasi, bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang,
   pesanHasilAksi, peringatanKeputusan, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel, WARNA_STATUS, type PesanAksi,
@@ -106,6 +106,15 @@ export function PersetujuanRaporPage() {
     retry: false,
   });
   const isiSiswa = (isiQ.data?.data ?? []).filter((r) => r.id_siswa === pratinjau?.id_siswa);
+  const pratinjauK13 = isiSiswa.some((r) => r.jenis_kurikulum === 'K13') || pratinjau?.jenis_kurikulum === 'K13';
+
+  const sikapQ = useQuery({
+    queryKey: [jenjang, 'rapor', 'sikap-k13', idRombel, idSemester],
+    queryFn: () => daftarSikapK13(idRombel, idSemester),
+    enabled: pratinjau !== null && pratinjauK13 && idRombel !== '' && idSemester !== '',
+    retry: false,
+  });
+  const sikapSiswa = (sikapQ.data?.data ?? []).find((s) => s.id_siswa === pratinjau?.id_siswa) ?? null;
 
   const pilihSemester = (id: string) => {
     const p = new URLSearchParams(params);
@@ -257,28 +266,101 @@ export function PersetujuanRaporPage() {
         </CModalFooter>
       </CModal>
 
-      <CModal visible={pratinjau !== null} onClose={() => setPratinjau(null)} size="lg" scrollable>
-        <CModalHeader><CModalTitle>Pratinjau · {pratinjau?.nama_lengkap}</CModalTitle></CModalHeader>
+      <CModal visible={pratinjau !== null} onClose={() => setPratinjau(null)} size="xl" scrollable>
+        <CModalHeader>
+          <CModalTitle>
+            Pratinjau · {pratinjau?.nama_lengkap}
+            {pratinjauK13 && <CBadge color="info" className="ms-2">Kurikulum 2013</CBadge>}
+          </CModalTitle>
+        </CModalHeader>
         <CModalBody>
+          {pratinjauK13 && (
+            <div className="border rounded p-2 mb-3 small">
+              <div className="fw-semibold mb-1">Sikap Spiritual &amp; Sosial</div>
+              {sikapQ.isLoading ? <CSpinner size="sm" /> : (
+                <>
+                  <div>
+                    <strong>Spiritual:</strong>{' '}
+                    {sikapSiswa?.predikat_spiritual
+                      ? `${sikapSiswa.predikat_spiritual} (${LABEL_PREDIKAT_SIKAP_K13[sikapSiswa.predikat_spiritual]})`
+                      : <span className="text-body-secondary">Belum diisi</span>}
+                    {sikapSiswa?.deskripsi_spiritual ? ` — ${sikapSiswa.deskripsi_spiritual}` : ''}
+                  </div>
+                  <div className="mt-1">
+                    <strong>Sosial:</strong>{' '}
+                    {sikapSiswa?.predikat_sosial
+                      ? `${sikapSiswa.predikat_sosial} (${LABEL_PREDIKAT_SIKAP_K13[sikapSiswa.predikat_sosial]})`
+                      : <span className="text-body-secondary">Belum diisi</span>}
+                    {sikapSiswa?.deskripsi_sosial ? ` — ${sikapSiswa.deskripsi_sosial}` : ''}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           {isiQ.isLoading ? <CSpinner size="sm" /> : isiQ.isError ? <CAlert color="danger">{pesanGalat(isiQ.error)}</CAlert> : (
-            <CTable small bordered>
-              <CTableHead><CTableRow><CTableHeaderCell>Mata pelajaran</CTableHeaderCell><CTableHeaderCell>Nilai</CTableHeaderCell><CTableHeaderCell>Pred.</CTableHeaderCell><CTableHeaderCell>LM terisi</CTableHeaderCell><CTableHeaderCell>Capaian</CTableHeaderCell></CTableRow></CTableHead>
-              <CTableBody>
-                {isiSiswa.map((r) => {
-                  const lm = teksLmMapel(r);
-                  return (
-                    <CTableRow key={r.id}>
-                      <CTableDataCell>{r.nama_mapel_rapor}</CTableDataCell>
-                      <CTableDataCell>{r.nilai_akhir_angka === null ? <span className="text-danger">kosong</span> : r.nilai_akhir_angka.toFixed(2)}</CTableDataCell>
-                      <CTableDataCell>{r.predikat ?? '-'}</CTableDataCell>
-                      <CTableDataCell className={lm?.kurang ? 'text-warning-emphasis fw-semibold' : ''}>{lm ? lm.teks : '-'}</CTableDataCell>
-                      <CTableDataCell style={{ whiteSpace: 'pre-line' }}>{r.deskripsi_capaian ?? '-'}</CTableDataCell>
-                    </CTableRow>
-                  );
-                })}
-                {isiSiswa.length === 0 && <CTableRow><CTableDataCell colSpan={5} className="text-center text-body-secondary">Belum ada nilai.</CTableDataCell></CTableRow>}
-              </CTableBody>
-            </CTable>
+            pratinjauK13 ? (
+              <CTable small bordered responsive>
+                <CTableHead>
+                  <CTableRow>
+                    <CTableHeaderCell>Mata pelajaran</CTableHeaderCell>
+                    <CTableHeaderCell className="text-center">KKM</CTableHeaderCell>
+                    <CTableHeaderCell className="text-center">Pengetahuan (P)</CTableHeaderCell>
+                    <CTableHeaderCell className="text-center">Keterampilan (K)</CTableHeaderCell>
+                    <CTableHeaderCell className="text-center">Akhir</CTableHeaderCell>
+                    <CTableHeaderCell>Deskripsi P &amp; K</CTableHeaderCell>
+                  </CTableRow>
+                </CTableHead>
+                <CTableBody>
+                  {isiSiswa.map((r) => {
+                    const kkm = r.kkm ?? null;
+                    const kurang = kkm !== null && r.nilai_akhir_angka !== null && r.nilai_akhir_angka < kkm;
+                    return (
+                      <CTableRow key={r.id}>
+                        <CTableDataCell className="fw-semibold">{r.nama_mapel_rapor}</CTableDataCell>
+                        <CTableDataCell className="text-center">{kkm ?? '-'}</CTableDataCell>
+                        <CTableDataCell className="text-center">
+                          {r.nilai_pengetahuan !== null && r.nilai_pengetahuan !== undefined
+                            ? `${r.nilai_pengetahuan.toFixed(1)} (${r.predikat_pengetahuan ?? '-'})`
+                            : '-'}
+                        </CTableDataCell>
+                        <CTableDataCell className="text-center">
+                          {r.nilai_keterampilan !== null && r.nilai_keterampilan !== undefined
+                            ? `${r.nilai_keterampilan.toFixed(1)} (${r.predikat_keterampilan ?? '-'})`
+                            : '-'}
+                        </CTableDataCell>
+                        <CTableDataCell className={`text-center fw-bold ${kurang ? 'text-danger' : ''}`}>
+                          {r.nilai_akhir_angka === null ? <span className="text-danger fw-normal">kosong</span> : `${r.nilai_akhir_angka.toFixed(1)} (${r.predikat ?? '-'})`}
+                        </CTableDataCell>
+                        <CTableDataCell className="small">
+                          <div><strong>P:</strong> {r.deskripsi_pengetahuan ?? '-'}</div>
+                          <div className="mt-1"><strong>K:</strong> {r.deskripsi_keterampilan ?? '-'}</div>
+                        </CTableDataCell>
+                      </CTableRow>
+                    );
+                  })}
+                  {isiSiswa.length === 0 && <CTableRow><CTableDataCell colSpan={6} className="text-center text-body-secondary">Belum ada nilai.</CTableDataCell></CTableRow>}
+                </CTableBody>
+              </CTable>
+            ) : (
+              <CTable small bordered>
+                <CTableHead><CTableRow><CTableHeaderCell>Mata pelajaran</CTableHeaderCell><CTableHeaderCell>Nilai</CTableHeaderCell><CTableHeaderCell>Pred.</CTableHeaderCell><CTableHeaderCell>LM terisi</CTableHeaderCell><CTableHeaderCell>Capaian</CTableHeaderCell></CTableRow></CTableHead>
+                <CTableBody>
+                  {isiSiswa.map((r) => {
+                    const lm = teksLmMapel(r);
+                    return (
+                      <CTableRow key={r.id}>
+                        <CTableDataCell>{r.nama_mapel_rapor}</CTableDataCell>
+                        <CTableDataCell>{r.nilai_akhir_angka === null ? <span className="text-danger">kosong</span> : r.nilai_akhir_angka.toFixed(2)}</CTableDataCell>
+                        <CTableDataCell>{r.predikat ?? '-'}</CTableDataCell>
+                        <CTableDataCell className={lm?.kurang ? 'text-warning-emphasis fw-semibold' : ''}>{lm ? lm.teks : '-'}</CTableDataCell>
+                        <CTableDataCell style={{ whiteSpace: 'pre-line' }}>{r.deskripsi_capaian ?? '-'}</CTableDataCell>
+                      </CTableRow>
+                    );
+                  })}
+                  {isiSiswa.length === 0 && <CTableRow><CTableDataCell colSpan={5} className="text-center text-body-secondary">Belum ada nilai.</CTableDataCell></CTableRow>}
+                </CTableBody>
+              </CTable>
+            )
           )}
           {pratinjau && (
             <p className="small mb-0">

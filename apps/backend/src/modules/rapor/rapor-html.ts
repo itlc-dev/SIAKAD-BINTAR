@@ -17,6 +17,21 @@ export interface MapelRaporPdf {
   kelompok?: string;
   /** Nama mapel induk (mis. "Ilmu Pengetahuan Alam" untuk Fisika). Sub-mapel dinomori 5.1, 5.2, … di bawah baris induk. */
   induk?: string | null;
+  /** Rincian khusus Kurikulum 2013 (`rapor_detail_k13`). */
+  kkm?: number | null;
+  nilai_pengetahuan?: number | null;
+  predikat_pengetahuan?: string | null;
+  deskripsi_pengetahuan?: string | null;
+  nilai_keterampilan?: number | null;
+  predikat_keterampilan?: string | null;
+  deskripsi_keterampilan?: string | null;
+}
+
+export interface SikapK13RaporPdf {
+  predikat_spiritual: string | null;
+  deskripsi_spiritual: string | null;
+  predikat_sosial: string | null;
+  deskripsi_sosial: string | null;
 }
 
 export interface EkstraRaporPdf {
@@ -29,11 +44,13 @@ export interface DataRaporPdf {
   sekolah: string;
   jenjang: string;
   alamat?: string | null;
-  /** Label kurikulum untuk kaki halaman, mis. "Merdeka". */
+  /** Label kurikulum untuk kaki halaman, mis. "Merdeka" atau "2013". */
   kurikulum?: string;
   siswa: { nama_lengkap: string; nisn: string | null; nis: string; kelas: string; fase?: string | null; semester: string; tahun_ajaran: string };
   mapel: MapelRaporPdf[];
   ekstra?: EkstraRaporPdf[];
+  /** Sikap Spiritual & Sosial khusus Kurikulum 2013 (`rapor_sikap_k13`). */
+  sikap_k13?: SikapK13RaporPdf | null;
   /** `tingkat` = tingkat kelas siswa pada rapor ini (angka), dipakai untuk kalimat keputusan ("Naik ke kelas 7"). */
   catatan: { catatan_wali_kelas: string | null; sakit: number; izin: number; alpha: number; keputusan: string | null; wali_kelas: string | null; tingkat?: number | null };
   ttd: { penyetuju: string | null; tanggal: string; qr_data_url: string; tautan: string };
@@ -127,6 +144,62 @@ function barisMapel(mapel: MapelRaporPdf[]): string {
   return html.join('');
 }
 
+const LABEL_SIKAP: Record<string, string> = {
+  SB: 'Sangat Baik (SB)',
+  B: 'Baik (B)',
+  C: 'Cukup (C)',
+  K: 'Kurang (K)',
+};
+const teksPredikatSikap = (p: string | null | undefined): string => (p ? (LABEL_SIKAP[p] ?? esc(p)) : '-');
+
+/** Baris tabel nilai khusus Kurikulum 2013 untuk satu aspek (`pengetahuan` atau `keterampilan`). */
+function barisMapelK13(mapel: MapelRaporPdf[], aspek: 'pengetahuan' | 'keterampilan'): string {
+  const rank = (k: string | undefined) => {
+    const i = URUTAN_KELOMPOK.indexOf((k ?? 'UMUM') as (typeof URUTAN_KELOMPOK)[number]);
+    return i === -1 ? URUTAN_KELOMPOK.length : i;
+  };
+  const urut = mapel.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m.kelompok) - rank(b.m.kelompok) || a.i - b.i).map((x) => x.m);
+  const html: string[] = [];
+  let kelompokKini: string | null = null;
+  let hurufKe = 0;
+  let nomor = 0;
+  let indukKini: string | null = null;
+  let sub = 0;
+  for (const m of urut) {
+    const kelompok = m.kelompok ?? 'UMUM';
+    if (kelompok !== kelompokKini) {
+      kelompokKini = kelompok;
+      indukKini = null;
+      html.push(`<tr class="pita"><td class="c">${String.fromCharCode(65 + hurufKe++)}</td><td colspan="5">${esc(NAMA_KELOMPOK[kelompok] ?? kelompok)}</td></tr>`);
+    }
+    let label: string;
+    let kolomNo = '';
+    if (m.induk) {
+      if (m.induk !== indukKini) {
+        indukKini = m.induk;
+        sub = 0;
+        nomor++;
+        html.push(`<tr><td class="c">${nomor}</td><td colspan="5" class="induk">${esc(m.induk)}</td></tr>`);
+      }
+      sub++;
+      label = `<span class="sub">${nomor}.${sub}</span>${esc(m.nama)}`;
+    } else {
+      indukKini = null;
+      nomor++;
+      kolomNo = String(nomor);
+      label = esc(m.nama);
+    }
+    const nilaiAspek = aspek === 'pengetahuan' ? (m.nilai_pengetahuan ?? m.nilai) : (m.nilai_keterampilan ?? null);
+    const predAspek = aspek === 'pengetahuan' ? (m.predikat_pengetahuan ?? m.predikat) : (m.predikat_keterampilan ?? null);
+    const deskAspek = aspek === 'pengetahuan' ? (m.deskripsi_pengetahuan ?? m.deskripsi) : (m.deskripsi_keterampilan ?? null);
+    html.push(
+      `<tr><td class="c">${kolomNo}</td><td class="mid">${label}</td><td class="c">${angka(m.kkm ?? null)}</td>` +
+        `<td class="c">${angka(nilaiAspek)}</td><td class="c">${esc(predAspek) || '-'}</td><td>${paragraf(deskAspek)}</td></tr>`,
+    );
+  }
+  return html.join('');
+}
+
 function barisEkstra(ekstra: EkstraRaporPdf[]): string {
   const isi = ekstra.map(
     (e, i) => `<tr><td class="c">${i + 1}</td><td>${esc(e.nama)}</td><td class="c">${esc(e.predikat) || '-'}</td><td>${e.keterangan ? paragraf(e.keterangan) : '-'}</td></tr>`,
@@ -138,15 +211,59 @@ function barisEkstra(ekstra: EkstraRaporPdf[]): string {
 
 export function bangunHtmlRapor(d: DataRaporPdf): string {
   const s = d.siswa;
+  const adalahK13 = d.kurikulum === '2013';
   const kaki = `${d.catatan.wali_kelas ?? ''} - ${s.kelas} | Rapor Kurikulum ${d.kurikulum ?? 'Merdeka'} TP. ${s.tahun_ajaran}`.replace(/^ - /, '');
   const nisNisn = [s.nis, s.nisn].filter(Boolean).join('/') || '-';
   const watermark = d.watermark_data_url ? `<div class="watermark"><img alt="" src="${esc(d.watermark_data_url)}"></div>` : '';
+  const barisKeduaKanan = adalahK13
+    ? '<td class="l2">Kurikulum</td><td>: Kurikulum 2013</td>'
+    : `<td class="l2">Fase</td><td>: ${esc(s.fase) || '-'}</td>`;
   const kepala = `<table class="id"><tr>
   <td class="l">Nama</td><td class="v">: <b>${esc(s.nama_lengkap).toUpperCase()}</b></td><td class="l2">Kelas</td><td>: ${esc(s.kelas)}</td></tr><tr>
-  <td class="l">NIS/NISN</td><td class="v">: ${esc(nisNisn)}</td><td class="l2">Fase</td><td>: ${esc(s.fase) || '-'}</td></tr><tr>
+  <td class="l">NIS/NISN</td><td class="v">: ${esc(nisNisn)}</td>${barisKeduaKanan}</tr><tr>
   <td class="l">Nama Sekolah</td><td class="v">: ${esc(d.sekolah)}</td><td class="l2">Semester</td><td>: ${esc(s.semester)}</td></tr><tr>
   <td class="l">Alamat</td><td class="v">: ${esc(d.alamat) || '-'}</td><td class="l2">Tahun Pelajaran</td><td>: ${esc(s.tahun_ajaran)}</td></tr></table>`;
   const ekstra = barisEkstra(d.ekstra ?? []);
+  const bagianUtama = adalahK13
+    ? `<h2>A. Sikap</h2>
+<table class="nilai"><thead><tr><th style="width:22%">Aspek Sikap</th><th style="width:20%">Predikat</th><th>Deskripsi</th></tr></thead>
+<tbody>
+  <tr><td><b>1. Sikap Spiritual</b></td><td class="c">${teksPredikatSikap(d.sikap_k13?.predikat_spiritual)}</td><td>${paragraf(d.sikap_k13?.deskripsi_spiritual ?? null)}</td></tr>
+  <tr><td><b>2. Sikap Sosial</b></td><td class="c">${teksPredikatSikap(d.sikap_k13?.predikat_sosial)}</td><td>${paragraf(d.sikap_k13?.deskripsi_sosial ?? null)}</td></tr>
+</tbody></table>
+<h2>B. Pengetahuan</h2>
+<table class="nilai"><thead><tr><th style="width:5%">No</th><th style="width:26%">Mata Pelajaran</th><th style="width:7%">KKM</th><th style="width:8%">Nilai</th><th style="width:9%">Predikat</th><th>Deskripsi</th></tr></thead>
+<tbody>${d.mapel.length ? barisMapelK13(d.mapel, 'pengetahuan') : '<tr><td colspan="6" class="c">Belum ada nilai</td></tr>'}</tbody></table>
+<h2>C. Keterampilan</h2>
+<table class="nilai"><thead><tr><th style="width:5%">No</th><th style="width:26%">Mata Pelajaran</th><th style="width:7%">KKM</th><th style="width:8%">Nilai</th><th style="width:9%">Predikat</th><th>Deskripsi</th></tr></thead>
+<tbody>${d.mapel.length ? barisMapelK13(d.mapel, 'keterampilan') : '<tr><td colspan="6" class="c">Belum ada nilai</td></tr>'}</tbody></table>
+<h2>D. Ekstrakurikuler</h2>
+<table class="nilai"><thead><tr><th style="width:5%">No</th><th style="width:34%">Kegiatan Ekstrakurikuler</th><th style="width:10%">Predikat</th><th>Keterangan</th></tr></thead>
+<tbody>${ekstra}</tbody></table>
+<div class="blok">
+<h2>E. Ketidakhadiran</h2>
+<table class="nilai absen"><tbody><tr><td>Sakit</td><td>${d.catatan.sakit} hari</td></tr><tr><td>Izin</td><td>${d.catatan.izin} hari</td></tr><tr><td>Tanpa Keterangan</td><td>${d.catatan.alpha} hari</td></tr></tbody></table>
+</div>
+<div class="blok">
+<h2>F. Catatan Wali Kelas</h2>
+<div class="kotak">${paragraf(d.catatan.catatan_wali_kelas)}</div>
+</div>
+${d.catatan.keputusan ? `<div class="blok"><h2>G. Keputusan</h2><div class="kotak">${esc(teksKeputusan(d.catatan.keputusan, d.jenjang, d.catatan.tingkat))}</div></div>` : ''}`
+    : `<h2>A. Nilai dan Capaian Kompetensi</h2>
+<table class="nilai"><thead><tr><th style="width:5%">No</th><th style="width:25%">Mata Pelajaran</th><th style="width:9%">Nilai Akhir</th><th>Capaian Kompetensi</th></tr></thead>
+<tbody>${d.mapel.length ? barisMapel(d.mapel) : '<tr><td colspan="4" class="c">Belum ada nilai</td></tr>'}</tbody></table>
+<h2>B. Ekstrakurikuler</h2>
+<table class="nilai"><thead><tr><th style="width:5%">No</th><th style="width:34%">Kegiatan Ekstrakurikuler</th><th style="width:10%">Predikat</th><th>Keterangan</th></tr></thead>
+<tbody>${ekstra}</tbody></table>
+<div class="blok">
+<h2>C. Ketidakhadiran</h2>
+<table class="nilai absen"><tbody><tr><td>Sakit</td><td>${d.catatan.sakit} hari</td></tr><tr><td>Izin</td><td>${d.catatan.izin} hari</td></tr><tr><td>Tanpa Keterangan</td><td>${d.catatan.alpha} hari</td></tr></tbody></table>
+</div>
+<div class="blok">
+<h2>D. Catatan Wali Kelas</h2>
+<div class="kotak">${paragraf(d.catatan.catatan_wali_kelas)}</div>
+</div>
+${d.catatan.keputusan ? `<div class="blok"><h2>E. Keputusan</h2><div class="kotak">${esc(teksKeputusan(d.catatan.keputusan, d.jenjang, d.catatan.tingkat))}</div></div>` : ''}`;
   return `<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><title>Rapor ${esc(s.nama_lengkap)}</title>
 <style>
@@ -200,21 +317,7 @@ ${watermark}
 <thead><tr><td>${kepala}</td></tr></thead>
 <tbody><tr><td>
 <h1>Laporan Hasil Belajar</h1>
-<h2>A. Nilai dan Capaian Kompetensi</h2>
-<table class="nilai"><thead><tr><th style="width:5%">No</th><th style="width:25%">Mata Pelajaran</th><th style="width:9%">Nilai Akhir</th><th>Capaian Kompetensi</th></tr></thead>
-<tbody>${d.mapel.length ? barisMapel(d.mapel) : '<tr><td colspan="4" class="c">Belum ada nilai</td></tr>'}</tbody></table>
-<h2>B. Ekstrakurikuler</h2>
-<table class="nilai"><thead><tr><th style="width:5%">No</th><th style="width:34%">Kegiatan Ekstrakurikuler</th><th style="width:10%">Predikat</th><th>Keterangan</th></tr></thead>
-<tbody>${ekstra}</tbody></table>
-<div class="blok">
-<h2>C. Ketidakhadiran</h2>
-<table class="nilai absen"><tbody><tr><td>Sakit</td><td>${d.catatan.sakit} hari</td></tr><tr><td>Izin</td><td>${d.catatan.izin} hari</td></tr><tr><td>Tanpa Keterangan</td><td>${d.catatan.alpha} hari</td></tr></tbody></table>
-</div>
-<div class="blok">
-<h2>D. Catatan Wali Kelas</h2>
-<div class="kotak">${paragraf(d.catatan.catatan_wali_kelas)}</div>
-</div>
-${d.catatan.keputusan ? `<div class="blok"><h2>E. Keputusan</h2><div class="kotak">${esc(teksKeputusan(d.catatan.keputusan, d.jenjang, d.catatan.tingkat))}</div></div>` : ''}
+${bagianUtama}
 <div class="ttd">
   <div class="baris">
     <div class="kol">Mengetahui:<br>Orang Tua/Wali,<br><span class="garis"></span>(................................)</div>

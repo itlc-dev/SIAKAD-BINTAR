@@ -1,6 +1,6 @@
 import {
-  CAlert, CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner,
-  CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
+  CAlert, CBadge, CButton, CFormCheck, CFormInput, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle,
+  CNav, CNavItem, CNavLink, CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
 } from '@coreui/react';
 import { labelSemester, type KeputusanRapor, type RaporCatatanSiswa } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +24,9 @@ import {
   pesanHasilAksi, peringatanAjukan, peringatanKeputusan, peringatanKkmAjukan, ringkasHitungRombel, ringkasStatus, tampilanPdf, teksKelengkapan,
   WARNA_STATUS, type PesanAksi,
 } from '../rapor';
+import { TabLegerRapor } from '../TabLegerRapor';
+import { TabNilaiDeskripsiRapor } from '../TabNilaiDeskripsiRapor';
+import { TabSikapK13Rapor } from '../TabSikapK13Rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
@@ -67,6 +70,7 @@ export function RaporKelasPage() {
     ? (params.get('id_rombel') ?? '')
     : (pilihan.daftar[0]?.id ?? '');
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
+  const [tabAktif, setTabAktif] = useState<'ringkasan' | 'nilai' | 'sikap' | 'leger'>('ringkasan');
   const [pesan, setPesan] = useState<PesanAksi | null>(null);
   const [edit, setEdit] = useState<RaporCatatanSiswa | null>(null);
   const [isian, setIsian] = useState<Isian>({ catatan: '', sakit: '0', izin: '0', alpha: '0', keputusan: '' });
@@ -97,6 +101,8 @@ export function RaporKelasPage() {
     retry: false,
   });
   const baris = useMemo(() => q.data?.data ?? [], [q.data]);
+  const adalahK13 = baris.some((b) => b.jenis_kurikulum === 'K13');
+  const tabTampil = tabAktif === 'sikap' && !adalahK13 ? 'ringkasan' : tabAktif;
   const ringkas = ringkasStatus(baris);
   const dapatDiajukan = baris.filter(bisaDiajukan);
   const jumlahAbsensiBerubah = baris.filter(absensiBerubah).length;
@@ -228,6 +234,11 @@ export function RaporKelasPage() {
             {pilihan.daftar.map((r) => <option key={r.id} value={r.id}>{r.nama_rombel}</option>)}
           </CFormSelect>
         </label>
+        {baris[0]?.jenis_kurikulum && (
+          <CBadge color={adalahK13 ? 'info' : 'secondary'}>
+            {adalahK13 ? 'Kurikulum 2013' : 'Kurikulum Merdeka'}
+          </CBadge>
+        )}
         {genap && <span className="small text-body-secondary">(semester genap: keputusan wajib)</span>}
       </div>
       {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
@@ -252,104 +263,168 @@ export function RaporKelasPage() {
       )}
 
       {idRombel && idSemester && (q.isLoading ? <CSpinner size="sm" /> : q.isError ? <CAlert color="danger">{pesanGalat(q.error)}</CAlert> : (
-        <PanelCard
-          judul={`Draft ${ringkas.DRAFT} · Diajukan ${ringkas.DIAJUKAN} · Disetujui ${ringkas.DISETUJUI}`}
-          aksi={bolehTulis ? (
-            <>
-              {jumlahAbsensiBerubah > 0 && (
-                <CButton
-                  size="sm" color="info" variant="outline" disabled={diblokirPeriode || segarkanAbsensi.isPending}
-                  onClick={() => (sasTertutup && bolehBukaPersetujuan ? setOverrideAksi({ jenis: 'segarkan' }) : segarkanAbsensi.mutate(undefined))}
-                >
-                  {segarkanAbsensi.isPending ? 'Menyegarkan…' : `Segarkan kehadiran (${jumlahAbsensiBerubah})`}
-                </CButton>
-              )}
-              <CButton
-                size="sm" color="secondary" variant="outline" disabled={diblokirPeriode || hitung.isPending}
-                onClick={() => (sasTertutup && bolehBukaPersetujuan ? setOverrideAksi({ jenis: 'hitung' }) : hitung.mutate(undefined))}
-              >
-                {hitung.isPending ? 'Menghitung…' : 'Hitung semua'}
-              </CButton>
-              <CButton size="sm" color="primary" disabled={diblokirPeriode || terpilih.size === 0 || ajukan.isPending} onClick={() => void kirimPengajuan()}>
-                Ajukan ke Kepala Sekolah{terpilih.size > 0 ? ` (${terpilih.size})` : ''}
-              </CButton>
-            </>
-          ) : undefined}
-        >
-          <CTable small hover responsive>
-            <CTableHead>
-              <CTableRow>
-                {bolehTulis && (
-                  <CTableHeaderCell style={{ width: 36 }}>
-                    <CFormCheck
-                      aria-label="Pilih semua yang bisa diajukan" checked={semuaTercentang} disabled={dapatDiajukan.length === 0}
-                      onChange={(e) => setTerpilih(e.target.checked ? new Set(dapatDiajukan.map((b) => b.id_siswa)) : new Set())}
-                    />
-                  </CTableHeaderCell>
-                )}
-                <CTableHeaderCell>No</CTableHeaderCell>
-                <CTableHeaderCell>Nama</CTableHeaderCell>
-                <CTableHeaderCell>Mapel lengkap</CTableHeaderCell>
-                <CTableHeaderCell>Catatan</CTableHeaderCell>
-                <CTableHeaderCell>Keputusan</CTableHeaderCell>
-                <CTableHeaderCell>Status</CTableHeaderCell>
-                <CTableHeaderCell>PDF</CTableHeaderCell>
-                <CTableHeaderCell />
-              </CTableRow>
-            </CTableHead>
-            <CTableBody>
-              {baris.map((b, i) => {
-                const pdf = tampilanPdf(b);
-                return (
-                  <CTableRow key={b.id_siswa}>
+        <>
+          <CNav variant="tabs" role="tablist" className="mb-3">
+            <CNavItem>
+              <CNavLink active={tabTampil === 'ringkasan'} style={{ cursor: 'pointer' }} onClick={() => setTabAktif('ringkasan')}>
+                Ringkasan &amp; Pengajuan
+              </CNavLink>
+            </CNavItem>
+            <CNavItem>
+              <CNavLink active={tabTampil === 'nilai'} style={{ cursor: 'pointer' }} onClick={() => setTabAktif('nilai')}>
+                Nilai &amp; Deskripsi
+              </CNavLink>
+            </CNavItem>
+            {adalahK13 && (
+              <CNavItem>
+                <CNavLink active={tabTampil === 'sikap'} style={{ cursor: 'pointer' }} onClick={() => setTabAktif('sikap')}>
+                  Sikap K13
+                </CNavLink>
+              </CNavItem>
+            )}
+            <CNavItem>
+              <CNavLink active={tabTampil === 'leger'} style={{ cursor: 'pointer' }} onClick={() => setTabAktif('leger')}>
+                Leger Nilai
+              </CNavLink>
+            </CNavItem>
+          </CNav>
+
+          {tabTampil === 'nilai' && (
+            <TabNilaiDeskripsiRapor
+              idRombel={idRombel}
+              idSemester={idSemester}
+              daftarSiswa={baris}
+              adalahK13={adalahK13}
+              bolehTulis={bolehTulis}
+              adalahAdmin={bolehBukaPersetujuan}
+              sasTertutup={sasTertutup}
+            />
+          )}
+
+          {tabTampil === 'sikap' && adalahK13 && (
+            <TabSikapK13Rapor
+              idRombel={idRombel}
+              idSemester={idSemester}
+              bolehTulis={bolehTulis}
+              adalahAdmin={bolehBukaPersetujuan}
+              sasTertutup={sasTertutup}
+            />
+          )}
+
+          {tabTampil === 'leger' && (
+            <TabLegerRapor idRombel={idRombel} idSemester={idSemester} />
+          )}
+
+          {tabTampil === 'ringkasan' && (
+            <PanelCard
+              judul={`Draft ${ringkas.DRAFT} · Diajukan ${ringkas.DIAJUKAN} · Disetujui ${ringkas.DISETUJUI}`}
+              aksi={bolehTulis ? (
+                <>
+                  {jumlahAbsensiBerubah > 0 && (
+                    <CButton
+                      size="sm" color="info" variant="outline" disabled={diblokirPeriode || segarkanAbsensi.isPending}
+                      onClick={() => (sasTertutup && bolehBukaPersetujuan ? setOverrideAksi({ jenis: 'segarkan' }) : segarkanAbsensi.mutate(undefined))}
+                    >
+                      {segarkanAbsensi.isPending ? 'Menyegarkan…' : `Segarkan kehadiran (${jumlahAbsensiBerubah})`}
+                    </CButton>
+                  )}
+                  <CButton
+                    size="sm" color="secondary" variant="outline" disabled={diblokirPeriode || hitung.isPending}
+                    onClick={() => (sasTertutup && bolehBukaPersetujuan ? setOverrideAksi({ jenis: 'hitung' }) : hitung.mutate(undefined))}
+                  >
+                    {hitung.isPending ? 'Menghitung…' : 'Hitung semua'}
+                  </CButton>
+                  <CButton size="sm" color="primary" disabled={diblokirPeriode || terpilih.size === 0 || ajukan.isPending} onClick={() => void kirimPengajuan()}>
+                    Ajukan ke Kepala Sekolah{terpilih.size > 0 ? ` (${terpilih.size})` : ''}
+                  </CButton>
+                </>
+              ) : undefined}
+            >
+              <CTable small hover responsive>
+                <CTableHead>
+                  <CTableRow>
                     {bolehTulis && (
-                      <CTableDataCell>
-                        <CFormCheck aria-label={`Pilih ${b.nama_lengkap}`} checked={terpilih.has(b.id_siswa)} disabled={!bisaDiajukan(b)} onChange={(e) => ubahPilihan(b.id_siswa, e.target.checked)} />
-                      </CTableDataCell>
+                      <CTableHeaderCell style={{ width: 36 }}>
+                        <CFormCheck
+                          aria-label="Pilih semua yang bisa diajukan" checked={semuaTercentang} disabled={dapatDiajukan.length === 0}
+                          onChange={(e) => setTerpilih(e.target.checked ? new Set(dapatDiajukan.map((b) => b.id_siswa)) : new Set())}
+                        />
+                      </CTableHeaderCell>
                     )}
-                    <CTableDataCell>{b.nomor_urut ?? i + 1}</CTableDataCell>
-                    <CTableDataCell>
-                      <div>{b.nama_lengkap}</div>
-                      {absensiBerubah(b) && (
-                        <div className="small text-info-emphasis">
-                          Absensi terbaru: S {b.rekap_sakit} · I {b.rekap_izin} · A {b.rekap_alpha} (tersimpan {b.sakit}/{b.izin}/{b.alpha})
-                        </div>
-                      )}
-                    </CTableDataCell>
-                    <CTableDataCell className={nilaiLengkap(b) && !adaNilaiBasi(b) ? '' : 'text-danger fw-semibold'}>
-                      <div>{teksKelengkapan(b)}</div>
-                      {adaNilaiBasi(b) && <div className="small text-danger">{b.mapel_basi} mapel berubah sejak dihitung</div>}
-                      {adaLmKurang(b) && <div className="small text-warning-emphasis fw-normal">{b.mapel_lm_kurang} mapel LM belum penuh</div>}
-                    </CTableDataCell>
-                    <CTableDataCell>{b.catatan_wali_kelas?.trim() ? <CBadge color="success">Ada</CBadge> : <span className="text-body-secondary">-</span>}</CTableDataCell>
-                    <CTableDataCell className={kurangKeputusan(b, genap) ? 'text-danger' : ''}>
-                      {b.keputusan ?? (genap ? 'belum diisi' : '-')}
-                      {peringatanKeputusan(b, b.keputusan) && (
-                        <div className="small text-warning-emphasis">{peringatanKeputusan(b, b.keputusan)}</div>
-                      )}
-                    </CTableDataCell>
-                    <CTableDataCell>
-                      <CBadge color={WARNA_STATUS[b.status_rapor]}>{LABEL_STATUS[b.status_rapor]}</CBadge>
-                      {b.status_rapor === 'DRAFT' && b.catatan_pengembalian && (
-                        <div className="small text-warning-emphasis mt-1">Dikembalikan KS: {b.catatan_pengembalian}</div>
-                      )}
-                    </CTableDataCell>
-                    <CTableDataCell>
-                      {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">{pdf.teks}</span>}
-                    </CTableDataCell>
-                    <CTableDataCell className="text-end text-nowrap">
-                      {bolehTulis && <CButton size="sm" color="secondary" variant="ghost" disabled={!bisaDiubah(b)} onClick={() => bukaEdit(b)}>Catatan</CButton>}
-                      {bolehBukaPersetujuan && bisaDibukaPersetujuan(b) && (
-                        <CButton size="sm" color="warning" variant="ghost" onClick={() => { setAlasanBuka(''); setBukaTarget(b); }}>Buka</CButton>
-                      )}
-                    </CTableDataCell>
+                    <CTableHeaderCell>No</CTableHeaderCell>
+                    <CTableHeaderCell>Nama</CTableHeaderCell>
+                    <CTableHeaderCell>Mapel lengkap</CTableHeaderCell>
+                    {adalahK13 && <CTableHeaderCell>Sikap K13</CTableHeaderCell>}
+                    <CTableHeaderCell>Catatan</CTableHeaderCell>
+                    <CTableHeaderCell>Keputusan</CTableHeaderCell>
+                    <CTableHeaderCell>Status</CTableHeaderCell>
+                    <CTableHeaderCell>PDF</CTableHeaderCell>
+                    <CTableHeaderCell />
                   </CTableRow>
-                );
-              })}
-              {baris.length === 0 && <CTableRow><CTableDataCell colSpan={9} className="text-center text-body-secondary">Belum ada siswa di rombel ini.</CTableDataCell></CTableRow>}
-            </CTableBody>
-          </CTable>
-        </PanelCard>
+                </CTableHead>
+                <CTableBody>
+                  {baris.map((b, i) => {
+                    const pdf = tampilanPdf(b);
+                    return (
+                      <CTableRow key={b.id_siswa}>
+                        {bolehTulis && (
+                          <CTableDataCell>
+                            <CFormCheck aria-label={`Pilih ${b.nama_lengkap}`} checked={terpilih.has(b.id_siswa)} disabled={!bisaDiajukan(b)} onChange={(e) => ubahPilihan(b.id_siswa, e.target.checked)} />
+                          </CTableDataCell>
+                        )}
+                        <CTableDataCell>{b.nomor_urut ?? i + 1}</CTableDataCell>
+                        <CTableDataCell>
+                          <div>{b.nama_lengkap}</div>
+                          {absensiBerubah(b) && (
+                            <div className="small text-info-emphasis">
+                              Absensi terbaru: S {b.rekap_sakit} · I {b.rekap_izin} · A {b.rekap_alpha} (tersimpan {b.sakit}/{b.izin}/{b.alpha})
+                            </div>
+                          )}
+                        </CTableDataCell>
+                        <CTableDataCell className={nilaiLengkap(b) && !adaNilaiBasi(b) ? '' : 'text-danger fw-semibold'}>
+                          <div>{teksKelengkapan(b)}</div>
+                          {adaNilaiBasi(b) && <div className="small text-danger">{b.mapel_basi} mapel berubah sejak dihitung</div>}
+                          {adaLmKurang(b) && <div className="small text-warning-emphasis fw-normal">{b.mapel_lm_kurang} mapel LM belum penuh</div>}
+                          {b.mapel_di_bawah_kkm > 0 && <div className="small text-danger fw-normal">{b.mapel_di_bawah_kkm} mapel di bawah KKM</div>}
+                        </CTableDataCell>
+                        {adalahK13 && (
+                          <CTableDataCell className="small text-nowrap">
+                            {b.predikat_spiritual || b.predikat_sosial ? (
+                              <>Sp: <strong>{b.predikat_spiritual ?? '-'}</strong> · So: <strong>{b.predikat_sosial ?? '-'}</strong></>
+                            ) : <span className="text-body-secondary">belum diisi</span>}
+                          </CTableDataCell>
+                        )}
+                        <CTableDataCell>{b.catatan_wali_kelas?.trim() ? <CBadge color="success">Ada</CBadge> : <span className="text-body-secondary">-</span>}</CTableDataCell>
+                        <CTableDataCell className={kurangKeputusan(b, genap) ? 'text-danger' : ''}>
+                          {b.keputusan ?? (genap ? 'belum diisi' : '-')}
+                          {peringatanKeputusan(b, b.keputusan) && (
+                            <div className="small text-warning-emphasis">{peringatanKeputusan(b, b.keputusan)}</div>
+                          )}
+                        </CTableDataCell>
+                        <CTableDataCell>
+                          <CBadge color={WARNA_STATUS[b.status_rapor]}>{LABEL_STATUS[b.status_rapor]}</CBadge>
+                          {b.status_rapor === 'DRAFT' && b.catatan_pengembalian && (
+                            <div className="small text-warning-emphasis mt-1">Dikembalikan KS: {b.catatan_pengembalian}</div>
+                          )}
+                        </CTableDataCell>
+                        <CTableDataCell>
+                          {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">{pdf.teks}</span>}
+                        </CTableDataCell>
+                        <CTableDataCell className="text-end text-nowrap">
+                          {bolehTulis && <CButton size="sm" color="secondary" variant="ghost" disabled={!bisaDiubah(b)} onClick={() => bukaEdit(b)}>Catatan</CButton>}
+                          {bolehBukaPersetujuan && bisaDibukaPersetujuan(b) && (
+                            <CButton size="sm" color="warning" variant="ghost" onClick={() => { setAlasanBuka(''); setBukaTarget(b); }}>Buka</CButton>
+                          )}
+                        </CTableDataCell>
+                      </CTableRow>
+                    );
+                  })}
+                  {baris.length === 0 && <CTableRow><CTableDataCell colSpan={adalahK13 ? 10 : 9} className="text-center text-body-secondary">Belum ada siswa di rombel ini.</CTableDataCell></CTableRow>}
+                </CTableBody>
+              </CTable>
+            </PanelCard>
+          )}
+        </>
       ))}
 
       <CModal visible={edit !== null} onClose={() => setEdit(null)} alignment="center">

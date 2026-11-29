@@ -194,6 +194,7 @@ DECLARE
   v_cfg konfigurasi_bobot_nilai;
   v_p numeric; v_k numeric; v_akhir numeric;
   v_pred_p varchar; v_pred_k varchar;
+  v_ket_p text; v_ket_k text;
   v_rapor rapor_intrakurikuler;
 BEGIN
   v_cfg := fn_konfigurasi_bobot(p_pm, p_kelas);
@@ -216,6 +217,25 @@ BEGIN
   v_pred_p := fn_predikat(ROUND(v_p, 2), p_pm.id_semester, p_kelas.tingkat, p_pm.id_mata_pelajaran);
   v_pred_k := fn_predikat(ROUND(v_k, 2), p_pm.id_semester, p_kelas.tingkat, p_pm.id_mata_pelajaran);
 
+  IF v_p IS NOT NULL THEN
+    SELECT ip.keterangan INTO v_ket_p FROM interval_predikat ip
+    WHERE ip.id_semester = p_pm.id_semester
+      AND (ip.tingkat = p_kelas.tingkat OR ip.tingkat IS NULL)
+      AND (ip.id_mata_pelajaran = p_pm.id_mata_pelajaran OR ip.id_mata_pelajaran IS NULL)
+      AND ip.rentang @> ROUND(v_p, 2)
+    ORDER BY (ip.id_mata_pelajaran IS NOT NULL) DESC, (ip.tingkat IS NOT NULL) DESC
+    LIMIT 1;
+  END IF;
+  IF v_k IS NOT NULL THEN
+    SELECT ip.keterangan INTO v_ket_k FROM interval_predikat ip
+    WHERE ip.id_semester = p_pm.id_semester
+      AND (ip.tingkat = p_kelas.tingkat OR ip.tingkat IS NULL)
+      AND (ip.id_mata_pelajaran = p_pm.id_mata_pelajaran OR ip.id_mata_pelajaran IS NULL)
+      AND ip.rentang @> ROUND(v_k, 2)
+    ORDER BY (ip.id_mata_pelajaran IS NOT NULL) DESC, (ip.tingkat IS NOT NULL) DESC
+    LIMIT 1;
+  END IF;
+
   INSERT INTO rapor_intrakurikuler (id_siswa, id_mata_pelajaran, id_semester, id_rombel, id_pengampu,
     jenis_kurikulum, jenis_rapor, nilai_akhir_angka, predikat)
   VALUES (p_siswa.id, p_pm.id_mata_pelajaran, p_pm.id_semester, p_pm.id_rombel, p_pm.id,
@@ -231,19 +251,15 @@ BEGIN
     RAISE EXCEPTION 'Rapor sudah terkunci atau tercatat dengan kurikulum lain' USING ERRCODE = 'BT423';
   END IF;
 
-  -- Deskripsi K13 mengikuti keterangan predikat. Guru menyunting lewat deskripsi_capaian_custom.
+  -- Deskripsi otomatis K13 mengikuti keterangan predikat; deskripsi custom P dan K terpisah tetap dipertahankan saat hitung ulang.
   INSERT INTO rapor_detail_k13 (id_rapor, jenis_kurikulum, kkm, nilai_pengetahuan, predikat_pengetahuan,
     deskripsi_pengetahuan, nilai_keterampilan, predikat_keterampilan, deskripsi_keterampilan)
-  SELECT v_rapor.id, 'K13', v_cfg.kkm, ROUND(v_p, 2), v_pred_p,
-         format('Memiliki penguasaan pengetahuan yang %s.', lower(COALESCE(ipp.keterangan, '-'))),
-         ROUND(v_k, 2), v_pred_k,
-         format('Memiliki penguasaan keterampilan yang %s.', lower(COALESCE(ipk.keterangan, '-')))
-  FROM (SELECT 1) d
-  LEFT JOIN interval_predikat ipp ON ipp.id_semester = p_pm.id_semester AND ipp.predikat = v_pred_p
-       AND (ipp.tingkat = p_kelas.tingkat OR ipp.tingkat IS NULL) AND ipp.rentang @> ROUND(v_p, 2)
-  LEFT JOIN interval_predikat ipk ON ipk.id_semester = p_pm.id_semester AND ipk.predikat = v_pred_k
-       AND (ipk.tingkat = p_kelas.tingkat OR ipk.tingkat IS NULL) AND ipk.rentang @> ROUND(v_k, 2)
-  LIMIT 1
+  VALUES (
+    v_rapor.id, 'K13', v_cfg.kkm, ROUND(v_p, 2), v_pred_p,
+    CASE WHEN v_p IS NULL THEN NULL ELSE format('Memiliki penguasaan pengetahuan yang %s.', lower(COALESCE(v_ket_p, '-'))) END,
+    ROUND(v_k, 2), v_pred_k,
+    CASE WHEN v_k IS NULL THEN NULL ELSE format('Memiliki penguasaan keterampilan yang %s.', lower(COALESCE(v_ket_k, '-'))) END
+  )
   ON CONFLICT (id_rapor) DO UPDATE SET
     kkm = EXCLUDED.kkm, nilai_pengetahuan = EXCLUDED.nilai_pengetahuan, predikat_pengetahuan = EXCLUDED.predikat_pengetahuan,
     deskripsi_pengetahuan = EXCLUDED.deskripsi_pengetahuan, nilai_keterampilan = EXCLUDED.nilai_keterampilan,
@@ -339,14 +355,17 @@ BEGIN
                             'terkunci', v_terkunci, 'dilewati_agama', v_dilewati);
 END $$;
 
--- 2i. Sumber tunggal untuk layar dan PDF (KEP-12)
+-- 2i. Sumber tunggal untuk layar dan PDF (KEP-12). Kolom K13 tambahan ditaruh di akhir agar CREATE OR REPLACE VIEW idempoten.
 CREATE OR REPLACE VIEW v_rapor_intrakurikuler AS
 SELECT r.id, r.id_siswa, r.id_mata_pelajaran, r.id_semester, r.id_rombel, r.jenis_kurikulum, r.jenis_rapor,
        r.nilai_akhir_angka, r.predikat,
        COALESCE(NULLIF(btrim(r.deskripsi_capaian_custom), ''), r.deskripsi_capaian_otomatis) AS deskripsi_capaian,
        m.rata_lm, m.nilai_sas, k.nilai_pengetahuan, k.predikat_pengetahuan, k.nilai_keterampilan, k.predikat_keterampilan,
        COALESCE(mp.nama_rapor, mp.nama_mapel) AS nama_mapel_rapor, mp.kelompok_mapel, mp.urutan_rapor, mp.id_induk,
-       r.is_locked, r.id_storage_object_pdf
+       r.is_locked, r.id_storage_object_pdf,
+       k.kkm,
+       COALESCE(NULLIF(btrim(k.deskripsi_pengetahuan_custom), ''), k.deskripsi_pengetahuan) AS deskripsi_pengetahuan,
+       COALESCE(NULLIF(btrim(k.deskripsi_keterampilan_custom), ''), k.deskripsi_keterampilan) AS deskripsi_keterampilan
 FROM rapor_intrakurikuler r
 JOIN mata_pelajaran mp ON mp.id = r.id_mata_pelajaran
 LEFT JOIN rapor_detail_merdeka m ON m.id_rapor = r.id

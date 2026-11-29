@@ -155,10 +155,25 @@ export class RaporPdfService implements OnModuleInit {
       },
     });
     if (!catatan) throw new NotFoundException('Catatan rapor tidak ditemukan');
-    const mapel = await db.$queryRaw<
-      { nama_mapel_rapor: string; nilai_akhir_angka: unknown; predikat: string | null; deskripsi_capaian: string | null; kelompok_mapel: string; nama_induk: string | null; jenis_kurikulum: string }[]
-    >`
+    const mapel = await db.$queryRaw<{
+      nama_mapel_rapor: string;
+      nilai_akhir_angka: unknown;
+      predikat: string | null;
+      deskripsi_capaian: string | null;
+      kelompok_mapel: string;
+      nama_induk: string | null;
+      jenis_kurikulum: string;
+      kkm?: unknown;
+      nilai_pengetahuan?: unknown;
+      predikat_pengetahuan?: string | null;
+      deskripsi_pengetahuan?: string | null;
+      nilai_keterampilan?: unknown;
+      predikat_keterampilan?: string | null;
+      deskripsi_keterampilan?: string | null;
+    }[]>`
       SELECT v.nama_mapel_rapor, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.kelompok_mapel, v.jenis_kurikulum,
+             v.kkm, v.nilai_pengetahuan, v.predikat_pengetahuan, v.deskripsi_pengetahuan,
+             v.nilai_keterampilan, v.predikat_keterampilan, v.deskripsi_keterampilan,
              COALESCE(ind.nama_rapor, ind.nama_mapel) AS nama_induk
       FROM v_rapor_intrakurikuler v
       LEFT JOIN mata_pelajaran ind ON ind.id = v.id_induk
@@ -169,6 +184,13 @@ export class RaporPdfService implements OnModuleInit {
       orderBy: { nama_ekstrakurikuler: 'asc' },
       select: { nama_ekstrakurikuler: true, predikat: true, deskripsi: true },
     });
+    const adalahK13 = mapel[0]?.jenis_kurikulum === 'K13';
+    const sikapK13 = adalahK13
+      ? await db.raporSikapK13.findUnique({
+          where: { id_siswa_id_semester: { id_siswa: idSiswa, id_semester: idSemester } },
+          select: { predikat_spiritual: true, deskripsi_spiritual: true, predikat_sosial: true, deskripsi_sosial: true },
+        })
+      : null;
     // Kolom sakit/izin/alpha di rapor_catatan bawaannya 0, jadi 0 semua berarti wali kelas belum mengisi. Pada kasus itu kehadiran diambil
     // dari rekap absensi bulanan (sama seperti daftar catatan di RaporService.catatan), supaya PDF tidak mencetak 0 padahal ada absensi.
     let { sakit, izin, alpha } = catatan;
@@ -193,7 +215,7 @@ export class RaporPdfService implements OnModuleInit {
       sekolah: `${jenjang} Swasta Bina Taruna Medan`,
       jenjang,
       alamat: unit?.alamat?.trim() || 'Jl. Marelan Raya III No. 100',
-      kurikulum: mapel[0]?.jenis_kurikulum === 'K13' ? '2013' : 'Merdeka',
+      kurikulum: adalahK13 ? '2013' : 'Merdeka',
       watermark_data_url: watermarkRapor(),
       siswa: {
         nama_lengkap: catatan.siswa.nama_lengkap, nisn: catatan.siswa.nisn, nis: catatan.siswa.nis,
@@ -202,8 +224,18 @@ export class RaporPdfService implements OnModuleInit {
       mapel: mapel.map((m) => ({
         nama: m.nama_mapel_rapor, nilai: m.nilai_akhir_angka === null ? null : Number(m.nilai_akhir_angka), predikat: m.predikat, deskripsi: m.deskripsi_capaian,
         kelompok: m.kelompok_mapel, induk: m.nama_induk,
+        ...(m.jenis_kurikulum === 'K13' ? {
+          kkm: m.kkm === null || m.kkm === undefined ? null : Number(m.kkm),
+          nilai_pengetahuan: m.nilai_pengetahuan === null || m.nilai_pengetahuan === undefined ? null : Number(m.nilai_pengetahuan),
+          predikat_pengetahuan: m.predikat_pengetahuan ?? null,
+          deskripsi_pengetahuan: m.deskripsi_pengetahuan ?? null,
+          nilai_keterampilan: m.nilai_keterampilan === null || m.nilai_keterampilan === undefined ? null : Number(m.nilai_keterampilan),
+          predikat_keterampilan: m.predikat_keterampilan ?? null,
+          deskripsi_keterampilan: m.deskripsi_keterampilan ?? null,
+        } : {}),
       })),
       ekstra: ekstra.map((e) => ({ nama: e.nama_ekstrakurikuler, predikat: e.predikat, keterangan: e.deskripsi })),
+      ...(adalahK13 ? { sikap_k13: sikapK13 } : {}),
       catatan: {
         catatan_wali_kelas: catatan.catatan_wali_kelas, sakit, izin, alpha,
         keputusan: catatan.keputusan, wali_kelas: catatan.rombel.wali_kelas?.nama_lengkap ?? null,
@@ -307,6 +339,12 @@ export class RaporPdfService implements OnModuleInit {
     const idDisetujui = semUrut.filter(terbuka).map((s) => s.id_semester);
 
     const mapelPerSem = new Map<string, TranskripMapelItem[]>();
+    const sikapPerSem = new Map<string, {
+      predikat_spiritual: 'SB' | 'B' | 'C' | 'K' | null;
+      deskripsi_spiritual: string | null;
+      predikat_sosial: 'SB' | 'B' | 'C' | 'K' | null;
+      deskripsi_sosial: string | null;
+    }>();
     if (idDisetujui.length > 0) {
       const barisMapel = await db.$queryRaw<{
         id_semester: string;
@@ -318,15 +356,26 @@ export class RaporPdfService implements OnModuleInit {
         nilai_akhir_angka: unknown;
         predikat: string | null;
         deskripsi_capaian: string | null;
+        kkm?: unknown;
+        nilai_pengetahuan?: unknown;
+        predikat_pengetahuan?: string | null;
+        deskripsi_pengetahuan?: string | null;
+        nilai_keterampilan?: unknown;
+        predikat_keterampilan?: string | null;
+        deskripsi_keterampilan?: string | null;
       }[]>`
         SELECT v.id_semester, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor,
-               v.jenis_kurikulum, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian
+               v.jenis_kurikulum, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian,
+               v.kkm, v.nilai_pengetahuan, v.predikat_pengetahuan, v.deskripsi_pengetahuan,
+               v.nilai_keterampilan, v.predikat_keterampilan, v.deskripsi_keterampilan
         FROM v_rapor_intrakurikuler v
         WHERE v.id_siswa = ${idSiswa}::uuid AND v.jenis_rapor = 'SAS'
           AND v.id_semester = ANY(${idDisetujui}::uuid[])
         ORDER BY v.urutan_rapor NULLS LAST, v.nama_mapel_rapor`;
 
+      const semK13 = new Set<string>();
       for (const m of barisMapel) {
+        if (m.jenis_kurikulum === 'K13') semK13.add(m.id_semester);
         const list = mapelPerSem.get(m.id_semester) ?? [];
         list.push({
           id_mata_pelajaran: m.id_mata_pelajaran,
@@ -337,8 +386,32 @@ export class RaporPdfService implements OnModuleInit {
           nilai_akhir_angka: m.nilai_akhir_angka === null || m.nilai_akhir_angka === undefined ? null : Number(m.nilai_akhir_angka),
           predikat: m.predikat,
           deskripsi_capaian: m.deskripsi_capaian,
+          ...(m.jenis_kurikulum === 'K13' ? {
+            kkm: m.kkm === null || m.kkm === undefined ? null : Number(m.kkm),
+            nilai_pengetahuan: m.nilai_pengetahuan === null || m.nilai_pengetahuan === undefined ? null : Number(m.nilai_pengetahuan),
+            predikat_pengetahuan: m.predikat_pengetahuan ?? null,
+            deskripsi_pengetahuan: m.deskripsi_pengetahuan ?? null,
+            nilai_keterampilan: m.nilai_keterampilan === null || m.nilai_keterampilan === undefined ? null : Number(m.nilai_keterampilan),
+            predikat_keterampilan: m.predikat_keterampilan ?? null,
+            deskripsi_keterampilan: m.deskripsi_keterampilan ?? null,
+          } : {}),
         });
         mapelPerSem.set(m.id_semester, list);
+      }
+
+      if (semK13.size > 0) {
+        const barisSikap = await db.raporSikapK13.findMany({
+          where: { id_siswa: idSiswa, id_semester: { in: [...semK13] } },
+          select: { id_semester: true, predikat_spiritual: true, deskripsi_spiritual: true, predikat_sosial: true, deskripsi_sosial: true },
+        });
+        for (const sk of barisSikap) {
+          sikapPerSem.set(sk.id_semester, {
+            predikat_spiritual: (sk.predikat_spiritual as 'SB' | 'B' | 'C' | 'K' | null) ?? null,
+            deskripsi_spiritual: sk.deskripsi_spiritual,
+            predikat_sosial: (sk.predikat_sosial as 'SB' | 'B' | 'C' | 'K' | null) ?? null,
+            deskripsi_sosial: sk.deskripsi_sosial,
+          });
+        }
       }
     }
 
@@ -347,6 +420,7 @@ export class RaporPdfService implements OnModuleInit {
       const mapel = disetujui ? (mapelPerSem.get(s.id_semester) ?? []) : [];
       const angka = mapel.map((m) => m.nilai_akhir_angka).filter((n): n is number => n !== null);
       const rata = angka.length > 0 ? Math.round((angka.reduce((a, b) => a + b, 0) / angka.length) * 100) / 100 : null;
+      const sikap = disetujui ? (sikapPerSem.get(s.id_semester) ?? null) : null;
       return {
         id_semester: s.id_semester,
         kode_tahun_ajaran: s.kode_tahun_ajaran,
@@ -367,6 +441,7 @@ export class RaporPdfService implements OnModuleInit {
         alpha: disetujui ? s.alpha : null,
         catatan_wali_kelas: disetujui ? s.catatan_wali_kelas : null,
         keputusan: disetujui ? s.keputusan : null,
+        ...(sikap ? { sikap_k13: sikap } : {}),
       };
     });
 

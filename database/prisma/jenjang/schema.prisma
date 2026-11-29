@@ -754,17 +754,19 @@ model RaporIntrakurikuler {
 
 // D12 (subtype K13). FK komposit ke supertype; CHECK jenis_kurikulum = 'K13' di SQL. Tandai SEMENTARA sampai dikonfirmasi.
 model RaporDetailK13 {
-  id_rapor               String   @id @db.Uuid
-  jenis_kurikulum        String   @default("K13") @db.VarChar(10)
-  kkm                    Decimal? @db.Decimal(5, 2)
-  nilai_pengetahuan      Decimal? @db.Decimal(5, 2)
-  predikat_pengetahuan   String?  @db.VarChar(2)
-  deskripsi_pengetahuan  String?
-  nilai_keterampilan     Decimal? @db.Decimal(5, 2)
-  predikat_keterampilan  String?  @db.VarChar(2)
-  deskripsi_keterampilan String?
-  created_at             DateTime @default(now()) @db.Timestamptz(6)
-  updated_at             DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  id_rapor                      String   @id @db.Uuid
+  jenis_kurikulum               String   @default("K13") @db.VarChar(10)
+  kkm                           Decimal? @db.Decimal(5, 2)
+  nilai_pengetahuan             Decimal? @db.Decimal(5, 2)
+  predikat_pengetahuan          String?  @db.VarChar(2)
+  deskripsi_pengetahuan         String?
+  deskripsi_pengetahuan_custom  String?
+  nilai_keterampilan            Decimal? @db.Decimal(5, 2)
+  predikat_keterampilan         String?  @db.VarChar(2)
+  deskripsi_keterampilan        String?
+  deskripsi_keterampilan_custom String?
+  created_at                    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at                    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
   rapor RaporIntrakurikuler @relation(fields: [id_rapor, jenis_kurikulum], references: [id, jenis_kurikulum], onDelete: Cascade, onUpdate: Restrict)
 

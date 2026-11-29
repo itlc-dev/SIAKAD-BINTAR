@@ -40,15 +40,37 @@ function buat(o: Opsi = {}) {
       if (g) throw g;
       return antrean.shift() ?? [];
     },
-    pengampuMapel: { findMany: async () => o.pengampu ?? [] },
+    pengampuMapel: {
+      findMany: async () => o.pengampu ?? [],
+      findUnique: async () => ({ guru: { id_user: 'u-guru' } }),
+    },
     rombel: { findUnique: async () => (o.rombel === undefined ? { id_wali_kelas: 'g-1', wali_kelas: { id_user: 'u-wali' } } : o.rombel) },
     raporCatatan: {
       findUnique: async () => o.catatan ?? null,
       update: async (a: Record<string, unknown>) => { upserts.push(a); return { id_siswa: S1, id_semester: SEM, status_rapor: 'DRAFT' }; },
     },
+    raporSikapK13: {
+      findUnique: async () => null,
+    },
+    semester: {
+      findFirst: async () => ({ id: SEM, tgl_mulai: new Date('2026-07-13') }),
+      findUnique: async () => ({ id: SEM, tgl_mulai: new Date('2026-07-13') }),
+    },
     $executeRaw: async (q: TemplateStringsArray, ...v: unknown[]) => { sisipan.push(`${q.join('?').replace(/\s+/g, ' ').trim()}|${v.join(',')}`); return 1; },
     raporIntrakurikuler: {
       update: async (a: Record<string, unknown>) => { updates.push(a); return { id: 'r-1', deskripsi_capaian_custom: 'Custom', deskripsi_capaian_otomatis: 'Otomatis' }; },
+    },
+    raporDetailK13: {
+      update: async (a: Record<string, unknown>) => {
+        updates.push(a);
+        const d = a.data as { deskripsi_pengetahuan_custom?: string | null; deskripsi_keterampilan_custom?: string | null };
+        return {
+          deskripsi_pengetahuan: 'Auto P',
+          deskripsi_pengetahuan_custom: d.deskripsi_pengetahuan_custom ?? null,
+          deskripsi_keterampilan: 'Auto K',
+          deskripsi_keterampilan_custom: d.deskripsi_keterampilan_custom ?? null,
+        };
+      },
     },
   };
   const tenant = { jenjang: 'SMP' as Jenjang, db: tx, transaksi: async (_a: unknown, fn: (t: typeof tx) => Promise<unknown>) => fn(tx) };
@@ -187,6 +209,87 @@ describe('RaporService.ubahDeskripsi', () => {
     const r = await svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'Custom' }, user('WALI_KELAS', 'u-wali'), aktor);
     expect(updates[0]).toMatchObject({ where: { id: 'r-1' }, data: { deskripsi_capaian_custom: 'Custom' } });
     expect(r.data).toEqual({ id: 'r-1', deskripsi_capaian: 'Custom' });
+  });
+
+  it('K13: guru pengampu/wali kelas dapat mengubah deskripsi Pengetahuan & Keterampilan terpisah; Merdeka ditolak 422', async () => {
+    await expect(
+      buat({ baris: [[{ id_rombel: 'ro-1', is_locked: false, jenis_kurikulum: 'MERDEKA', id_pengampu: 'pm-1' }]] })
+        .svc.ubahDeskripsi('r-1', { deskripsi_pengetahuan_custom: 'P custom' }, user('GURU', 'u-guru'), aktor),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    const { svc, updates } = buat({
+      baris: [[{ id_rombel: 'ro-1', is_locked: false, jenis_kurikulum: 'K13', id_pengampu: 'pm-1' }]],
+    });
+    const r = await svc.ubahDeskripsi(
+      'r-1',
+      { deskripsi_pengetahuan_custom: 'P custom', deskripsi_keterampilan_custom: 'K custom' },
+      user('GURU', 'u-guru'),
+      aktor,
+    );
+    expect(updates[0]).toMatchObject({
+      where: { id_rapor: 'r-1' },
+      data: { deskripsi_pengetahuan_custom: 'P custom', deskripsi_keterampilan_custom: 'K custom' },
+    });
+    expect(r.data).toMatchObject({ id: 'r-1', deskripsi_pengetahuan: 'P custom', deskripsi_keterampilan: 'K custom' });
+  });
+});
+
+describe('RaporService K13 (sikap & leger)', () => {
+  it('daftarSikapK13 memverifikasi akses rombel dan mengembalikan baris sikap siswa', async () => {
+    await expect(buat().svc.daftarSikapK13({ id_rombel: 'ro-1', id_semester: SEM }, user('WALI_KELAS', 'u-lain')))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    const { svc } = buat({
+      baris: [[{
+        id_siswa: S1, nomor_urut: 1, nama_lengkap: 'Ani',
+        predikat_spiritual: 'SB', deskripsi_spiritual: 'Taat ibadah',
+        predikat_sosial: 'B', deskripsi_sosial: 'Disiplin',
+        status_rapor: 'DRAFT', is_locked: false,
+      }]],
+    });
+    const r = await svc.daftarSikapK13({ id_rombel: 'ro-1', id_semester: SEM }, user('WALI_KELAS', 'u-wali'));
+    expect(r.data?.[0]?.predikat_spiritual).toBe('SB');
+  });
+
+  it('simpanSikapK13 menulis via INSERT/ON CONFLICT tanpa is_locked dan menolak rapor DIAJUKAN (409)', async () => {
+    await expect(
+      buat({ baris: [[{ id_rombel: 'ro-1' }]], catatan: { status_rapor: 'DIAJUKAN' } })
+        .svc.simpanSikapK13({ id_siswa: S1, id_semester: SEM, predikat_spiritual: 'SB' }, user('WALI_KELAS', 'u-wali'), aktor),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    const { svc, sql } = buat({
+      baris: [
+        [{ id_rombel: 'ro-1' }],
+        [{ id_siswa: S1, id_semester: SEM, predikat_spiritual: 'SB', deskripsi_spiritual: 'Taat', predikat_sosial: 'B', deskripsi_sosial: 'Jujur' }],
+      ],
+    });
+    const r = await svc.simpanSikapK13(
+      { id_siswa: S1, id_semester: SEM, predikat_spiritual: 'SB', deskripsi_spiritual: 'Taat', predikat_sosial: 'B', deskripsi_sosial: 'Jujur' },
+      user('WALI_KELAS', 'u-wali'),
+      aktor,
+    );
+    expect(r.data).toMatchObject({ predikat_spiritual: 'SB', predikat_sosial: 'B' });
+    const upsertSql = sql.find((q) => q.includes('INSERT INTO rapor_sikap_k13'))!;
+    expect(upsertSql).toBeDefined();
+    expect(upsertSql).not.toContain('is_locked');
+  });
+
+  it('leger menggabungkan fn_leger_rombel dengan rincian P, K, dan KKM per mapel', async () => {
+    const { svc } = buat({
+      baris: [
+        [{ jenis_kurikulum: 'K13' }],
+        [{ id_mata_pelajaran: 'mp-1', kode_mapel: 'MTK', nama_mapel: 'Matematika', kkm: '75' }],
+        [{ nomor_urut: 1, id_siswa: S1, nisn: '001', nama_lengkap: 'Ani', jumlah: '84.13', rata_rata: '84.13', peringkat: '1', peringkat_unik: '1' }],
+        [{
+          id_siswa: S1, kode_mapel: 'MTK', nilai_akhir_angka: '84.13', predikat: 'B',
+          nilai_pengetahuan: '83.50', predikat_pengetahuan: 'B',
+          nilai_keterampilan: '84.75', predikat_keterampilan: 'B', kkm: '75',
+        }],
+      ],
+    });
+    const r = await svc.leger({ id_rombel: 'ro-1', id_semester: SEM }, user('WALI_KELAS', 'u-wali'));
+    expect(r.data?.jenis_kurikulum).toBe('K13');
+    expect(r.data?.mapel[0]).toMatchObject({ kode_mapel: 'MTK', kkm: 75 });
+    expect(r.data?.baris[0]?.nilai.MTK).toMatchObject({ akhir: 84.13, pengetahuan: 83.5, keterampilan: 84.75, kkm: 75 });
   });
 });
 

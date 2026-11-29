@@ -76,7 +76,7 @@ DECLARE
   -- Tabel lain: semua operasi per baris
   per_baris text[] := ARRAY[
     'rapor_intrakurikuler', 'rapor_detail_merdeka', 'rapor_detail_k13', 'rapor_catatan',
-    'rapor_kokurikuler', 'rapor_p5', 'tagihan_spp', 'pembayaran', 'hak_akses_kartu_ujian', 'riwayat_override_kasir',
+    'rapor_kokurikuler', 'rapor_p5', 'rapor_sikap_k13', 'tagihan_spp', 'pembayaran', 'hak_akses_kartu_ujian', 'riwayat_override_kasir',
     'siswa', 'orang_tua', 'penempatan_siswa', 'konfigurasi_bobot_nilai', 'interval_predikat', 'periode_input_nilai',
     'mutasi_siswa',
     -- BUG-075: pegawai, kasir, sarana, tahun ajaran/semester, kurikulum, jadwal, dan ujian

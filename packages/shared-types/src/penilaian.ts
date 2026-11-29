@@ -1,19 +1,38 @@
 /**
- * Kontrak modul `penilaian` (F5-02 MVP, sprint Putaran 3).
- * Sumber: API_AND_DB_LOGIC.md §1.2 baris Penilaian/Rapor, §1.3 (`/penilaian/sumatif/grid`, `/penilaian/periode-input`),
- * §3.6 (periode input), §6.3 (optimistic lock `versi`). Tabel: `penilaian_sumatif`, `penilaian_formatif`, `periode_input_nilai`.
- * Grid K13 (`/penilaian/k13/grid`), `/penilaian/progres`, dan pratinjau deskripsi di luar MVP.
+ * Kontrak modul `penilaian` (F5-02, R3: Kurikulum Merdeka & K13).
+ * Sumber: API_AND_DB_LOGIC.md §1.2 baris Penilaian/Rapor, §1.3 (`/penilaian/sumatif/grid`, `/penilaian/k13/grid`, `/penilaian/periode-input`),
+ * §3.6 (periode input), §6.3 (optimistic lock `versi`). Tabel: `penilaian_sumatif`, `penilaian_formatif`, `penilaian_k13`, `periode_input_nilai`.
  */
 
 /** Sama dengan CHECK `penilaian_sumatif.jenis_sumatif`. SLM per TP, STS tengah semester, SAS akhir semester. */
 export const JENIS_SUMATIF_LIST = ['SLM', 'STS', 'SAS'] as const;
 export type JenisSumatif = (typeof JENIS_SUMATIF_LIST)[number];
 
-/** Sama dengan CHECK `periode_input_nilai.jenis`. HARIAN = formatif dan SLM. */
+/** Sama dengan CHECK `penilaian_k13.aspek`. */
+export const ASPEK_K13_LIST = ['PENGETAHUAN', 'KETERAMPILAN'] as const;
+export type AspekK13 = (typeof ASPEK_K13_LIST)[number];
+
+/** Jenis nilai K13 per aspek (CHECK `ck_k13_aspek_jenis`). */
+export const JENIS_K13_PENGETAHUAN_LIST = ['HARIAN', 'PTS', 'PAS'] as const;
+export type JenisK13Pengetahuan = (typeof JENIS_K13_PENGETAHUAN_LIST)[number];
+export const JENIS_K13_KETERAMPILAN_LIST = ['PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO'] as const;
+export type JenisK13Keterampilan = (typeof JENIS_K13_KETERAMPILAN_LIST)[number];
+export const JENIS_K13_LIST = [...JENIS_K13_PENGETAHUAN_LIST, ...JENIS_K13_KETERAMPILAN_LIST] as const;
+export type JenisNilaiK13 = (typeof JENIS_K13_LIST)[number];
+
+/** Kunci unik satu sel grid K13: `<ASPEK>:<JENIS>:<URUTAN>`, mis. `PENGETAHUAN:HARIAN:1`. */
+export const kunciK13 = (aspek: AspekK13, jenis: JenisNilaiK13, urutan: number): string => `${aspek}:${jenis}:${urutan}`;
+
+/** Aspek yang sah untuk satu jenis nilai K13. */
+export function aspekUntukJenisK13(jenis: JenisNilaiK13): AspekK13 {
+  return (JENIS_K13_PENGETAHUAN_LIST as readonly string[]).includes(jenis) ? 'PENGETAHUAN' : 'KETERAMPILAN';
+}
+
+/** Sama dengan CHECK `periode_input_nilai.jenis`. HARIAN = formatif, SLM, dan penilaian harian/keterampilan K13. */
 export const JENIS_PERIODE_INPUT_LIST = ['HARIAN', 'STS', 'SAS', 'KOKURIKULER'] as const;
 export type JenisPeriodeInput = (typeof JENIS_PERIODE_INPUT_LIST)[number];
 
-/** `kurikulum.jenis_penilaian` rombel. Grid MVP hanya untuk MERDEKA; K13 menampilkan pesan "dalam pengembangan". */
+/** `kurikulum.jenis_penilaian` rombel: MERDEKA (sumatif/formatif) atau K13 (pengetahuan/keterampilan). */
 export type JenisKurikulum = 'MERDEKA' | 'K13';
 
 /** Batas nilai (domain `nilai_angka` = numeric(5,2) 0-100). Divalidasi DTO dan database. */
@@ -157,4 +176,49 @@ export interface CreatePeriodeInputRequest {
   /** ISO 8601. */
   mulai: string;
   selesai: string;
+}
+
+// ─── Grid K13: Pengetahuan & Keterampilan (`/penilaian/k13/grid`) ────────────────────────────────────────────────
+
+export interface KolomK13 {
+  /** `<ASPEK>:<JENIS>:<URUTAN>`, sama dengan hasil `kunciK13(...)`. */
+  kunci: string;
+  aspek: AspekK13;
+  jenis: JenisNilaiK13;
+  urutan: number;
+  /** Label singkat kepala kolom (mis. `PH1`, `PTS`, `PAS`, `PRK1`). */
+  kode: string;
+  /** Keterangan lengkap untuk tooltip kepala kolom. */
+  label: string;
+}
+
+/** Ringkasan konfigurasi bobot aktif yang berlaku untuk mapel & kelas ini (untuk pratinjau nilai P, K, NA di grid K13). */
+export interface K13BobotInfo {
+  kkm: number | null;
+  bobot_tambahan: Record<string, number>;
+}
+
+// GET /penilaian/k13/grid?id_pengampu= (GM pengampu sendiri, WLK, AJ, KS, WK). Kosong bila kurikulum bukan K13.
+export interface K13Grid {
+  pengampu: PengampuNilaiInfo;
+  /** Null bila bobot nilai belum dikonfigurasi untuk mapel/jenjang ini. */
+  bobot: K13BobotInfo | null;
+  kolom: KolomK13[];
+  baris: BarisNilai<Record<string, SelNilai>>[];
+}
+
+/** Satu sel nilai K13 yang diubah. `nilai` null = hapus; `versi` null = sel baru. */
+export interface SimpanK13Item {
+  id_siswa: string;
+  aspek: AspekK13;
+  jenis: JenisNilaiK13;
+  urutan: number;
+  nilai: number | null;
+  versi: number | null;
+}
+
+// PUT /penilaian/k13/grid?id_pengampu= (GM pengampu sendiri, AJ). Aturan 409/423/400 sama dengan grid sumatif.
+export interface SimpanK13Request {
+  items: SimpanK13Item[];
+  alasan_override?: string;
 }

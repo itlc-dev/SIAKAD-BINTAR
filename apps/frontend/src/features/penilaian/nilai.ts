@@ -1,4 +1,8 @@
-import { NILAI_MAKS, NILAI_MIN, type ApiFieldError, type HitungRaporHasil, type SelNilai, type SelTersimpan } from '@siakad/shared-types';
+import {
+  JENIS_K13_KETERAMPILAN_LIST, kunciK13, NILAI_MAKS, NILAI_MIN,
+  type ApiFieldError, type AspekK13, type HitungRaporHasil, type JenisK13Keterampilan, type JenisNilaiK13, type JenisRapor, type KolomK13,
+  type SelNilai, type SelTersimpan,
+} from '@siakad/shared-types';
 
 /**
  * Logika murni grid nilai ADM-18/ADM-19 (tanpa React, supaya diuji Vitest). Satu draf per sel, kunci `<id_siswa>|<kunci kolom>`.
@@ -145,3 +149,103 @@ export function kelompokTp<T extends { nama_lingkup_materi: string | null }>(tp:
 /** Hasil hitung rapor apa adanya (ADM-19 "Hitung rapor"): "28 siswa dihitung · 3 belum lengkap · 1 sudah terkunci". */
 export const ringkasHitung = (h: HitungRaporHasil): string =>
   `${h.dihitung} siswa dihitung · ${h.belum_lengkap} belum lengkap · ${h.terkunci} sudah terkunci${h.dilewati_agama ? ` · ${h.dilewati_agama} dilewati (mapel agama)` : ''}`;
+
+// ─── Logika murni Grid K13 (Pengetahuan & Keterampilan) ──────────────────────────────────────────────────────────
+
+const META_KOLOM_K13: Record<JenisNilaiK13, { kode: string; nama: string }> = {
+  HARIAN: { kode: 'PH', nama: 'Penilaian Harian' },
+  PTS: { kode: 'PTS', nama: 'Penilaian Tengah Semester' },
+  PAS: { kode: 'PAS', nama: 'Penilaian Akhir Semester' },
+  PRAKTIK: { kode: 'PRK', nama: 'Praktik' },
+  PRODUK: { kode: 'PRD', nama: 'Produk' },
+  PROYEK: { kode: 'PRY', nama: 'Proyek' },
+  PORTOFOLIO: { kode: 'PRT', nama: 'Portofolio' },
+};
+
+/** Membuat kolom K13 urutan berikutnya (maks. 20) untuk menambah kolom PH atau keterampilan dinamis di UI. */
+export function tambahKolomK13(kolom: readonly KolomK13[], aspek: AspekK13, jenis: JenisNilaiK13): KolomK13 | null {
+  const maks = kolom.filter((c) => c.aspek === aspek && c.jenis === jenis).reduce((m, c) => Math.max(m, c.urutan), 0);
+  const urutan = maks + 1;
+  if (urutan > 20) return null;
+  const meta = META_KOLOM_K13[jenis];
+  return {
+    kunci: kunciK13(aspek, jenis, urutan),
+    aspek,
+    jenis,
+    urutan,
+    kode: `${meta.kode}${urutan}`,
+    label: `${meta.nama} ${urutan}`,
+  };
+}
+
+/** Menghasilkan beberapa kolom keterampilan K13 sekaligus sesuai jumlah yang dipilih per jenis (maks. 20 per jenis). */
+export function tambahBanyakKolomK13(
+  kolom: readonly KolomK13[],
+  rencana: Partial<Record<JenisK13Keterampilan, number>>,
+): KolomK13[] {
+  const hasil: KolomK13[] = [];
+  for (const jenis of JENIS_K13_KETERAMPILAN_LIST) {
+    const jumlah = Math.max(0, Math.floor(rencana[jenis] ?? 0));
+    if (jumlah === 0) continue;
+    let maks = kolom.filter((c) => c.aspek === 'KETERAMPILAN' && c.jenis === jenis).reduce((m, c) => Math.max(m, c.urutan), 0);
+    const meta = META_KOLOM_K13[jenis];
+    for (let i = 0; i < jumlah && maks < 20; i += 1) {
+      maks += 1;
+      hasil.push({
+        kunci: kunciK13('KETERAMPILAN', jenis, maks),
+        aspek: 'KETERAMPILAN',
+        jenis,
+        urutan: maks,
+        kode: `${meta.kode}${maks}`,
+        label: `${meta.nama} ${maks}`,
+      });
+    }
+  }
+  return hasil;
+}
+
+export interface PratinjauNilaiK13 {
+  pengetahuan: number | null;
+  keterampilan: number | null;
+  akhir: number | null;
+  lengkap: boolean;
+}
+
+/**
+ * Pratinjau nilai P, K, dan NA K13 menggunakan rumus identik dengan `fn_hitung_rapor_k13` (20_rapor.sql):
+ * rata-rata per jenis -> rata-rata berbobot `bobot_tambahan` per aspek (default bobot 1) -> NA = (P + K) / 2.
+ * Rapor STS tidak mengikutkan PAS.
+ */
+export function hitungPratinjauK13(
+  kolom: readonly KolomK13[],
+  nilaiSel: (kunciKolom: string) => number | null,
+  bobotTambahan: Readonly<Record<string, number>> = { HARIAN: 2, PTS: 1, PAS: 1 },
+  jenisRapor: JenisRapor = 'SAS',
+): PratinjauNilaiK13 {
+  const hitungAspek = (aspek: AspekK13): number | null => {
+    const perJenis = new Map<string, number[]>();
+    for (const c of kolom) {
+      if (c.aspek !== aspek) continue;
+      if (jenisRapor === 'STS' && c.jenis === 'PAS') continue;
+      const v = nilaiSel(c.kunci);
+      if (v === null) continue;
+      const arr = perJenis.get(c.jenis) ?? [];
+      arr.push(v);
+      perJenis.set(c.jenis, arr);
+    }
+    let pembilang = 0;
+    let penyebut = 0;
+    for (const [jenis, daftar] of perJenis.entries()) {
+      const rata = daftar.reduce((a, b) => a + b, 0) / daftar.length;
+      const bobot = bobotTambahan[jenis] ?? 1;
+      pembilang += rata * bobot;
+      penyebut += bobot;
+    }
+    return penyebut > 0 ? Math.round((pembilang / penyebut) * 100) / 100 : null;
+  };
+
+  const p = hitungAspek('PENGETAHUAN');
+  const k = hitungAspek('KETERAMPILAN');
+  const akhir = p !== null && k !== null ? Math.round(((p + k) / 2) * 100) / 100 : null;
+  return { pengetahuan: p, keterampilan: k, akhir, lengkap: akhir !== null };
+}

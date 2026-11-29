@@ -1,5 +1,6 @@
 import type {
-  CreatePeriodeInputRequest, FormatifGrid, HitungRaporHasil, JenisRapor, Pengampu, PeriodeInputNilai, SimpanFormatifItem, SimpanNilaiHasil, SimpanSumatifItem, SumatifGrid,
+  CreatePeriodeInputRequest, FormatifGrid, HitungRaporHasil, JenisRapor, K13Grid, Pengampu, PeriodeInputNilai, SimpanFormatifItem,
+  SimpanK13Item, SimpanNilaiHasil, SimpanSumatifItem, SumatifGrid,
 } from '@siakad/shared-types';
 import { ambil, hapus, kirim, taruh } from '../../lib/api-client';
 import { ambilSemua } from '../master/semua';
@@ -12,6 +13,9 @@ export const gridFormatif = (id_pengampu: string, id_tp?: string) =>
   ambil<FormatifGrid>('/penilaian/formatif', { params: { id_pengampu, ...(id_tp ? { id_tp } : {}) } });
 export const simpanFormatif = (id_pengampu: string, id_tp: string, items: SimpanFormatifItem[], alasan_override?: string) =>
   taruh<SimpanNilaiHasil>('/penilaian/formatif', { items, ...(alasan_override ? { alasan_override } : {}) }, { params: { id_pengampu, id_tp } });
+export const gridK13 = (id_pengampu: string) => ambil<K13Grid>('/penilaian/k13/grid', { params: { id_pengampu } });
+export const simpanK13 = (id_pengampu: string, items: SimpanK13Item[], alasan_override?: string) =>
+  taruh<SimpanNilaiHasil>('/penilaian/k13/grid', { items, ...(alasan_override ? { alasan_override } : {}) }, { params: { id_pengampu } });
 export const hitungRapor = (id_pengampu: string, jenis_rapor: JenisRapor, alasan_override?: string) =>
   kirim<HitungRaporHasil>('/rapor/intrakurikuler/hitung', { id_pengampu, jenis_rapor, ...(alasan_override ? { alasan_override } : {}) });
 /** Pengampu semester itu. GURU hanya menerima miliknya (backend), admin semua. */

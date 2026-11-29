@@ -132,6 +132,11 @@ BEGIN
     v_semester := NULLIF(v_baris ->> 'id_semester', '')::uuid;
     v_rombel := NULLIF(v_baris ->> 'id_rombel', '')::uuid;
     v_jenis := COALESCE(NULLIF(v_baris ->> 'jenis_rapor', ''), 'SAS');
+  ELSIF TG_TABLE_NAME = 'rapor_detail_k13' THEN
+    v_id := NULLIF(v_baris ->> 'id_rapor', '')::uuid;
+    SELECT r.id_semester, r.id_rombel, COALESCE(NULLIF(r.jenis_rapor, ''), 'SAS')
+    INTO v_semester, v_rombel, v_jenis
+    FROM rapor_intrakurikuler r WHERE r.id = v_id;
   ELSIF TG_TABLE_NAME = 'rapor_catatan' THEN
     v_jenis := 'SAS';
     v_semester := NULLIF(v_baris ->> 'id_semester', '')::uuid;
@@ -180,6 +185,13 @@ BEGIN
     CREATE OR REPLACE TRIGGER trg_a_periode_input
     BEFORE UPDATE OF deskripsi_capaian_custom
     ON rapor_intrakurikuler FOR EACH ROW EXECUTE FUNCTION fn_guard_periode_input();
+  END IF;
+
+  -- rapor_detail_k13: hanya blokir perubahan deskripsi custom Pengetahuan dan Keterampilan (hitung rapor memeriksa lewat sp_hitung_rapor_*).
+  IF to_regclass('rapor_detail_k13') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER trg_a_periode_input
+    BEFORE UPDATE OF deskripsi_pengetahuan_custom, deskripsi_keterampilan_custom
+    ON rapor_detail_k13 FOR EACH ROW EXECUTE FUNCTION fn_guard_periode_input();
   END IF;
 END $$;
 
