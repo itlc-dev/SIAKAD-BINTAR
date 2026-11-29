@@ -213,6 +213,13 @@ BEGIN
     IF TG_OP IN ('INSERT', 'UPDATE') THEN
       SELECT id_semester INTO v_sem_new FROM rapor_intrakurikuler WHERE id = NULLIF(v_new_j ->> 'id_rapor', '')::uuid;
     END IF;
+  ELSIF v_mode = 'id_kegiatan' THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+      SELECT id_semester INTO v_sem_old FROM kegiatan_kokurikuler WHERE id = NULLIF(v_old_j ->> 'id_kegiatan', '')::uuid;
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+      SELECT id_semester INTO v_sem_new FROM kegiatan_kokurikuler WHERE id = NULLIF(v_new_j ->> 'id_kegiatan', '')::uuid;
+    END IF;
   ELSIF v_mode = 'id_tahun_ajaran' THEN
     IF TG_OP IN ('UPDATE', 'DELETE') THEN v_ta_old := NULLIF(v_old_j ->> 'id_tahun_ajaran', '')::uuid; END IF;
     IF TG_OP IN ('INSERT', 'UPDATE') THEN v_ta_new := NULLIF(v_new_j ->> 'id_tahun_ajaran', '')::uuid; END IF;
@@ -238,7 +245,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'penilaian_formatif', 'penilaian_sumatif', 'penilaian_k13', 'penilaian_kokurikuler',
+    'penilaian_formatif', 'penilaian_sumatif', 'penilaian_k13',
     'pengampu_mapel', 'jadwal_pelajaran', 'slot_jam', 'rombel',
     'rapor_intrakurikuler', 'rapor_catatan', 'rapor_p5', 'rapor_kokurikuler', 'rapor_sikap_k13', 'rapor_ekstra',
     'rekap_absensi_bulanan', 'periode_input_nilai', 'periode_ujian', 'interval_predikat', 'kegiatan_kokurikuler',
@@ -262,6 +269,11 @@ BEGIN
     CONTINUE WHEN to_regclass(t) IS NULL;
     EXECUTE format('CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau(''id_rapor'')', t);
   END LOOP;
+
+  IF to_regclass('penilaian_kokurikuler') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON penilaian_kokurikuler
+    FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau('id_kegiatan');
+  END IF;
 
   IF to_regclass('kurikulum_berlaku') IS NOT NULL THEN
     CREATE OR REPLACE TRIGGER trg_a_guard_semester_lampau BEFORE INSERT OR UPDATE OR DELETE ON kurikulum_berlaku

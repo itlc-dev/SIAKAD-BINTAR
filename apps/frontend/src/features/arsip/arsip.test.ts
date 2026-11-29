@@ -6,9 +6,12 @@ import {
   formatUkuranBerkas,
   keBodyUpdateArsip,
   MAKS_BYTE_ARSIP,
+  namaUnduhArsip,
   periksaBerkasArsip,
   tahunFilterValid,
+  tipePratinjauBerkas,
   urutkanArsip,
+  urutKeQueryServer,
   validasiFormArsip,
 } from './arsip';
 
@@ -147,5 +150,26 @@ describe('tahunFilterValid & formatUkuranBerkas', () => {
     expect(formatUkuranBerkas(512)).toBe('512 B');
     expect(formatUkuranBerkas(2048)).toBe('2,0 KB');
     expect(formatUkuranBerkas(5 * 1024 * 1024)).toBe('5,00 MB');
+  });
+});
+
+describe('urutKeQueryServer, tipePratinjauBerkas, & namaUnduhArsip', () => {
+  it('memetakan opsi urut UI ke sort_by dan sort_order server', () => {
+    expect(urutKeQueryServer('terbaru')).toEqual({ sort_by: 'created_at', sort_order: 'desc' });
+    expect(urutKeQueryServer('judul_asc')).toEqual({ sort_by: 'judul', sort_order: 'asc' });
+    expect(urutKeQueryServer('tahun_desc')).toEqual({ sort_by: 'tahun', sort_order: 'desc' });
+    expect(urutKeQueryServer('nomor_asc')).toEqual({ sort_by: 'nomor_dokumen', sort_order: 'asc' });
+  });
+
+  it('mengenali tipe pratinjau gambar, pdf, dan fallback', () => {
+    expect(tipePratinjauBerkas('application/pdf')).toBe('pdf');
+    expect(tipePratinjauBerkas('image/jpeg')).toBe('gambar');
+    expect(tipePratinjauBerkas('image/png')).toBe('gambar');
+    expect(tipePratinjauBerkas(null)).toBe('lainnya');
+  });
+
+  it('menghasilkan nama unduh dari nama_berkas server atau fallback judul + ekstensi', () => {
+    expect(namaUnduhArsip({ nama_berkas: 'sk-2026.pdf', judul: 'SK', mime_type: 'application/pdf' })).toBe('sk-2026.pdf');
+    expect(namaUnduhArsip({ nama_berkas: null, judul: 'Foto/Scan: SK', mime_type: 'image/jpeg' })).toBe('Foto-Scan- SK.jpg');
   });
 });

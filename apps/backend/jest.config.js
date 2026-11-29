@@ -9,4 +9,6 @@ module.exports = {
   extensionsToTreatAsEsm: ['.ts'],
   transform: { '^.+\\.ts$':['ts-jest', { tsconfig: 'tsconfig.spec.json', useESM: true }] },
   setupFiles: ['<rootDir>/test/setup-env.ts'],
+  // Node 20 --experimental-vm-modules menumpuk konteks VM per berkas uji; daur ulang worker mencegah V8 heap OOM di CI.
+  workerIdleMemoryLimit: '512MB',
 };

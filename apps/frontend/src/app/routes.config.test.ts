@@ -115,4 +115,56 @@ describe('konfigurasi route', () => {
     expect(arsip.roles).toEqual(['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH']);
     expect(HALAMAN['ADM-30']).toBeDefined();
   });
+
+  it('Gelombang 1 · N2: ADM-34 Inventaris Aset & ADM-34D Detail Aset aktif tanpa kunci', () => {
+    const aset = ROUTES.find((r) => r.kode === 'ADM-34')!;
+    const detail = ROUTES.find((r) => r.kode === 'ADM-34D')!;
+    expect(aset.path).toBe('/admin/inventaris');
+    expect(aset.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/inventaris')).toBeUndefined();
+    expect(aset.roles).toEqual(['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH']);
+    expect(detail.path).toBe('/admin/inventaris/:id');
+    expect(detail.induk).toBe('ADM-34');
+    expect(jejakRoute(detail)).toEqual(['Beranda', 'Sarana', 'Aset', 'Detail Aset']);
+    expect(HALAMAN['ADM-34']).toBeDefined();
+    expect(HALAMAN['ADM-34D']).toBeDefined();
+  });
+
+  it('Gelombang 1 · N5 (R14): YAY-01 Dasbor Yayasan & YAY-05 Keuangan Yayasan aktif di portal yayasan sebelum YAY-06', () => {
+    const idx01 = ROUTES.findIndex((r) => r.kode === 'YAY-01');
+    const idx05 = ROUTES.findIndex((r) => r.kode === 'YAY-05');
+    const idx06 = ROUTES.findIndex((r) => r.kode === 'YAY-06');
+    expect(idx01).toBeGreaterThanOrEqual(0);
+    expect(idx01).toBeLessThan(idx06);
+    expect(idx05).toBeLessThan(idx06);
+    for (const kode of ['YAY-01', 'YAY-05']) {
+      const r = ROUTES.find((x) => x.kode === kode)!;
+      expect(r.portal).toBe('yayasan');
+      expect(r.dikunci).toBeUndefined();
+      expect(r.roles).toEqual(['SUPER_ADMIN']);
+      expect(HALAMAN[kode]).toBeDefined();
+    }
+    expect(routeDikunci('/yayasan/dasbor')).toBeUndefined();
+    expect(routeDikunci('/yayasan/keuangan')).toBeUndefined();
+  });
+
+  it('Gelombang 1 · N3 (R5): KSR-07A Laporan Keuangan Unit aktif tanpa kunci untuk BND, KS, dan AJ', () => {
+    const r = ROUTES.find((x) => x.kode === 'KSR-07A')!;
+    expect(r.path).toBe('/admin/keuangan/laporan');
+    expect(r.portal).toBe('admin');
+    expect(r.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/keuangan/laporan')).toBeUndefined();
+    expect(r.roles).toEqual(['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG']);
+    expect(HALAMAN['KSR-07A']).toBeDefined();
+  });
+
+  it('Gelombang 1 · N4 (R4 / F5-17): ADM-53 Ekspor Rapor ZIP aktif tanpa kunci untuk ADMIN_JENJANG', () => {
+    const r = ROUTES.find((x) => x.kode === 'ADM-53')!;
+    expect(r.path).toBe('/admin/rapor/ekspor');
+    expect(r.portal).toBe('admin');
+    expect(r.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/rapor/ekspor')).toBeUndefined();
+    expect(r.roles).toEqual(['ADMIN_JENJANG']);
+    expect(HALAMAN['ADM-53']).toBeDefined();
+  });
 });

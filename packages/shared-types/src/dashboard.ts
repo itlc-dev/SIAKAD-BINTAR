@@ -82,3 +82,129 @@ export interface DashboardJenjang {
   belum_ditempatkan: number;
   eksekutif?: DashboardEksekutif;
 }
+
+// ─── Dasbor Guru dan Siswa (F5-20 / R14) ───────────────────────────────────────────────────────
+
+export interface DashboardJadwalItem {
+  id_jadwal: string;
+  jam_ke: number;
+  /** `HH:mm`. */
+  jam_mulai: string;
+  /** `HH:mm`. */
+  jam_selesai: string;
+  nama_mapel: string;
+  kode_mapel: string;
+  nama_rombel: string;
+  nama_guru: string;
+  nama_ruangan: string | null;
+}
+
+export interface DashboardGuruPengampu {
+  id_pengampu: string;
+  id_rombel: string;
+  nama_rombel: string;
+  nama_mapel: string;
+  kode_mapel: string;
+  jumlah_siswa: number;
+  nilai_sumatif_terisi: number;
+  rapor_selesai: number;
+}
+
+export interface DashboardGuruRombelWali {
+  id_rombel: string;
+  nama_rombel: string;
+  jumlah_siswa: number;
+  absensi_hari_ini_tercatat: number;
+  konflik_absensi_hari_ini: number;
+  rapor_draft: number;
+  rapor_diajukan: number;
+  rapor_disetujui: number;
+}
+
+export interface DashboardGuru {
+  jenjang: string;
+  /** `YYYY-MM-DD` (WIB). */
+  tanggal: string;
+  /** 1 = Senin .. 7 = Minggu. */
+  hari: number;
+  tahun_ajaran: string | null;
+  semester: string | null;
+  id_guru: string;
+  nama_guru: string;
+  ringkasan: {
+    total_pengampu: number;
+    total_rombel_diampu: number;
+    total_siswa_diampu: number;
+    jadwal_hari_ini: number;
+    total_rombel_wali: number;
+  };
+  jadwal_hari_ini: DashboardJadwalItem[];
+  pengampu: DashboardGuruPengampu[];
+  rombel_wali: DashboardGuruRombelWali[];
+}
+
+export interface DashboardSiswaPresensi {
+  bulan: number;
+  tahun: number;
+  hadir: number;
+  sakit: number;
+  izin: number;
+  alpha: number;
+  total_tercatat: number;
+  persen_hadir: number | null;
+}
+
+export interface DashboardSiswaRapor {
+  id_semester: string;
+  nama_semester: string;
+  kode_tahun_ajaran: string;
+  status_rapor: string | null;
+  total_mapel: number;
+  mapel_ternilai: number;
+  /** Diisi hanya bila status_rapor === 'DISETUJUI'; selain itu `null`. */
+  rata_rata_nilai: number | null;
+}
+
+export interface DashboardSiswaTagihan {
+  jumlah_belum_lunas: number;
+  /** String nominal rupiah eksak (bukan number float). */
+  total_tunggakan: string;
+  /** `YYYY-MM-DD` atau null bila tidak ada tagihan aktif. */
+  jatuh_tempo_terdekat: string | null;
+}
+
+export interface DashboardSiswaKartu {
+  ada_periode_aktif: boolean;
+  jenis_ujian: string | null;
+  status_akses: string | null;
+  batas_waktu_sementara: string | null;
+}
+
+export interface DashboardSiswa {
+  jenjang: string;
+  /** `YYYY-MM-DD` (WIB). */
+  tanggal: string;
+  /** 1 = Senin .. 7 = Minggu. */
+  hari: number;
+  tahun_ajaran: string | null;
+  semester: string | null;
+  siswa: {
+    id: string;
+    nis: string;
+    nisn: string | null;
+    nama_lengkap: string;
+    nama_rombel: string | null;
+    nama_kelas: string | null;
+    nama_wali_kelas: string | null;
+  };
+  jadwal_hari_ini: DashboardJadwalItem[];
+  presensi_bulan_ini: DashboardSiswaPresensi;
+  rapor_semester_ini: DashboardSiswaRapor | null;
+  tagihan: DashboardSiswaTagihan;
+  kartu_ujian: DashboardSiswaKartu;
+}
+
+export type DashboardRingkas =
+  | { tipe: 'JENJANG'; data: DashboardJenjang }
+  | { tipe: 'GURU'; data: DashboardGuru }
+  | { tipe: 'SISWA'; data: DashboardSiswa };

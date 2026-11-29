@@ -198,6 +198,22 @@ export const ROUTES: RouteDef[] = [
     roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Ruangan & Kategori', ikon: cilBuilding },
   },
+  // ── Gelombang 1 · N2 Inventaris Aset & Pemeliharaan (ADM-34). Kelola: TU & AJ; Baca aset: + KS. ──
+  {
+    kode: 'ADM-34',
+    path: '/admin/inventaris',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Sarana', label: 'Aset', ikon: cilDevices },
+  },
+  {
+    kode: 'ADM-34D',
+    path: '/admin/inventaris/:id',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    judul: 'Detail Aset',
+    induk: 'ADM-34',
+  },
 
   // ── Putaran 2 (F4-08 jadwal, F3-03 absensi) ──
   {
@@ -292,6 +308,14 @@ export const ROUTES: RouteDef[] = [
     roles: ['KEPALA_SEKOLAH'],
     menu: { grup: 'Rapor', label: 'Persetujuan Rapor', ikon: cilTask },
   },
+  // ── Gelombang 1 · N4 Ekspor Rapor ZIP per jenjang (F5-17 / USL-020 / R4). ──
+  {
+    kode: 'ADM-53',
+    path: '/admin/rapor/ekspor',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Rapor', label: 'Ekspor Rapor ZIP', ikon: cilCloudDownload },
+  },
   {
     kode: 'SO-02',
     path: '/transkrip-nilai',
@@ -328,6 +352,14 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'STAF_TU'],
     menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
+  },
+  // ── Gelombang 1 · N3 Laporan Keuangan Unit (KSR-07A, R5): baca-saja untuk BND, KS, AJ. ──
+  {
+    kode: 'KSR-07A',
+    path: '/admin/keuangan/laporan',
+    portal: 'admin',
+    roles: ['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG'],
+    menu: { grup: 'Keuangan', label: 'Laporan Keuangan', ikon: cilChartLine },
   },
   // ── KSR-03 dispensasi kartu ujian (kasir) dan KSR-09 riwayatnya (bendahara di portal kasir; AJ, KS, bendahara di portal admin). ──
   {
@@ -459,7 +491,21 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
   },
 
-  // ── Portal Yayasan (PRM-01 / PRM-09): Audit Log dan Bulk Generate sebelum route terkunci agar menjadi halaman awal portal yayasan. ──
+  // ── Portal Yayasan: YAY-01 paling depan untuk SUPER_ADMIN; DEVELOPER tetap mendarat di YAY-06 Audit Log. ──
+  {
+    kode: 'YAY-01',
+    path: '/yayasan/dasbor',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Dasbor Yayasan', ikon: cilSpeedometer },
+  },
+  {
+    kode: 'YAY-05',
+    path: '/yayasan/keuangan',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney },
+  },
   {
     kode: 'YAY-06',
     path: '/yayasan/audit-log',
@@ -484,20 +530,10 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akademik', label: 'Presensi Guru', ikon: cilFingerprint }, dikunci: { keterangan: 'Presensi guru dijadwalkan untuk versi berikutnya.' } },
   { kode: 'PRESTASI', path: '/admin/prestasi', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'],
     menu: { grup: 'Data Master', label: 'Prestasi Siswa', ikon: cilStar }, dikunci: { keterangan: 'Pencatatan prestasi siswa dijadwalkan untuk versi berikutnya.' } },
-  { kode: 'ADM-53', path: '/admin/rapor/ekspor', portal: 'admin', roles: ['ADMIN_JENJANG'],
-    menu: { grup: 'Rapor', label: 'Ekspor Rapor ZIP', ikon: cilCloudDownload }, dikunci: { keterangan: 'Ekspor rapor PDF per jenjang dalam satu berkas ZIP.' } },
-  { kode: 'KSR-07A', path: '/admin/keuangan/laporan', portal: 'admin', roles: ['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG'],
-    menu: { grup: 'Keuangan', label: 'Laporan Keuangan', ikon: cilChartLine }, dikunci: { keterangan: 'Laporan harian, tunggakan, dan dispensasi. Pembayaran SPP tetap tersedia.' } },
-  { kode: 'ADM-34', path: '/admin/inventaris', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Sarana', label: 'Aset', ikon: cilDevices }, dikunci: { keterangan: 'Inventaris aset dan pemeliharaan. Data ruangan tetap tersedia.' } },
   { kode: 'ADM-31', path: '/admin/perpustakaan', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
   { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],
     menu: { grup: 'PPDB', label: 'Pendaftar PPDB', ikon: cilUserPlus }, dikunci: { keterangan: 'Dibuka menjelang tahun ajaran baru, setelah diskusi dengan pihak sekolah.' } },
-  { kode: 'YAY-01', path: '/yayasan/dasbor', portal: 'yayasan', roles: ['SUPER_ADMIN'],
-    menu: { grup: 'Yayasan', label: 'Dasbor Yayasan', ikon: cilSpeedometer }, dikunci: { keterangan: 'Ringkasan lintas jenjang untuk pengurus yayasan.' } },
-  { kode: 'YAY-05', path: '/yayasan/keuangan', portal: 'yayasan', roles: ['SUPER_ADMIN'],
-    menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney }, dikunci: { keterangan: 'Rekap keuangan seluruh jenjang.' } },
   { kode: 'SO-06', path: '/pengaduan', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Kirim dan pantau pengaduan ke sekolah.' } },
   { kode: 'SO-07', path: '/perpustakaan', portal: 'siswa-ortu', roles: ['SISWA'],
