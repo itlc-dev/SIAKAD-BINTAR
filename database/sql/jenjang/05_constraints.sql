@@ -235,6 +235,11 @@ CREATE INDEX IF NOT EXISTS ix_surat_digital_status_created ON surat_digital (sta
   INCLUDE (jenis_surat, id_siswa, id_template);
 CREATE INDEX IF NOT EXISTS ix_surat_digital_siswa_ttd ON surat_digital (id_siswa, signed_at DESC, id DESC)
   WHERE status_surat = 'DITANDATANGANI';
+-- Gelombang 2 (N8 ADM-39, SO-06, YAY-06): pengaduan milik pelapor, daftar masuk/yayasan lintas 6 schema, dan linimasa respon + eskalasi.
+CREATE INDEX IF NOT EXISTS ix_pengaduan_pelapor_created ON pengaduan (id_pelapor, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_pengaduan_tujuan_status_created ON pengaduan (tujuan_pengaduan, status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_pengaduan_respon_linimasa ON pengaduan_respon (id_pengaduan, created_at ASC, id ASC)
+  INCLUDE (tipe_respon, id_responder);
 -- SK9 (F5-08, spesifikasi-msbd/10 §4): id_pengampu menentukan id_semester secara fungsional; tanpa extended statistics
 -- planner mengalikan selektivitas kedua kolom (underestimasi ~6x pada 6 semester).
 CREATE STATISTICS IF NOT EXISTS st_sumatif_dep (dependencies) ON id_pengampu, id_semester FROM penilaian_sumatif;
