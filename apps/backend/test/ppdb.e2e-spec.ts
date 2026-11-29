@@ -3,7 +3,6 @@ import { Test } from '@nestjs/testing';
 import type { AccessTokenPayload } from '@siakad/shared-types';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
-import { FiturDikunciGuard } from '../src/common/guards/fitur-dikunci.guard';
 import { TokenService } from '../src/modules/auth/token.service';
 
 // Sama dengan validationPipe di src/main.ts (main.ts tidak bisa diimpor di Jest ESM karena memakai require.main).
@@ -30,11 +29,7 @@ describe('modul ppdb: gerbang akses dan validasi (tanpa database)', () => {
   const auth = (t: string, jenjang = 'SMKTR') => ({ Authorization: `Bearer ${t}`, 'X-Jenjang': jenjang });
   const http = () => request(app.getHttpServer());
 
-  // Sprint MVP (F3-14): fitur ini DIKUNCI (503). Uji gerbang di bawah tetap menjaga kodenya untuk saat dibuka lagi,
-  // jadi guard kunci dilewati khusus di blok ini. Kuncinya sendiri diuji di blok "terkunci" paling bawah.
-  const asliKunci = FiturDikunciGuard.prototype.canActivate;
   beforeAll(async () => {
-    FiturDikunciGuard.prototype.canActivate = () => true;
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -42,7 +37,6 @@ describe('modul ppdb: gerbang akses dan validasi (tanpa database)', () => {
     await app.init();
   });
   afterAll(async () => {
-    FiturDikunciGuard.prototype.canActivate = asliKunci;
     await app.close();
   });
 
@@ -122,9 +116,11 @@ describe('modul ppdb: gerbang akses dan validasi (tanpa database)', () => {
   });
 
   describe('route publik (tanpa token)', () => {
-    it('GET /ppdb/periode: tidak butuh token; filter jenjang harus valid', async () => {
+    it('GET /ppdb/periode: tidak butuh token; filter jenjang harus valid dan menolak kode lama SMK', async () => {
       const res = await http().get('/api/v1/ppdb/periode?jenjang=XX').expect(400);
       expect(res.body.errors[0].field).toBe('jenjang');
+      const resSmk = await http().get('/api/v1/ppdb/periode?jenjang=SMK').expect(400);
+      expect(resSmk.body.errors[0].field).toBe('jenjang');
     });
 
     it('POST /ppdb/pendaftar: tidak butuh token; isian tidak valid memberi errors per field (tanpa menyentuh database)', async () => {
@@ -156,21 +152,5 @@ describe('modul ppdb: gerbang akses dan validasi (tanpa database)', () => {
     it('POST /ppdb/pendaftar/:id/berkas: :id bukan UUID = 400, tidak butuh token', async () => {
       await http().post('/api/v1/ppdb/pendaftar/bukan-uuid/berkas').expect(400);
     });
-  });
-});
-
-describe('F3-14: fitur terkunci', () => {
-  let app: INestApplication;
-  beforeAll(async () => {
-    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = mod.createNestApplication();
-    app.setGlobalPrefix('api/v1');
-    await app.init();
-  });
-  afterAll(async () => app.close());
-
-  it('route ditolak 503 FITUR_DALAM_PENGEMBANGAN sebelum auth, tanpa menyentuh database', async () => {
-    const res = await request(app.getHttpServer()).get('/api/v1/ppdb/periode').set({}).expect(503);
-    expect(res.body).toMatchObject({ success: false, message: 'Fitur ini sedang dalam pengembangan', kode: 'FITUR_DALAM_PENGEMBANGAN' });
   });
 });

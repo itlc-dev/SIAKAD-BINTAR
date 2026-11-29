@@ -1,4 +1,3 @@
-import { FiturDikunci } from '../../common/guards/fitur-dikunci.guard';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
@@ -24,7 +23,6 @@ import { PeriodeService } from './periode.service';
  */
 @ApiTags('ppdb')
 @ApiSecurity(SKEMA_JENJANG)
-@FiturDikunci() // SCOPE.md §3: PPDB dikunci sampai diskusi dengan sekolah
 @Controller('ppdb')
 export class PpdbController {
   constructor(private readonly periode: PeriodeService, private readonly pendaftar: PendaftarService, private readonly berkas: BerkasService) {}
