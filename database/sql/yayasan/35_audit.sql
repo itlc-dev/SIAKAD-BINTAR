@@ -40,7 +40,8 @@ DECLARE
   t text;
   per_baris text[] := ARRAY[
     'users', 'user_roles', 'user_jenjang_access', 'unit_jenjang', 'master_yayasan',
-    'ppdb_periode', 'ppdb_pendaftar', 'agenda_kalender', 'pengumuman',
+    'ppdb_periode', 'ppdb_pendaftar', 'ppdb_berkas', 'ppdb_seleksi',
+    'agenda_kalender', 'pengumuman',
     'kategori_buku', 'buku', 'eksemplar_buku', 'peminjaman'
   ];
 BEGIN

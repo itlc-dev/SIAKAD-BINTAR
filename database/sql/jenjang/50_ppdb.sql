@@ -8,6 +8,9 @@
 -- SECURITY DEFINER: aktor dibatasi ke SUPER_ADMIN/ADMIN_JENJANG lewat fn_actor_punya_role (diisi TenantPrisma.transaksi); BT403 jika
 -- bukan. Jenjang diambil dari nama schema (schema_smktr -> SMKTR), tidak dari argumen, jadi pendaftar jenjang lain ditolak.
 -- Akun dibuat TANPA kata sandi (username = NISN, USL-010): sandi awal dan aktivasi menunggu USL-012, seperti AkunSiswaService.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_siswa_ppdb_pendaftar
+  ON siswa (id_ppdb_pendaftar) WHERE deleted_at IS NULL AND id_ppdb_pendaftar IS NOT NULL;
+
 CREATE OR REPLACE FUNCTION sp_finalisasi_ppdb(p_id_pendaftar uuid, p_nis text, p_nisn text DEFAULT NULL)
 RETURNS TABLE (id_siswa uuid, id_user uuid, nis text, nisn text, jumlah_orang_tua integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
@@ -108,10 +111,11 @@ BEGIN
 
   UPDATE schema_yayasan.ppdb_pendaftar SET status_pendaftaran = 'DAFTAR_ULANG', updated_at = now() WHERE id = p.id;
 
-  -- Audit eksplisit sampai trigger generik (35_audit.sql) ada. Tanpa nilai rahasia: hanya id.
-  INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sesudah)
+  -- Audit eksplisit agar transaksi finalisasi lintas schema punya jejak FINALISASI berikut aktor, ip, dan id target.
+  INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sesudah, ip_address)
   VALUES (schema_yayasan.fn_actor_id(), 'FINALISASI', 'ppdb', 'ppdb_pendaftar', p.id,
-          jsonb_build_object('id_siswa', v_siswa, 'id_user', v_user, 'jenjang', v_jenjang));
+          jsonb_build_object('id_siswa', v_siswa, 'id_user', v_user, 'jenjang', v_jenjang),
+          NULLIF(current_setting('app.actor_ip', true), ''));
 
   RETURN QUERY SELECT v_siswa, v_user, v_nis, v_nisn, v_n;
 END

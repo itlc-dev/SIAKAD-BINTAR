@@ -122,6 +122,10 @@ ALTER TABLE peminjaman DROP CONSTRAINT IF EXISTS ck_peminjaman_denda;
 ALTER TABLE peminjaman ADD  CONSTRAINT ck_peminjaman_denda CHECK (denda >= 0);
 ALTER TABLE peminjaman DROP CONSTRAINT IF EXISTS ck_peminjaman_tanggal;
 ALTER TABLE peminjaman ADD  CONSTRAINT ck_peminjaman_tanggal CHECK (tgl_wajib_kembali >= tgl_pinjam);
+ALTER TABLE peminjaman DROP CONSTRAINT IF EXISTS ck_peminjaman_tgl_kembali;
+ALTER TABLE peminjaman ADD  CONSTRAINT ck_peminjaman_tgl_kembali CHECK (tgl_kembali IS NULL OR tgl_kembali >= tgl_pinjam);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_peminjaman_eksemplar_aktif
+  ON peminjaman (id_eksemplar) WHERE tgl_kembali IS NULL;
 
 -- Trigger sinkronisasi jumlah_eksemplar & jumlah_tersedia di schema_yayasan.buku (menutup celah S9 di ADM-31).
 CREATE OR REPLACE FUNCTION schema_yayasan.fn_sinkron_jumlah_buku() RETURNS trigger
