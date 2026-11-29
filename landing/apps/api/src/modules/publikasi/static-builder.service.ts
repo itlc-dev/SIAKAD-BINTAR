@@ -120,6 +120,9 @@ function logoProgramAsset(slug: string): string {
   return 'assets/logo-program-sd.png';
 }
 
+/** Bullet segitiga (satu warna, mengikuti warna aksen jenjang); garis dalam berupa lubang transparan. */
+const BULLET_SEGITIGA = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M5 2L21 12L5 22Z M5.9 6.2L15.6 12L5.9 17.8Z M6.9 7.97L13.64 12L6.9 16.03Z"/></svg>`;
+
 const PH_WAVES_KIRI = `<svg class="ph__waves" viewBox="0 0 320 320" preserveAspectRatio="none" aria-hidden="true" focusable="false">
   <g fill="none" stroke="currentColor" stroke-width="1.2">
     <path d="M-20 -10 C 80 60, 120 140, 20 330" />
@@ -621,7 +624,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
             <h2 class="sj">Tujuan jenjang</h2>
             <p class="tj">${escapeHtml(prog.tujuan)}</p>
             <ul class="bl">
-              ${prog.butir_tujuan.map((b) => `<li><span class="bl__ic">${ic('pensil')}</span><span>${escapeHtml(b)}</span></li>`).join('')}
+              ${prog.butir_tujuan.map((b) => `<li><span class="bl__tri">${BULLET_SEGITIGA}</span><span>${escapeHtml(b)}</span></li>`).join('')}
             </ul>
           </section>
           <section>
@@ -664,10 +667,6 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
           <a href="${escapeHtml(prev.slug)}.html">${ic('chevronKiri')}<span><small>Sebelumnya</small>${escapeHtml(prev.kode)}</span></a>
           <a href="${escapeHtml(next.slug)}.html" class="pn__n"><span><small>Berikutnya</small>${escapeHtml(next.kode)}</span>${ic('chevronKanan')}</a>
         </nav>
-      </div>
-      <div class="mbar">
-        ${pengaturan.tampil_ppdb ? `<a class="bt-btn bt-btn--primary" href="${safeUrl(pengaturan.url_ppdb, '../')}">Daftar PPDB</a>` : ''}
-        ${prog.operator_wa.trim() ? `<a class="bt-btn bt-btn--outline-primary" href="${hubungi}" target="_blank" rel="noopener noreferrer">Hubungi Operator</a>` : ''}
       </div>
     </main>`;
 
