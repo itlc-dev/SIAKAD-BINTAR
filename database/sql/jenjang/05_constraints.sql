@@ -409,8 +409,21 @@ ALTER TABLE absensi_harian DROP CONSTRAINT IF EXISTS ck_absensi_status;
 ALTER TABLE absensi_harian ADD  CONSTRAINT ck_absensi_status CHECK (status_kehadiran IN ('HADIR', 'SAKIT', 'IZIN', 'ALPHA'));
 ALTER TABLE rekap_absensi_bulanan DROP CONSTRAINT IF EXISTS ck_rekap_absensi_bulan;
 ALTER TABLE rekap_absensi_bulanan ADD  CONSTRAINT ck_rekap_absensi_bulan CHECK (bulan BETWEEN 1 AND 12);
+ALTER TABLE template_surat DROP CONSTRAINT IF EXISTS ck_template_surat_jenis;
+ALTER TABLE template_surat ADD  CONSTRAINT ck_template_surat_jenis
+  CHECK (jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA'));
+ALTER TABLE template_surat DROP CONSTRAINT IF EXISTS ck_template_surat_placeholder;
+ALTER TABLE template_surat ADD  CONSTRAINT ck_template_surat_placeholder
+  CHECK (jsonb_typeof(placeholder_fields) = 'array');
 ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_status;
 ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_status CHECK (status_surat IN ('DRAFT', 'DIAJUKAN', 'DITANDATANGANI'));
+ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_jenis;
+ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_jenis
+  CHECK (jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA'));
+ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_data_isian;
+ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_data_isian CHECK (jsonb_typeof(data_isian) = 'object');
+ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_kunci;
+ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_kunci CHECK (status_surat <> 'DITANDATANGANI' OR is_locked);
 ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_tujuan;
 ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_tujuan CHECK (tujuan_pengaduan IN ('BK', 'ADMIN', 'YAYASAN'));
 ALTER TABLE import_batch DROP CONSTRAINT IF EXISTS ck_import_status;
