@@ -4,7 +4,7 @@ import {
   MinLength, ValidateBy, ValidateNested, buildMessage,
 } from 'class-validator';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
-import { HUBUNGAN_ORTU_LIST, JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, STATUS_SISWA_LIST } from '@siakad/shared-types';
+import { HUBUNGAN_ORTU_LIST, JENIS_KELAMIN_LIST, PESAN_NO_HP, POLA_NO_HP, STATUS_SISWA_LIST, type StatusSiswa } from '@siakad/shared-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
@@ -63,7 +63,7 @@ export class CreateSiswaDto {
   @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
 }
 
-/** `nisn` tidak bisa diubah (username akun). `status_siswa` tidak bisa diubah di sini: lulus, pindah, dan keluar lewat alurnya sendiri. */
+/** `nisn` tidak bisa diubah (username akun). `status_siswa` diubah lewat `PATCH /siswa/:id/status`. */
 export class UpdateSiswaDto {
   @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(20) nis?: string;
   @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) nama_lengkap?: string;
@@ -78,6 +78,18 @@ export class UpdateSiswaDto {
   @IsOptional() @Transform(trim) @IsEmail() @MaxLength(255) email?: string;
   @IsOptional() @TahunMasukWajar() tahun_masuk?: string;
   @IsOptional() @IsObject() atribut_spesifik?: Record<string, unknown>;
+}
+
+/** `PATCH /siswa/:id/status`: ubah status siswa (Aktif, Lulus, Pindah, Keluar, Dikeluarkan) alih-alih menghapus data. */
+export class UbahStatusSiswaDto {
+  @Transform(trim) @IsIn(STATUS_SISWA_LIST) status_siswa!: StatusSiswa;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) alasan?: string;
+}
+
+/** `DELETE /siswa/:id`: wajib konfirmasi ganda (ketik ulang NISN atau nama lengkap siswa) + alasan opsional untuk audit log. */
+export class HapusSiswaDto {
+  @Transform(trim) @IsString() @MinLength(1) @MaxLength(150) konfirmasi!: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) alasan?: string;
 }
 
 // ─── Orang tua ──────────────────────────────────────────────────────────────────────────────────
