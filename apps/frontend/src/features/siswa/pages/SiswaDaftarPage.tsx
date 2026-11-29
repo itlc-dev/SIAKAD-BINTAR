@@ -11,13 +11,12 @@ import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { hasRole } from '../../../lib/access';
 import { useSesi } from '../../auth/sesi';
-import { STATUS_SISWA_LIST, TINGKAT_JENJANG, type Siswa } from '@siakad/shared-types';
+import { STATUS_SISWA_LIST, TINGKAT_JENJANG, type Siswa, type StatusSiswa } from '@siakad/shared-types';
 import { ambilSemua } from '../../master/semua';
 import { AGAMA, type Rombel } from '../../master/tipe';
-import { daftarSiswa, hapusSiswa } from '../api';
+import { daftarSiswa, hapusSiswa, ubahStatusSiswa } from '../api';
+import { HapusSiswaModal, labelStatusSiswa, UbahStatusSiswaModal, WARNA_STATUS_SISWA } from '../components/SiswaStatusHapusModal';
 import { tahunMasukSah } from '../query';
-
-const WARNA_STATUS: Record<string, string> = { AKTIF: 'success', LULUS: 'info', PINDAH: 'warning', KELUAR: 'secondary' };
 
 interface Saring { status_siswa: string; tahun_masuk: string; tingkat: string; jenis_kelamin: string; agama: string; id_rombel: string; belum_berrombel: boolean }
 const SARING_KOSONG: Saring = { status_siswa: '', tahun_masuk: '', tingkat: '', jenis_kelamin: '', agama: '', id_rombel: '', belum_berrombel: false };
@@ -34,6 +33,8 @@ export function SiswaDaftarPage() {
   const [saring, setSaring] = useState<Saring>(SARING_KOSONG);
   const [importTampil, setImportTampil] = useState(false);
   const [dapodikTampil, setDapodikTampil] = useState(false);
+  const [targetStatus, setTargetStatus] = useState<Siswa | null>(null);
+  const [targetHapus, setTargetHapus] = useState<Siswa | null>(null);
   const navigate = useNavigate();
   const dialog = useDialog();
   const qc = useQueryClient();
@@ -61,26 +62,34 @@ export function SiswaDaftarPage() {
   });
   const ubahSaring = (patch: Partial<Saring>) => { setSaring((s) => ({ ...s, ...patch })); setHalaman(1); };
 
+  const ubahStatus = useMutation({
+    mutationFn: ({ id, status_siswa, alasan }: { id: string; status_siswa: StatusSiswa; alasan?: string }) =>
+      ubahStatusSiswa(id, { status_siswa, alasan }),
+    onSuccess: async (r) => {
+      setTargetStatus(null);
+      await qc.invalidateQueries({ queryKey: kunci });
+      dialog.sukses(r.message || 'Status siswa berhasil diperbarui');
+    },
+    onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
+  });
+
   const hapus = useMutation({
-    mutationFn: (id: string) => hapusSiswa(id),
+    mutationFn: ({ id, konfirmasi, alasan }: { id: string; konfirmasi: string; alasan?: string }) =>
+      hapusSiswa(id, { konfirmasi, alasan }),
     onSuccess: async () => {
+      setTargetHapus(null);
       await qc.invalidateQueries({ queryKey: kunci });
       dialog.sukses('Data berhasil dihapus');
     },
     onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
   });
 
-  async function konfirmasiHapus(s: Siswa) {
-    const ya = await dialog.konfirmasi({ pesan: `Siswa ${s.nama_lengkap} tidak akan tampil lagi. NISN tetap tercatat.` });
-    if (ya) hapus.mutate(s.id);
-  }
-
   const kolom: Kolom<Siswa>[] = [
     { judul: 'NIS / NISN', sel: (s) => `${s.nis} / ${s.nisn ?? '-'}` },
     { judul: 'Nama Lengkap', sel: (s) => s.nama_lengkap },
     { judul: 'L/P', rata: 'tengah', sel: (s) => s.jenis_kelamin },
     { judul: 'Tahun Masuk', rata: 'kanan', sel: (s) => s.tahun_masuk ?? '-' },
-    { judul: 'Status', sel: (s) => <CBadge color={WARNA_STATUS[s.status_siswa] ?? 'secondary'}>{s.status_siswa}</CBadge> },
+    { judul: 'Status', sel: (s) => <CBadge color={WARNA_STATUS_SISWA[s.status_siswa] ?? 'secondary'}>{labelStatusSiswa(s.status_siswa)}</CBadge> },
     {
       judul: 'Rombel',
       sel: (s) => s.rombel_aktif
@@ -95,7 +104,8 @@ export function SiswaDaftarPage() {
           {bolehUbah && (
             <>
               <CButton size="sm" color="warning" variant="outline" onClick={() => void navigate(`/admin/siswa/${s.id}/ubah`)}>Edit</CButton>
-              <CButton size="sm" color="danger" disabled={hapus.isPending} onClick={() => void konfirmasiHapus(s)}>Hapus</CButton>
+              <CButton size="sm" color="secondary" variant="outline" onClick={() => setTargetStatus(s)}>Status</CButton>
+              <CButton size="sm" color="danger" disabled={hapus.isPending} onClick={() => setTargetHapus(s)}>Hapus</CButton>
             </>
           )}
         </span>
@@ -128,7 +138,7 @@ export function SiswaDaftarPage() {
             <div className="d-flex flex-wrap gap-2 align-items-end mb-3">
               <CFormSelect size="sm" style={{ width: 'auto' }} aria-label="Status" value={saring.status_siswa} onChange={(e) => ubahSaring({ status_siswa: e.target.value })}>
                 <option value="">Semua status</option>
-                {STATUS_SISWA_LIST.map((x) => <option key={x} value={x}>{x}</option>)}
+                {STATUS_SISWA_LIST.map((x) => <option key={x} value={x}>{labelStatusSiswa(x)}</option>)}
               </CFormSelect>
               <CFormSelect size="sm" style={{ width: 'auto' }} aria-label="Tingkat" value={saring.tingkat} onChange={(e) => ubahSaring({ tingkat: e.target.value })}>
                 <option value="">Semua tingkat</option>
@@ -171,6 +181,23 @@ export function SiswaDaftarPage() {
       </PanelCard>
       <ImportWizard tampil={importTampil} onTutup={() => setImportTampil(false)} jenis={IMPORT_SISWA} onSelesai={() => void qc.invalidateQueries({ queryKey: kunci })} />
       <ImportWizard tampil={dapodikTampil} onTutup={() => setDapodikTampil(false)} jenis={IMPORT_SISWA_DAPODIK} onSelesai={() => void qc.invalidateQueries({ queryKey: kunci })} />
+      <UbahStatusSiswaModal
+        siswa={targetStatus}
+        pending={ubahStatus.isPending}
+        onSimpan={(status_siswa, alasan) => targetStatus && ubahStatus.mutate({ id: targetStatus.id, status_siswa, alasan })}
+        onTutup={() => setTargetStatus(null)}
+      />
+      <HapusSiswaModal
+        siswa={targetHapus}
+        pending={hapus.isPending}
+        onHapus={(konfirmasi, alasan) => targetHapus && hapus.mutate({ id: targetHapus.id, konfirmasi, alasan })}
+        onUbahStatus={() => {
+          const s = targetHapus;
+          setTargetHapus(null);
+          if (s) setTargetStatus(s);
+        }}
+        onTutup={() => setTargetHapus(null)}
+      />
     </>
   );
 }
