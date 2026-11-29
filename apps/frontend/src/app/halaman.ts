@@ -79,9 +79,14 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-59': () => import('../features/kalender/pages/KalenderPage').then((m) => ({ default: m.KalenderPage })),
   'SO-13': () => import('../features/kalender/pages/KalenderPage').then((m) => ({ default: m.KalenderPage })),
   'YAY-09': () => import('../features/kalender/pages/KalenderPage').then((m) => ({ default: m.KalenderPage })),
+  // Gelombang 2 · N8 Pengaduan (R12): ADM-39 untuk penangan, SO-06 untuk pelapor.
+  'ADM-39': () => import('../features/pengaduan/pages/PengaduanAdminPage').then((m) => ({ default: m.PengaduanAdminPage })),
+  'SO-06': () => import('../features/pengaduan/pages/PengaduanSayaPage').then((m) => ({ default: m.PengaduanSayaPage })),
   // Gelombang 2 · N7 Surat Digital (R6): ADM-28 untuk staf dan kepala sekolah, SO-08 untuk siswa.
   'ADM-28': () => import('../features/surat/pages/SuratAdminPage').then((m) => ({ default: m.SuratAdminPage })),
   'SO-08': () => import('../features/surat/pages/SuratSayaPage').then((m) => ({ default: m.SuratSayaPage })),
+  // Gelombang 2 · N6 Mutasi Siswa (F3-16): riwayat masuk/keluar siswa.
+  'ADM-49': () => import('../features/mutasi/pages/MutasiSiswaPage').then((m) => ({ default: m.MutasiSiswaPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
