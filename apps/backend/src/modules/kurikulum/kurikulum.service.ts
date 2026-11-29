@@ -11,7 +11,7 @@ type BarisMapel = Prisma.MataPelajaranGetPayload<object>;
 const sertakanPengampu = {
   guru: { select: { nama_lengkap: true } },
   mata_pelajaran: { select: { kode_mapel: true, nama_mapel: true } },
-  rombel: { select: { nama_rombel: true } },
+  rombel: { select: { nama_rombel: true, kelas: { select: { tingkat: true } } } },
 } as const;
 type BarisPengampu = Prisma.PengampuMapelGetPayload<{ include: typeof sertakanPengampu }>;
 
@@ -26,7 +26,7 @@ export const keMapel = (m: BarisMapel): MataPelajaran => ({
 export const kePengampu = (p: BarisPengampu): Pengampu => ({
   id: p.id, id_guru: p.id_guru, id_mata_pelajaran: p.id_mata_pelajaran, id_rombel: p.id_rombel, id_semester: p.id_semester,
   is_active: p.is_active, nama_guru: p.guru.nama_lengkap, kode_mapel: p.mata_pelajaran.kode_mapel, nama_mapel: p.mata_pelajaran.nama_mapel,
-  nama_rombel: p.rombel.nama_rombel, created_at: p.created_at.toISOString(),
+  nama_rombel: p.rombel.nama_rombel, ...(p.rombel.kelas?.tingkat ? { tingkat: p.rombel.kelas.tingkat } : {}), created_at: p.created_at.toISOString(),
 });
 
 /** Fase mapel mengikuti tingkat; tingkat kosong (semua tingkat) = tanpa fase. */

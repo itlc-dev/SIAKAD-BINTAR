@@ -45,6 +45,7 @@ function tenant(opsi: { tabel?: Baris; tersimpan?: Baris[]; kurikulum?: string; 
       const isi = JSON.parse(String(v.find((x) => typeof x === 'string' && x.startsWith('[')) ?? '[]')) as Baris[];
       if (q.includes('UPDATE penilaian_k13')) return isi.map((x) => ({ id_siswa: 's-1', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 1, nilai: x.nilai, versi: 2 }));
       if (q.includes('INSERT INTO penilaian_k13')) return (opsi.masuk ?? ((r) => r))(isi).map((x) => ({ id_siswa: x.id_siswa, aspek: x.aspek, jenis: x.jenis, urutan: x.urutan, nilai: x.nilai, versi: 1 }));
+      if (q.includes('UPDATE penilaian_formatif')) return isi.map((x) => ({ id_siswa: 's-1', nilai: x.nilai, versi: 2 }));
       if (q.startsWith('\n          UPDATE')) return isi.map((x) => ({ id_siswa: 's-1', jenis_sumatif: 'SLM', id_tujuan_pembelajaran: 'tp-1', nilai: x.nilai, versi: 2 }));
       if (q.includes('INSERT INTO')) return (opsi.masuk ?? ((r) => r))(isi).map((x) => ({ id_siswa: x.id_siswa, jenis_sumatif: x.jenis ?? 'SLM', id_tujuan_pembelajaran: x.id_tp ?? null, nilai: x.nilai, versi: 1 }));
       return [];
@@ -216,6 +217,20 @@ describe('PenilaianService.simpanFormatif', () => {
     const svc = new PenilaianService(tenant() as never);
     const r = await svc.simpanFormatif({ id_pengampu: 'pm-1', id_tp: 'tp-1' }, { items: [{ id_siswa: 's-1', nilai: 77.5, versi: null, teknik_penilaian: 'KUIS' }] }, user('GURU'), aktor);
     expect(r.data.sel).toEqual([{ id_siswa: 's-1', kunci: 'tp-1', nilai: 77.5, versi: 1 }]);
+  });
+
+  it('sel lama yang dikirim dengan teknik_penilaian ikut memperbarui kolom teknik_penilaian', async () => {
+    const sql: string[] = [];
+    const svc = new PenilaianService(tenant({ tersimpan: [{ id: 'f-1', id_siswa: 's-1', versi: 1 }] }, sql) as never);
+    const r = await svc.simpanFormatif(
+      { id_pengampu: 'pm-1', id_tp: 'tp-1' },
+      { items: [{ id_siswa: 's-1', nilai: 80, versi: 1, teknik_penilaian: 'OBSERVASI' }] },
+      user('GURU'),
+      aktor,
+    );
+    expect(r.data.disimpan).toBe(1);
+    expect(r.data.sel).toEqual([{ id_siswa: 's-1', kunci: 'tp-1', nilai: 80, versi: 2 }]);
+    expect(sql.some((q) => q.includes('UPDATE penilaian_formatif') && q.includes('teknik_penilaian = CASE WHEN x.ubah_teknik'))).toBe(true);
   });
 });
 

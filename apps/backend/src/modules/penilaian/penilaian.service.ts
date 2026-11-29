@@ -246,13 +246,28 @@ export class PenilaianService {
 
       const sel: SelTersimpan[] = [];
       if (rencana.ubah.length) {
-        const isi = JSON.stringify(rencana.ubah.map((u) => ({ id: u.id, nilai: u.nilai })));
-        const rows = await tx.$queryRaw<{ id_siswa: string; nilai: Prisma.Decimal; versi: number }[]>`
-          UPDATE penilaian_formatif p SET nilai = x.nilai
-          FROM jsonb_to_recordset(${isi}::jsonb) AS x(id uuid, nilai numeric)
-          WHERE p.id = x.id
-          RETURNING p.id_siswa, p.nilai, p.versi`;
-        sel.push(...rows.map((r) => ({ id_siswa: r.id_siswa, kunci: idTp, nilai: angka(r.nilai), versi: r.versi })));
+        const isi = JSON.stringify(rencana.ubah.map((u) => ({
+          id: u.id,
+          nilai: u.nilai,
+          ubah_teknik: u.teknik_penilaian !== undefined,
+          teknik: u.teknik_penilaian?.trim() || null,
+        })));
+        try {
+          const rows = await tx.$queryRaw<{ id_siswa: string; nilai: Prisma.Decimal; versi: number }[]>`
+            UPDATE penilaian_formatif p
+            SET nilai = x.nilai,
+                teknik_penilaian = CASE WHEN x.ubah_teknik THEN x.teknik ELSE p.teknik_penilaian END
+            FROM jsonb_to_recordset(${isi}::jsonb) AS x(id uuid, nilai numeric, ubah_teknik boolean, teknik varchar)
+            WHERE p.id = x.id
+            RETURNING p.id_siswa, p.nilai, p.versi`;
+          sel.push(...rows.map((r) => ({ id_siswa: r.id_siswa, kunci: idTp, nilai: angka(r.nilai), versi: r.versi })));
+        } catch (e) {
+          const err = e as { code?: string; meta?: { code?: string } };
+          if (err?.code === 'P2002' || (err?.code === 'P2010' && err.meta?.code === '23505')) {
+            throw new ConflictException('Siswa sudah memiliki nilai dengan teknik penilaian tersebut pada TP ini');
+          }
+          throw e;
+        }
       }
       if (rencana.hapus.length) {
         await tx.$executeRaw`DELETE FROM penilaian_formatif WHERE id = ANY(${rencana.hapus.map((h) => h.id)}::uuid[])`;

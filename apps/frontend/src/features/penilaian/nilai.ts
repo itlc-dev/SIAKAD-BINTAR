@@ -249,3 +249,53 @@ export function hitungPratinjauK13(
   const akhir = p !== null && k !== null ? Math.round(((p + k) / 2) * 100) / 100 : null;
   return { pengetahuan: p, keterampilan: k, akhir, lengkap: akhir !== null };
 }
+
+// ─── Pemilih kelas bertingkat (Tingkat → Rombel) ─────────────────────────────────────────────────────────────────
+
+export interface PilihanPengampuItem {
+  id: string;
+  label: string;
+  id_rombel: string;
+  nama_rombel: string;
+  nama_mapel: string;
+  tingkat: string;
+}
+
+const ROMAWI_TINGKAT: readonly [RegExp, string][] = [
+  [/^XII(?:\b|[\s-])/i, '12'],
+  [/^XI(?:\b|[\s-])/i, '11'],
+  [/^X(?:\b|[\s-])/i, '10'],
+  [/^IX(?:\b|[\s-])/i, '9'],
+  [/^VIII(?:\b|[\s-])/i, '8'],
+  [/^VII(?:\b|[\s-])/i, '7'],
+  [/^VI(?:\b|[\s-])/i, '6'],
+  [/^IV(?:\b|[\s-])/i, '4'],
+  [/^V(?:\b|[\s-])/i, '5'],
+  [/^III(?:\b|[\s-])/i, '3'],
+  [/^II(?:\b|[\s-])/i, '2'],
+  [/^I(?:\b|[\s-])/i, '1'],
+];
+
+/** Fallback pembacaan tingkat dari nama rombel (mis. "10-TKR-A" → "10", "XI IPA 1" → "11") jika field `tingkat` tidak dikirim. */
+export function tebakTingkatDariNamaRombel(namaRombel: string): string {
+  const s = namaRombel.trim();
+  const angka = /^(\d{1,2})(?:\b|[\s-])/.exec(s);
+  if (angka?.[1]) return angka[1];
+  for (const [pola, tingkat] of ROMAWI_TINGKAT) {
+    if (pola.test(s)) return tingkat;
+  }
+  return '';
+}
+
+/** Mengelompokkan pilihan pengampu berdasarkan rombel dalam satu tingkat agar dropdown Rombel rapi. */
+export function kelompokRombel(daftar: readonly PilihanPengampuItem[]): { rombel: string; items: PilihanPengampuItem[] }[] {
+  const peta = new Map<string, PilihanPengampuItem[]>();
+  for (const item of daftar) {
+    const arr = peta.get(item.nama_rombel) ?? [];
+    arr.push(item);
+    peta.set(item.nama_rombel, arr);
+  }
+  return [...peta.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'id', { numeric: true }))
+    .map(([rombel, items]) => ({ rombel, items }));
+}

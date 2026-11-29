@@ -134,6 +134,35 @@ describe('PenyiapanService.ubahBerlaku', () => {
     const tidak = layanan('SD', { db: { kurikulumBerlaku: { findUnique: async () => null } } });
     await expect(tidak.ubahBerlaku('b-x', { id_kurikulum: KUR }, aktor)).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  it('menyinkronkan rombel yang aman diubah dan melewati rombel yang sudah memiliki rapor/terkunci', async () => {
+    const dieksekusi: string[] = [];
+    const svc = layanan('SMKTR', {
+      yayasan: { kurikulum: { findUnique: async () => ({ id: KUR, jenis_penilaian: 'K13' }), findMany: async () => [{ id: KUR, kode: 'K13', nama: 'Kurikulum 2013' }] } },
+      db: {
+        kurikulumBerlaku: {
+          findUnique: async () => ({ id: 'b-1' }),
+          update: async (a: Baris) => ({ id: 'b-1', id_tahun_ajaran: TA, tingkat: '10', program_keahlian: null, id_kurikulum: a.data.id_kurikulum, created_at: tgl, updated_at: tgl }),
+        },
+        $queryRaw: async () => [
+          { id: 'r-1', boleh_ubah: true },
+          { id: 'r-2', boleh_ubah: true },
+          { id: 'r-3', boleh_ubah: false },
+        ],
+        $executeRaw: async (s: TemplateStringsArray) => { dieksekusi.push(s.join('?')); return 2; },
+      },
+    });
+    const r = await svc.ubahBerlaku('b-1', { id_kurikulum: KUR, terapkan_ke_rombel: true }, aktor);
+    expect(dieksekusi.some((q) => q.includes('UPDATE rombel'))).toBe(true);
+    expect(r.message).toContain('2 rombel ikut diperbarui');
+    expect(r.message).toContain('1 rombel dilewati');
+
+    // terapkan_ke_rombel = false tidak menyentuh rombel
+    dieksekusi.length = 0;
+    const rTidak = await svc.ubahBerlaku('b-1', { id_kurikulum: KUR, terapkan_ke_rombel: false }, aktor);
+    expect(dieksekusi).toHaveLength(0);
+    expect(rTidak.message).toBe('Kurikulum berlaku diperbarui');
+  });
 });
 
 describe('PenyiapanService.gantiInterval (BUG-106)', () => {

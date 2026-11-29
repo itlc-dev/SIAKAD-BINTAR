@@ -75,6 +75,8 @@ export interface Pengampu {
   kode_mapel: string;
   nama_mapel: string;
   nama_rombel: string;
+  /** Tingkat kelas rombel (mis. '10', '11', '12') untuk filter bertingkat di halaman input nilai. */
+  tingkat?: string;
   created_at: string;
 }
 
@@ -109,6 +111,10 @@ export interface KurikulumBerlaku {
   id_kurikulum: string;
   kode_kurikulum: string | null;
   nama_kurikulum: string | null;
+  /** Jumlah seluruh rombel pada tahun ajaran & cakupan tingkat/peminatan ini. */
+  rombel_total?: number;
+  /** Jumlah rombel yang sudah memakai kurikulum yang sama dengan baris ini. */
+  rombel_cocok?: number;
 }
 
 /** Pilihan kurikulum (master yayasan) untuk form ADM-45: `GET /kurikulum/berlaku/pilihan`. */
@@ -124,18 +130,21 @@ export interface ListKurikulumBerlakuQuery {
   id_tahun_ajaran?: string;
 }
 
-// POST /kurikulum/berlaku (AJ, WK). Kombinasi tahun ajaran + tingkat + peminatan unik (409). Rombel yang sudah ada tidak berubah.
+// POST /kurikulum/berlaku (AJ, WK). Kombinasi tahun ajaran + tingkat + peminatan unik (409).
 export interface CreateKurikulumBerlakuRequest {
   id_tahun_ajaran: string;
   tingkat: string;
   /** Hanya SMK; kosong = semua peminatan. */
   program_keahlian?: ProgramKeahlian;
   id_kurikulum: string;
+  /** Jika true, ikut memperbarui rombel aktif/mendatang yang belum memiliki rapor kurikulum berbeda atau terkunci. */
+  terapkan_ke_rombel?: boolean;
 }
 
-// PATCH /kurikulum/berlaku/:id (AJ, WK). Hanya kurikulumnya yang bisa diganti.
+// PATCH /kurikulum/berlaku/:id (AJ, WK). Hanya kurikulumnya yang bisa diganti; bawaan ikut memperbarui rombel yang aman diubah.
 export interface UpdateKurikulumBerlakuRequest {
   id_kurikulum: string;
+  terapkan_ke_rombel?: boolean;
 }
 
 export const PREDIKAT_LIST = ['A', 'B', 'C', 'D'] as const;
@@ -239,3 +248,52 @@ export interface CreateTpRequest {
 
 // PATCH /tp/:id. Mapel, LM, dan rombel tidak bisa diganti. Mengubah TP yang sudah dinilai mengubah arti nilai lama.
 export type UpdateTpRequest = Partial<Pick<CreateTpRequest, 'kode_tp' | 'deskripsi_tp' | 'urutan'>>;
+
+// ─── Konfigurasi Bobot Nilai & KKM (`konfigurasi_bobot_nilai`, ADM-17) ────────────────────────────────────────────
+
+/** Metode hitung nilai akhir Kurikulum Merdeka (CHECK `ck_bobot_metode`). */
+export const METODE_NILAI_AKHIR_LIST = ['RATA_LM_SAS', 'BOBOT_LM_SAS'] as const;
+export type MetodeNilaiAkhir = (typeof METODE_NILAI_AKHIR_LIST)[number];
+
+/** Sumber TP untuk deskripsi otomatis Kurikulum Merdeka (CHECK `ck_bobot_sumber_deskripsi`). */
+export const SUMBER_DESKRIPSI_LIST = ['SUMATIF_TP', 'FORMATIF_TP'] as const;
+export type SumberDeskripsi = (typeof SUMBER_DESKRIPSI_LIST)[number];
+
+/** Baris `GET /bobot-nilai`. Semua kolom cakupan null = konfigurasi default jenjang. */
+export interface KonfigurasiBobotNilai {
+  id: string;
+  id_mata_pelajaran: string | null;
+  kode_mapel: string | null;
+  nama_mapel: string | null;
+  id_semester: string | null;
+  nama_semester: string | null;
+  tingkat: string | null;
+  fase: Fase | null;
+  program_keahlian: ProgramKeahlian | null;
+  bobot_sumatif_lm: number;
+  bobot_sumatif_akhir: number;
+  kkm: number | null;
+  /** Bobot jenis nilai K13, mis. `{ HARIAN: 2, PTS: 1, PAS: 1, PRAKTIK: 1, PRODUK: 1, PROYEK: 1, PORTOFOLIO: 1 }`. */
+  bobot_tambahan: Record<string, number>;
+  metode_nilai_akhir: MetodeNilaiAkhir;
+  sumber_deskripsi: SumberDeskripsi;
+  pembulatan: number;
+  updated_at: string;
+}
+
+// PUT /bobot-nilai (AJ, WK). Jika `id` diisi = ubah konfigurasi itu; jika kosong = buat konfigurasi baru (409 bila cakupan sama sudah ada).
+export interface SimpanBobotNilaiRequest {
+  id?: string;
+  id_mata_pelajaran?: string | null;
+  id_semester?: string | null;
+  tingkat?: string | null;
+  fase?: Fase | null;
+  program_keahlian?: ProgramKeahlian | null;
+  bobot_sumatif_lm: number;
+  bobot_sumatif_akhir: number;
+  kkm?: number | null;
+  bobot_tambahan?: Record<string, number>;
+  metode_nilai_akhir: MetodeNilaiAkhir;
+  sumber_deskripsi: SumberDeskripsi;
+  pembulatan?: number;
+}
