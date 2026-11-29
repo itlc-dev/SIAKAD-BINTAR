@@ -78,7 +78,12 @@ const urlFor = (schema) => {
 };
 
 // Urutan: lihat database/seeds/README.md. Nama berkas relatif terhadap folder seeds/.
-const REFERENSI_YAYASAN = ['referensi/yayasan/10_kurikulum.sql', 'referensi/yayasan/20_dimensi_profil.sql', 'referensi/yayasan/30_wilayah.sql'];
+const REFERENSI_YAYASAN = [
+  'referensi/yayasan/10_kurikulum.sql',
+  'referensi/yayasan/20_dimensi_profil.sql',
+  'referensi/yayasan/30_wilayah.sql',
+  'referensi/yayasan/40_kategori_buku.sql',
+];
 const SINTETIS_YAYASAN = ['sintetis/05_superadmin.sql'];
 const REFERENSI_JENJANG_AWAL = ['referensi/jenjang/10_template_deskripsi.sql', 'referensi/jenjang/15_template_kelas.sql', 'referensi/jenjang/18_template_surat.sql'];
 const SINTETIS_JENJANG = ['sintetis/10_akademik.sql', 'sintetis/20_guru_staf.sql', 'sintetis/30_siswa.sql', 'sintetis/40_lingkup_tp.sql'];
@@ -89,8 +94,13 @@ const SINTETIS_JENJANG_AKHIR = ['sintetis/50_penilaian.sql', 'sintetis/60_absens
   'sintetis/75_ujian.sql'];
 // Tambahan opsional: riwayat rapor 2 tahun ajaran sebelumnya (harus jalan SETELAH 75_ujian.sql atau di DB dev yang sudah terisi seed utama).
 const SINTETIS_RIWAYAT_RAPOR = ['sintetis/80_riwayat_rapor.sql'];
-// Setelah semua jenjang: akun demo multi-unit SSO (USL-033) dan status aktivasi akun demo (T2-04).
-const SINTETIS_YAYASAN_AKHIR = ['sintetis/85_multi_unit.sql', 'sintetis/90_aktivasi_demo.sql'];
+// Setelah semua jenjang: akun demo multi-unit SSO (USL-033), perpustakaan yayasan (S2), data uji PPDB (S1), dan aktivasi akun demo (T2-04).
+const SINTETIS_YAYASAN_AKHIR = [
+  'sintetis/85_multi_unit.sql',
+  'sintetis/86_perpustakaan.sql',
+  'sintetis/87_ppdb.sql',
+  'sintetis/90_aktivasi_demo.sql',
+];
 
 const rencana = [];
 const tambah = (schema, berkas) => berkas.forEach((b) => rencana.push({ schema, berkas: b }));
