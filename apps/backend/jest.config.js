@@ -7,8 +7,10 @@ module.exports = {
   roots: ['<rootDir>/src', '<rootDir>/test'],
   testRegex: '.*\\.(spec|e2e-spec)\\.ts$',
   extensionsToTreatAsEsm: ['.ts'],
-  transform: { '^.+\\.ts$':['ts-jest', { tsconfig: 'tsconfig.spec.json', useESM: true }] },
+  transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.spec.json', useESM: true, diagnostics: false }] },
   setupFiles: ['<rootDir>/test/setup-env.ts'],
   // Node 20 --experimental-vm-modules menumpuk konteks VM per berkas uji; daur ulang worker mencegah V8 heap OOM di CI.
-  workerIdleMemoryLimit: '512MB',
+  // Batas 1024MB (selaras NODE_OPTIONS=4096MB di CI) + diagnostics: false (typecheck sudah dijalankan oleh `pnpm -r typecheck`)
+  // mencegah worker terus di-respawn tiap satu berkas uji sehingga CI tidak menyentuh batas timeout 15 menit.
+  workerIdleMemoryLimit: '1024MB',
 };
