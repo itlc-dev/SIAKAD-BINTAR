@@ -14,7 +14,6 @@ import { BannerPeriodeInput } from '../BannerPeriodeInput';
 import { GridNilai } from '../GridNilai';
 import { ModalAlasanOverride } from '../ModalAlasanOverride';
 import { adaGalat, buangDraf, keItem, kelengkapan, kelompokLm, kunciSel, kunciTersimpan, ringkasHitung, selBerubah, selKonflik, type PetaDraf } from '../nilai';
-import { PemilihPengampu } from '../PemilihPengampu';
 import { jenisPeriodeSumatif, periodeTertutup } from '../periode';
 import { usePilihanPengampu } from '../pilihan-pengampu';
 import { useJagaPerubahan } from '../jaga-perubahan';
@@ -122,12 +121,11 @@ export function NilaiSumatifPage() {
     hitung.mutate(undefined);
   };
 
-  const gantiPengampu = async (id: string): Promise<boolean> => {
-    if (berubah.length && !(await dialog.konfirmasi({ pesan: `${berubah.length} nilai belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return false;
+  const gantiPengampu = async (id: string) => {
+    if (berubah.length && !(await dialog.konfirmasi({ pesan: `${berubah.length} nilai belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return;
     const p = new URLSearchParams(params);
     p.set('id_pengampu', id);
     setParams(p, { replace: true });
-    return true;
   };
 
   const lengkap = (grid?.baris ?? []).map((b) => kelengkapan(b.sel));
@@ -137,12 +135,13 @@ export function NilaiSumatifPage() {
     <>
       <h4 className="mb-3">Nilai Sumatif &amp; Hitung Rapor</h4>
       <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
-        <PemilihPengampu
-          daftar={pilihan.daftar}
-          tingkatList={pilihan.tingkatList}
-          idPengampu={idPengampu}
-          onPilih={gantiPengampu}
-        />
+        <label className="d-flex align-items-center gap-2">
+          Kelas:
+          <CFormSelect size="sm" value={idPengampu} onChange={(e) => void gantiPengampu(e.target.value)} style={{ width: 'auto' }}>
+            {pilihan.daftar.length === 0 && <option value="">Tidak ada mapel yang Anda ampu</option>}
+            {pilihan.daftar.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </CFormSelect>
+        </label>
       </div>
       {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
       {!pilihan.memuat && !pilihan.galat && pilihan.daftar.length === 0 && (
