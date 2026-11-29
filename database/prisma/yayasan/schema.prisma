@@ -49,8 +49,11 @@ model User {
   seleksi_dinilai     PpdbSeleksi[]       @relation("penilai")
   reset_diterima      RiwayatResetSandi[] @relation("reset_target")
   reset_dilakukan     RiwayatResetSandi[] @relation("reset_admin")
-  agenda_kalender     AgendaKalender[]
-  pengumuman          Pengumuman[]
+  agenda_kalender      AgendaKalender[]
+  pengumuman           Pengumuman[]
+  peminjaman_buku      Peminjaman[]        @relation("peminjam_buku")
+  peminjaman_diproses  Peminjaman[]        @relation("petugas_pinjam_buku")
+  peminjaman_dikembali Peminjaman[]        @relation("petugas_kembali_buku")
 
   @@index([nama_lengkap])
   @@map("users")
@@ -179,6 +182,7 @@ model UnitJenjang {
   user_roles          UserRole[]
   user_jenjang_access UserJenjangAccess[]
   ppdb_periode        PpdbPeriode[]
+  peminjaman_buku     Peminjaman[]
 
   @@map("unit_jenjang")
 }
@@ -462,4 +466,87 @@ model Pengumuman {
   @@index([kode_jenjang, status, dipublikasikan_pada])
   @@index([kode_jenjang, id_rombel])
   @@map("pengumuman")
+}
+
+// ─── Perpustakaan Yayasan (S2 / F3-04: katalog & sirkulasi terpusat lintas jenjang) ──────────
+
+model KategoriBuku {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nama_kategori String   @db.VarChar(100)
+  kode_kategori String   @unique @db.VarChar(20)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  buku Buku[]
+
+  @@map("kategori_buku")
+}
+
+model Buku {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_kategori      String   @db.Uuid
+  isbn             String?  @db.VarChar(20)
+  judul            String   @db.VarChar(255)
+  pengarang        String?  @db.VarChar(150)
+  penerbit         String?  @db.VarChar(150)
+  tahun_terbit     Int?
+  jumlah_eksemplar Int      @default(0)
+  jumlah_tersedia  Int      @default(0)
+  lokasi_rak       String?  @db.VarChar(50)
+  foto_url         String?  @db.VarChar(500)
+  created_at       DateTime @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  kategori       KategoriBuku    @relation(fields: [id_kategori], references: [id], onDelete: Restrict)
+  eksemplar_buku EksemplarBuku[]
+
+  @@index([id_kategori])
+  @@index([judul])
+  @@index([isbn])
+  @@map("buku")
+}
+
+model EksemplarBuku {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_buku        String   @db.Uuid
+  kode_eksemplar String   @unique @db.VarChar(50)
+  kondisi        String   @default("BAIK") @db.VarChar(15) // CHECK BAIK | RUSAK_RINGAN | RUSAK_BERAT | HILANG
+  status         String   @default("TERSEDIA") @db.VarChar(15) // CHECK TERSEDIA | DIPINJAM | HILANG | RUSAK
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  buku       Buku         @relation(fields: [id_buku], references: [id], onDelete: Restrict)
+  peminjaman Peminjaman[]
+
+  @@index([id_buku])
+  @@index([status])
+  @@map("eksemplar_buku")
+}
+
+model Peminjaman {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id_peminjam        String    @db.Uuid
+  id_unit_jenjang    String?   @db.Uuid
+  id_eksemplar       String    @db.Uuid
+  id_petugas_pinjam  String?   @db.Uuid
+  id_petugas_kembali String?   @db.Uuid
+  tgl_pinjam         DateTime  @db.Date
+  tgl_wajib_kembali  DateTime  @db.Date
+  tgl_kembali        DateTime? @db.Date
+  status_peminjaman  String    @default("DIPINJAM") @db.VarChar(15) // CHECK DIPINJAM | DIKEMBALIKAN | TERLAMBAT | HILANG
+  denda              Decimal   @default(0) @db.Decimal(15, 2)
+  catatan            String?
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  peminjam        User          @relation("peminjam_buku", fields: [id_peminjam], references: [id], onDelete: Restrict)
+  unit_jenjang    UnitJenjang?  @relation(fields: [id_unit_jenjang], references: [id], onDelete: Restrict)
+  eksemplar       EksemplarBuku @relation(fields: [id_eksemplar], references: [id], onDelete: Restrict)
+  petugas_pinjam  User?         @relation("petugas_pinjam_buku", fields: [id_petugas_pinjam], references: [id], onDelete: SetNull)
+  petugas_kembali User?         @relation("petugas_kembali_buku", fields: [id_petugas_kembali], references: [id], onDelete: SetNull)
+
+  @@index([id_peminjam, status_peminjaman])
+  @@index([id_unit_jenjang, status_peminjaman])
+  @@index([id_eksemplar])
+  @@index([status_peminjaman, tgl_wajib_kembali])
+  @@map("peminjaman")
 }
