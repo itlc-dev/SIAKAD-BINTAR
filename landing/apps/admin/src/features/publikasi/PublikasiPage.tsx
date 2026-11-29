@@ -4,7 +4,7 @@ import type { RingkasanPublikasi, RiwayatPublikasiItem } from '@bintar-cms/types
 import { BlockingOverlay } from '../../components/ui/BlockingOverlay';
 import { useDialog } from '../../components/ui/Dialogs';
 import { PanelCard } from '../../components/ui/PanelCard';
-import { formatTanggalWib } from '../../lib/access';
+import { formatTanggalWib, urlSitusPublik } from '../../lib/access';
 import { ambil, ApiError, kirim } from '../../lib/api-client';
 
 export function PublikasiPage() {
@@ -25,7 +25,7 @@ export function PublikasiPage() {
     onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Gagal mempublikasikan situs'),
   });
 
-  const previewUrl = import.meta.env.DEV ? import.meta.env.VITE_CMS_SITE_PREVIEW_URL || '/index.html' : '/';
+  const previewUrl = urlSitusPublik();
 
   return (
     <>

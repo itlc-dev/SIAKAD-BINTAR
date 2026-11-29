@@ -27,7 +27,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES, type RouteDef } from '../../app/routes.config';
 import { useSesi } from '../../features/auth/sesi';
-import { bolehBuka, KODE_JENJANG, NAMA_ROLE } from '../../lib/access';
+import { bolehBuka, KODE_JENJANG, NAMA_ROLE, urlSitusPublik } from '../../lib/access';
 import { ambil } from '../../lib/api-client';
 
 const sidebarAwalTampil = () =>
@@ -49,7 +49,7 @@ export function AppShell({ def, children }: { def: RouteDef; children: ReactNode
 
   const menu = ROUTES.filter((r) => r.menu && bolehBuka(user, r.roles));
   const grup = [...new Set(menu.map((r) => r.menu!.grup))];
-  const previewUrl = import.meta.env.DEV ? import.meta.env.VITE_CMS_SITE_PREVIEW_URL || '/index.html' : '/';
+  const previewUrl = urlSitusPublik();
 
   useEffect(() => {
     if (!sidebarTampil) return;

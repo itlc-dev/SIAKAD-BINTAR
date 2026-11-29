@@ -92,3 +92,12 @@ export function resolveMediaUrl(url: string | null | undefined): string {
   }
   return url;
 }
+
+/** URL situs publik saat dibuka dari Panel Admin CMS (`cms.<domain>` -> `https://<domain>/`). */
+export function urlSitusPublik(): string {
+  if (import.meta.env.DEV) return import.meta.env.VITE_CMS_SITE_PREVIEW_URL || '/index.html';
+  if (typeof window !== 'undefined' && window.location.hostname.startsWith('cms.')) {
+    return `${window.location.protocol}//${window.location.hostname.slice(4)}/`;
+  }
+  return '/';
+}

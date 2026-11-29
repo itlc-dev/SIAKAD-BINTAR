@@ -296,4 +296,62 @@ describe('StaticBuilderService (renderStaticSite)', () => {
     expect(sdKosong).toContain('class="ph__dekor"');
     expect(sdKosong).not.toContain('class="ph__media"');
   });
+
+  it('menyematkan query ?v=<hash> pada favicon, CSS/JS, footer, dan aset bawaan assets/ tanpa mengubah /uploads/ atau URL luar', () => {
+    const pages = renderStaticSite({
+      pengaturan: {
+        ...BASE_PENGATURAN,
+        logo_url: 'assets/logo-bintar.png',
+        hero_foto_url: 'assets/foto-gerbang.jpeg',
+        tentang_foto_url: '/uploads/tentang-custom.webp',
+        sejarah_foto_url: 'assets/foto-sekolah.jpeg',
+      },
+      programs: PROGRAMS,
+      posTerbit: [],
+      fasilitasAktif: [
+        {
+          id: 'fas-1',
+          judul: 'Perpustakaan',
+          gambar_url: '/uploads/perpus.jpg',
+          jenjang_slugs: ['sd'],
+          urutan: 1,
+          aktif: true,
+          created_at: '2026-11-24T00:00:00.000Z',
+          updated_at: '2026-11-24T00:00:00.000Z',
+        },
+      ],
+      assetHashes: {
+        'assets/logo-bintar.png': 'aaaa111122',
+        'assets/logo-bintar-putih.png': 'eeee999900',
+        'assets/powered-by-itlc.png': 'ffff112233',
+        'assets/foto-gerbang.jpeg': 'bbbb333344',
+        'assets/foto-sekolah.jpeg': 'cccc555566',
+        'assets/logo-program-smp.png': 'dddd777788',
+      },
+    });
+
+    const indexHtml = pages.find((p) => p.path === 'index.html')!.content;
+    expect(indexHtml).toContain('<link rel="icon" type="image/png" href="assets/logo-bintar.png?v=aaaa111122" />');
+    expect(indexHtml).toContain('<img src="assets/logo-bintar.png?v=aaaa111122" alt="Logo Bina Taruna" />');
+    expect(indexHtml).toContain('<img src="assets/logo-bintar-putih.png?v=eeee999900" alt="Logo Bina Taruna" />');
+    expect(indexHtml).toContain('<img src="assets/powered-by-itlc.png?v=ffff112233"');
+    expect(indexHtml).toContain('src="assets/foto-gerbang.jpeg?v=bbbb333344"');
+    expect(indexHtml).toContain('src="/uploads/tentang-custom.webp"');
+    expect(indexHtml).not.toContain('tentang-custom.webp?v=');
+    expect(indexHtml).toMatch(/assets\/tokens\.css\?v=[a-f0-9]{10}/);
+    expect(indexHtml).toMatch(/assets\/landing\.css\?v=[a-f0-9]{10}/);
+    expect(indexHtml).toMatch(/assets\/landing\.js\?v=[a-f0-9]{10}/);
+
+    const smpHtml = pages.find((p) => p.path === 'program/smp.html')!.content;
+    expect(smpHtml).toContain('<link rel="icon" type="image/png" href="../assets/logo-bintar.png?v=aaaa111122" />');
+    expect(smpHtml).toContain('src="../assets/logo-program-smp.png?v=dddd777788"');
+    expect(smpHtml).toContain('src="../assets/logo-bintar-putih.png?v=eeee999900"');
+
+    const tentangHtml = pages.find((p) => p.path === 'tentang.html')!.content;
+    expect(tentangHtml).toContain('src="assets/foto-sekolah.jpeg?v=cccc555566"');
+
+    const fasilitasHtml = pages.find((p) => p.path === 'fasilitas.html')!.content;
+    expect(fasilitasHtml).toContain('data-lb-src="/uploads/perpus.jpg"');
+    expect(fasilitasHtml).not.toContain('perpus.jpg?v=');
+  });
 });

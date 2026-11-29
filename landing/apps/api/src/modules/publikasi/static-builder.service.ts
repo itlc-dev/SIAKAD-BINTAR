@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   FasilitasItem,
   PengaturanSekolah,
@@ -7,11 +8,19 @@ import type {
 } from '@bintar-cms/types';
 import { LANDING_JS, LANDING_CSS, TOKENS_CSS } from './static-assets';
 
+const ASSET_VER = createHash('sha256')
+  .update(TOKENS_CSS)
+  .update(LANDING_CSS)
+  .update(LANDING_JS)
+  .digest('hex')
+  .slice(0, 10);
+
 export interface StaticSiteInput {
   pengaturan: PengaturanSekolah;
   programs: ProgramJenjang[];
   posTerbit: PosItem[];
   fasilitasAktif: FasilitasItem[];
+  assetHashes?: Record<string, string>;
 }
 
 export interface StaticPageOutput {
@@ -58,6 +67,21 @@ export function safeUrl(url: string | null | undefined, prefix = ''): string {
   if (trimmed.startsWith('/')) return escapeHtml(trimmed);
   if (/^[a-zA-Z0-9_./-]+$/.test(trimmed)) return escapeHtml(`${prefix}${trimmed}`);
   return '#';
+}
+
+function resolveAssetUrl(
+  url: string | null | undefined,
+  prefix: string,
+  assetHashes: Record<string, string>,
+): string {
+  const aman = safeUrl(url, prefix);
+  if (aman === '#' || !url) return aman;
+  const trimmed = url.trim();
+  if (trimmed.includes('?') || trimmed.includes('#')) return aman;
+  const key = trimmed.replace(/^\/+/, '');
+  if (!key.startsWith('assets/')) return aman;
+  const hash = assetHashes[key];
+  return hash && /^[a-zA-Z0-9_-]+$/.test(hash) ? `${aman}?v=${hash}` : aman;
 }
 
 function ic(nama: string): string {
@@ -149,7 +173,13 @@ function renderMediaAtauPenanda(
   url: string | null | undefined,
   alt: string,
   prefix: string,
-  opsi: { className?: string; muda?: boolean; ratio?: string; tinggi?: number } = {},
+  opsi: {
+    className?: string;
+    muda?: boolean;
+    ratio?: string;
+    tinggi?: number;
+    assetUrl?: (u: string | null | undefined, p?: string) => string;
+  } = {},
 ): string {
   const styleParts: string[] = [];
   if (opsi.ratio) styleParts.push(`aspect-ratio:${opsi.ratio}`);
@@ -157,7 +187,8 @@ function renderMediaAtauPenanda(
   const styleAttr = styleParts.length ? ` style="${styleParts.join(';')}"` : '';
 
   if (url && url.trim()) {
-    return `<div class="foto-kotak ${opsi.className ?? ''}"${styleAttr}><img src="${safeUrl(url, prefix)}" alt="${escapeHtml(alt)}" loading="lazy" /></div>`;
+    const src = (opsi.assetUrl ?? safeUrl)(url, prefix);
+    return `<div class="foto-kotak ${opsi.className ?? ''}"${styleAttr}><img src="${src}" alt="${escapeHtml(alt)}" loading="lazy" /></div>`;
   }
   return `<div class="foto ${opsi.muda ? 'foto--muda' : ''} ${opsi.className ?? ''}" role="img" aria-label="${escapeHtml(alt)}"${styleAttr}>${ic('gambar')}<span>${escapeHtml(alt)}</span></div>`;
 }
@@ -174,6 +205,7 @@ function renderHeader(
   programs: ProgramJenjang[],
   aktif: 'beranda' | 'program' | 'fasilitas' | 'tentang' | 'kontak',
   prefix: string,
+  assetUrl: (url: string | null | undefined, p?: string) => string,
 ): string {
   const linkProgram = programs
     .map(
@@ -199,7 +231,7 @@ function renderHeader(
   <header class="hd">
     <div class="wadah hd__in">
       <a class="merek" href="${prefix}index.html">
-        <img src="${safeUrl(pengaturan.logo_url, prefix)}" alt="Logo ${escapeHtml(pengaturan.nama_singkat)}" />
+        <img src="${assetUrl(pengaturan.logo_url, prefix)}" alt="Logo ${escapeHtml(pengaturan.nama_singkat)}" />
         <span><b>${escapeHtml(pengaturan.nama_yayasan)}</b><small>${escapeHtml(pengaturan.subjudul_yayasan)}</small></span>
       </a>
       <nav class="nv" aria-label="Menu utama">
@@ -254,7 +286,12 @@ function renderTombolSosial(nama: keyof typeof IKON_SOSIAL, label: string, url: 
   return `<span class="ft__soc ft__soc--off" role="img" aria-label="${escapeHtml(label)} belum diatur" title="${escapeHtml(label)} (atur tautan di CMS)">${IKON_SOSIAL[nama]}</span>`;
 }
 
-function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[], prefix: string): string {
+function renderFooter(
+  pengaturan: PengaturanSekolah,
+  programs: ProgramJenjang[],
+  prefix: string,
+  assetUrl: (url: string | null | undefined, p?: string) => string,
+): string {
   const waUrl =
     pengaturan.sosial_whatsapp?.trim() || (pengaturan.nomor_admin.trim() ? waLink(pengaturan.nomor_admin) : '');
   const tombolSosial = [
@@ -271,7 +308,7 @@ function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[],
     <div class="ft__top">
       <div class="wadah">
         <a class="ft__brand" href="${prefix}index.html">
-          <img src="${prefix}assets/logo-bintar-putih.png" alt="Logo ${escapeHtml(pengaturan.nama_singkat)}" />
+          <img src="${assetUrl('assets/logo-bintar-putih.png', prefix)}" alt="Logo ${escapeHtml(pengaturan.nama_singkat)}" />
           <span class="ft__brand-name">${escapeHtml(pengaturan.nama_yayasan)}</span>
         </a>
       </div>
@@ -301,7 +338,7 @@ function renderFooter(pengaturan: PengaturanSekolah, programs: ProgramJenjang[],
         </div>
         <div class="ft__itlc-col">
           <div class="ft__itlc">
-            <img src="${prefix}assets/powered-by-itlc.png" alt="Powered by ITLC, Create Beyond" width="196" height="96" loading="lazy" />
+            <img src="${assetUrl('assets/powered-by-itlc.png', prefix)}" alt="Powered by ITLC, Create Beyond" width="196" height="96" loading="lazy" />
           </div>
         </div>
       </div>
@@ -318,6 +355,7 @@ function bungkusHtml(opsi: {
   programs: ProgramJenjang[];
   aktif: 'beranda' | 'program' | 'fasilitas' | 'tentang' | 'kontak';
   isi: string;
+  assetUrl: (url: string | null | undefined, p?: string) => string;
 }): string {
   const attr = opsi.temaJenjang ? ` data-jenjang="${escapeHtml(opsi.temaJenjang)}"` : '';
   return `<!doctype html>
@@ -327,20 +365,20 @@ function bungkusHtml(opsi: {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(opsi.judul)} | ${escapeHtml(opsi.pengaturan.nama_singkat)}</title>
   <meta name="description" content="${escapeHtml(opsi.deskripsi)}" />
-  <link rel="icon" type="image/png" href="${safeUrl(opsi.pengaturan.logo_url, opsi.prefix)}" />
+  <link rel="icon" type="image/png" href="${opsi.assetUrl(opsi.pengaturan.logo_url, opsi.prefix)}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
-  <link rel="stylesheet" href="${opsi.prefix}assets/tokens.css" />
-  <link rel="stylesheet" href="${opsi.prefix}assets/landing.css" />
-  <script src="${opsi.prefix}assets/landing.js" defer></script>
+  <link rel="stylesheet" href="${opsi.prefix}assets/tokens.css?v=${ASSET_VER}" />
+  <link rel="stylesheet" href="${opsi.prefix}assets/landing.css?v=${ASSET_VER}" />
+  <script src="${opsi.prefix}assets/landing.js?v=${ASSET_VER}" defer></script>
 </head>
 <body>
-  ${renderHeader(opsi.pengaturan, opsi.programs, opsi.aktif, opsi.prefix)}
+  ${renderHeader(opsi.pengaturan, opsi.programs, opsi.aktif, opsi.prefix, opsi.assetUrl)}
   <div id="isi">
     ${opsi.isi}
   </div>
-  ${renderFooter(opsi.pengaturan, opsi.programs, opsi.prefix)}
+  ${renderFooter(opsi.pengaturan, opsi.programs, opsi.prefix, opsi.assetUrl)}
 </body>
 </html>`;
 }
@@ -364,14 +402,19 @@ function badgeKelasPos(tipe: TipePos): string {
   return 'bt-badge--light';
 }
 
-function renderKartuPos(pos: PosItem, prefix: string, extra = false): string {
+function renderKartuPos(
+  pos: PosItem,
+  prefix: string,
+  extra = false,
+  assetUrl: (url: string | null | undefined, p?: string) => string = safeUrl,
+): string {
   const labelTipe = labelTipePos(pos.tipe);
   const badgeKelas = badgeKelasPos(pos.tipe);
   const tanggal = formatTanggalId(pos.published_at ?? pos.created_at);
   const metaTeks = pos.waktu_baca ? `${tanggal} · ${pos.waktu_baca}` : tanggal;
   const extraAttr = extra ? ' data-filter-extra="true" hidden' : '';
   return `<a href="${prefix}pos/${escapeHtml(pos.slug)}.html" class="kb${pos.disematkan ? ' kb--pin' : ''}" data-filter-target="terbaru" data-filter-tags="${escapeHtml(labelTipe)}"${extraAttr}>
-    ${renderMediaAtauPenanda(pos.sampul_url, pos.judul, prefix, { className: 'kb__img', muda: true, ratio: '16/9' })}
+    ${renderMediaAtauPenanda(pos.sampul_url, pos.judul, prefix, { className: 'kb__img', muda: true, ratio: '16/9', assetUrl })}
     <div class="kb__i">
       <div class="kb__b">
         <span class="bt-badge ${badgeKelas}">${labelTipe}</span>
@@ -402,7 +445,8 @@ function pilihPosBeranda(posTerbit: PosItem[]): Array<{ pos: PosItem; extra: boo
 }
 
 export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
-  const { pengaturan, programs, posTerbit, fasilitasAktif } = input;
+  const { pengaturan, programs, posTerbit, fasilitasAktif, assetHashes = {} } = input;
+  const assetUrl = (url: string | null | undefined, prefix = '') => resolveAssetUrl(url, prefix, assetHashes);
   const pages: StaticPageOutput[] = [];
 
   pages.push({ path: 'assets/tokens.css', content: TOKENS_CSS });
@@ -411,12 +455,12 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
 
   // 1. Beranda (index.html)
   const gabunganTerbaru = pilihPosBeranda(posTerbit)
-    .map(({ pos, extra }) => renderKartuPos(pos, '', extra))
+    .map(({ pos, extra }) => renderKartuPos(pos, '', extra, assetUrl))
     .join('\n');
 
   const berandaIsi = `<main>
     <section class="hero">
-      <img class="hero__bg" src="${safeUrl(pengaturan.hero_foto_url)}" alt="Gedung ${escapeHtml(pengaturan.nama_singkat)}" />
+      <img class="hero__bg" src="${assetUrl(pengaturan.hero_foto_url)}" alt="Gedung ${escapeHtml(pengaturan.nama_singkat)}" />
       <div class="wadah">
         <div class="hero__t">
           <h1>${sorotJudulHero(pengaturan.hero_judul)}</h1>
@@ -465,7 +509,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       <div class="wadah dua dua--kiri">
         <div class="mk">
           <h2 class="sj">${escapeHtml(pengaturan.tentang_judul)}</h2>
-          <img src="${safeUrl(pengaturan.tentang_foto_url)}" alt="${escapeHtml(pengaturan.tentang_judul)}" />
+          <img src="${assetUrl(pengaturan.tentang_foto_url)}" alt="${escapeHtml(pengaturan.tentang_judul)}" />
         </div>
         <div class="isi">
           ${pengaturan.tentang_paragraf.map((par) => `<p>${escapeHtml(par)}</p>`).join('')}
@@ -523,6 +567,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       programs,
       aktif: 'beranda',
       isi: berandaIsi,
+      assetUrl,
     }),
   });
 
@@ -535,8 +580,8 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
     const heroFotoUrl = prog.hero_foto_url?.trim() || null;
 
     const phVisualHtml = heroFotoUrl
-      ? `<div class="ph__media" aria-hidden="true"><img src="${safeUrl(heroFotoUrl, '../')}" alt="" /></div>`
-      : `<div class="ph__dekor" aria-hidden="true">${PH_WAVES_KANAN}<img class="ph__dekor-logo" src="${safeUrl(logoAsset, '../')}" alt="" /></div>`;
+      ? `<div class="ph__media" aria-hidden="true"><img src="${assetUrl(heroFotoUrl, '../')}" alt="" /></div>`
+      : `<div class="ph__dekor" aria-hidden="true">${PH_WAVES_KANAN}<img class="ph__dekor-logo" src="${assetUrl(logoAsset, '../')}" alt="" /></div>`;
 
     const galeriHtml = [0, 1, 2]
       .map((i) => {
@@ -544,6 +589,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
         const cls = i === 0 ? 'g1' : i === 1 ? 'g2' : 'g3';
         return renderMediaAtauPenanda(g?.url, g?.keterangan || `Foto kegiatan ${prog.kode} ${i + 1}`, '../', {
           className: cls,
+          assetUrl,
         });
       })
       .join('');
@@ -559,7 +605,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
         ${phVisualHtml}
         <div class="wadah">
           <div class="ph__r">
-            <img class="ph__logo" src="${safeUrl(logoAsset, '../')}" alt="Logo ${escapeHtml(prog.kode)} ${escapeHtml(pengaturan.nama_singkat)}" />
+            <img class="ph__logo" src="${assetUrl(logoAsset, '../')}" alt="Logo ${escapeHtml(prog.kode)} ${escapeHtml(pengaturan.nama_singkat)}" />
             <div>
               <h1>${escapeHtml(prog.judul)}</h1>
               <p>${escapeHtml(prog.ringkas)}</p>
@@ -636,6 +682,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
         programs,
         aktif: 'program',
         isi: isiProgram,
+        assetUrl,
       }),
     });
   });
@@ -644,8 +691,8 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
   const fasilitasCards = fasilitasAktif
     .map(
       (f) => `<li class="fk-item">
-        <button type="button" class="fk" data-lb-trigger data-lb-title="${escapeHtml(f.judul)}" data-lb-src="${f.gambar_url ? safeUrl(f.gambar_url) : ''}">
-          ${renderMediaAtauPenanda(f.gambar_url, `Foto ${f.judul}`, '', { muda: true, ratio: '4/3' })}
+        <button type="button" class="fk" data-lb-trigger data-lb-title="${escapeHtml(f.judul)}" data-lb-src="${f.gambar_url ? assetUrl(f.gambar_url) : ''}">
+          ${renderMediaAtauPenanda(f.gambar_url, `Foto ${f.judul}`, '', { muda: true, ratio: '4/3', assetUrl })}
           <h3>${escapeHtml(f.judul)}</h3>
         </button>
       </li>`,
@@ -685,6 +732,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       programs,
       aktif: 'fasilitas',
       isi: isiFasilitas,
+      assetUrl,
     }),
   });
 
@@ -722,7 +770,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
               : `<div class="kosong">${ic('kotak')}<span>Belum ada data sejarah yang ditambahkan</span></div>`
           }
           <div class="sjr__f">
-            ${renderMediaAtauPenanda(pengaturan.sejarah_foto_url, 'Foto sejarah sekolah', '', { tinggi: 400 })}
+            ${renderMediaAtauPenanda(pengaturan.sejarah_foto_url, 'Foto sejarah sekolah', '', { tinggi: 400, assetUrl })}
           </div>
         </div>
       </div>
@@ -739,6 +787,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       programs,
       aktif: 'tentang',
       isi: isiTentang,
+      assetUrl,
     }),
   });
 
@@ -802,6 +851,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       programs,
       aktif: 'kontak',
       isi: isiKontak,
+      assetUrl,
     }),
   });
 
@@ -819,7 +869,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
         </div>
         ${
           posTerbit.length
-            ? `<div class="brt">${posTerbit.map((p) => renderKartuPos(p, '../')).join('\n')}</div>
+            ? `<div class="brt">${posTerbit.map((p) => renderKartuPos(p, '../', false, assetUrl)).join('\n')}</div>
                <div class="kosong" data-filter-empty="terbaru" hidden>${ic('kotak')}<span>Tidak ada data yang ditampilkan</span></div>`
             : `<div class="kosong">${ic('kotak')}<span>Tidak ada data yang ditampilkan</span></div>`
         }
@@ -837,6 +887,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       programs,
       aktif: 'beranda',
       isi: isiPosIndex,
+      assetUrl,
     }),
   });
 
@@ -859,7 +910,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       </section>
       <section class="seksi">
         <div class="wadah">
-          ${pos.sampul_url ? `<img class="artikel-sampul" src="${safeUrl(pos.sampul_url, '../')}" alt="${escapeHtml(pos.judul)}" />` : ''}
+          ${pos.sampul_url ? `<img class="artikel-sampul" src="${assetUrl(pos.sampul_url, '../')}" alt="${escapeHtml(pos.judul)}" />` : ''}
           <div class="artikel-isi">${paragrafIsi}</div>
           <div style="margin-top:32px"><a class="lihat" href="index.html">${ic('panahKiri')} Kembali ke Semua Pos</a></div>
         </div>
@@ -876,6 +927,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
         programs,
         aktif: 'beranda',
         isi: isiDetail,
+        assetUrl,
       }),
     });
   }

@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import type {
@@ -22,6 +23,19 @@ import type {
 import { getCmsEnv } from '../../config/env';
 import { PrismaService } from '../../prisma/prisma.service';
 import { renderStaticSite } from './static-builder.service';
+
+const POLA_ASET_BAWAAN = /\.(png|jpe?g|webp|svg|ico)$/i;
+
+export function bacaHashAsetBawaan(assetsDir: string): Record<string, string> {
+  if (!existsSync(assetsDir)) return {};
+  const hashes: Record<string, string> = {};
+  for (const file of readdirSync(assetsDir)) {
+    if (!POLA_ASET_BAWAAN.test(file)) continue;
+    const buf = readFileSync(join(assetsDir, file));
+    hashes[`assets/${file}`] = createHash('sha256').update(buf).digest('hex').slice(0, 10);
+  }
+  return hashes;
+}
 
 @Injectable()
 export class PublikasiService {
@@ -68,9 +82,11 @@ export class PublikasiService {
     mkdirSync(targetAssets, { recursive: true });
     if (!existsSync(assetsDir)) return;
     for (const file of readdirSync(assetsDir)) {
-      if (/\.(png|jpe?g|webp|svg)$/i.test(file)) {
-        copyFileSync(join(assetsDir, file), join(targetAssets, file));
-      }
+      if (!POLA_ASET_BAWAAN.test(file)) continue;
+      const tujuan = join(targetAssets, file);
+      const tmp = `${tujuan}.tmp`;
+      copyFileSync(join(assetsDir, file), tmp);
+      renameSync(tmp, tujuan);
     }
   }
 
@@ -176,11 +192,13 @@ export class PublikasiService {
         updated_at: f.updated_at.toISOString(),
       }));
 
+      const assetHashes = bacaHashAsetBawaan(env.assetsDir);
       const pages = renderStaticSite({
         pengaturan,
         programs,
         posTerbit,
         fasilitasAktif,
+        assetHashes,
       });
 
       this.salinAsetBawaan(env.assetsDir, env.staticOutDir);
