@@ -19,6 +19,13 @@ describe('resolveHost', () => {
     expect(resolveHost('MTS.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'MTS' });
   });
 
+  it('Gelombang 3 · S1: ppdb.<domain> → mode ppdb tanpa jenjang, dan ?jenjang=PPDB di dev', () => {
+    expect(resolveHost('ppdb.sekolah.test', false, null)).toEqual({ mode: 'ppdb', jenjang: null });
+    expect(resolveHost('PPDB.sekolah.test', false, null)).toEqual({ mode: 'ppdb', jenjang: null });
+    expect(resolveHost('localhost', true, 'ppdb')).toEqual({ mode: 'ppdb', jenjang: null });
+    expect(resolveHost('localhost', false, 'ppdb')).toEqual({ mode: 'invalid', jenjang: null });
+  });
+
   it('admin.<domain> → yayasan, sso.<domain> → sso, dan siakad.<domain> → siakad tanpa jenjang', () => {
     expect(resolveHost('admin.sekolah.test', false, null)).toEqual({ mode: 'yayasan', jenjang: null });
     expect(resolveHost('sso.sekolah.test', false, null)).toEqual({ mode: 'sso', jenjang: null });

@@ -1,13 +1,16 @@
 import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
 
 /** Resolusi host (PLAN frontend §4.1 + SSO internal USL-033): label pertama hostname menentukan mode dan jenjang. */
-export type HostMode = 'jenjang' | 'yayasan' | 'sso' | 'siakad' | 'invalid';
+export type HostMode = 'jenjang' | 'yayasan' | 'sso' | 'siakad' | 'ppdb' | 'invalid';
 
 /** Subdomain gerbang autentikasi SSO & launcher aplikasi lintas yayasan (`sso.<domain>`). */
 export const LABEL_SSO = 'sso';
 
 /** Subdomain hub SIAKAD (`/pilih-unit` & auto-redirect jenjang: tujuan tombol "Login SIAKAD" di landing page). */
 export const LABEL_SIAKAD = 'siakad';
+
+/** Subdomain portal pendaftar PPDB publik (tanpa login, semua jenjang): `ppdb.<domain>` (Gelombang 3 · S1). */
+export const LABEL_PPDB = 'ppdb';
 
 export interface HostInfo {
   mode: HostMode;
@@ -45,6 +48,7 @@ export function resolveHost(hostname: string, dev: boolean, devJenjang: string |
     if (pilihan === 'YAYASAN') return { mode: 'yayasan', jenjang: null };
     if (pilihan === 'SSO') return { mode: 'sso', jenjang: null };
     if (pilihan === 'SIAKAD') return { mode: 'siakad', jenjang: null };
+    if (pilihan === 'PPDB') return { mode: 'ppdb', jenjang: null };
     const jenjang = daftarJenjang(pilihan);
     return jenjang ? { mode: 'jenjang', jenjang } : { mode: 'invalid', jenjang: null };
   }
@@ -52,6 +56,7 @@ export function resolveHost(hostname: string, dev: boolean, devJenjang: string |
   if (label === 'admin') return { mode: 'yayasan', jenjang: null };
   if (label === LABEL_SSO) return { mode: 'sso', jenjang: null };
   if (label === LABEL_SIAKAD) return { mode: 'siakad', jenjang: null };
+  if (label === LABEL_PPDB) return { mode: 'ppdb', jenjang: null };
   const jenjang = daftarJenjang(label);
   return jenjang ? { mode: 'jenjang', jenjang } : { mode: 'invalid', jenjang: null };
 }

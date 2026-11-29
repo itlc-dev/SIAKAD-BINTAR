@@ -102,6 +102,18 @@ describe('konfigurasi route', () => {
     expect(HALAMAN['SO-15']).toBeDefined();
   });
 
+  it('Gelombang 3 · S1: ADM-35 Periode PPDB dan ADM-36 Pendaftar PPDB aktif tanpa kunci khusus admin unit', () => {
+    for (const kode of ['ADM-35', 'ADM-36']) {
+      const r = ROUTES.find((x) => x.kode === kode)!;
+      expect(r.dikunci, `${kode} masih dikunci`).toBeUndefined();
+      expect(r.roles).toEqual(['ADMIN_JENJANG']);
+      expect(r.menu?.grup).toBe('PPDB');
+      expect(HALAMAN[kode]).toBeDefined();
+    }
+    expect(routeDikunci('/admin/ppdb')).toBeUndefined();
+    expect(routeDikunci('/admin/ppdb/periode')).toBeUndefined();
+  });
+
   it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {
     const ksr = ROUTES.find((r) => r.kode === 'KSR-10')!;
     const adm = ROUTES.find((r) => r.kode === 'KSR-10A')!;
