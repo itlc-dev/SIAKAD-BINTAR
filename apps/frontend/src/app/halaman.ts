@@ -75,6 +75,9 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-53': () => import('../features/rapor/pages/EksporRaporZipPage').then((m) => ({ default: m.EksporRaporZipPage })),
   'YAY-01': () => import('../features/yayasan/pages/DashboardYayasanPage').then((m) => ({ default: m.DashboardYayasanPage })),
   'YAY-05': () => import('../features/yayasan/pages/KeuanganYayasanPage').then((m) => ({ default: m.KeuanganYayasanPage })),
+  // Gelombang 2 · N8 Pengaduan (R12): ADM-39 untuk penangan, SO-06 untuk pelapor.
+  'ADM-39': () => import('../features/pengaduan/pages/PengaduanAdminPage').then((m) => ({ default: m.PengaduanAdminPage })),
+  'SO-06': () => import('../features/pengaduan/pages/PengaduanSayaPage').then((m) => ({ default: m.PengaduanSayaPage })),
   // Gelombang 2 · N7 Surat Digital (R6): ADM-28 untuk staf dan kepala sekolah, SO-08 untuk siswa.
   'ADM-28': () => import('../features/surat/pages/SuratAdminPage').then((m) => ({ default: m.SuratAdminPage })),
   'SO-08': () => import('../features/surat/pages/SuratSayaPage').then((m) => ({ default: m.SuratSayaPage })),
