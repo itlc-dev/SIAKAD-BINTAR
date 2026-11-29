@@ -280,3 +280,70 @@ BEGIN
     FOR EACH ROW EXECUTE FUNCTION fn_guard_semester_lampau('id_tahun_ajaran');
   END IF;
 END $$;
+
+-- ─── 6. Larangan hapus siswa yang sudah memiliki riwayat transaksi/akademik ─────────────────────────────────────────
+-- Siswa yang sudah pernah punya transaksi (tagihan, nilai, rapor, absensi, surat, mutasi, prestasi, ujian, perpustakaan, PKL/UKK)
+-- tidak boleh dihapus (baik soft-delete maupun hard-delete); admin wajib mengubah status_siswa (LULUS/PINDAH/KELUAR/DIKELUARKAN).
+-- Siswa salah input yang belum memiliki riwayat transaksi tetap dapat dihapus (termasuk bila baru ditempatkan di rombel).
+CREATE OR REPLACE FUNCTION fn_siswa_punya_riwayat(p_id_siswa uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path FROM CURRENT AS $$
+BEGIN
+  IF p_id_siswa IS NULL THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM tagihan_spp WHERE id_siswa = p_id_siswa) THEN RETURN 'tagihan/keuangan'; END IF;
+  IF EXISTS (SELECT 1 FROM penilaian_formatif WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM penilaian_sumatif WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM penilaian_k13 WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM penilaian_kokurikuler WHERE id_siswa = p_id_siswa) THEN
+    RETURN 'penilaian';
+  END IF;
+  IF EXISTS (SELECT 1 FROM rapor_intrakurikuler WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM rapor_catatan WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM rapor_p5 WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM rapor_kokurikuler WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM rapor_sikap_k13 WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM rapor_ekstra WHERE id_siswa = p_id_siswa) THEN
+    RETURN 'rapor';
+  END IF;
+  IF EXISTS (SELECT 1 FROM absensi_harian WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM absensi_mapel WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM rekap_absensi_bulanan WHERE id_siswa = p_id_siswa) THEN
+    RETURN 'absensi';
+  END IF;
+  IF EXISTS (SELECT 1 FROM surat_digital WHERE id_siswa = p_id_siswa) THEN RETURN 'surat digital'; END IF;
+  IF EXISTS (SELECT 1 FROM mutasi_siswa WHERE id_siswa = p_id_siswa) THEN RETURN 'mutasi siswa'; END IF;
+  IF EXISTS (SELECT 1 FROM prestasi_siswa WHERE id_siswa = p_id_siswa) THEN RETURN 'prestasi siswa'; END IF;
+  IF EXISTS (SELECT 1 FROM peserta_ujian WHERE id_siswa = p_id_siswa) THEN RETURN 'ujian'; END IF;
+  IF EXISTS (SELECT 1 FROM peminjaman WHERE id_siswa = p_id_siswa) THEN RETURN 'peminjaman perpustakaan'; END IF;
+  IF EXISTS (SELECT 1 FROM pkl_penempatan WHERE id_siswa = p_id_siswa)
+     OR EXISTS (SELECT 1 FROM ukk_peserta WHERE id_siswa = p_id_siswa) THEN
+    RETURN 'PKL/UKK';
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE FUNCTION fn_guard_hapus_siswa() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE v_riwayat text;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NOT (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL) THEN
+    RETURN NEW;
+  END IF;
+  v_riwayat := fn_siswa_punya_riwayat(OLD.id);
+  IF v_riwayat IS NOT NULL THEN
+    RAISE EXCEPTION 'Siswa sudah memiliki riwayat % sehingga tidak dapat dihapus; ubah status siswa menjadi LULUS, PINDAH, KELUAR, atau DIKELUARKAN', v_riwayat
+      USING ERRCODE = 'BT409';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION fn_siswa_punya_riwayat(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION fn_guard_hapus_siswa() FROM PUBLIC;
+
+DO $$
+BEGIN
+  IF to_regclass('siswa') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER trg_guard_hapus_siswa BEFORE DELETE OR UPDATE OF deleted_at ON siswa
+    FOR EACH ROW EXECUTE FUNCTION fn_guard_hapus_siswa();
+  END IF;
+END $$;
