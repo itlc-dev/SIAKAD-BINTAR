@@ -539,7 +539,7 @@ export const ROUTES: RouteDef[] = [
 
   // ── F3-15: fitur di luar MVP / dikunci SCOPE.md §3. Sengaja di akhir daftar: halaman awal portal = route nyata pertama. ──
   { kode: 'ADM-28', path: '/admin/surat', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Layanan', label: 'Surat Digital', ikon: cilEnvelopeClosed }, dikunci: { keterangan: 'Template surat, draf, dan tanda tangan kepala sekolah.' } },
+    menu: { grup: 'Layanan', label: 'Surat Digital', ikon: cilEnvelopeClosed } },
   { kode: 'ADM-39', path: '/admin/pengaduan', portal: 'admin', roles: ['GURU_BK', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Pengaduan siswa dan orang tua beserta tindak lanjutnya.' } },
   { kode: 'R2', path: '/admin/presensi-guru', portal: 'admin', roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
@@ -555,5 +555,5 @@ export const ROUTES: RouteDef[] = [
   { kode: 'SO-07', path: '/perpustakaan', portal: 'siswa-ortu', roles: ['SISWA'],
     menu: { grup: 'Layanan', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan pinjaman saya.' } },
   { kode: 'SO-08', path: '/surat', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
-    menu: { grup: 'Layanan', label: 'Surat', ikon: cilEnvelopeClosed }, dikunci: { keterangan: 'Permohonan dan unduhan surat keterangan.' } },
+    menu: { grup: 'Layanan', label: 'Surat', ikon: cilEnvelopeClosed } },
 ];

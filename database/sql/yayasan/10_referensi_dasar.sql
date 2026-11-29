@@ -14,6 +14,7 @@ INSERT INTO roles (nama_role, deskripsi, level_hierarki) VALUES
   ('KEPALA_SEKOLAH',       'Kepala sekolah',                                80),
   ('WAKIL_KEPALA_SEKOLAH', 'Wakil kepala sekolah',                          70),
   ('STAF_TU',              'Staf tata usaha',                               50),
+  ('PUSTAKAWAN',           'Pustakawan perpustakaan yayasan lintas jenjang',  50),
   ('BENDAHARA',            'Bendahara',                                     50),
   ('KASIR',                'Kasir pembayaran',                              40),
   ('GURU_BK',              'Guru bimbingan konseling',                      40),

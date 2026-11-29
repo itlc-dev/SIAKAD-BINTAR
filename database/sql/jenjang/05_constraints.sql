@@ -225,6 +225,26 @@ CREATE INDEX IF NOT EXISTS ix_rapor_catatan_sem_rombel_status ON rapor_catatan (
 -- Gelombang 1 (N4 ADM-53 & N5 YAY-01): daftar siswa aktif satu rombel (index-only scan untuk fn_dashboard_pen dan ekspor rombel).
 CREATE INDEX IF NOT EXISTS ix_penempatan_rombel_aktif ON penempatan_siswa (id_rombel, id_siswa)
   WHERE status = 'AKTIF';
+-- Gelombang 2 (N6 ADM-49 & N7 ADM-28): riwayat mutasi terbaru per siswa (dipakai susunNilaiPlaceholder surat mutasi) dan daftar mutasi.
+CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_riwayat ON mutasi_siswa (id_siswa, tanggal DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_daftar ON mutasi_siswa (jenis, tanggal DESC, created_at DESC)
+  INCLUDE (id_siswa, id_semester);
+-- Gelombang 2 (N7 ADM-27, ADM-28, SO-08): daftar template aktif, daftar surat menurut status/waktu, dan arsip surat bertanda tangan per siswa.
+CREATE INDEX IF NOT EXISTS ix_template_surat_daftar ON template_surat (is_active DESC, jenis_surat, nama_template, id);
+CREATE INDEX IF NOT EXISTS ix_surat_digital_status_created ON surat_digital (status_surat, created_at DESC, id DESC)
+  INCLUDE (jenis_surat, id_siswa, id_template);
+CREATE INDEX IF NOT EXISTS ix_surat_digital_siswa_ttd ON surat_digital (id_siswa, signed_at DESC, id DESC)
+  WHERE status_surat = 'DITANDATANGANI';
+-- Gelombang 2 (N8 ADM-39, SO-06, YAY-06): pengaduan milik pelapor, daftar masuk/yayasan lintas 6 schema, dan linimasa respon + eskalasi.
+CREATE INDEX IF NOT EXISTS ix_pengaduan_pelapor_created ON pengaduan (id_pelapor, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_pengaduan_tujuan_status_created ON pengaduan (tujuan_pengaduan, status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_pengaduan_respon_linimasa ON pengaduan_respon (id_pengaduan, created_at ASC, id ASC)
+  INCLUDE (tipe_respon, id_responder);
+-- Gelombang 2 (N11 Direktori Tendik GET /guru/direktori): daftar guru dan staf aktif terurut nama_lengkap tanpa kolom sensitif.
+CREATE INDEX IF NOT EXISTS ix_guru_direktori_aktif ON guru (nama_lengkap, id)
+  INCLUDE (jabatan) WHERE deleted_at IS NULL AND is_active;
+CREATE INDEX IF NOT EXISTS ix_staf_direktori_aktif ON staf (nama_lengkap, id)
+  INCLUDE (jabatan, bagian) WHERE deleted_at IS NULL AND is_active;
 -- SK9 (F5-08, spesifikasi-msbd/10 §4): id_pengampu menentukan id_semester secara fungsional; tanpa extended statistics
 -- planner mengalikan selektivitas kedua kolom (underestimasi ~6x pada 6 semester).
 CREATE STATISTICS IF NOT EXISTS st_sumatif_dep (dependencies) ON id_pengampu, id_semester FROM penilaian_sumatif;
@@ -409,9 +429,28 @@ ALTER TABLE absensi_harian DROP CONSTRAINT IF EXISTS ck_absensi_status;
 ALTER TABLE absensi_harian ADD  CONSTRAINT ck_absensi_status CHECK (status_kehadiran IN ('HADIR', 'SAKIT', 'IZIN', 'ALPHA'));
 ALTER TABLE rekap_absensi_bulanan DROP CONSTRAINT IF EXISTS ck_rekap_absensi_bulan;
 ALTER TABLE rekap_absensi_bulanan ADD  CONSTRAINT ck_rekap_absensi_bulan CHECK (bulan BETWEEN 1 AND 12);
+ALTER TABLE template_surat DROP CONSTRAINT IF EXISTS ck_template_surat_jenis;
+ALTER TABLE template_surat ADD  CONSTRAINT ck_template_surat_jenis
+  CHECK (jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA'));
+ALTER TABLE template_surat DROP CONSTRAINT IF EXISTS ck_template_surat_placeholder;
+ALTER TABLE template_surat ADD  CONSTRAINT ck_template_surat_placeholder
+  CHECK (jsonb_typeof(placeholder_fields) = 'array');
 ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_status;
 ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_status CHECK (status_surat IN ('DRAFT', 'DIAJUKAN', 'DITANDATANGANI'));
+ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_jenis;
+ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_jenis
+  CHECK (jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA'));
+ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_data_isian;
+ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_data_isian CHECK (jsonb_typeof(data_isian) = 'object');
+ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_kunci;
+ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_kunci CHECK (status_surat <> 'DITANDATANGANI' OR is_locked);
 ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_tujuan;
 ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_tujuan CHECK (tujuan_pengaduan IN ('BK', 'ADMIN', 'YAYASAN'));
+ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_prioritas;
+ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_prioritas CHECK (prioritas IN ('RENDAH', 'NORMAL', 'TINGGI', 'DARURAT'));
+ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_status;
+ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_status CHECK (status IN ('BARU', 'DIPROSES', 'SELESAI', 'DITUTUP'));
+ALTER TABLE pengaduan_respon DROP CONSTRAINT IF EXISTS ck_pengaduan_respon_tipe;
+ALTER TABLE pengaduan_respon ADD  CONSTRAINT ck_pengaduan_respon_tipe CHECK (tipe_respon IN ('BALASAN', 'INTERNAL', 'ESKALASI'));
 ALTER TABLE import_batch DROP CONSTRAINT IF EXISTS ck_import_status;
 ALTER TABLE import_batch ADD  CONSTRAINT ck_import_status CHECK (status IN ('DIUNGGAH', 'DIVALIDASI', 'DITERAPKAN', 'GAGAL'));
