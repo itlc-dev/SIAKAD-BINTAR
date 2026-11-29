@@ -6,8 +6,8 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import { OrangTuaService } from './orang-tua.service';
 import {
-  CreateOrangTuaDto, CreateSiswaDto, ListOrangTuaQueryDto, ListSiswaQueryDto, SetOrtuSiswaDto, SimpanNikOrangTuaDto, UpdateOrangTuaDto,
-  UpdateSiswaDto,
+  CreateOrangTuaDto, CreateSiswaDto, HapusSiswaDto, ListOrangTuaQueryDto, ListSiswaQueryDto, SetOrtuSiswaDto, SimpanNikOrangTuaDto,
+  UbahStatusSiswaDto, UpdateOrangTuaDto, UpdateSiswaDto,
 } from './siswa.dto';
 import { SiswaService } from './siswa.service';
 
@@ -55,10 +55,22 @@ export class SiswaController {
     return this.siswa.ubah(id, dto, aktor);
   }
 
-  @ApiOperation({ summary: 'DELETE /siswa/:id (hapus)', description: 'SQL: siswa, penempatanSiswa, rombel, user_roles, user_jenjang_access, refresh_tokens, users.' })
+  @ApiOperation({
+    summary: 'PATCH /siswa/:id/status (ubahStatus)',
+    description: 'SQL: siswa, penempatan_siswa, rombel, schema_yayasan.audit_log (UBAH_STATUS_SISWA). Ubah status siswa alih-alih menghapus.',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Patch(':id/status')
+  ubahStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UbahStatusSiswaDto, @Aktor() aktor: AktorDb) {
+    return this.siswa.ubahStatus(id, dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'DELETE /siswa/:id (hapus)',
+    description: 'SQL: fn_siswa_punya_riwayat, trg_guard_hapus_siswa, siswa, penempatan_siswa, rombel, schema_yayasan.audit_log (HAPUS_SISWA). Hanya data salah input tanpa riwayat transaksi; wajib konfirmasi NISN atau nama.',
+  })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Delete(':id') @HttpCode(200)
-  hapus(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
-    return this.siswa.hapus(id, aktor);
+  hapus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: HapusSiswaDto, @Aktor() aktor: AktorDb) {
+    return this.siswa.hapus(id, dto, aktor);
   }
 
   @ApiOperation({ summary: 'PUT /siswa/:id/orang-tua (setOrangTua)', description: 'SQL: siswa (FOR UPDATE), orangTua, siswaOrtu.' })
