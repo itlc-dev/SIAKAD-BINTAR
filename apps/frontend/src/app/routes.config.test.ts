@@ -91,6 +91,17 @@ describe('konfigurasi route', () => {
     expect(HALAMAN['ADM-49']).toBeDefined();
   });
 
+  it('Gelombang 2 · N12: Prestasi Siswa aktif tanpa kunci untuk staf dan guru, Prestasi Saya untuk siswa', () => {
+    const admin = ROUTES.find((x) => x.kode === 'PRESTASI')!;
+    const siswa = ROUTES.find((x) => x.kode === 'SO-15')!;
+    expect(admin.dikunci).toBeUndefined();
+    expect(admin.roles).toEqual(expect.arrayContaining(['ADMIN_JENJANG', 'STAF_TU', 'WALI_KELAS', 'GURU_BK', 'GURU', 'KEPALA_SEKOLAH']));
+    expect(siswa.roles).toEqual(['SISWA']);
+    expect(routeDikunci('/admin/prestasi')).toBeUndefined();
+    expect(HALAMAN.PRESTASI).toBeDefined();
+    expect(HALAMAN['SO-15']).toBeDefined();
+  });
+
   it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {
     const ksr = ROUTES.find((r) => r.kode === 'KSR-10')!;
     const adm = ROUTES.find((r) => r.kode === 'KSR-10A')!;
