@@ -19,6 +19,12 @@ describe('resolveHost', () => {
     expect(resolveHost('MTS.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'MTS' });
   });
 
+  it('Gelombang 3 · S3: verifikasi.<domain> → mode verifikasi tanpa jenjang, dan ?jenjang=VERIFIKASI di dev', () => {
+    expect(resolveHost('verifikasi.sekolah.test', false, null)).toEqual({ mode: 'verifikasi', jenjang: null });
+    expect(resolveHost('localhost', true, 'verifikasi')).toEqual({ mode: 'verifikasi', jenjang: null });
+    expect(resolveHost('localhost', false, 'verifikasi')).toEqual({ mode: 'invalid', jenjang: null });
+  });
+
   it('admin.<domain> → yayasan, sso.<domain> → sso, dan siakad.<domain> → siakad tanpa jenjang', () => {
     expect(resolveHost('admin.sekolah.test', false, null)).toEqual({ mode: 'yayasan', jenjang: null });
     expect(resolveHost('sso.sekolah.test', false, null)).toEqual({ mode: 'sso', jenjang: null });
