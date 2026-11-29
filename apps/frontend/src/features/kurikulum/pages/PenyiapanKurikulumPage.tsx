@@ -1,4 +1,4 @@
-import { CButton, CFormSelect } from '@coreui/react';
+import { CBadge, CButton, CFormSelect } from '@coreui/react';
 import { adalahSmk, TINGKAT_JENJANG, type KurikulumBerlaku, type PilihanKurikulum } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -79,6 +79,18 @@ export function PenyiapanKurikulumPage() {
       { judul: 'Tingkat', rata: 'tengah', sel: (b) => b.tingkat },
       ...(adaProgram ? [{ judul: 'Peminatan', rata: 'tengah' as const, sel: (b: KurikulumBerlaku) => b.program_keahlian ?? 'Semua' }] : []),
       { judul: 'Kurikulum', sel: (b) => (b.nama_kurikulum ? `${b.nama_kurikulum} (${b.kode_kurikulum ?? '-'})` : '-') },
+      {
+        judul: 'Rombel Terkait',
+        rata: 'tengah',
+        sel: (b) => {
+          if (b.rombel_total === undefined) return '-';
+          if (b.rombel_total === 0) return <CBadge color="secondary">Belum ada rombel</CBadge>;
+          const cocok = b.rombel_cocok ?? 0;
+          return cocok === b.rombel_total
+            ? <CBadge color="success">{cocok}/{b.rombel_total} sinkron</CBadge>
+            : <CBadge color="warning">{cocok}/{b.rombel_total} sinkron</CBadge>;
+        },
+      },
     ],
     fields: (_nilai, mode): FieldDef[] => [
       { nama: 'tingkat', label: 'Tingkat', tipe: 'select', wajib: true, dikunci: mode === 'ubah', pilihan: tingkatSah.map((t) => ({ nilai: t, label: t })) },
@@ -86,19 +98,29 @@ export function PenyiapanKurikulumPage() {
         ? [{ nama: 'program_keahlian', label: 'Peminatan (kosong = semua peminatan)', maxLength: 20, dikunci: mode === 'ubah' }]
         : []),
       { nama: 'id_kurikulum', label: 'Kurikulum', tipe: 'select', wajib: true, pilihan: daftarKurikulum.map((k) => ({ nilai: k.id, label: `${k.nama} (${k.kode})` })) },
+      { nama: 'terapkan_ke_rombel', label: 'Terapkan ke rombel yang ada', tipe: 'switch' },
     ],
-    awal: { tingkat: '', program_keahlian: '', id_kurikulum: '' },
+    awal: { tingkat: '', program_keahlian: '', id_kurikulum: '', terapkan_ke_rombel: true },
     periksa: () => (idTa ? [] : [{ field: 'tingkat', message: 'Pilih tahun ajaran dulu' }]),
     keBody: (n, mode) => (mode === 'ubah'
-      ? { id_kurikulum: teks(n.id_kurikulum) }
+      ? { id_kurikulum: teks(n.id_kurikulum), terapkan_ke_rombel: n.terapkan_ke_rombel === true }
       : {
           id_tahun_ajaran: idTa, tingkat: teks(n.tingkat), id_kurikulum: teks(n.id_kurikulum),
           program_keahlian: adaProgram ? (teksOpsional(n.program_keahlian) ?? undefined)?.toUpperCase() : undefined,
+          terapkan_ke_rombel: n.terapkan_ke_rombel === true,
         }),
-    dariBaris: (b) => ({ tingkat: b.tingkat, program_keahlian: keIsian(b.program_keahlian), id_kurikulum: b.id_kurikulum }),
+    dariBaris: (b) => ({ tingkat: b.tingkat, program_keahlian: keIsian(b.program_keahlian), id_kurikulum: b.id_kurikulum, terapkan_ke_rombel: true }),
     roleUbah: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
-    catatanForm: 'Berlaku untuk rombel yang dibuat sesudahnya. Rombel yang sudah ada tidak berubah.',
-  }), [idTa, adaProgram, tingkatSah, daftarKurikulum]);
+    catatanForm: 'Aktifkan "Terapkan ke rombel yang ada" agar rombel aktif/mendatang pada tingkat ini langsung ikut diperbarui. Rombel yang sudah memiliki rapor terkunci atau rapor kurikulum berbeda akan dilewati secara aman.',
+    onSukses: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: [kunci, 'rombel'] }),
+        qc.invalidateQueries({ queryKey: [kunci, 'pengampu'] }),
+        qc.invalidateQueries({ queryKey: [kunci, 'penilaian'] }),
+        qc.invalidateQueries({ queryKey: [kunci, 'rapor'] }),
+      ]);
+    },
+  }), [idTa, adaProgram, tingkatSah, daftarKurikulum, qc, kunci]);
 
   return (
     <>

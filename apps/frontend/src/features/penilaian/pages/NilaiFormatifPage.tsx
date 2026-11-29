@@ -15,6 +15,7 @@ import { GridNilai } from '../GridNilai';
 import { useJagaPerubahan } from '../jaga-perubahan';
 import { ModalAlasanOverride } from '../ModalAlasanOverride';
 import { adaGalat, bacaNilai, buangDraf, kelompokTp, kunciSel, kunciTersimpan, selBerubah, selKonflik, TEKNIK_FORMATIF, type PetaDraf } from '../nilai';
+import { PemilihPengampu } from '../PemilihPengampu';
 import { periodeTertutup } from '../periode';
 import { usePilihanPengampu } from '../pilihan-pengampu';
 
@@ -163,11 +164,12 @@ export function NilaiFormatifPage() {
     if (jumlah === 0) dialog.sukses(`Semua siswa bernilai sudah memakai teknik ${teknik}`);
   };
 
-  const atur = async (ubah: Record<string, string>) => {
-    if (jumlahPerubahan && !(await dialog.konfirmasi({ pesan: `${jumlahPerubahan} perubahan belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return;
+  const atur = async (ubah: Record<string, string>): Promise<boolean> => {
+    if (jumlahPerubahan && !(await dialog.konfirmasi({ pesan: `${jumlahPerubahan} perubahan belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return false;
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(ubah)) { if (v) p.set(k, v); else p.delete(k); }
     setParams(p, { replace: true });
+    return true;
   };
 
   const tp = grid?.tujuan_pembelajaran ?? [];
@@ -179,13 +181,12 @@ export function NilaiFormatifPage() {
     <>
       <h4 className="mb-3">Nilai Formatif</h4>
       <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
-        <label className="d-flex align-items-center gap-2">
-          Kelas:
-          <CFormSelect size="sm" value={idPengampu} onChange={(e) => void atur({ id_pengampu: e.target.value, id_tp: '' })} style={{ width: 'auto' }}>
-            {pilihan.daftar.length === 0 && <option value="">Tidak ada mapel yang Anda ampu</option>}
-            {pilihan.daftar.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-          </CFormSelect>
-        </label>
+        <PemilihPengampu
+          daftar={pilihan.daftar}
+          tingkatList={pilihan.tingkatList}
+          idPengampu={idPengampu}
+          onPilih={(id) => atur({ id_pengampu: id, id_tp: '' })}
+        />
         {tp.length > 0 && (
           <label className="d-flex align-items-center gap-2">
             TP:

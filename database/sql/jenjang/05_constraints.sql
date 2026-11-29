@@ -309,6 +309,10 @@ ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_sumber_deskripsi CH
 -- Nilai disimpan dua desimal, jadi pembulatan cetak tidak melebihi 2.
 ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_pembulatan;
 ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_pembulatan CHECK (pembulatan BETWEEN 0 AND 2);
+ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_tambahan_obj;
+ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_tambahan_obj CHECK (jsonb_typeof(bobot_tambahan) = 'object');
+ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_kkm;
+ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_kkm CHECK (kkm IS NULL OR (kkm >= 0 AND kkm <= 100));
 
 -- D19 (rentang 0-100, min <= maks; tumpang tindih ditolak EXCLUDE di 06_kurikulum.sql)
 ALTER TABLE interval_predikat DROP CONSTRAINT IF EXISTS ck_interval_rentang;
