@@ -1,5 +1,6 @@
-import type { SiswaDetail } from '@siakad/shared-types';
+import { cocokKonfirmasiHapusSiswa, STATUS_SISWA_LIST, type SiswaDetail } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
+import { labelStatusSiswa } from './components/SiswaStatusHapusModal';
 import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, keHubungan, periksaSiswa } from './payload';
 
 // Field yang diterima DTO backend (`siswa.dto.ts`). Field lain ditolak 400 karena `forbidNonWhitelisted`.
@@ -131,5 +132,22 @@ describe('orang tua di detail siswa (BUG-034)', () => {
     expect(hubunganGanda([{ hubungan: 'AYAH' }, { hubungan: 'AYAH' }])).toBe('AYAH');
     expect(hubunganGanda([{ hubungan: 'IBU' }, { hubungan: 'AYAH' }, { hubungan: 'IBU' }])).toBe('IBU');
     expect(hubunganGanda([{ hubungan: 'WALI' }, { hubungan: 'WALI' }, { hubungan: null }])).toBeNull();
+  });
+});
+
+describe('status siswa dan konfirmasi ganda hapus', () => {
+  it('STATUS_SISWA_LIST mencakup AKTIF, LULUS, PINDAH, KELUAR, dan DIKELUARKAN', () => {
+    expect(STATUS_SISWA_LIST).toEqual(['AKTIF', 'LULUS', 'PINDAH', 'KELUAR', 'DIKELUARKAN']);
+    expect(labelStatusSiswa('DIKELUARKAN')).toBe('Dikeluarkan');
+  });
+
+  it('cocokKonfirmasiHapusSiswa menerima NISN persis atau nama lengkap (case-insensitive) dan menolak selainnya', () => {
+    const s = { nisn: '0012345678', nama_lengkap: 'Budi Santoso' };
+    expect(cocokKonfirmasiHapusSiswa('0012345678', s)).toBe(true);
+    expect(cocokKonfirmasiHapusSiswa('  budi santoso ', s)).toBe(true);
+    expect(cocokKonfirmasiHapusSiswa('Budi', s)).toBe(false);
+    expect(cocokKonfirmasiHapusSiswa('', s)).toBe(false);
+    expect(cocokKonfirmasiHapusSiswa('0012345679', s)).toBe(false);
+    expect(cocokKonfirmasiHapusSiswa('Budi Santoso', { nisn: null, nama_lengkap: 'Budi Santoso' })).toBe(true);
   });
 });

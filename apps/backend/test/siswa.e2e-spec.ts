@@ -77,6 +77,14 @@ describe('modul siswa: gerbang akses (tanpa database)', () => {
     expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['nisn', 'status_siswa']));
   });
 
+  it('PATCH /siswa/:id/status & DELETE /siswa/:id: GURU 403; status tidak valid atau hapus tanpa konfirmasi ditolak 400', async () => {
+    await request(app.getHttpServer()).patch(`/api/v1/siswa/${ID}/status`).set(auth(guru)).send({ status_siswa: 'PINDAH' }).expect(403);
+    const badStatus = await request(app.getHttpServer()).patch(`/api/v1/siswa/${ID}/status`).set(auth(aj)).send({ status_siswa: 'ALUMNI' }).expect(400);
+    expect(badStatus.body.errors.map((e: { field: string }) => e.field)).toContain('status_siswa');
+    const badHapus = await request(app.getHttpServer()).delete(`/api/v1/siswa/${ID}`).set(auth(aj)).send({}).expect(400);
+    expect(badHapus.body.errors.map((e: { field: string }) => e.field)).toContain('konfirmasi');
+  });
+
   it('PATCH /orang-tua/:id (USL-025): GURU 403; nik, id_user, dan hubungan asing ditolak 400; id bukan UUID 400', async () => {
     await request(app.getHttpServer()).patch(`/api/v1/orang-tua/${ID}`).set(auth(guru)).send({ nama_lengkap: 'X' }).expect(403);
     const res = await request(app.getHttpServer()).patch(`/api/v1/orang-tua/${ID}`).set(auth(aj))

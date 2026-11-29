@@ -1,5 +1,5 @@
 import { CAlert, CBadge, CButton, CFormCheck, CFormInput, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CNav, CNavItem, CNavLink, CSpinner, CTable } from '@coreui/react';
-import type { ApiFieldError } from '@siakad/shared-types';
+import type { ApiFieldError, StatusSiswa } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -12,7 +12,8 @@ import { ambil, ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
 import { useSesi } from '../../auth/sesi';
 import { AGAMA, JENIS_KELAMIN, opsi, type OrangTua } from '../../master/tipe';
-import { ambilSiswa, buatSiswaLengkap, simpanOrangTuaSiswa, ubahSiswa, type OrangTuaSiswa, type SiswaDetail } from '../api';
+import { ambilSiswa, buatSiswaLengkap, hapusSiswa, simpanOrangTuaSiswa, ubahSiswa, ubahStatusSiswa, type OrangTuaSiswa, type SiswaDetail } from '../api';
+import { HapusSiswaModal, labelStatusSiswa, UbahStatusSiswaModal, WARNA_STATUS_SISWA } from '../components/SiswaStatusHapusModal';
 import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, hubunganGanda, keHubungan, periksaSiswa } from '../payload';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -104,8 +105,37 @@ type Tab = 'profil' | 'orang-tua';
 function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
   const me = useSesi((s) => s.me);
   const [tab, setTab] = useState<Tab>('profil');
+  const [bukaStatus, setBukaStatus] = useState(false);
+  const [bukaHapus, setBukaHapus] = useState(false);
   const navigate = useNavigate();
+  const dialog = useDialog();
+  const qc = useQueryClient();
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'STAF_TU'], host.jenjang);
+  const kunciSiswa = [host.jenjang ?? 'YAYASAN', 'siswa'] as const;
+
+  const ubahStatus = useMutation({
+    mutationFn: ({ status_siswa, alasan }: { status_siswa: StatusSiswa; alasan?: string }) =>
+      ubahStatusSiswa(siswa.id, { status_siswa, alasan }),
+    onSuccess: async (r) => {
+      setBukaStatus(false);
+      await qc.invalidateQueries({ queryKey: kunciSiswa });
+      dialog.sukses(r.message || 'Status siswa berhasil diperbarui');
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+
+  const hapus = useMutation({
+    mutationFn: ({ konfirmasi, alasan }: { konfirmasi: string; alasan?: string }) =>
+      hapusSiswa(siswa.id, { konfirmasi, alasan }),
+    onSuccess: async () => {
+      setBukaHapus(false);
+      await qc.invalidateQueries({ queryKey: kunciSiswa });
+      dialog.sukses('Data berhasil dihapus');
+      void navigate('/admin/siswa');
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+
   const tabs: { kode: Tab; label: string }[] = [
     { kode: 'profil', label: 'Profil' },
     { kode: 'orang-tua', label: 'Orang Tua/Wali' },
@@ -113,11 +143,20 @@ function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
 
   return (
     <>
-      <div className="d-flex justify-content-between align-items-center mb-3">
-        <h4 className="mb-0">{siswa.nama_lengkap}</h4>
+      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div className="d-flex align-items-center gap-2">
+          <h4 className="mb-0">{siswa.nama_lengkap}</h4>
+          <CBadge color={WARNA_STATUS_SISWA[siswa.status_siswa] ?? 'secondary'}>{labelStatusSiswa(siswa.status_siswa)}</CBadge>
+        </div>
         <div className="d-flex gap-2">
           <CButton size="sm" color="secondary" variant="outline" onClick={() => void navigate('/admin/siswa')}>Kembali</CButton>
-          {bolehUbah && <CButton size="sm" color="primary" onClick={() => void navigate(`/admin/siswa/${siswa.id}/ubah`)}>Ubah</CButton>}
+          {bolehUbah && (
+            <>
+              <CButton size="sm" color="primary" onClick={() => void navigate(`/admin/siswa/${siswa.id}/ubah`)}>Ubah</CButton>
+              <CButton size="sm" color="secondary" variant="outline" onClick={() => setBukaStatus(true)}>Ubah Status</CButton>
+              <CButton size="sm" color="danger" variant="outline" onClick={() => setBukaHapus(true)}>Hapus</CButton>
+            </>
+          )}
         </div>
       </div>
       <CNav variant="tabs" className="mb-3">
@@ -129,6 +168,22 @@ function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
       </CNav>
       {tab === 'profil' && <Profil siswa={siswa} />}
       {tab === 'orang-tua' && <OrangTuaTab siswa={siswa} bolehUbah={bolehUbah} />}
+      <UbahStatusSiswaModal
+        siswa={bukaStatus ? siswa : null}
+        pending={ubahStatus.isPending}
+        onSimpan={(status_siswa, alasan) => ubahStatus.mutate({ status_siswa, alasan })}
+        onTutup={() => setBukaStatus(false)}
+      />
+      <HapusSiswaModal
+        siswa={bukaHapus ? siswa : null}
+        pending={hapus.isPending}
+        onHapus={(konfirmasi, alasan) => hapus.mutate({ konfirmasi, alasan })}
+        onUbahStatus={() => {
+          setBukaHapus(false);
+          setBukaStatus(true);
+        }}
+        onTutup={() => setBukaHapus(false)}
+      />
     </>
   );
 }
@@ -139,7 +194,7 @@ function Profil({ siswa }: { siswa: SiswaDetail }) {
     ['Tempat, Tanggal Lahir', `${siswa.tempat_lahir ?? '-'}, ${siswa.tanggal_lahir ? tanggalIndonesia(siswa.tanggal_lahir) : '-'}`],
     ['Jenis Kelamin', siswa.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'], ['Agama', siswa.agama ?? '-'],
     ['Alamat', siswa.alamat ?? '-'], ['No HP', siswa.no_hp ?? '-'], ['Email', siswa.email ?? '-'],
-    ['Tahun Masuk', siswa.tahun_masuk ?? '-'], ['Status', siswa.status_siswa],
+    ['Tahun Masuk', siswa.tahun_masuk ?? '-'], ['Status', labelStatusSiswa(siswa.status_siswa)],
   ];
   return (
     <PanelCard judul="Profil Siswa">

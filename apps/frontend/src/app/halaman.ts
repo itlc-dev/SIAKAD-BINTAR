@@ -79,6 +79,9 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-58': () => import('../features/pengumuman/pages/PengumumanPage').then((m) => ({ default: m.PengumumanPage })),
   'SO-12': () => import('../features/pengumuman/pages/PengumumanPage').then((m) => ({ default: m.PengumumanPage })),
   'YAY-08': () => import('../features/pengumuman/pages/PengumumanPage').then((m) => ({ default: m.PengumumanPage })),
+  // Gelombang 2 · N11 Direktori Tendik (R8): satu halaman untuk portal admin/guru dan siswa.
+  'ADM-60': () => import('../features/direktori/pages/DirektoriTendikPage').then((m) => ({ default: m.DirektoriTendikPage })),
+  'SO-14': () => import('../features/direktori/pages/DirektoriTendikPage').then((m) => ({ default: m.DirektoriTendikPage })),
   // Gelombang 2 · N8 Pengaduan (R12): ADM-39 untuk penangan, SO-06 untuk pelapor.
   'ADM-39': () => import('../features/pengaduan/pages/PengaduanAdminPage').then((m) => ({ default: m.PengaduanAdminPage })),
   'SO-06': () => import('../features/pengaduan/pages/PengaduanSayaPage').then((m) => ({ default: m.PengaduanSayaPage })),

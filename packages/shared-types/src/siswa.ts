@@ -1,13 +1,44 @@
 // Modul siswa (Yosua). Siswa dan orang tua (F2-03). Tabel per jenjang: siswa, orang_tua, siswa_ortu (`erd.md` §3).
 import type { Jenjang } from './tenant';
 
-/** Status siswa. SEMENTARA: kolom `siswa.status_siswa` belum punya CHECK di database; daftar ini mengikuti status penempatan. */
 /** Agama yang dipakai `siswa.agama` dan `mata_pelajaran.untuk_agama` (huruf besar; dicocokkan persis oleh rapor, BUG-110). */
 export const AGAMA_LIST = ['ISLAM', 'KRISTEN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KONGHUCU'] as const;
 export type Agama = (typeof AGAMA_LIST)[number];
 
-export const STATUS_SISWA_LIST = ['AKTIF', 'LULUS', 'PINDAH', 'KELUAR'] as const;
+/** Status siswa sesuai CHECK constraint `ck_siswa_status` di database. */
+export const STATUS_SISWA_LIST = ['AKTIF', 'LULUS', 'PINDAH', 'KELUAR', 'DIKELUARKAN'] as const;
 export type StatusSiswa = (typeof STATUS_SISWA_LIST)[number];
+
+export const LABEL_STATUS_SISWA: Record<StatusSiswa, string> = {
+  AKTIF: 'Aktif',
+  LULUS: 'Lulus',
+  PINDAH: 'Pindah',
+  KELUAR: 'Keluar',
+  DIKELUARKAN: 'Dikeluarkan',
+};
+
+/** Body `PATCH /siswa/:id/status`: ubah status siswa alih-alih menghapus data akademik. */
+export interface UbahStatusSiswaRequest {
+  status_siswa: StatusSiswa;
+  alasan?: string;
+}
+
+/** Body `DELETE /siswa/:id`: wajib konfirmasi ganda (ketik ulang NISN atau nama lengkap siswa). */
+export interface HapusSiswaRequest {
+  konfirmasi: string;
+  alasan?: string;
+}
+
+/**
+ * Validasi konfirmasi ganda penghapusan siswa (sumber tunggal untuk frontend dan backend):
+ * teks yang diketik harus sama persis dengan NISN (bila ada) atau nama lengkap siswa (tanpa beda huruf besar/kecil).
+ */
+export function cocokKonfirmasiHapusSiswa(konfirmasi: string, siswa: { nisn: string | null; nama_lengkap: string }): boolean {
+  const teks = konfirmasi.trim();
+  if (!teks) return false;
+  if (siswa.nisn && teks === siswa.nisn.trim()) return true;
+  return teks.toLowerCase() === siswa.nama_lengkap.trim().toLowerCase();
+}
 
 export const JENIS_KELAMIN_LIST = ['L', 'P'] as const;
 export type JenisKelamin = (typeof JENIS_KELAMIN_LIST)[number];
