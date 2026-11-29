@@ -1,5 +1,5 @@
 import { CAlert, CBadge, CButton, CFormSelect, CSpinner } from '@coreui/react';
-import type { SelNilai } from '@siakad/shared-types';
+import type { SelNilai, SimpanFormatifItem } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -14,16 +14,16 @@ import { BannerPeriodeInput } from '../BannerPeriodeInput';
 import { GridNilai } from '../GridNilai';
 import { useJagaPerubahan } from '../jaga-perubahan';
 import { ModalAlasanOverride } from '../ModalAlasanOverride';
-import { adaGalat, buangDraf, keItem, kelompokTp, kunciSel, kunciTersimpan, selBerubah, selKonflik, TEKNIK_FORMATIF, type PetaDraf } from '../nilai';
+import { adaGalat, bacaNilai, buangDraf, kelompokTp, kunciSel, kunciTersimpan, selBerubah, selKonflik, TEKNIK_FORMATIF, type PetaDraf } from '../nilai';
 import { periodeTertutup } from '../periode';
 import { usePilihanPengampu } from '../pilihan-pengampu';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
 /**
- * ADM-18 Input Nilai Formatif (F5-02 MVP). Pilih pengampu lalu TP; satu kolom nilai per siswa. Aturan simpan, konflik 409, rapor
- * terkunci, dan tempel dari Excel sama dengan ADM-19. Teknik penilaian dipilih sekali untuk sel baru (GAP-07); sel yang sudah
- * tersimpan menampilkan tekniknya.
+ * ADM-18 Input Nilai Formatif (F5-02 MVP). Pilih pengampu lalu TP; satu kolom nilai + teknik penilaian per siswa.
+ * Dropdown Teknik di toolbar menentukan teknik bawaan untuk nilai baru sekaligus tombol "Terapkan ke semua" untuk mengubah teknik seluruh
+ * siswa yang sudah memiliki nilai; setiap baris juga dapat diubah tekniknya langsung di kolom Teknik.
  */
 export function NilaiFormatifPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -36,6 +36,7 @@ export function NilaiFormatifPage() {
   const idPengampu = params.get('id_pengampu') || pilihan.daftar[0]?.id || '';
   const idTpParam = params.get('id_tp') || '';
   const [draf, setDraf] = useState<PetaDraf>({});
+  const [drafTeknik, setDrafTeknik] = useState<Record<string, string>>({});
   const [konflik, setKonflik] = useState<Set<string>>(new Set());
   const [teknik, setTeknik] = useState<string>(TEKNIK_FORMATIF[0]);
   const [mintaAlasan, setMintaAlasan] = useState(false);
@@ -54,20 +55,69 @@ export function NilaiFormatifPage() {
     retry: false,
   });
   const idTp = grid?.id_tp ?? '';
-  const server = useMemo(() => new Map<string, SelNilai & { teknik_penilaian: string | null }>((grid?.baris ?? []).map((b) => [kunciSel(b.id_siswa, idTp), b.sel])), [grid, idTp]);
+  const server = useMemo(
+    () => new Map<string, SelNilai & { teknik_penilaian: string | null }>((grid?.baris ?? []).map((b) => [kunciSel(b.id_siswa, idTp), b.sel])),
+    [grid, idTp],
+  );
   const ambilServer = (k: string) => server.get(k);
 
-  useEffect(() => { setDraf({}); setKonflik(new Set()); }, [idPengampu, idTp]);
-  const berubah = selBerubah(draf, ambilServer);
+  useEffect(() => { setDraf({}); setDrafTeknik({}); setKonflik(new Set()); }, [idPengampu, idTp]);
+
+  const nilaiEfektifSiswa = (idSiswa: string): { nilai: number | null; galat: string | null } => {
+    const k = kunciSel(idSiswa, idTp);
+    const entri = draf[k];
+    if (entri) return bacaNilai(entri.teks);
+    return { nilai: server.get(k)?.nilai ?? null, galat: null };
+  };
+
+  const berubahNilai = selBerubah(draf, ambilServer);
   const galat = adaGalat(draf);
-  useJagaPerubahan(berubah.length > 0);
+
+  const itemSimpan = useMemo<SimpanFormatifItem[]>(() => {
+    if (!grid || !idTp) return [];
+    const setNilaiBerubah = new Set(berubahNilai);
+    const hasil: SimpanFormatifItem[] = [];
+    for (const b of grid.baris) {
+      if (b.terkunci) continue;
+      const k = kunciSel(b.id_siswa, idTp);
+      const srv = server.get(k);
+      const entri = draf[k];
+      const parsed = entri ? bacaNilai(entri.teks) : { nilai: srv?.nilai ?? null, galat: null };
+      if (parsed.galat) continue;
+
+      const nilaiBerubah = setNilaiBerubah.has(k);
+      const teknikBaru = drafTeknik[b.id_siswa];
+      const teknikLama = srv?.teknik_penilaian ?? null;
+      const teknikBerubah = teknikBaru !== undefined && parsed.nilai !== null && teknikBaru !== teknikLama;
+      if (!nilaiBerubah && !teknikBerubah) continue;
+
+      const versi = entri ? entri.versi : (srv?.versi ?? null);
+      if (parsed.nilai === null) {
+        hasil.push({ id_siswa: b.id_siswa, nilai: null, versi });
+      } else if (versi === null) {
+        hasil.push({ id_siswa: b.id_siswa, nilai: parsed.nilai, versi: null, teknik_penilaian: teknikBaru ?? teknik });
+      } else {
+        hasil.push({
+          id_siswa: b.id_siswa,
+          nilai: parsed.nilai,
+          versi,
+          ...(teknikBerubah ? { teknik_penilaian: teknikBaru } : {}),
+        });
+      }
+    }
+    return hasil;
+  }, [grid, idTp, berubahNilai, server, draf, drafTeknik, teknik]);
+
+  const jumlahPerubahan = Math.max(itemSimpan.length, berubahNilai.length);
+  useJagaPerubahan(jumlahPerubahan > 0);
 
   const simpan = useMutation({
-    mutationFn: (alasan?: string) => simpanFormatif(idPengampu, idTp, keItem(draf, berubah).map((i) => ({
-      id_siswa: i.id_siswa, nilai: i.nilai, versi: i.versi, teknik_penilaian: i.versi === null ? teknik : undefined,
-    })), alasan),
+    mutationFn: (alasan?: string) => simpanFormatif(idPengampu, idTp, itemSimpan, alasan),
     onSuccess: async (r) => {
-      setDraf((d) => buangDraf(d, kunciTersimpan(r.data.sel)));
+      const tersimpan = kunciTersimpan(r.data.sel);
+      setDraf((d) => buangDraf(d, tersimpan));
+      const siswaTersimpan = new Set(r.data.sel.map((s) => s.id_siswa));
+      setDrafTeknik((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !siswaTersimpan.has(id))));
       setKonflik(new Set());
       await qc.invalidateQueries({ queryKey: [jenjang, 'penilaian', 'formatif', idPengampu] });
       dialog.sukses(r.message);
@@ -93,8 +143,28 @@ export function NilaiFormatifPage() {
     simpan.mutate(undefined);
   };
 
+  const terapkanTeknikKeSemua = () => {
+    if (!grid || !idTp) return;
+    let jumlah = 0;
+    const next = { ...drafTeknik };
+    for (const b of grid.baris) {
+      if (b.terkunci) continue;
+      const eff = nilaiEfektifSiswa(b.id_siswa);
+      if (eff.galat || eff.nilai === null) continue;
+      const lama = server.get(kunciSel(b.id_siswa, idTp))?.teknik_penilaian ?? null;
+      if (lama === teknik) {
+        delete next[b.id_siswa];
+      } else {
+        next[b.id_siswa] = teknik;
+        jumlah += 1;
+      }
+    }
+    setDrafTeknik(next);
+    if (jumlah === 0) dialog.sukses(`Semua siswa bernilai sudah memakai teknik ${teknik}`);
+  };
+
   const atur = async (ubah: Record<string, string>) => {
-    if (berubah.length && !(await dialog.konfirmasi({ pesan: `${berubah.length} nilai belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return;
+    if (jumlahPerubahan && !(await dialog.konfirmasi({ pesan: `${jumlahPerubahan} perubahan belum disimpan dan akan dibuang. Lanjutkan?`, tombol: 'Buang perubahan' }))) return;
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(ubah)) { if (v) p.set(k, v); else p.delete(k); }
     setParams(p, { replace: true });
@@ -103,6 +173,7 @@ export function NilaiFormatifPage() {
   const tp = grid?.tujuan_pembelajaran ?? [];
   const tpAktif = tp.find((t) => t.id === idTp);
   const terisi = (grid?.baris ?? []).filter((b) => b.sel.nilai !== null).length;
+  const adaSiswaTerisi = (grid?.baris ?? []).some((b) => !b.terkunci && nilaiEfektifSiswa(b.id_siswa).nilai !== null);
 
   return (
     <>
@@ -127,12 +198,26 @@ export function NilaiFormatifPage() {
             </CFormSelect>
           </label>
         )}
-        <label className="d-flex align-items-center gap-2" title="Teknik untuk nilai yang baru diisi (GAP-07, sementara)">
-          Teknik (nilai baru):
-          <CFormSelect size="sm" value={teknik} onChange={(e) => setTeknik(e.target.value)} style={{ width: 'auto' }}>
-            {TEKNIK_FORMATIF.map((t) => <option key={t} value={t}>{t}</option>)}
-          </CFormSelect>
-        </label>
+        {tp.length > 0 && (
+          <div className="d-flex align-items-center gap-2">
+            <label className="d-flex align-items-center gap-2 mb-0" title="Teknik bawaan untuk nilai baru, atau klik Terapkan ke semua untuk mengubah teknik nilai yang sudah ada">
+              Teknik:
+              <CFormSelect size="sm" value={teknik} onChange={(e) => setTeknik(e.target.value)} style={{ width: 'auto' }}>
+                {TEKNIK_FORMATIF.map((t) => <option key={t} value={t}>{t}</option>)}
+              </CFormSelect>
+            </label>
+            <CButton
+              size="sm"
+              color="secondary"
+              variant="outline"
+              disabled={!adaSiswaTerisi || simpan.isPending}
+              onClick={terapkanTeknikKeSemua}
+              title="Ubah teknik penilaian seluruh siswa yang memiliki nilai pada TP ini ke teknik terpilih"
+            >
+              Terapkan ke semua
+            </CButton>
+          </div>
+        )}
       </div>
       {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
       {!pilihan.memuat && !pilihan.galat && pilihan.daftar.length === 0 && (
@@ -153,14 +238,51 @@ export function NilaiFormatifPage() {
             <GridNilai
               kolom={[{ kunci: idTp, judul: 'Nilai (0-100)' }]}
               baris={grid.baris} server={ambilServer} draf={draf} setDraf={setDraf} konflik={konflik}
-              kolomEkstra={[{ judul: 'Teknik', isi: (b) => server.get(kunciSel(b.id_siswa, idTp))?.teknik_penilaian ?? <span className="text-body-secondary">-</span> }]}
+              kolomEkstra={[{
+                judul: 'Teknik',
+                isi: (b) => {
+                  const srv = server.get(kunciSel(b.id_siswa, idTp));
+                  const eff = nilaiEfektifSiswa(b.id_siswa);
+                  if (eff.nilai === null) return <span className="text-body-secondary">-</span>;
+                  const aktif = drafTeknik[b.id_siswa] ?? (srv?.versi === null ? teknik : (srv?.teknik_penilaian ?? teknik));
+                  if (b.terkunci) return <span>{srv?.teknik_penilaian ?? '-'}</span>;
+                  const opsi = TEKNIK_FORMATIF.includes(aktif as (typeof TEKNIK_FORMATIF)[number])
+                    ? [...TEKNIK_FORMATIF]
+                    : [aktif, ...TEKNIK_FORMATIF];
+                  const diubah = drafTeknik[b.id_siswa] !== undefined && drafTeknik[b.id_siswa] !== (srv?.teknik_penilaian ?? null);
+                  return (
+                    <CFormSelect
+                      size="sm"
+                      aria-label={`Teknik penilaian ${b.nama_lengkap}`}
+                      value={aktif}
+                      className={diubah ? 'border-primary' : ''}
+                      style={{ width: 'auto', minWidth: 120 }}
+                      onChange={(e) => {
+                        const baru = e.target.value;
+                        setDrafTeknik((prev) => {
+                          const next = { ...prev };
+                          if (srv?.versi !== null && baru === (srv?.teknik_penilaian ?? null)) delete next[b.id_siswa];
+                          else next[b.id_siswa] = baru;
+                          return next;
+                        });
+                      }}
+                    >
+                      {opsi.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </CFormSelect>
+                  );
+                },
+              }]}
             />
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
-              <span className="small text-body-secondary">Enter/panah pindah baris · tempel satu kolom dari Excel/Classroom · kosongkan sel untuk menghapus nilai</span>
+              <span className="small text-body-secondary">
+                Enter/panah pindah baris · tempel satu kolom dari Excel/Classroom · teknik dapat diubah per siswa atau lewat &ldquo;Terapkan ke semua&rdquo;
+              </span>
               <div className="d-flex gap-2">
-                <CButton color="secondary" variant="outline" disabled={berubah.length === 0 || simpan.isPending} onClick={() => setDraf({})}>Batalkan</CButton>
-                <CButton color="primary" disabled={berubah.length === 0 || galat || simpan.isPending} onClick={klikSimpan}>
-                  Simpan{berubah.length ? ` (${berubah.length} berubah)` : ''}
+                <CButton color="secondary" variant="outline" disabled={jumlahPerubahan === 0 || simpan.isPending} onClick={() => { setDraf({}); setDrafTeknik({}); }}>
+                  Batalkan
+                </CButton>
+                <CButton color="primary" disabled={itemSimpan.length === 0 || galat || simpan.isPending} onClick={klikSimpan}>
+                  Simpan{itemSimpan.length ? ` (${itemSimpan.length} berubah)` : ''}
                 </CButton>
               </div>
             </div>
