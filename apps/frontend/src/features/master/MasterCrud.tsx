@@ -66,6 +66,8 @@ export interface MasterConfig<T extends { id: string }> {
   aksiBaris?: (baris: T) => ReactNode;
   /** Pembatasan Ubah/Hapus per baris (mis. TU tidak boleh mengubah/menghapus staf keuangan, BUG-102). Bawaan semua baris boleh. */
   bolehKelolaBaris?: (baris: T) => boolean;
+  /** Callback tambahan setelah tambah/ubah/hapus sukses (mis. invalidasi cache terkait). */
+  onSukses?: (mode: 'tambah' | 'ubah' | 'hapus') => Promise<void> | void;
 }
 
 function pesanGalat(err: unknown): string {
@@ -106,9 +108,10 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
 
   const hapusMut = useMutation({
     mutationFn: (id: string) => hapusApi<null>(`${c.path}/${id}`),
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: kunci });
-      dialog.sukses('Data berhasil dihapus');
+      await c.onSukses?.('hapus');
+      dialog.sukses(res.message || 'Data berhasil dihapus');
     },
     onError: (err) => dialog.gagal(pesanGalat(err)),
   });
@@ -247,10 +250,11 @@ function MasterForm<T extends { id: string }>(p: { config: MasterConfig<T>; mode
       const body = c.keBody(nilai, p.mode);
       return p.mode === 'tambah' ? kirim<T>(c.path, body) : ubahApi<T>(`${c.path}/${p.baris?.id ?? ''}`, body);
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', c.kunci] });
+      await c.onSukses?.(p.mode);
       p.onTutup();
-      dialog.sukses('Data berhasil disimpan');
+      dialog.sukses(res.message || 'Data berhasil disimpan');
     },
     onError: (err) => {
       if (err instanceof ApiError && err.errors?.length) setGalat(err.errors);

@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { POLA_PEMINATAN } from '@siakad/shared-types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -18,10 +18,12 @@ export class CreateKurikulumBerlakuDto {
   /** Peminatan; kosong = berlaku untuk semua peminatan. Hanya unit SMK (diperiksa di service). */
   @IsOptional() @Transform(trim) @Matches(POLA_PEMINATAN, { message: 'Peminatan: 2-20 karakter huruf besar atau angka (mis. TKR, TSM)' }) program_keahlian?: string;
   @IsUUID() id_kurikulum!: string;
+  @IsOptional() @IsBoolean() terapkan_ke_rombel?: boolean;
 }
 
 export class UpdateKurikulumBerlakuDto {
   @IsUUID() id_kurikulum!: string;
+  @IsOptional() @IsBoolean() terapkan_ke_rombel?: boolean;
 }
 
 // ─── Interval predikat (ADM-50) ────────────────────────────────────────────────────────────────
