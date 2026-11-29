@@ -20,6 +20,7 @@ import { KurikulumModule } from './modules/kurikulum/kurikulum.module';
 import { PengaduanModule } from './modules/pengaduan/pengaduan.module';
 import { PengumumanModule } from './modules/pengumuman/pengumuman.module';
 import { PenilaianModule } from './modules/penilaian/penilaian.module';
+import { PerpustakaanModule } from './modules/perpustakaan/perpustakaan.module';
 import { PpdbModule } from './modules/ppdb/ppdb.module';
 import { QueueModule } from './modules/queue/queue.module';
 import { RaporModule } from './modules/rapor/rapor.module';
@@ -35,7 +36,7 @@ import { PrismaModule } from './prisma/prisma.module';
 
 // Modul fitur: SATU baris import dan SATU entri di `imports`, urut abjad (docs/02_arsitektur/LOG_PERBAIKAN.md LP-09). Jangan ubah bagian lain.
 @Module({
-  imports: [AbsensiModule, ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, JadwalModule, KalenderModule, KelasModule, KeuanganModule, KurikulumModule, PengaduanModule, PengumumanModule, PenilaianModule, PpdbModule, PrismaModule, QueueModule, RaporModule, SiswaModule, StorageModule, SuratModule, UjianModule, UserModule, YayasanModule],
+  imports: [AbsensiModule, ArsipModule, AuditModule, AuthModule, GuruModule, HealthModule, ImportModule, InventarisModule, JadwalModule, KalenderModule, KelasModule, KeuanganModule, KurikulumModule, PengaduanModule, PengumumanModule, PenilaianModule, PerpustakaanModule, PpdbModule, PrismaModule, QueueModule, RaporModule, SiswaModule, StorageModule, SuratModule, UjianModule, UserModule, YayasanModule],
   providers: [
     // Urutan APP_GUARD menentukan urutan eksekusi (CLAUDE.md §3.1): JWT, lalu jenjang, lalu role.
     // F3-14: fitur terkunci ditolak paling awal, termasuk route @Public().
