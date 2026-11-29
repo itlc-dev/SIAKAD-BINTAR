@@ -229,6 +229,8 @@ CREATE INDEX IF NOT EXISTS ix_penempatan_rombel_aktif ON penempatan_siswa (id_ro
 CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_riwayat ON mutasi_siswa (id_siswa, tanggal DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_daftar ON mutasi_siswa (jenis, tanggal DESC, created_at DESC)
   INCLUDE (id_siswa, id_semester);
+CREATE INDEX IF NOT EXISTS ix_mutasi_siswa_semester ON mutasi_siswa (id_semester, tanggal DESC, created_at DESC, id DESC)
+  INCLUDE (id_siswa, jenis);
 -- Gelombang 2 (N7 ADM-27, ADM-28, SO-08): daftar template aktif, daftar surat menurut status/waktu, dan arsip surat bertanda tangan per siswa.
 CREATE INDEX IF NOT EXISTS ix_template_surat_daftar ON template_surat (is_active DESC, jenis_surat, nama_template, id);
 CREATE INDEX IF NOT EXISTS ix_surat_digital_status_created ON surat_digital (status_surat, created_at DESC, id DESC)
