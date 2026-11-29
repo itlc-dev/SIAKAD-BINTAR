@@ -287,8 +287,12 @@ END $$;
 -- Siswa salah input yang belum memiliki riwayat transaksi tetap dapat dihapus (termasuk bila baru ditempatkan di rombel).
 CREATE OR REPLACE FUNCTION fn_siswa_punya_riwayat(p_id_siswa uuid) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_id_user uuid;
+  v_jenjang text := upper(substr(current_schema(), 8));
 BEGIN
   IF p_id_siswa IS NULL THEN RETURN NULL; END IF;
+  SELECT id_user INTO v_id_user FROM siswa WHERE id = p_id_siswa;
   IF EXISTS (SELECT 1 FROM tagihan_spp WHERE id_siswa = p_id_siswa) THEN RETURN 'tagihan/keuangan'; END IF;
   IF EXISTS (SELECT 1 FROM penilaian_formatif WHERE id_siswa = p_id_siswa)
      OR EXISTS (SELECT 1 FROM penilaian_sumatif WHERE id_siswa = p_id_siswa)
@@ -313,7 +317,15 @@ BEGIN
   IF EXISTS (SELECT 1 FROM mutasi_siswa WHERE id_siswa = p_id_siswa) THEN RETURN 'mutasi siswa'; END IF;
   IF EXISTS (SELECT 1 FROM prestasi_siswa WHERE id_siswa = p_id_siswa) THEN RETURN 'prestasi siswa'; END IF;
   IF EXISTS (SELECT 1 FROM peserta_ujian WHERE id_siswa = p_id_siswa) THEN RETURN 'ujian'; END IF;
-  IF EXISTS (SELECT 1 FROM peminjaman WHERE id_siswa = p_id_siswa) THEN RETURN 'peminjaman perpustakaan'; END IF;
+  IF EXISTS (SELECT 1 FROM peminjaman WHERE id_siswa = p_id_siswa)
+     OR (v_id_user IS NOT NULL AND EXISTS (
+       SELECT 1 FROM schema_yayasan.peminjaman p
+       JOIN schema_yayasan.unit_jenjang uj ON uj.id = p.id_unit_jenjang
+       WHERE p.id_peminjam = v_id_user
+         AND (uj.kode_jenjang = v_jenjang OR p.tgl_kembali IS NULL)
+     )) THEN
+    RETURN 'peminjaman perpustakaan';
+  END IF;
   IF EXISTS (SELECT 1 FROM pkl_penempatan WHERE id_siswa = p_id_siswa)
      OR EXISTS (SELECT 1 FROM ukk_peserta WHERE id_siswa = p_id_siswa) THEN
     RETURN 'PKL/UKK';
