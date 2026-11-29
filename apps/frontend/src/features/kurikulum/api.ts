@@ -1,6 +1,7 @@
 import type {
-  CreateKurikulumBerlakuRequest, CreateLingkupMateriRequest, CreateTpRequest, IntervalPredikat, KurikulumBerlaku, LingkupMateri, PilihanKurikulum,
-  ReplaceIntervalPredikatRequest, TujuanPembelajaran, UpdateLingkupMateriRequest, UpdateTpRequest,
+  CreateKurikulumBerlakuRequest, CreateLingkupMateriRequest, CreateTpRequest, IntervalPredikat, KonfigurasiBobotNilai, KurikulumBerlaku,
+  LingkupMateri, PilihanKurikulum, ReplaceIntervalPredikatRequest, SimpanBobotNilaiRequest, TujuanPembelajaran, UpdateLingkupMateriRequest,
+  UpdateTpRequest,
 } from '@siakad/shared-types';
 import { ambil, hapus, kirim, taruh, ubah } from '../../lib/api-client';
 
@@ -25,3 +26,8 @@ export const daftarTp = (idMapel: string, idLm?: string) =>
 export const buatTp = (b: CreateTpRequest) => kirim<TujuanPembelajaran>('/tp', b);
 export const ubahTp = (id: string, b: UpdateTpRequest) => ubah<TujuanPembelajaran>(`/tp/${id}`, b);
 export const hapusTp = (id: string) => hapus<null>(`/tp/${id}`);
+
+// Konfigurasi Bobot Nilai & KKM (ADM-17).
+export const daftarBobotNilai = () => ambil<KonfigurasiBobotNilai[]>('/bobot-nilai');
+export const simpanBobotNilai = (b: SimpanBobotNilaiRequest) => taruh<KonfigurasiBobotNilai>('/bobot-nilai', b);
+export const hapusBobotNilai = (id: string) => hapus<null>(`/bobot-nilai/${id}`);

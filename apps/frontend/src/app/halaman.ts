@@ -22,6 +22,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-52': () => import('../features/penilaian/pages/PeriodeInputPage').then((m) => ({ default: m.PeriodeInputPage })),
   'ADM-45': () => import('../features/kurikulum/pages/PenyiapanKurikulumPage').then((m) => ({ default: m.PenyiapanKurikulumPage })),
   'ADM-50': () => import('../features/kurikulum/pages/IntervalPredikatPage').then((m) => ({ default: m.IntervalPredikatPage })),
+  'ADM-17': () => import('../features/kurikulum/pages/BobotNilaiPage').then((m) => ({ default: m.BobotNilaiPage })),
   'ADM-13': () => import('../features/kelas/pages/RombelAnggotaPage').then((m) => ({ default: m.RombelAnggotaPage })),
   'ADM-04': () => import('../features/user/pages/UserPage').then((m) => ({ default: m.UserPage })),
   'ADM-56': () => import('../features/sistem/pages/LogPage').then((m) => ({ default: m.LogPage })),
