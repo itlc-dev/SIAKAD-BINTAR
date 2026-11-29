@@ -234,6 +234,9 @@ ALTER TABLE penilaian_sumatif SET (autovacuum_vacuum_scale_factor = 0.05, autova
 -- ─── CHECK: jenis kelamin, tanggal, kapasitas ────────────────────────────────────────────────────────────────────
 ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_jk;
 ALTER TABLE siswa ADD  CONSTRAINT ck_siswa_jk CHECK (jenis_kelamin IN ('L', 'P'));
+ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_status;
+ALTER TABLE siswa ADD  CONSTRAINT ck_siswa_status
+  CHECK (status_siswa IN ('AKTIF', 'LULUS', 'PINDAH', 'KELUAR', 'DIKELUARKAN'));
 ALTER TABLE guru DROP CONSTRAINT IF EXISTS ck_guru_jk;
 ALTER TABLE guru ADD  CONSTRAINT ck_guru_jk CHECK (jenis_kelamin IS NULL OR jenis_kelamin IN ('L', 'P'));
 
