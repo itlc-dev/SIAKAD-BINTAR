@@ -75,6 +75,8 @@ export interface Pengampu {
   kode_mapel: string;
   nama_mapel: string;
   nama_rombel: string;
+  /** Tingkat kelas rombel (mis. '10', '11', '12') untuk filter bertingkat di halaman input nilai. */
+  tingkat?: string;
   created_at: string;
 }
 

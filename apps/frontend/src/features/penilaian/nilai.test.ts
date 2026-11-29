@@ -1,8 +1,8 @@
 import type { SelNilai } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  adaGalat, bacaNilai, buangDraf, keItem, kelengkapan, kelompokLm, kelompokTp, kunciSel, pecahKunci, ringkasHitung, selBerubah, selKonflik,
-  tampilNilai, tempelKolom, ubahSel, type PetaDraf,
+  adaGalat, bacaNilai, buangDraf, keItem, kelengkapan, kelompokLm, kelompokRombel, kelompokTp, kunciSel, pecahKunci, ringkasHitung, selBerubah, selKonflik,
+  tampilNilai, tebakTingkatDariNamaRombel, tempelKolom, ubahSel, type PetaDraf,
 } from './nilai';
 
 const SERVER = new Map<string, SelNilai>([
@@ -120,5 +120,24 @@ describe('ringkasan', () => {
   it('hasil hitung rapor ditampilkan apa adanya', () => {
     expect(ringkasHitung({ dihitung: 28, belum_lengkap: 3, terkunci: 1, dilewati_agama: 0 })).toBe('28 siswa dihitung · 3 belum lengkap · 1 sudah terkunci');
     expect(ringkasHitung({ dihitung: 5, belum_lengkap: 0, terkunci: 0, dilewati_agama: 2 })).toContain('2 dilewati (mapel agama)');
+  });
+});
+
+describe('pilihan pengampu (tingkat & rombel)', () => {
+  it('tebakTingkatDariNamaRombel mengenali angka dan Romawi', () => {
+    expect(tebakTingkatDariNamaRombel('10-TKR-A')).toBe('10');
+    expect(tebakTingkatDariNamaRombel('X TRO 1')).toBe('10');
+    expect(tebakTingkatDariNamaRombel('XI IPA 2')).toBe('11');
+    expect(tebakTingkatDariNamaRombel('XII-B')).toBe('12');
+    expect(tebakTingkatDariNamaRombel('VII-A')).toBe('7');
+  });
+
+  it('kelompokRombel mengelompokkan mapel per rombel urut numerik', () => {
+    const grup = kelompokRombel([
+      { id: '1', id_rombel: 'r2', nama_rombel: '10-TKR-2', nama_mapel: 'Matematika', tingkat: '10', label: '10-TKR-2 · Matematika' },
+      { id: '2', id_rombel: 'r1', nama_rombel: '10-TKR-1', nama_mapel: 'IPA', tingkat: '10', label: '10-TKR-1 · IPA' },
+      { id: '3', id_rombel: 'r1', nama_rombel: '10-TKR-1', nama_mapel: 'Matematika', tingkat: '10', label: '10-TKR-1 · Matematika' },
+    ]);
+    expect(grup.map((g) => [g.rombel, g.items.length])).toEqual([['10-TKR-1', 2], ['10-TKR-2', 1]]);
   });
 });
