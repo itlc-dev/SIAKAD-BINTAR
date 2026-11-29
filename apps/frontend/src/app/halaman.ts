@@ -75,6 +75,9 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-53': () => import('../features/rapor/pages/EksporRaporZipPage').then((m) => ({ default: m.EksporRaporZipPage })),
   'YAY-01': () => import('../features/yayasan/pages/DashboardYayasanPage').then((m) => ({ default: m.DashboardYayasanPage })),
   'YAY-05': () => import('../features/yayasan/pages/KeuanganYayasanPage').then((m) => ({ default: m.KeuanganYayasanPage })),
+  // Gelombang 2 · N11 Direktori Tendik (R8): satu halaman untuk portal admin/guru dan siswa.
+  'ADM-60': () => import('../features/direktori/pages/DirektoriTendikPage').then((m) => ({ default: m.DirektoriTendikPage })),
+  'SO-14': () => import('../features/direktori/pages/DirektoriTendikPage').then((m) => ({ default: m.DirektoriTendikPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
