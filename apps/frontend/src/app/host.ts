@@ -1,13 +1,16 @@
 import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
 
 /** Resolusi host (PLAN frontend §4.1 + SSO internal USL-033): label pertama hostname menentukan mode dan jenjang. */
-export type HostMode = 'jenjang' | 'yayasan' | 'sso' | 'siakad' | 'perpustakaan' | 'verifikasi' | 'invalid';
+export type HostMode = 'jenjang' | 'yayasan' | 'sso' | 'siakad' | 'ppdb' | 'perpustakaan' | 'verifikasi' | 'invalid';
 
 /** Subdomain gerbang autentikasi SSO & launcher aplikasi lintas yayasan (`sso.<domain>`). */
 export const LABEL_SSO = 'sso';
 
 /** Subdomain hub SIAKAD (`/pilih-unit` & auto-redirect jenjang: tujuan tombol "Login SIAKAD" di landing page). */
 export const LABEL_SIAKAD = 'siakad';
+
+/** Subdomain portal pendaftar PPDB publik (tanpa login, semua jenjang): `ppdb.<domain>` (Gelombang 3 · S1). */
+export const LABEL_PPDB = 'ppdb';
 
 /** Subdomain portal Perpustakaan Yayasan (lintas jenjang, perlu login SSO): `perpustakaan.<domain>` (Gelombang 3 · S2). */
 export const LABEL_PERPUSTAKAAN = 'perpustakaan';
@@ -51,6 +54,7 @@ export function resolveHost(hostname: string, dev: boolean, devJenjang: string |
     if (pilihan === 'YAYASAN') return { mode: 'yayasan', jenjang: null };
     if (pilihan === 'SSO') return { mode: 'sso', jenjang: null };
     if (pilihan === 'SIAKAD') return { mode: 'siakad', jenjang: null };
+    if (pilihan === 'PPDB') return { mode: 'ppdb', jenjang: null };
     if (pilihan === 'PERPUSTAKAAN') return { mode: 'perpustakaan', jenjang: null };
     if (pilihan === 'VERIFIKASI') return { mode: 'verifikasi', jenjang: null };
     const jenjang = daftarJenjang(pilihan);
@@ -60,6 +64,7 @@ export function resolveHost(hostname: string, dev: boolean, devJenjang: string |
   if (label === 'admin') return { mode: 'yayasan', jenjang: null };
   if (label === LABEL_SSO) return { mode: 'sso', jenjang: null };
   if (label === LABEL_SIAKAD) return { mode: 'siakad', jenjang: null };
+  if (label === LABEL_PPDB) return { mode: 'ppdb', jenjang: null };
   if (label === LABEL_PERPUSTAKAAN) return { mode: 'perpustakaan', jenjang: null };
   if (label === LABEL_VERIFIKASI) return { mode: 'verifikasi', jenjang: null };
   const jenjang = daftarJenjang(label);

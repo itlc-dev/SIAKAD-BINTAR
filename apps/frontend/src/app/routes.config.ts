@@ -634,8 +634,21 @@ export const ROUTES: RouteDef[] = [
     roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Sirkulasi Buku', ikon: cilTask },
   },
-  { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],
-    menu: { grup: 'PPDB', label: 'Pendaftar PPDB', ikon: cilUserPlus }, dikunci: { keterangan: 'Dibuka menjelang tahun ajaran baru, setelah diskusi dengan pihak sekolah.' } },
+  // ── Gelombang 3 · S1 PPDB Online. Portal pendaftar publik ada di host `ppdb.` (router.tsx); di sini layar admin unit. ──
+  {
+    kode: 'ADM-35',
+    path: '/admin/ppdb/periode',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'PPDB', label: 'Periode PPDB', ikon: cilCalendarCheck },
+  },
+  {
+    kode: 'ADM-36',
+    path: '/admin/ppdb',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'PPDB', label: 'Pendaftar PPDB', ikon: cilUserPlus },
+  },
   { kode: 'SO-06', path: '/pengaduan', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare } },
   {

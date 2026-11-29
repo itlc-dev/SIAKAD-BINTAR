@@ -18,12 +18,15 @@ import {
   type Jenjang,
   type KategoriBukuItem,
   type KondisiEksemplar,
+  type PeminjamPerpustakaanItem,
   type PeminjamanItem,
   type RingkasanPerpustakaan,
+  type Role,
   type StatusEksemplar,
   type StatusPeminjaman,
 } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
+import { SYSTEM_USER_ID } from '../../common/decorators/aktor.decorator';
 import type { AuthUser } from '../../common/guards/access';
 import type { Prisma } from '../../generated/yayasan';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
@@ -36,6 +39,7 @@ import type {
   KembalikanPeminjamanDto,
   ListBukuQueryDto,
   ListKategoriBukuQueryDto,
+  ListPeminjamQueryDto,
   ListPeminjamanQueryDto,
   ListPeminjamanSayaQueryDto,
   UpdateBukuDto,
@@ -129,13 +133,18 @@ function keEksemplar(e: BarisEksemplar): EksemplarBukuItem {
 }
 
 function kePeminjaman(p: BarisPeminjaman, hariIni: Date, tarif: number): PeminjamanItem {
-  const aktif = p.status_peminjaman === 'DIPINJAM' || p.status_peminjaman === 'TERLAMBAT';
+  const aktif = p.tgl_kembali === null && (p.status_peminjaman === 'DIPINJAM' || p.status_peminjaman === 'TERLAMBAT');
   const acuan = aktif ? hariIni : (p.tgl_kembali ?? hariIni);
   const hariTerlambat = hitungHariTerlambat(p.tgl_wajib_kembali, acuan);
   const dendaTercatat = Number(p.denda ?? 0);
   const estimasiDenda = aktif ? hariTerlambat * tarif : dendaTercatat;
-  const statusEfektif: StatusPeminjaman =
-    aktif && hariTerlambat > 0 ? 'TERLAMBAT' : (p.status_peminjaman as StatusPeminjaman);
+  const statusEfektif: StatusPeminjaman = aktif
+    ? hariTerlambat > 0
+      ? 'TERLAMBAT'
+      : 'DIPINJAM'
+    : p.status_peminjaman === 'TERLAMBAT'
+      ? 'DIKEMBALIKAN'
+      : (p.status_peminjaman as StatusPeminjaman);
 
   return {
     id: p.id,
@@ -184,8 +193,10 @@ export class PerpustakaanService {
       db.kategoriBuku.count(),
       db.buku.count(),
       db.buku.aggregate({ _sum: { jumlah_eksemplar: true, jumlah_tersedia: true } }),
-      db.peminjaman.count({ where: { status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] } } }),
-      db.peminjaman.count({ where: { status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } } }),
+      db.peminjaman.count({ where: { tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] } } }),
+      db.peminjaman.count({
+        where: { tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } },
+      }),
     ]);
     const data: RingkasanPerpustakaan = {
       total_kategori: totalKategori,
@@ -422,7 +433,7 @@ export class PerpustakaanService {
       include: {
         buku: { select: { judul: true, pengarang: true, lokasi_rak: true } },
         peminjaman: {
-          where: { status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] } },
+          where: { tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] } },
           orderBy: { created_at: 'desc' },
           take: 1,
           include: INCLUDE_PEMINJAMAN,
@@ -509,6 +520,65 @@ export class PerpustakaanService {
 
   // ─── Sirkulasi Peminjaman & Pengembalian (ADM-32, SO-07) ─────────
 
+  /**
+   * `GET /perpustakaan/peminjam`: pencarian pengguna lintas jenjang (siswa, guru, tendik) untuk meja sirkulasi
+   * di portal `perpustakaan.` maupun subdomain unit, tanpa membutuhkan header `X-Jenjang`.
+   */
+  async daftarPeminjam(q: ListPeminjamQueryDto) {
+    const limit = q.limit ?? 10;
+    const where: Prisma.UserWhereInput = {
+      deleted_at: null,
+      is_active: true,
+      id: { not: SYSTEM_USER_ID },
+      NOT: { user_roles: { some: { role: { nama_role: 'DEVELOPER' } } } },
+      ...(q.jenjang ? { user_jenjang_access: { some: { unit_jenjang: { kode_jenjang: q.jenjang } } } } : {}),
+      ...(q.q
+        ? {
+            OR: [
+              { nama_lengkap: { contains: q.q, mode: 'insensitive' } },
+              { username: { contains: q.q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const rows = await this.tenant.yayasan.user.findMany({
+      where,
+      select: {
+        id: true,
+        username: true,
+        nama_lengkap: true,
+        user_jenjang_access: {
+          orderBy: [{ is_primary: 'desc' }, { created_at: 'asc' }],
+          select: { unit_jenjang: { select: { kode_jenjang: true } } },
+        },
+        user_roles: {
+          select: { role: { select: { nama_role: true } } },
+        },
+        _count: {
+          select: {
+            peminjaman_buku: { where: { tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] } } },
+          },
+        },
+      },
+      orderBy: [{ nama_lengkap: 'asc' }, { username: 'asc' }],
+      take: limit,
+    });
+    const data: PeminjamPerpustakaanItem[] = rows.map((u) => {
+      const jenjangAkses = u.user_jenjang_access.map((a) => a.unit_jenjang.kode_jenjang as Jenjang);
+      const roles = [...new Set(u.user_roles.map((r) => r.role.nama_role as Role))];
+      return {
+        id_user: u.id,
+        username: u.username,
+        nama_lengkap: u.nama_lengkap,
+        kode_jenjang: jenjangAkses[0] ?? null,
+        jenjang_akses: jenjangAkses,
+        roles,
+        pinjaman_aktif: u._count.peminjaman_buku,
+      };
+    });
+    return ok(data);
+  }
+
   async daftarPeminjaman(q: ListPeminjamanQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
@@ -517,12 +587,14 @@ export class PerpustakaanService {
     const dan: Prisma.PeminjamanWhereInput[] = [];
 
     if (q.status === 'TERLAMBAT') {
-      dan.push({ status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } });
+      dan.push({ tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } });
+    } else if (q.status === 'DIPINJAM') {
+      dan.push({ tgl_kembali: null, status_peminjaman: 'DIPINJAM' });
     } else if (q.status) {
       dan.push({ status_peminjaman: q.status });
     }
     if (q.terlambat === true) {
-      dan.push({ status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } });
+      dan.push({ tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } });
     }
     if (q.jenjang) dan.push({ unit_jenjang: { kode_jenjang: q.jenjang } });
     if (q.id_peminjam) dan.push({ id_peminjam: q.id_peminjam });
@@ -561,10 +633,12 @@ export class PerpustakaanService {
     const where: Prisma.PeminjamanWhereInput = {
       id_peminjam: user.sub,
       ...(q.status === 'TERLAMBAT'
-        ? { status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } }
-        : q.status
-          ? { status_peminjaman: q.status }
-          : {}),
+        ? { tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] }, tgl_wajib_kembali: { lt: hariIni } }
+        : q.status === 'DIPINJAM'
+          ? { tgl_kembali: null, status_peminjaman: 'DIPINJAM' }
+          : q.status
+            ? { status_peminjaman: q.status }
+            : {}),
     };
     const db = this.tenant.yayasan;
     const [rows, total] = await Promise.all([
@@ -589,7 +663,7 @@ export class PerpustakaanService {
     const hariIni = hariIniWib();
     const tarif = tarifDendaHarian();
     const aktif = await db.peminjaman.findMany({
-      where: { id_peminjam: idUser, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] } },
+      where: { id_peminjam: idUser, tgl_kembali: null, status_peminjaman: { in: ['DIPINJAM', 'TERLAMBAT'] } },
       select: { tgl_wajib_kembali: true },
     });
 
@@ -686,11 +760,11 @@ export class PerpustakaanService {
     const tarif = tarifDendaHarian();
 
     const row = await this.tenant.transaksiYayasan(aktor, async (tx) => {
-      const [locked] = await tx.$queryRaw<{ id: string; id_eksemplar: string; tgl_wajib_kembali: Date; status_peminjaman: string }[]>`
-        SELECT id, id_eksemplar, tgl_wajib_kembali, status_peminjaman FROM schema_yayasan.peminjaman
+      const [locked] = await tx.$queryRaw<{ id: string; id_eksemplar: string; tgl_wajib_kembali: Date; tgl_kembali: Date | null; status_peminjaman: string }[]>`
+        SELECT id, id_eksemplar, tgl_wajib_kembali, tgl_kembali, status_peminjaman FROM schema_yayasan.peminjaman
         WHERE id = ${id}::uuid FOR UPDATE`;
       if (!locked) throw new NotFoundException('Data peminjaman tidak ditemukan');
-      if (locked.status_peminjaman === 'DIKEMBALIKAN' || locked.status_peminjaman === 'HILANG') {
+      if (locked.tgl_kembali != null || locked.status_peminjaman === 'DIKEMBALIKAN' || locked.status_peminjaman === 'HILANG') {
         throw new ConflictException(`Peminjaman ini sudah selesai (status: ${locked.status_peminjaman})`);
       }
 
