@@ -6,6 +6,7 @@ import type {
   ProgramJenjang,
   TipePos,
 } from '@bintar-cms/types';
+import { resolvePetaLokasi } from './peta-lokasi';
 import { LANDING_JS, LANDING_CSS, TOKENS_CSS } from './static-assets';
 
 const ASSET_VER = createHash('sha256')
@@ -21,6 +22,8 @@ export interface StaticSiteInput {
   posTerbit: PosItem[];
   fasilitasAktif: FasilitasItem[];
   assetHashes?: Record<string, string>;
+  /** Hasil mengikuti tautan pendek Google Maps (opsional), untuk membaca koordinat/nama tempat. */
+  petaUrlTerurai?: string | null;
 }
 
 export interface StaticPageOutput {
@@ -147,30 +150,6 @@ const PH_WAVES_KANAN = `<svg class="ph__dekor-waves" viewBox="0 0 420 320" prese
   </g>
 </svg>`;
 
-const PETA_DEFAULT_SHARE_URL = 'https://maps.app.goo.gl/e5EGvTbeK5DwYzcR6';
-const PETA_DEFAULT_EMBED_URL = 'https://www.google.com/maps?q=3.7029396,98.6587225&hl=id&z=17&output=embed';
-
-function resolvePetaLokasi(rawUrl: string | null | undefined): { embedUrl: string; openUrl: string } | null {
-  const trimmed = rawUrl?.trim();
-  if (!trimmed) return null;
-  if (trimmed === PETA_DEFAULT_SHARE_URL) {
-    return { embedUrl: PETA_DEFAULT_EMBED_URL, openUrl: PETA_DEFAULT_SHARE_URL };
-  }
-  if (/^https?:\/\//i.test(trimmed)) {
-    if (/\/maps\/embed|output=embed/i.test(trimmed)) {
-      return { embedUrl: trimmed, openUrl: trimmed.replace(/[?&]output=embed/i, '') };
-    }
-    const coordMatch = trimmed.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-    if (coordMatch) {
-      return {
-        embedUrl: `https://www.google.com/maps?q=${coordMatch[1]},${coordMatch[2]}&hl=id&z=17&output=embed`,
-        openUrl: trimmed,
-      };
-    }
-    return { embedUrl: '', openUrl: trimmed };
-  }
-  return null;
-}
 
 function renderMediaAtauPenanda(
   url: string | null | undefined,
@@ -745,10 +724,10 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
       </div>
     </section>
     <section class="seksi seksi--garis">
-      <div class="wadah dua dua--kiri">
-        <h2 class="sj">Misi</h2>
+      <div class="wadah misi">
+        <h2 class="sj" style="margin-bottom:16px">Misi</h2>
         <ul class="bl bl--besar">
-          ${pengaturan.misi.map((m) => `<li><span class="bl__ic">${ic('pensil')}</span><span>${escapeHtml(m)}</span></li>`).join('')}
+          ${pengaturan.misi.map((m) => `<li><span class="bl__tri">${BULLET_SEGITIGA}</span><span>${escapeHtml(m)}</span></li>`).join('')}
         </ul>
       </div>
     </section>
@@ -791,7 +770,7 @@ export function renderStaticSite(input: StaticSiteInput): StaticPageOutput[] {
   });
 
   // 5. Kontak (kontak.html)
-  const petaInfo = resolvePetaLokasi(pengaturan.peta_embed_url);
+  const petaInfo = resolvePetaLokasi(pengaturan.peta_embed_url, input.petaUrlTerurai);
   const petaHtml = petaInfo
     ? `<div class="peta-box">
         ${
