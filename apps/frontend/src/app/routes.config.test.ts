@@ -68,7 +68,7 @@ describe('konfigurasi route', () => {
       expect(r.menu, `${r.kode} dikunci tanpa menu`).toBeDefined();
       expect(HALAMAN[r.kode], `${r.kode} dikunci tanpa halaman`).toBeDefined();
     }
-    expect(routeDikunci('/admin/perpustakaan')?.kode).toBe('ADM-31');
+    expect(routeDikunci('/admin/presensi-guru')?.kode).toBe('R2'); // Presensi Guru (Gelombang 4 · N13) masih terkunci
     expect(routeDikunci('/admin/mapel')).toBeUndefined();
   });
 
@@ -112,6 +112,23 @@ describe('konfigurasi route', () => {
     }
     expect(routeDikunci('/admin/ppdb')).toBeUndefined();
     expect(routeDikunci('/admin/ppdb/periode')).toBeUndefined();
+  });
+
+  it('Gelombang 3 · S2: ADM-31, ADM-32, SO-07 aktif tanpa kunci dan portal perpustakaan punya menu per peran', () => {
+    for (const kode of ['ADM-31', 'ADM-32', 'SO-07']) {
+      const rd = ROUTES.find((x) => x.kode === kode)!;
+      expect(rd.dikunci, `${kode} masih dikunci`).toBeUndefined();
+      expect(HALAMAN[kode], `${kode} tanpa halaman`).toBeDefined();
+    }
+    const portal = ROUTES.filter((x) => x.portal === 'perpustakaan');
+    expect(portal.map((x) => x.kode)).toEqual(['PERP-01', 'PERP-02', 'PERP-03', 'PERP-04', 'PERP-05']);
+    for (const x of portal) expect(HALAMAN[x.kode], `${x.kode} tanpa halaman`).toBeDefined();
+    // Katalog dan pinjaman saya terbuka bagi siswa; koleksi dan sirkulasi hanya petugas.
+    expect(ROUTES.find((x) => x.kode === 'PERP-02')!.roles).toContain('SISWA');
+    for (const kode of ['PERP-04', 'PERP-05']) {
+      expect(ROUTES.find((x) => x.kode === kode)!.roles).toEqual(['PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG']);
+    }
+    expect(ROUTES.find((x) => x.kode === 'PERP-01')!.roles).not.toContain('SISWA');
   });
 
   it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {

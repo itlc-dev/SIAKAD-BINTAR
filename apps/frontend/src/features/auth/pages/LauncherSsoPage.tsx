@@ -1,6 +1,6 @@
 import type { AuthMe } from '@siakad/shared-types';
 import { useNavigate } from 'react-router-dom';
-import { aksesGlobal, tujuanUnitTersedia, urlSiakad } from '../../../app/portal';
+import { aksesGlobal, tujuanUnitTersedia, urlPerpustakaan, urlSiakad } from '../../../app/portal';
 import { NAMA_UNIT } from '../../../lib/enums';
 import { DAFTAR_APLIKASI_SSO } from '../jenjang-login';
 import { useSesi } from '../sesi';
@@ -65,13 +65,13 @@ export function LauncherSsoPage({ pengguna }: { pengguna?: AuthMe } = {}) {
                 <a
                   key={app.id}
                   role="listitem"
-                  href={urlSiakad('/')}
+                  href={app.id === 'perpustakaan' ? urlPerpustakaan('/') : urlSiakad('/')}
                   className="login-bintar-unit-card"
                 >
                   <span className="login-bintar-unit-badge">{app.abbr}</span>
                   <span className="login-bintar-unit-meta">
                     <span className="login-bintar-unit-name">{app.nama}</span>
-                    <span className="login-bintar-unit-role">{aksesSiakad}</span>
+                    <span className="login-bintar-unit-role">{app.id === 'perpustakaan' ? app.deskripsi : aksesSiakad}</span>
                   </span>
                   <span aria-hidden="true" className="login-bintar-unit-arrow">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">

@@ -100,6 +100,15 @@ export const HALAMAN: Record<string, Halaman> = {
   // Gelombang 3 · S1 PPDB Online: layar admin unit (portal pendaftar publik dirutekan di router.tsx).
   'ADM-35': () => import('../features/ppdb/pages/PpdbPeriodePage').then((m) => ({ default: m.PpdbPeriodePage })),
   'ADM-36': () => import('../features/ppdb/pages/PpdbPendaftarPage').then((m) => ({ default: m.PpdbPendaftarPage })),
+  // Gelombang 3 · S2 Perpustakaan Yayasan: layar petugas (ADM-31, ADM-32), siswa (SO-07), dan portal perpustakaan.<domain> (PERP-xx).
+  'ADM-31': () => import('../features/perpustakaan/pages/DaftarBukuPage').then((m) => ({ default: m.KoleksiPage })),
+  'ADM-32': () => import('../features/perpustakaan/pages/SirkulasiPage').then((m) => ({ default: m.SirkulasiPage })),
+  'SO-07': () => import('../features/perpustakaan/pages/PinjamanSayaPage').then((m) => ({ default: m.PerpustakaanSayaPage })),
+  'PERP-01': () => import('../features/perpustakaan/pages/RingkasanPerpustakaanPage').then((m) => ({ default: m.RingkasanPerpustakaanPage })),
+  'PERP-02': () => import('../features/perpustakaan/pages/DaftarBukuPage').then((m) => ({ default: m.KatalogPage })),
+  'PERP-03': () => import('../features/perpustakaan/pages/PinjamanSayaPage').then((m) => ({ default: m.PinjamanSayaPage })),
+  'PERP-04': () => import('../features/perpustakaan/pages/DaftarBukuPage').then((m) => ({ default: m.KoleksiPage })),
+  'PERP-05': () => import('../features/perpustakaan/pages/SirkulasiPage').then((m) => ({ default: m.SirkulasiPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */

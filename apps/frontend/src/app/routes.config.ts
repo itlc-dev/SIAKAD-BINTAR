@@ -11,7 +11,7 @@ import { matchPath } from 'react-router-dom';
  * mungkin berbeda. `roles` disalin dari kolom "Role Akses" `API_AND_DB_LOGIC.md` §1.2 untuk endpoint utama halaman itu.
  * UI hanya menyembunyikan: penolakan sebenarnya tetap di backend.
  */
-export type Portal = 'publik' | 'siswa-ortu' | 'admin' | 'kasir' | 'yayasan';
+export type Portal = 'publik' | 'siswa-ortu' | 'admin' | 'kasir' | 'yayasan' | 'perpustakaan';
 
 export interface RouteDef {
   kode: string;
@@ -62,6 +62,12 @@ export function jejakRoute(def: RouteDef, semua: RouteDef[] = ROUTES): string[] 
   jejak.push(def.menu?.label ?? def.judul ?? menu?.label ?? 'Halaman');
   return jejak;
 }
+
+/** Semua peran bersekolah boleh memakai katalog dan melihat pinjamannya sendiri di portal perpustakaan (DEVELOPER tidak). */
+const SEMUA_PERAN_PUSTAKA: Role[] = [
+  'PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
+  'GURU_BK', 'KASIR', 'BENDAHARA', 'SISWA', 'ORANG_TUA', 'SEKRETARIS_KELAS',
+];
 
 export const ROUTES: RouteDef[] = [
   { kode: 'PUB-01', path: '/login', portal: 'publik' },
@@ -613,8 +619,21 @@ export const ROUTES: RouteDef[] = [
     roles: ['SISWA'],
     menu: { grup: 'Akademik', label: 'Prestasi Saya', ikon: cilStar },
   },
-  { kode: 'ADM-31', path: '/admin/perpustakaan', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG'],
-    menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
+  // ── Gelombang 3 · S2 Perpustakaan Yayasan. Layar petugas di portal jenjang (ADM-31, ADM-32), siswa (SO-07), dan portal lintas jenjang perpustakaan.<domain>. ──
+  {
+    kode: 'ADM-31',
+    path: '/admin/perpustakaan',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG'],
+    menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary },
+  },
+  {
+    kode: 'ADM-32',
+    path: '/admin/perpustakaan/sirkulasi',
+    portal: 'admin',
+    roles: ['STAF_TU', 'ADMIN_JENJANG'],
+    menu: { grup: 'Sarana', label: 'Sirkulasi Buku', ikon: cilTask },
+  },
   // ── Gelombang 3 · S1 PPDB Online. Portal pendaftar publik ada di host `ppdb.` (router.tsx); di sini layar admin unit. ──
   {
     kode: 'ADM-35',
@@ -632,8 +651,49 @@ export const ROUTES: RouteDef[] = [
   },
   { kode: 'SO-06', path: '/pengaduan', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare } },
-  { kode: 'SO-07', path: '/perpustakaan', portal: 'siswa-ortu', roles: ['SISWA'],
-    menu: { grup: 'Layanan', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan pinjaman saya.' } },
+  {
+    kode: 'SO-07',
+    path: '/perpustakaan',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Layanan', label: 'Perpustakaan', ikon: cilLibrary },
+  },
+  // Portal perpustakaan.<domain> (lintas jenjang, semua peran): menu per peran, katalog dan pinjaman saya untuk semua pengguna.
+  {
+    kode: 'PERP-01',
+    path: '/ringkasan',
+    portal: 'perpustakaan',
+    roles: ['PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
+    menu: { grup: 'Perpustakaan', label: 'Ringkasan', ikon: cilSpeedometer },
+  },
+  {
+    kode: 'PERP-02',
+    path: '/katalog',
+    portal: 'perpustakaan',
+    roles: SEMUA_PERAN_PUSTAKA,
+    menu: { grup: 'Perpustakaan', label: 'Katalog', ikon: cilBook },
+  },
+  {
+    kode: 'PERP-03',
+    path: '/pinjaman-saya',
+    portal: 'perpustakaan',
+    roles: SEMUA_PERAN_PUSTAKA,
+    menu: { grup: 'Perpustakaan', label: 'Pinjaman Saya', ikon: cilList },
+  },
+  {
+    kode: 'PERP-04',
+    path: '/koleksi',
+    portal: 'perpustakaan',
+    roles: ['PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG'],
+    menu: { grup: 'Petugas', label: 'Koleksi', ikon: cilLibrary },
+  },
+  {
+    kode: 'PERP-05',
+    path: '/sirkulasi',
+    portal: 'perpustakaan',
+    roles: ['PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG'],
+    menu: { grup: 'Petugas', label: 'Sirkulasi Buku', ikon: cilTask },
+  },
   { kode: 'SO-08', path: '/surat', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Layanan', label: 'Surat', ikon: cilEnvelopeClosed } },
 ];

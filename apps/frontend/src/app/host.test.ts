@@ -26,6 +26,12 @@ describe('resolveHost', () => {
     expect(resolveHost('localhost', false, 'ppdb')).toEqual({ mode: 'invalid', jenjang: null });
   });
 
+  it('Gelombang 3 · S2: perpustakaan.<domain> → mode perpustakaan tanpa jenjang, dan ?jenjang=PERPUSTAKAAN di dev', () => {
+    expect(resolveHost('perpustakaan.sekolah.test', false, null)).toEqual({ mode: 'perpustakaan', jenjang: null });
+    expect(resolveHost('localhost', true, 'perpustakaan')).toEqual({ mode: 'perpustakaan', jenjang: null });
+    expect(resolveHost('localhost', false, 'perpustakaan')).toEqual({ mode: 'invalid', jenjang: null });
+  });
+
   it('Gelombang 3 · S3: verifikasi.<domain> → mode verifikasi tanpa jenjang, dan ?jenjang=VERIFIKASI di dev', () => {
     expect(resolveHost('verifikasi.sekolah.test', false, null)).toEqual({ mode: 'verifikasi', jenjang: null });
     expect(resolveHost('localhost', true, 'verifikasi')).toEqual({ mode: 'verifikasi', jenjang: null });

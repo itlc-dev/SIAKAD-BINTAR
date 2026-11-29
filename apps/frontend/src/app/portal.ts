@@ -1,7 +1,7 @@
 import { JENJANG_LIST, type AuthMe, type Jenjang } from '@siakad/shared-types';
-import { bolehBuka } from '../lib/access';
+import { bolehBuka, bolehBukaLintasJenjang } from '../lib/access';
 import { HALAMAN } from './halaman';
-import { host, hostLokal, LABEL_SIAKAD, LABEL_SSO, resolveHost } from './host';
+import { host, hostLokal, LABEL_PERPUSTAKAAN, LABEL_SIAKAD, LABEL_SSO, resolveHost } from './host';
 import { nextCocokRoute, ROUTES, type Portal, type RouteDef } from './routes.config';
 
 const KUNCI_PORTAL = 'portal.terakhir';
@@ -13,7 +13,8 @@ export const aksesGlobal = (me: AuthMe) => me.roles.some((r) => (r.role === 'SUP
 
 /** Pemeriksaan setelah login (PLAN §4.4). Header X-Jenjang bukan bukti akses: ini hanya untuk tampilan, backend tetap memeriksa. */
 export function bolehMasukHost(me: AuthMe): boolean {
-  if (host.mode === 'sso' || host.mode === 'siakad') return true;
+  // Perpustakaan Yayasan melayani semua peran (katalog dan pinjaman saya); menu per peran disaring routeBoleh.
+  if (host.mode === 'sso' || host.mode === 'siakad' || host.mode === 'perpustakaan') return true;
   if (host.mode === 'yayasan') return aksesGlobal(me);
   if (host.mode === 'jenjang') return aksesGlobal(me) || (host.jenjang !== null && me.jenjang.includes(host.jenjang));
   return false;
@@ -30,12 +31,18 @@ export function tujuanUnitTersedia(me: AuthMe): TargetUnit[] {
 }
 
 /** Portal mana yang dilayani host ini: yayasan di admin.<domain>, sisanya di subdomain jenjang. */
-const portalCocokHost = (p: Portal) => (host.mode === 'yayasan' ? p === 'yayasan' : p !== 'yayasan');
+const portalCocokHost = (p: Portal) => {
+  if (host.mode === 'yayasan') return p === 'yayasan';
+  if (host.mode === 'perpustakaan') return p === 'perpustakaan';
+  return p !== 'yayasan' && p !== 'perpustakaan';
+};
 
 export function routeBoleh(me: AuthMe, r: RouteDef): boolean {
   if (r.portal === 'publik') return true;
   if (!portalCocokHost(r.portal)) return false;
   if (r.hanyaJenjang && !(host.jenjang && r.hanyaJenjang.includes(host.jenjang))) return false;
+  // Host perpustakaan lintas jenjang (host.jenjang null): peran di unit mana pun cukup, bukan hanya peran global.
+  if (r.portal === 'perpustakaan') return bolehBukaLintasJenjang(me, r.roles);
   return bolehBuka(me, r.roles, host.jenjang);
 }
 
@@ -54,6 +61,7 @@ export const NAMA_PORTAL: Record<Portal, string> = {
   admin: 'Portal Admin/Guru',
   kasir: 'Portal Kasir',
   yayasan: 'Portal Yayasan',
+  perpustakaan: 'Perpustakaan Yayasan',
 };
 
 export function halamanAwalPortal(me: AuthMe, portal: Portal): string | null {
@@ -150,6 +158,17 @@ export function urlSsoBeranda(path = '/aplikasi', lokasi: LokasiRingkas = locati
   return gantiSubdomain(LABEL_SSO, pathBersih, lokasi);
 }
 
+/** Alamat portal Perpustakaan Yayasan (`perpustakaan.<domain>/`). */
+export function urlPerpustakaan(path = '/', lokasi: LokasiRingkas = location): string {
+  const pathBersih = path.startsWith('/') ? path : `/${path}`;
+  if (hostLokal(lokasi.hostname)) {
+    const u = new URL(`${lokasi.protocol}//${lokasi.host}${pathBersih}`);
+    u.searchParams.set('jenjang', 'PERPUSTAKAAN');
+    return u.toString();
+  }
+  return gantiSubdomain(LABEL_PERPUSTAKAAN, pathBersih, lokasi);
+}
+
 /** Alamat hub SIAKAD (`siakad.<domain>/` atau `/pilih-unit`). */
 export function urlSiakad(path = '/', lokasi: LokasiRingkas = location): string {
   const pathBersih = path.startsWith('/') ? path : `/${path}`;
@@ -188,6 +207,7 @@ export function returnToSah(
     const pilihan = u.searchParams.get('jenjang')?.toUpperCase() ?? null;
     const info = resolveHost(u.hostname, true, pilihan);
     if (info.mode === 'siakad') return izinkanSiakad ? u.toString() : null;
+    if (info.mode === 'perpustakaan') return u.toString();
     if (info.mode === 'yayasan') return aksesGlobal(me) ? u.toString() : null;
     if (info.mode === 'jenjang' && info.jenjang) {
       return aksesGlobal(me) || me.jenjang.includes(info.jenjang) ? u.toString() : null;
@@ -201,6 +221,7 @@ export function returnToSah(
 
   const info = resolveHost(u.hostname, false, null);
   if (info.mode === 'siakad') return izinkanSiakad ? u.toString() : null;
+  if (info.mode === 'perpustakaan') return u.toString();
   if (info.mode === 'yayasan') return aksesGlobal(me) ? u.toString() : null;
   if (info.mode === 'jenjang' && info.jenjang) {
     return aksesGlobal(me) || me.jenjang.includes(info.jenjang) ? u.toString() : null;
