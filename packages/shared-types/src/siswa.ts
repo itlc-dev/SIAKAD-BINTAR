@@ -219,3 +219,129 @@ export function validasiUsiaSiswa(
   }
   return null;
 }
+
+// ─── Mutasi Siswa (F3-16, ADM-49; tabel `mutasi_siswa`, D23) ────────────────────────────────────
+
+/** Jenis mutasi siswa sesuai CHECK `ck_mutasi_jenis` di `05_constraints.sql`. */
+export const JENIS_MUTASI_LIST = ['MASUK', 'KELUAR'] as const;
+export type JenisMutasi = (typeof JENIS_MUTASI_LIST)[number];
+
+/**
+ * Status tujuan `siswa.status_siswa` dan `penempatan_siswa.status` saat mutasi `KELUAR`.
+ * `PINDAH` = pindah ke sekolah lain (bawaan bila `sekolah_asal_tujuan` diisi);
+ * `KELUAR` = berhenti / mengundurkan diri / DO.
+ */
+export const STATUS_MUTASI_KELUAR_LIST = ['PINDAH', 'KELUAR'] as const;
+export type StatusMutasiKeluar = (typeof STATUS_MUTASI_KELUAR_LIST)[number];
+
+/** Ringkasan data siswa yang disertakan pada respons mutasi siswa. */
+export interface MutasiSiswaRingkas {
+  id: string;
+  nisn: string | null;
+  nis: string;
+  nama_lengkap: string;
+  jenis_kelamin: JenisKelamin;
+  status_siswa: string;
+}
+
+/** Ringkasan semester & tahun ajaran pada respons mutasi siswa. */
+export interface MutasiSemesterRingkas {
+  id: string;
+  nama: string;
+  semester_ke: number;
+  id_tahun_ajaran: string;
+  kode_tahun_ajaran: string;
+  nama_tahun_ajaran: string;
+}
+
+/** Satu catatan riwayat mutasi siswa (`GET /siswa/mutasi`, `GET /siswa/mutasi/:id`, `POST /siswa/mutasi`, `PATCH /siswa/mutasi/:id`). */
+export interface MutasiSiswa {
+  id: string;
+  id_siswa: string;
+  id_semester: string | null;
+  jenis: JenisMutasi;
+  /** Tanggal efektif mutasi (`YYYY-MM-DD`). */
+  tanggal: string;
+  sekolah_asal_tujuan: string | null;
+  alasan: string | null;
+  no_surat: string | null;
+  created_at: string;
+  updated_at: string;
+  siswa: MutasiSiswaRingkas;
+  semester: MutasiSemesterRingkas | null;
+}
+
+/** Query filter `GET /siswa/mutasi`. */
+export interface ListMutasiSiswaQuery {
+  jenis?: JenisMutasi;
+  id_semester?: string;
+  id_tahun_ajaran?: string;
+  id_siswa?: string;
+  /** Tanggal awal `YYYY-MM-DD` (inklusif). */
+  tanggal_dari?: string;
+  /** Tanggal akhir `YYYY-MM-DD` (inklusif). */
+  tanggal_sampai?: string;
+  /** Pencarian bebas: nama siswa, awalan NISN/NIS, no_surat, atau sekolah_asal_tujuan. */
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+/** Biodata siswa baru saat mencatat mutasi `MASUK` sekaligus mendaftarkan siswa dalam satu transaksi. */
+export interface CreateSiswaMutasiMasukInput {
+  nisn: string;
+  nis: string;
+  nama_lengkap: string;
+  nama_panggilan?: string;
+  tempat_lahir?: string;
+  /** `YYYY-MM-DD`. */
+  tanggal_lahir: string;
+  jenis_kelamin: JenisKelamin;
+  agama?: string;
+  alamat?: string;
+  kode_wilayah?: string;
+  no_hp?: string;
+  email?: string;
+  tahun_masuk?: string;
+  atribut_spesifik?: Record<string, unknown>;
+}
+
+/**
+ * Payload `POST /siswa/mutasi` (AJ, TU).
+ * - `KELUAR`: wajib `id_siswa` (berstatus `AKTIF`). Memperbarui `siswa.status_siswa` dan menutup penempatan `AKTIF`
+ *   dengan `status_keluar` (`PINDAH` bila `sekolah_asal_tujuan` diisi, selain itu `KELUAR`).
+ * - `MASUK`: isi salah satu dari `id_siswa` (siswa sudah terdaftar; bila `PINDAH`/`KELUAR` diaktifkan kembali)
+ *   atau `siswa_baru` (membuat akun + data siswa baru berstatus `AKTIF` dalam transaksi yang sama).
+ */
+export interface CreateMutasiSiswaRequest {
+  jenis: JenisMutasi;
+  id_siswa?: string;
+  siswa_baru?: CreateSiswaMutasiMasukInput;
+  /** Opsional: bila tidak dikirim, otomatis memakai semester aktif saat ini (atau `null` bila belum ada). */
+  id_semester?: string | null;
+  /** Tanggal efektif mutasi (`YYYY-MM-DD`). */
+  tanggal: string;
+  sekolah_asal_tujuan?: string | null;
+  alasan?: string | null;
+  no_surat?: string | null;
+  /** Khusus `KELUAR`: status akhir siswa & penempatan (`PINDAH` | `KELUAR`). */
+  status_keluar?: StatusMutasiKeluar;
+}
+
+/** Payload `PATCH /siswa/mutasi/:id` (AJ, TU). Hanya mengubah metadata; `jenis` dan `id_siswa` tetap. */
+export interface UpdateMutasiSiswaRequest {
+  id_semester?: string | null;
+  /** `YYYY-MM-DD`. */
+  tanggal?: string;
+  sekolah_asal_tujuan?: string | null;
+  alasan?: string | null;
+  no_surat?: string | null;
+}
+
+/** Respons `DELETE /siswa/mutasi/:id` (AJ, TU). */
+export interface HapusMutasiSiswaResult {
+  id: string;
+  id_siswa: string;
+  /** `true` bila pembatalan mutasi `KELUAR` mengembalikan `siswa.status_siswa` ke `AKTIF`. */
+  status_siswa_dipulihkan: boolean;
+}
