@@ -308,6 +308,14 @@ export const ROUTES: RouteDef[] = [
     roles: ['KEPALA_SEKOLAH'],
     menu: { grup: 'Rapor', label: 'Persetujuan Rapor', ikon: cilTask },
   },
+  // ── Gelombang 1 · N4 Ekspor Rapor ZIP per jenjang (F5-17 / USL-020 / R4). ──
+  {
+    kode: 'ADM-53',
+    path: '/admin/rapor/ekspor',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG'],
+    menu: { grup: 'Rapor', label: 'Ekspor Rapor ZIP', ikon: cilCloudDownload },
+  },
   {
     kode: 'SO-02',
     path: '/transkrip-nilai',
@@ -522,8 +530,6 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akademik', label: 'Presensi Guru', ikon: cilFingerprint }, dikunci: { keterangan: 'Presensi guru dijadwalkan untuk versi berikutnya.' } },
   { kode: 'PRESTASI', path: '/admin/prestasi', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'],
     menu: { grup: 'Data Master', label: 'Prestasi Siswa', ikon: cilStar }, dikunci: { keterangan: 'Pencatatan prestasi siswa dijadwalkan untuk versi berikutnya.' } },
-  { kode: 'ADM-53', path: '/admin/rapor/ekspor', portal: 'admin', roles: ['ADMIN_JENJANG'],
-    menu: { grup: 'Rapor', label: 'Ekspor Rapor ZIP', ikon: cilCloudDownload }, dikunci: { keterangan: 'Ekspor rapor PDF per jenjang dalam satu berkas ZIP.' } },
   { kode: 'ADM-31', path: '/admin/perpustakaan', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
   { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],

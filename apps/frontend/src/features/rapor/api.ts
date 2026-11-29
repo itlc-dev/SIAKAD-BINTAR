@@ -1,10 +1,11 @@
 import type {
-  AjukanRaporRequest, BukaPersetujuanRaporRequest, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest,
-  RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest, SimpanCatatanRaporRequest,
-  TranskripNilaiSiswa,
+  AjukanRaporRequest, BukaPersetujuanRaporRequest, EksporRaporQuery, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, KembalikanRaporRequest,
+  RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, RingkasanEksporRapor, SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest,
+  SimpanCatatanRaporRequest, TranskripNilaiSiswa,
 } from '@siakad/shared-types';
 import { ambil, http, kirim, taruh } from '../../lib/api-client';
 import { unduhBlob } from '../../lib/download';
+import { ekstrakNamaBerkasDisposition } from './ekspor-zip';
 
 /** Endpoint modul `rapor` (F5-05, F5-06). Semua route jenjang: X-Jenjang dipasang interceptor dari subdomain. */
 export const catatanRapor = (id_rombel: string, id_semester: string) => ambil<RaporCatatanSiswa[]>('/rapor/catatan', { params: { id_rombel, id_semester } });
@@ -41,4 +42,26 @@ export async function bukaPdfRapor(idSiswa: string, idSemester: string): Promise
   const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
   window.open(url, '_blank', 'noopener');
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+
+/** Pratinjau kesiapan ekspor rapor ZIP per jenjang/rombel (`GET /rapor/ekspor-zip/ringkasan`, F5-17 / ADM-53). */
+export const ringkasanEksporRapor = (q: EksporRaporQuery) =>
+  ambil<RingkasanEksporRapor>('/rapor/ekspor-zip/ringkasan', {
+    params: { id_semester: q.id_semester, ...(q.id_rombel ? { id_rombel: q.id_rombel } : {}) },
+  });
+
+/**
+ * Mengunduh ZIP rapor PDF final (`GET /rapor/ekspor-zip`, F5-16 / F5-17 / USL-020).
+ * Galat 409 (ekspor lain sedang berjalan) atau 422 (belum ada rapor siap) terbaca otomatis dari body Blob oleh interceptor.
+ */
+export async function unduhEksporRaporZip(q: EksporRaporQuery, namaFallback: string): Promise<string> {
+  const res = await http.get<Blob>('/rapor/ekspor-zip', {
+    params: { id_semester: q.id_semester, ...(q.id_rombel ? { id_rombel: q.id_rombel } : {}) },
+    responseType: 'blob',
+  });
+  const disposition = typeof res.headers['content-disposition'] === 'string' ? res.headers['content-disposition'] : undefined;
+  const namaBerkas = ekstrakNamaBerkasDisposition(disposition, namaFallback);
+  unduhBlob(new Blob([res.data], { type: 'application/zip' }), namaBerkas);
+  return namaBerkas;
 }

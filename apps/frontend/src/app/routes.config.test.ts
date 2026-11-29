@@ -157,4 +157,14 @@ describe('konfigurasi route', () => {
     expect(r.roles).toEqual(['BENDAHARA', 'KEPALA_SEKOLAH', 'ADMIN_JENJANG']);
     expect(HALAMAN['KSR-07A']).toBeDefined();
   });
+
+  it('Gelombang 1 · N4 (R4 / F5-17): ADM-53 Ekspor Rapor ZIP aktif tanpa kunci untuk ADMIN_JENJANG', () => {
+    const r = ROUTES.find((x) => x.kode === 'ADM-53')!;
+    expect(r.path).toBe('/admin/rapor/ekspor');
+    expect(r.portal).toBe('admin');
+    expect(r.dikunci).toBeUndefined();
+    expect(routeDikunci('/admin/rapor/ekspor')).toBeUndefined();
+    expect(r.roles).toEqual(['ADMIN_JENJANG']);
+    expect(HALAMAN['ADM-53']).toBeDefined();
+  });
 });
