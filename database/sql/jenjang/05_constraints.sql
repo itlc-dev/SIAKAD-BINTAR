@@ -247,6 +247,10 @@ CREATE INDEX IF NOT EXISTS ix_guru_direktori_aktif ON guru (nama_lengkap, id)
   INCLUDE (jabatan) WHERE deleted_at IS NULL AND is_active;
 CREATE INDEX IF NOT EXISTS ix_staf_direktori_aktif ON staf (nama_lengkap, id)
   INCLUDE (jabatan, bagian) WHERE deleted_at IS NULL AND is_active;
+-- Gelombang 2 (N12 Prestasi Siswa GET /prestasi & GET /prestasi/saya): daftar prestasi terurut terbaru menurut semester/tingkat/jenis dan portofolio siswa.
+CREATE INDEX IF NOT EXISTS ix_prestasi_siswa_daftar ON prestasi_siswa (id_semester, tingkat, jenis, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS ix_prestasi_siswa_riwayat ON prestasi_siswa (id_siswa, created_at DESC, id DESC)
+  INCLUDE (id_semester, jenis, tingkat);
 -- SK9 (F5-08, spesifikasi-msbd/10 §4): id_pengampu menentukan id_semester secara fungsional; tanpa extended statistics
 -- planner mengalikan selektivitas kedua kolom (underestimasi ~6x pada 6 semester).
 CREATE STATISTICS IF NOT EXISTS st_sumatif_dep (dependencies) ON id_pengampu, id_semester FROM penilaian_sumatif;
