@@ -1,6 +1,6 @@
 # database/seeds: seed referensi dan data sintetis (F1-08)
 
-> **Status dokumen: AKTIF** · cara menjalankan seed (data dummy) · diperbarui 2026-11-28 · posisi proyek: [`STATUS.md`](../../docs/03_rencana/STATUS.md)
+> **Status dokumen: AKTIF** · cara menjalankan seed (data dummy) · diperbarui 2026-11-29 · posisi proyek: [`STATUS.md`](../../docs/03_rencana/STATUS.md)
 
 Pemilik: Bayu. Review: Vasha. Berkas di sini dijalankan sebagai `siakad_owner` (bukan `siakad_app`, yang tidak boleh menulis uang dan rapor). Runner: `seed.mjs` (F2-01).
 
@@ -8,12 +8,12 @@ Pemilik: Bayu. Review: Vasha. Berkas di sini dijalankan sebagai `siakad_owner` (
 seeds/
 ├── seed.mjs              runner (pnpm db:seed, pnpm db:seed:sintetis)
 ├── referensi/            data wajib, bukan dummy (boleh di produksi)
-│   ├── yayasan/          pada schema_yayasan:  10_kurikulum  20_dimensi_profil  30_wilayah (dihasilkan tools/)
-│   └── jenjang/          pada tiap schema jenjang: 10_template_deskripsi  15_template_kelas  20_interval_predikat
+│   ├── yayasan/          pada schema_yayasan:  10_kurikulum  20_dimensi_profil  30_wilayah (dihasilkan tools/)  40_kategori_buku
+│   └── jenjang/          pada tiap schema jenjang: 10_template_deskripsi  15_template_kelas  18_template_surat  20_interval_predikat
 ├── sintetis/             data dummy bervolume, HANYA dev dan uji
 │   ├── 05_superadmin     pada schema_yayasan (akun global)
 │   ├── 10 … 80           pada tiap schema jenjang
-│   └── 85_multi_unit, 90_aktivasi_demo   pada schema_yayasan (akun multi-unit SSO & aktivasi)
+│   └── 85_multi_unit, 86_perpustakaan, 87_ppdb, 90_aktivasi_demo   pada schema_yayasan (multi-unit SSO, perpustakaan, PPDB, aktivasi)
 ├── tools/buat-wilayah-sql.mjs        membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
 ├── tools/bersihkan-semester-belum-berjalan.sql   membersihkan seed lama (BUG-023)
 └── tools/samakan-nama-seed.sql       memperbaiki NAMA data sintetis yang sudah ada tanpa menghapus data (BUG-042)
@@ -51,10 +51,10 @@ Semua berkas idempoten (aman diulang). Jalankan setelah `pnpm db:deploy` di data
 
 | # | Berkas | Schema |
 |---|--------|--------|
-| 1 | `referensi/yayasan/10_kurikulum`, `20_dimensi_profil`, `30_wilayah` | `schema_yayasan` |
+| 1 | `referensi/yayasan/10_kurikulum`, `20_dimensi_profil`, `30_wilayah`, `40_kategori_buku` | `schema_yayasan` |
 | 2 | `sintetis/05_superadmin` | `schema_yayasan` |
-| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smktr`, `schema_smkbm`), berurutan: `referensi/jenjang/10_template_deskripsi`, `15_template_kelas`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `66_absensi_dua_buku`, `67_jadwal_sabtu`, `70_keuangan`, `75_ujian` | tiap jenjang |
-| 4 | `sintetis/85_multi_unit`, `sintetis/90_aktivasi_demo` | `schema_yayasan` |
+| 3 | per jenjang (`schema_sd`, `schema_smp`, `schema_mts`, `schema_sma`, `schema_smktr`, `schema_smkbm`), berurutan: `referensi/jenjang/10_template_deskripsi`, `15_template_kelas`, `18_template_surat`, `sintetis/10_akademik`, `20_guru_staf`, `30_siswa`, `40_lingkup_tp`, `referensi/jenjang/20_interval_predikat`, `sintetis/50_penilaian`, `60_absensi`, `65_jadwal`, `66_absensi_dua_buku`, `67_jadwal_sabtu`, `70_keuangan`, `75_ujian` | tiap jenjang |
+| 4 | `sintetis/85_multi_unit`, `sintetis/86_perpustakaan`, `sintetis/87_ppdb`, `sintetis/90_aktivasi_demo` | `schema_yayasan` |
 | 5 | `sintetis/80_riwayat_rapor` (opsional, `--riwayat-rapor`) | tiap jenjang |
 
 `referensi/jenjang/20_interval_predikat` butuh semester, jadi dijalankan setelah `sintetis/10_akademik`. Di produksi, jalankan ulang setiap semester baru dibuat.
@@ -86,7 +86,7 @@ Setelah seed, jumlah id yang bukan UUID RFC 4122 harus **0**. Jalankan di tiap s
 SELECT count(*) FROM siswa WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
 -- schema_yayasan (kecuali aktor SYSTEM bawaan 10_referensi_dasar)
 SELECT count(*) FROM schema_yayasan.users WHERE id::text !~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-  AND (username IN ('superadmin', 'guru.lintas', 'admin.smk', 'staf.lintas') OR username ~ '^(sd|smp|mts|sma|smktr|smkbm)\.');
+  AND (username IN ('superadmin', 'pustakawan', 'guru.lintas', 'admin.smk', 'staf.lintas') OR username ~ '^(sd|smp|mts|sma|smktr|smkbm)\.');
 ```
 
 Seed dari database kosong. Menjalankan versi ini di database yang sudah berisi seed lama tidak mengganti id lama (`ON CONFLICT DO NOTHING`), jadi buat ulang database dev.
@@ -130,6 +130,7 @@ Seluruh akun di bawah memiliki akses > 1 unit sehingga login lewat `sso.` → `s
 | Username | Unit Akses (utama ditandai `*`) | Role per Unit | Tujuan Uji SSO |
 |----------|----------------------------------|---------------|----------------|
 | `superadmin` | Portal Yayasan (`admin.`) + semua 6 jenjang | `SUPER_ADMIN` (global, `jenjang = NULL`) | 7 kartu di `/pilih-unit` (Portal Yayasan + SD–SMKBM), akses global |
+| `pustakawan` | Perpustakaan Yayasan (`perpustakaan.`, global) | `PUSTAKAWAN` (global, `jenjang = NULL`) | Akses katalog, eksemplar, sirkulasi pinjam/kembali, & bebas pustaka lintas SD–SMK (`sintetis/86_perpustakaan.sql`, S2) |
 | `guru.lintas` | `SMP*`, `SMA` | `GURU` di SMP & SMA (+ baris `guru` di kedua schema) | 2 kartu di `/pilih-unit`, tanpa `admin.`, `GET /guru/saya` di kedua unit, tampil di `GET /pegawai/lintas-jenjang` |
 | `admin.smk` | `SMKTR*`, `SMKBM` | `ADMIN_JENJANG` di SMKTR & SMKBM | 2 kartu SMK di `/pilih-unit`, uji penolakan `salah-jenjang` saat membuka `sd.`/`admin.` |
 | `staf.lintas` | `SD*`, `SMP`, `MTS` | `BENDAHARA` (SD), `KASIR` (SMP), `STAF_TU` (MTS) (+ baris `staf` di 3 schema) | 3 kartu dengan peran berbeda per unit di `/pilih-unit` & `AppShell` (Portal Kasir di SD/SMP, Portal Admin/TU di MTs) |
@@ -149,7 +150,9 @@ Uji hidup: login semua jenis akun di atas lewat `AuthService` sebagai `siakad_ap
 - **Jadwal Sabtu** (`sintetis/67_jadwal_sabtu.sql`, revisi sekolah): `slot_jam` hari ke-6 jam ke-1..4 (07.00-09.40, semua pelajaran) dan sampai 4 jam pelajaran tiap rombel semester aktif **dipindahkan** dari Senin-Jumat ke Sabtu lewat `sp_simpan_jadwal` (mode ubah), jadi jumlah jam tiap pengampu dan beban guru tidak berubah. Skala 1: 48 jadwal Sabtu per jenjang (12 rombel × 4). Jam yang bentrok (guru mengajar di rombel lain pada slot itu) dan jam yang sudah punya catatan absensi mapel dilewati. Idempoten: rombel yang sudah punya jadwal Sabtu dilewati. `SEMENTARA:` pola jam Sabtu menunggu bel resmi sekolah.
 - **Ujian dan kartu** (`sintetis/75_ujian.sql`, sprint Putaran 5): satu `periode_ujian` PTS aktif 9-20 November 2026 di semester aktif (`SEMENTARA`: tanggal dipilih agar tunggakan dihitung dari tagihan Juli-Oktober, sehingga sebagian siswa terblokir), 2 sesi (07.30-09.30, 10.00-12.00), ruang ujian = semua `ruangan` berkapasitas, jadwal ujian per tingkat/program keahlian, lalu `sp_generate_penempatan` (CAMPUR) + `sp_umumkan_penempatan` dan `sp_generate_hak_akses` (status kartu dari `fn_evaluasi_kartu`). Skala 1: 280 kartu per jenjang, penempatan `DIUMUMKAN`; contoh SD: `sd.s0004` kartu terbuka, `sd.s0007` terblokir. Idempoten: periode yang sudah ada dilewati.
 - **Riwayat rapor semester lampau (opsional, `--riwayat-rapor`)** (`sintetis/80_riwayat_rapor.sql`): menambah 2 tahun ajaran sebelumnya (`2024/2025` & `2025/2026`, total hingga 4 semester lampau, semua `is_active = false`), `kurikulum_berlaku`, `interval_predikat`, `rombel` (wali kelas mengikuti rombel TA referensi), `pengampu_mapel`, `penempatan_siswa` berstatus `SELESAI` untuk siswa tingkat lanjutan (tingkat sekarang dikurangi 1 atau 2, tidak melampaui tingkat awal jenjang), `rapor_intrakurikuler` + subtype (`rapor_detail_merdeka` / `rapor_detail_k13`), `rapor_ekstra` (Pramuka), dan `rapor_catatan` berstatus `DISETUJUI` terkunci (`keputusan = 'NAIK'` di semester genap). Dijalankan SETELAH seed utama agar tidak mengubah perilaku `30_siswa.sql` dan `70_keuangan.sql`. Parameter `--pdf-sampel N` (bawaan 15, `0` untuk data DB saja) menyiapkan `storage_objects` `PENDING` bagi N siswa sampel pertama per jenjang (memprioritaskan anak akun `ortu001`..`ortu005` dan akun siswa aktif) supaya otomatis dirender menjadi PDF ber-QR asli oleh job `kirimUlangPending` di backend + `pdf-worker`. Idempoten dan deterministik.
-- **Tidak dibuat:** rapor (`sp_hitung_rapor_rombel`), periode input nilai, surat, perpustakaan, inventaris aset, PKL/UKK. Riwayat pembayaran di `70_keuangan.sql` ditulis langsung ke tabel sebagai data historis (dijalankan sebagai pemilik schema); sejak Putaran 5 pembayaran baru lewat `sp_bayar_tagihan` (`10_kasir_kartu.sql`). Seed bukan contoh cara menulis uang di kode.
+- **Perpustakaan Yayasan (S2 / F3-04)** (`referensi/yayasan/40_kategori_buku.sql` & `sintetis/86_perpustakaan.sql`): 10 kategori referensi DDC (`000`–`900`, aman di produksi) ditambah data sintetis akun demo global `pustakawan` (role `PUSTAKAWAN`), 12 judul buku lintas jenjang SD–SMK, 36 eksemplar fisik (`PERPUS-0001-01` s.d. `PERPUS-0012-03`, stok disinkronkan otomatis oleh `trg_sinkron_jumlah_buku`), dan 6 transaksi peminjaman lintas unit (2 aktif, 1 aktif terlambat `sma.s0004` untuk uji denda otomatis & blokir bebas pustaka, 2 dikembalikan tepat waktu, 1 dikembalikan terlambat dengan denda Rp3.000). Idempoten dan deterministik.
+- **PPDB Online (S1 / F3-05)** (`sintetis/87_ppdb.sql`): 8 periode PPDB (`6 DIBUKA` TA `2027/2028` untuk `SD`, `SMP`, `MTS`, `SMA`, `SMKTR`, `SMKBM` + 1 `DRAFT` SMKBM Gelombang 2 + 1 `SELESAI` SMP TA `2026/2027`), 24 pendaftar sintetis (`PPDB-2728-<JENJANG>-00001`..`00004`, NISN sintetis awalan `998`, tanpa NIK asli) yang mencakup seluruh status (`DAFTAR`, `VERIFIKASI`, `DITERIMA`, `DITOLAK`, `MUNDUR`), serta 12 hasil seleksi (`DITERIMA`, `DITOLAK`, `CADANGAN`). Pendaftar berstatus `DITERIMA` di keenam unit (termasuk `SMKTR` & `SMKBM`) langsung siap diuji finalisasi lewat `sp_finalisasi_ppdb`; `seq_ppdb_pendaftaran` diamankan minimal ke 100 agar pendaftaran baru mulai dari `00101`. Idempoten dan deterministik.
+- **Tidak dibuat:** rapor (`sp_hitung_rapor_rombel`), periode input nilai, surat, inventaris aset, PKL/UKK. Riwayat pembayaran di `70_keuangan.sql` ditulis langsung ke tabel sebagai data historis (dijalankan sebagai pemilik schema); sejak Putaran 5 pembayaran baru lewat `sp_bayar_tagihan` (`10_kasir_kartu.sql`). Seed bukan contoh cara menulis uang di kode.
 
 ## Data SEMENTARA (menunggu sekolah atau regulasi)
 
