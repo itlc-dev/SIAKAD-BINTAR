@@ -240,6 +240,11 @@ CREATE INDEX IF NOT EXISTS ix_pengaduan_pelapor_created ON pengaduan (id_pelapor
 CREATE INDEX IF NOT EXISTS ix_pengaduan_tujuan_status_created ON pengaduan (tujuan_pengaduan, status, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS ix_pengaduan_respon_linimasa ON pengaduan_respon (id_pengaduan, created_at ASC, id ASC)
   INCLUDE (tipe_respon, id_responder);
+-- Gelombang 2 (N11 Direktori Tendik GET /guru/direktori): daftar guru dan staf aktif terurut nama_lengkap tanpa kolom sensitif.
+CREATE INDEX IF NOT EXISTS ix_guru_direktori_aktif ON guru (nama_lengkap, id)
+  INCLUDE (jabatan) WHERE deleted_at IS NULL AND is_active;
+CREATE INDEX IF NOT EXISTS ix_staf_direktori_aktif ON staf (nama_lengkap, id)
+  INCLUDE (jabatan, bagian) WHERE deleted_at IS NULL AND is_active;
 -- SK9 (F5-08, spesifikasi-msbd/10 §4): id_pengampu menentukan id_semester secara fungsional; tanpa extended statistics
 -- planner mengalikan selektivitas kedua kolom (underestimasi ~6x pada 6 semester).
 CREATE STATISTICS IF NOT EXISTS st_sumatif_dep (dependencies) ON id_pengampu, id_semester FROM penilaian_sumatif;
