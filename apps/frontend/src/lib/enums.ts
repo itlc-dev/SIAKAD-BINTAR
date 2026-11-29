@@ -11,6 +11,7 @@ export const NAMA_ROLE: Record<Role, string> = {
   WALI_KELAS: 'Wali Kelas',
   GURU_BK: 'Guru BK',
   STAF_TU: 'Staf TU',
+  PUSTAKAWAN: 'Pustakawan Yayasan',
   KASIR: 'Petugas Kasir',
   BENDAHARA: 'Bendahara',
   SISWA: 'Siswa',

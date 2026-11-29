@@ -106,3 +106,42 @@ ALTER TABLE pengumuman ADD  CONSTRAINT ck_pengumuman_rombel_butuh_jenjang CHECK 
 ALTER TABLE pengumuman DROP CONSTRAINT IF EXISTS ck_pengumuman_kedaluwarsa;
 ALTER TABLE pengumuman ADD  CONSTRAINT ck_pengumuman_kedaluwarsa
   CHECK (kedaluwarsa_pada IS NULL OR dipublikasikan_pada IS NULL OR kedaluwarsa_pada >= dipublikasikan_pada);
+
+-- ─── Perpustakaan Yayasan (S2 / F3-04) ───────────────────────────────────────────────────────────────────────────
+ALTER TABLE buku DROP CONSTRAINT IF EXISTS ck_buku_jumlah;
+ALTER TABLE buku ADD  CONSTRAINT ck_buku_jumlah CHECK (jumlah_eksemplar >= 0 AND jumlah_tersedia >= 0 AND jumlah_tersedia <= jumlah_eksemplar);
+ALTER TABLE buku DROP CONSTRAINT IF EXISTS ck_buku_tahun_terbit;
+ALTER TABLE buku ADD  CONSTRAINT ck_buku_tahun_terbit CHECK (tahun_terbit IS NULL OR tahun_terbit BETWEEN 1900 AND 2100);
+ALTER TABLE eksemplar_buku DROP CONSTRAINT IF EXISTS ck_eksemplar_kondisi;
+ALTER TABLE eksemplar_buku ADD  CONSTRAINT ck_eksemplar_kondisi CHECK (kondisi IN ('BAIK', 'RUSAK_RINGAN', 'RUSAK_BERAT', 'HILANG'));
+ALTER TABLE eksemplar_buku DROP CONSTRAINT IF EXISTS ck_eksemplar_status;
+ALTER TABLE eksemplar_buku ADD  CONSTRAINT ck_eksemplar_status CHECK (status IN ('TERSEDIA', 'DIPINJAM', 'HILANG', 'RUSAK'));
+ALTER TABLE peminjaman DROP CONSTRAINT IF EXISTS ck_peminjaman_status;
+ALTER TABLE peminjaman ADD  CONSTRAINT ck_peminjaman_status CHECK (status_peminjaman IN ('DIPINJAM', 'DIKEMBALIKAN', 'TERLAMBAT', 'HILANG'));
+ALTER TABLE peminjaman DROP CONSTRAINT IF EXISTS ck_peminjaman_denda;
+ALTER TABLE peminjaman ADD  CONSTRAINT ck_peminjaman_denda CHECK (denda >= 0);
+ALTER TABLE peminjaman DROP CONSTRAINT IF EXISTS ck_peminjaman_tanggal;
+ALTER TABLE peminjaman ADD  CONSTRAINT ck_peminjaman_tanggal CHECK (tgl_wajib_kembali >= tgl_pinjam);
+
+-- Trigger sinkronisasi jumlah_eksemplar & jumlah_tersedia di schema_yayasan.buku (menutup celah S9 di ADM-31).
+CREATE OR REPLACE FUNCTION schema_yayasan.fn_sinkron_jumlah_buku() RETURNS trigger
+LANGUAGE plpgsql SET search_path = schema_yayasan, pg_catalog, pg_temp AS $$
+DECLARE
+  v_ids uuid[] := ARRAY[]::uuid[];
+  v_id uuid;
+BEGIN
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN v_ids := array_append(v_ids, OLD.id_buku); END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN v_ids := array_append(v_ids, NEW.id_buku); END IF;
+  FOR v_id IN SELECT DISTINCT x FROM unnest(v_ids) AS x WHERE x IS NOT NULL LOOP
+    UPDATE schema_yayasan.buku b
+    SET jumlah_eksemplar = (SELECT COUNT(*)::int FROM schema_yayasan.eksemplar_buku e WHERE e.id_buku = v_id),
+        jumlah_tersedia  = (SELECT COUNT(*)::int FROM schema_yayasan.eksemplar_buku e WHERE e.id_buku = v_id AND e.status = 'TERSEDIA'),
+        updated_at       = now()
+    WHERE b.id = v_id;
+  END LOOP;
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE TRIGGER trg_sinkron_jumlah_buku
+AFTER INSERT OR UPDATE OF status, id_buku OR DELETE ON schema_yayasan.eksemplar_buku
+FOR EACH ROW EXECUTE FUNCTION schema_yayasan.fn_sinkron_jumlah_buku();
