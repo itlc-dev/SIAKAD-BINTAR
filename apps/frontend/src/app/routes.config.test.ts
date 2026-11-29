@@ -68,8 +68,18 @@ describe('konfigurasi route', () => {
       expect(r.menu, `${r.kode} dikunci tanpa menu`).toBeDefined();
       expect(HALAMAN[r.kode], `${r.kode} dikunci tanpa halaman`).toBeDefined();
     }
-    expect(routeDikunci('/admin/surat')?.kode).toBe('ADM-28');
+    expect(routeDikunci('/admin/perpustakaan')?.kode).toBe('ADM-31');
     expect(routeDikunci('/admin/mapel')).toBeUndefined();
+  });
+
+  it('Gelombang 2 · N7 (R6): ADM-28 Surat Digital dan SO-08 Surat Saya aktif tanpa kunci dengan halamannya', () => {
+    for (const kode of ['ADM-28', 'SO-08']) {
+      const r = ROUTES.find((x) => x.kode === kode)!;
+      expect(r.dikunci, `${kode} masih dikunci`).toBeUndefined();
+      expect(HALAMAN[kode], `${kode} tanpa halaman`).toBeDefined();
+    }
+    expect(routeDikunci('/admin/surat')).toBeUndefined();
+    expect(routeDikunci('/surat')).toBeUndefined();
   });
 
   it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {

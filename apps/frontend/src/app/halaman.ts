@@ -79,6 +79,9 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-59': () => import('../features/kalender/pages/KalenderPage').then((m) => ({ default: m.KalenderPage })),
   'SO-13': () => import('../features/kalender/pages/KalenderPage').then((m) => ({ default: m.KalenderPage })),
   'YAY-09': () => import('../features/kalender/pages/KalenderPage').then((m) => ({ default: m.KalenderPage })),
+  // Gelombang 2 · N7 Surat Digital (R6): ADM-28 untuk staf dan kepala sekolah, SO-08 untuk siswa.
+  'ADM-28': () => import('../features/surat/pages/SuratAdminPage').then((m) => ({ default: m.SuratAdminPage })),
+  'SO-08': () => import('../features/surat/pages/SuratSayaPage').then((m) => ({ default: m.SuratSayaPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
