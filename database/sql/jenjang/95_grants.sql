@@ -84,7 +84,9 @@ BEGIN
     'sp_generate_hak_akses(uuid)', 'sp_generate_tagihan(uuid, uuid, character varying, date, uuid)',
     'sp_ubah_diskon(uuid, numeric, text)',
     -- 55_nik.sql (F3-10): enkripsi & baca NIK orang tua beraudit.
-    'sp_simpan_nik_ortu(uuid, text, text, text)', 'fn_baca_nik_ortu(uuid, text)'
+    'sp_simpan_nik_ortu(uuid, text, text, text)', 'fn_baca_nik_ortu(uuid, text)',
+    -- 30_lock_guard.sql: pemeriksaan riwayat transaksi sebelum penghapusan siswa.
+    'fn_siswa_punya_riwayat(uuid)'
   ] LOOP
     IF to_regprocedure(format('%I.%s', s, f)) IS NOT NULL THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %I.%s TO siakad_app', s, f);
