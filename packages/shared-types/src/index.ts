@@ -18,6 +18,7 @@ export * from './pengumuman';
 export * from './penilaian';
 export * from './perpustakaan';
 export * from './ppdb';
+export * from './prestasi';
 export * from './rapor';
 export * from './siswa';
 export * from './surat';
