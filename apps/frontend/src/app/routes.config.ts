@@ -1,5 +1,5 @@
 import {
-  cilBook, cilBuilding, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
+  cilBook, cilBuilding, cilBullhorn, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
   cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilList, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
   cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilUser, cilUserPlus, cilWallet,
 } from '@coreui/icons';
@@ -474,6 +474,22 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Layanan', label: 'Arsip Dokumen', ikon: cilFolderOpen },
   },
 
+  // ── Gelombang 2 · N10 Papan Pengumuman (R13, F5-21). Kelola: AJ, KS, WKS, TU (SUPER_ADMIN di Portal Yayasan); Baca: semua user login. ──
+  {
+    kode: 'ADM-58',
+    path: '/admin/pengumuman',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU', 'GURU', 'WALI_KELAS', 'GURU_BK'],
+    menu: { grup: 'Layanan', label: 'Papan Pengumuman', ikon: cilBullhorn },
+  },
+  {
+    kode: 'SO-12',
+    path: '/pengumuman',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Layanan', label: 'Pengumuman', ikon: cilBullhorn },
+  },
+
   // ── Profil Saya (revisi sekolah): ganti foto, data umum, ganti kata sandi. Siswa di portal siswa, guru di portal admin/guru.
   //    Sengaja setelah route nyata lain: halaman awal portal = route pertama yang boleh dibuka. ──
   {
@@ -505,6 +521,13 @@ export const ROUTES: RouteDef[] = [
     portal: 'yayasan',
     roles: ['SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney },
+  },
+  {
+    kode: 'YAY-08',
+    path: '/yayasan/pengumuman',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Papan Pengumuman', ikon: cilBullhorn },
   },
   {
     kode: 'YAY-06',
