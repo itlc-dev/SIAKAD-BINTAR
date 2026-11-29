@@ -53,6 +53,7 @@ interface OpsiMock {
   peminjamanLock?: Baris[];
   peminjamanAktif?: Baris[];
   user?: Baris | null;
+  users?: Baris[];
 }
 
 function buatMock(o: OpsiMock = {}) {
@@ -117,6 +118,17 @@ function buatMock(o: OpsiMock = {}) {
         o.user === undefined
           ? { id: ID_USER, nama_lengkap: 'Siswa Sintetis', is_active: true, user_jenjang_access: [{ id_unit_jenjang: ID_UNIT }] }
           : o.user,
+      findMany: async () =>
+        o.users ?? [
+          {
+            id: ID_USER,
+            username: 'guru.lintas',
+            nama_lengkap: 'Heri Gunawan',
+            user_jenjang_access: [{ unit_jenjang: { kode_jenjang: 'SMP' } }, { unit_jenjang: { kode_jenjang: 'SMA' } }],
+            user_roles: [{ role: { nama_role: 'GURU' } }, { role: { nama_role: 'GURU' } }],
+            _count: { peminjaman_buku: 1 },
+          },
+        ],
     },
     unitJenjang: {
       findUnique: async () => ({ id: ID_UNIT }),
@@ -215,5 +227,36 @@ describe('PerpustakaanService (S2 / F3-04)', () => {
     await expect(
       buatMock({ eksemplar: { id: ID_EKS, status: 'DIPINJAM', kondisi: 'BAIK' } }).service.ubahEksemplar(ID_EKS, { kondisi: 'RUSAK_RINGAN' }, aktor),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('daftarPeminjam: mengembalikan kandidat peminjam lintas jenjang dengan role unik dan jumlah pinjaman aktif', async () => {
+    const res = await buatMock().service.daftarPeminjam({ q: 'Heri', limit: 10 });
+    expect(res.data).toEqual([
+      {
+        id_user: ID_USER,
+        username: 'guru.lintas',
+        nama_lengkap: 'Heri Gunawan',
+        kode_jenjang: 'SMP',
+        jenjang_akses: ['SMP', 'SMA'],
+        roles: ['GURU'],
+        pinjaman_aktif: 1,
+      },
+    ]);
+  });
+
+  it('kembali menolak 409 jika tgl_kembali sudah terisi, dan daftarPeminjaman menormalkan status sudah kembali', async () => {
+    await expect(
+      buatMock({
+        peminjamanLock: [
+          { id: ID_PINJAM, id_eksemplar: ID_EKS, tgl_wajib_kembali: TIGA_HARI_LALU, tgl_kembali: HARI_INI, status_peminjaman: 'TERLAMBAT' },
+        ],
+      }).service.kembali(ID_PINJAM, {}, uPustakawan, aktor),
+    ).rejects.toThrow(ConflictException);
+
+    const m = buatMock({
+      peminjamanAktif: [barisPeminjaman({ tgl_wajib_kembali: TIGA_HARI_LALU, tgl_kembali: HARI_INI, status_peminjaman: 'TERLAMBAT', denda: 3000 })],
+    });
+    const list = await m.service.daftarPeminjaman({});
+    expect(list.data[0]).toMatchObject({ status_peminjaman: 'DIKEMBALIKAN', terlambat: false, denda: 3000, estimasi_denda: 3000 });
   });
 });

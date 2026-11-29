@@ -1,5 +1,5 @@
 // Kontrak modul Perpustakaan Yayasan (S2 / F3-04; layar ADM-31, ADM-32, SO-07, portal perpustakaan.).
-import type { Jenjang } from './tenant';
+import type { Jenjang, Role } from './tenant';
 
 /** Kondisi fisik eksemplar buku (GAP-07; kolom `kondisi` VarChar(15)). */
 export const KONDISI_EKSEMPLAR_LIST = ['BAIK', 'RUSAK_RINGAN', 'RUSAK_BERAT', 'HILANG'] as const;
@@ -110,6 +110,27 @@ export interface BebasPustakaRingkasan {
   pinjaman_aktif: number;
   pinjaman_terlambat: number;
   total_estimasi_denda: number;
+}
+
+/** Kandidat peminjam lintas jenjang (`GET /perpustakaan/peminjam`) untuk meja sirkulasi (`ADM-32` / `perpustakaan.`). */
+export interface PeminjamPerpustakaanItem {
+  id_user: string;
+  username: string;
+  nama_lengkap: string;
+  /** Jenjang utama pengguna (`null` untuk akun global seperti PUSTAKAWAN/SUPER_ADMIN). */
+  kode_jenjang: Jenjang | null;
+  /** Daftar seluruh jenjang akses pengguna (mendukung guru/staf lintas unit). */
+  jenjang_akses: Jenjang[];
+  /** Daftar role aktif unik milik pengguna. */
+  roles: Role[];
+  /** Jumlah pinjaman aktif saat ini (belum dikembalikan). */
+  pinjaman_aktif: number;
+}
+
+export interface ListPeminjamQuery {
+  q?: string;
+  jenjang?: Jenjang;
+  limit?: number;
 }
 
 /** Ringkasan statistik dasbor Perpustakaan Yayasan (`GET /perpustakaan/ringkasan`). */
