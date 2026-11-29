@@ -1,5 +1,5 @@
 import {
-  cilBook, cilBuilding, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
+  cilBook, cilBuilding, cilCalendar, cilContact, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
   cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilList, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
   cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilTransfer, cilUser, cilUserPlus, cilWallet,
 } from '@coreui/icons';
@@ -480,6 +480,22 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Layanan', label: 'Arsip Dokumen', ikon: cilFolderOpen },
+  },
+
+  // ── Gelombang 2 · N11 Direktori Tendik (R8, F3-13). Baca-saja, data umum tanpa data pribadi; terbuka bagi seluruh peran sekolah. ──
+  {
+    kode: 'ADM-60',
+    path: '/admin/direktori',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU', 'GURU', 'WALI_KELAS', 'GURU_BK'],
+    menu: { grup: 'Layanan', label: 'Direktori Tendik', ikon: cilContact },
+  },
+  {
+    kode: 'SO-14',
+    path: '/direktori',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Layanan', label: 'Direktori Guru', ikon: cilContact },
   },
 
   // ── Profil Saya (revisi sekolah): ganti foto, data umum, ganti kata sandi. Siswa di portal siswa, guru di portal admin/guru.
