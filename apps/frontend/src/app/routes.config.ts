@@ -1,7 +1,7 @@
 import {
   cilBook, cilBuilding, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
   cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilList, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
-  cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilUser, cilUserPlus, cilWallet,
+  cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilTransfer, cilUser, cilUserPlus, cilWallet,
 } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { matchPath } from 'react-router-dom';
@@ -92,6 +92,14 @@ export const ROUTES: RouteDef[] = [
     induk: 'ADM-05',
   },
   { kode: 'ADM-06U', path: '/admin/siswa/:id/ubah', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'], judul: 'Ubah Siswa', induk: 'ADM-05' },
+  // Gelombang 2 · N6 Mutasi Siswa (F3-16, R6). Catat/ubah/hapus: AJ dan TU; baca: + KS, WKS, BK, wali kelas.
+  {
+    kode: 'ADM-49',
+    path: '/admin/mutasi-siswa',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'WALI_KELAS'],
+    menu: { grup: 'Data Master', label: 'Mutasi Siswa', ikon: cilTransfer },
+  },
   {
     kode: 'ADM-04',
     path: '/admin/users',
