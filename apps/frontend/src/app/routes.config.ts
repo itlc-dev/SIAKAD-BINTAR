@@ -598,8 +598,21 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare } },
   { kode: 'R2', path: '/admin/presensi-guru', portal: 'admin', roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Akademik', label: 'Presensi Guru', ikon: cilFingerprint }, dikunci: { keterangan: 'Presensi guru dijadwalkan untuk versi berikutnya.' } },
-  { kode: 'PRESTASI', path: '/admin/prestasi', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'],
-    menu: { grup: 'Data Master', label: 'Prestasi Siswa', ikon: cilStar }, dikunci: { keterangan: 'Pencatatan prestasi siswa dijadwalkan untuk versi berikutnya.' } },
+  // ── Gelombang 2 · N12 Prestasi Siswa. Tulis: AJ, TU, wali kelas, BK; hapus: AJ, TU; baca: + KS, WKS, guru. Siswa: /prestasi/saya. ──
+  {
+    kode: 'PRESTASI',
+    path: '/admin/prestasi',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK'],
+    menu: { grup: 'Data Master', label: 'Prestasi Siswa', ikon: cilStar },
+  },
+  {
+    kode: 'SO-15',
+    path: '/prestasi',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Akademik', label: 'Prestasi Saya', ikon: cilStar },
+  },
   { kode: 'ADM-31', path: '/admin/perpustakaan', portal: 'admin', roles: ['STAF_TU', 'ADMIN_JENJANG'],
     menu: { grup: 'Sarana', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan sirkulasi peminjaman.' } },
   { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],
