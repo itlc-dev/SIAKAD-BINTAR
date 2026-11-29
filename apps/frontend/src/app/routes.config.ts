@@ -474,6 +474,22 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Layanan', label: 'Arsip Dokumen', ikon: cilFolderOpen },
   },
 
+  // ── Gelombang 2 · N9 Kalender Akademik (R10, F3-12). Kelola: AJ, WKS (SUPER_ADMIN di Portal Yayasan); Baca: semua user login. ──
+  {
+    kode: 'ADM-59',
+    path: '/admin/kalender',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU', 'GURU', 'WALI_KELAS', 'GURU_BK'],
+    menu: { grup: 'Layanan', label: 'Kalender Akademik', ikon: cilCalendar },
+  },
+  {
+    kode: 'SO-13',
+    path: '/kalender',
+    portal: 'siswa-ortu',
+    roles: ['SISWA'],
+    menu: { grup: 'Layanan', label: 'Kalender Akademik', ikon: cilCalendar },
+  },
+
   // ── Profil Saya (revisi sekolah): ganti foto, data umum, ganti kata sandi. Siswa di portal siswa, guru di portal admin/guru.
   //    Sengaja setelah route nyata lain: halaman awal portal = route pertama yang boleh dibuka. ──
   {
@@ -505,6 +521,13 @@ export const ROUTES: RouteDef[] = [
     portal: 'yayasan',
     roles: ['SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney },
+  },
+  {
+    kode: 'YAY-09',
+    path: '/yayasan/kalender',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Kalender Akademik', ikon: cilCalendar },
   },
   {
     kode: 'YAY-06',
