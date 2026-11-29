@@ -1,7 +1,7 @@
 import {
   cilBook, cilBuilding, cilBullhorn, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilDevices,
   cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilList, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
-  cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilUser, cilUserPlus, cilWallet,
+  cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilTransfer, cilUser, cilUserPlus, cilWallet,
 } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import { matchPath } from 'react-router-dom';
@@ -92,6 +92,14 @@ export const ROUTES: RouteDef[] = [
     induk: 'ADM-05',
   },
   { kode: 'ADM-06U', path: '/admin/siswa/:id/ubah', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'], judul: 'Ubah Siswa', induk: 'ADM-05' },
+  // Gelombang 2 · N6 Mutasi Siswa (F3-16, R6). Catat/ubah/hapus: AJ dan TU; baca: + KS, WKS, BK, wali kelas.
+  {
+    kode: 'ADM-49',
+    path: '/admin/mutasi-siswa',
+    portal: 'admin',
+    roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'WALI_KELAS'],
+    menu: { grup: 'Data Master', label: 'Mutasi Siswa', ikon: cilTransfer },
+  },
   {
     kode: 'ADM-04',
     path: '/admin/users',
@@ -548,7 +556,7 @@ export const ROUTES: RouteDef[] = [
   { kode: 'ADM-28', path: '/admin/surat', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Layanan', label: 'Surat Digital', ikon: cilEnvelopeClosed } },
   { kode: 'ADM-39', path: '/admin/pengaduan', portal: 'admin', roles: ['GURU_BK', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Pengaduan siswa dan orang tua beserta tindak lanjutnya.' } },
+    menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare } },
   { kode: 'R2', path: '/admin/presensi-guru', portal: 'admin', roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'],
     menu: { grup: 'Akademik', label: 'Presensi Guru', ikon: cilFingerprint }, dikunci: { keterangan: 'Presensi guru dijadwalkan untuk versi berikutnya.' } },
   { kode: 'PRESTASI', path: '/admin/prestasi', portal: 'admin', roles: ['ADMIN_JENJANG', 'STAF_TU'],
@@ -558,7 +566,7 @@ export const ROUTES: RouteDef[] = [
   { kode: 'ADM-36', path: '/admin/ppdb', portal: 'admin', roles: ['ADMIN_JENJANG'],
     menu: { grup: 'PPDB', label: 'Pendaftar PPDB', ikon: cilUserPlus }, dikunci: { keterangan: 'Dibuka menjelang tahun ajaran baru, setelah diskusi dengan pihak sekolah.' } },
   { kode: 'SO-06', path: '/pengaduan', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
-    menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare }, dikunci: { keterangan: 'Kirim dan pantau pengaduan ke sekolah.' } },
+    menu: { grup: 'Layanan', label: 'Pengaduan', ikon: cilCommentSquare } },
   { kode: 'SO-07', path: '/perpustakaan', portal: 'siswa-ortu', roles: ['SISWA'],
     menu: { grup: 'Layanan', label: 'Perpustakaan', ikon: cilLibrary }, dikunci: { keterangan: 'Katalog buku dan pinjaman saya.' } },
   { kode: 'SO-08', path: '/surat', portal: 'siswa-ortu', roles: ['SISWA', 'ORANG_TUA'],
