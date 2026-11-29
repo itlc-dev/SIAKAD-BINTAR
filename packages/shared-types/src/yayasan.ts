@@ -56,7 +56,7 @@ export interface DashboardYayasanResponse {
   /** ISO-8601 timestamp saat agregat dihitung (ditampilkan sebagai "Diperbarui pukul HH.mm WIB"). */
   diperbarui_pada: string;
   ringkasan: DashboardYayasanRingkasan;
-  /** Selalu 6 baris urut JENJANG_LIST (SD, SMP, MTS, SMA, SMKTR, SMKBM). */
+  /** Selalu satu baris per unit, urut JENJANG_LIST (SD, SMP, MTS, SMA, SMKTR, SMKBM, DEMO). */
   per_jenjang: DashboardYayasanPerJenjang[];
   ppdb: DashboardYayasanPpdb;
   ringkasan_sistem: DashboardYayasanSistem;
@@ -105,7 +105,7 @@ export interface LaporanKeuanganYayasanResponse {
   /** ISO-8601 timestamp. */
   diperbarui_pada: string;
   ringkasan: LaporanKeuanganYayasanRingkasan;
-  /** Selalu 6 baris urut JENJANG_LIST (SD, SMP, MTS, SMA, SMKTR, SMKBM). */
+  /** Selalu satu baris per unit, urut JENJANG_LIST (SD, SMP, MTS, SMA, SMKTR, SMKBM, DEMO). */
   per_jenjang: LaporanKeuanganYayasanPerJenjang[];
   /** Seluruh bulan dari `dari` s.d. `sampai`, urut menaik. */
   tren_bulanan: LaporanKeuanganYayasanTrenBulanan[];

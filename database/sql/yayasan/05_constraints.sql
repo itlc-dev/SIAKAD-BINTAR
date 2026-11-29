@@ -89,7 +89,7 @@ ALTER TABLE agenda_kalender DROP CONSTRAINT IF EXISTS ck_agenda_kalender_tanggal
 ALTER TABLE agenda_kalender ADD  CONSTRAINT ck_agenda_kalender_tanggal CHECK (tgl_selesai >= tgl_mulai);
 ALTER TABLE agenda_kalender DROP CONSTRAINT IF EXISTS ck_agenda_kalender_jenjang;
 ALTER TABLE agenda_kalender ADD  CONSTRAINT ck_agenda_kalender_jenjang
-  CHECK (kode_jenjang IS NULL OR kode_jenjang IN ('SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'));
+  CHECK (kode_jenjang IS NULL OR kode_jenjang IN ('SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM', 'DEMO'));
 
 -- ─── Papan Pengumuman (F5-21, R13 / N10) ─────────────────────────────────────────────────────────────────────────
 ALTER TABLE pengumuman DROP CONSTRAINT IF EXISTS ck_pengumuman_kategori;
@@ -100,7 +100,7 @@ ALTER TABLE pengumuman DROP CONSTRAINT IF EXISTS ck_pengumuman_status;
 ALTER TABLE pengumuman ADD  CONSTRAINT ck_pengumuman_status CHECK (status IN ('DRAFT', 'TERBIT', 'ARSIP'));
 ALTER TABLE pengumuman DROP CONSTRAINT IF EXISTS ck_pengumuman_jenjang;
 ALTER TABLE pengumuman ADD  CONSTRAINT ck_pengumuman_jenjang
-  CHECK (kode_jenjang IS NULL OR kode_jenjang IN ('SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'));
+  CHECK (kode_jenjang IS NULL OR kode_jenjang IN ('SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM', 'DEMO'));
 ALTER TABLE pengumuman DROP CONSTRAINT IF EXISTS ck_pengumuman_rombel_butuh_jenjang;
 ALTER TABLE pengumuman ADD  CONSTRAINT ck_pengumuman_rombel_butuh_jenjang CHECK (id_rombel IS NULL OR kode_jenjang IS NOT NULL);
 ALTER TABLE pengumuman DROP CONSTRAINT IF EXISTS ck_pengumuman_kedaluwarsa;

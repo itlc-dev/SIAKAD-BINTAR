@@ -99,7 +99,7 @@ BEGIN
   FOR r IN
     SELECT n.nspname
     FROM pg_namespace n
-    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_laporan')
+    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_demo', 'schema_laporan')
       AND pg_get_userbyid(n.nspowner) <> 'siakad_owner'
   LOOP
     EXECUTE format('ALTER SCHEMA %I OWNER TO siakad_owner', r.nspname);
@@ -109,7 +109,7 @@ BEGIN
     SELECT n.nspname, c.relname, c.relkind
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_laporan')
+    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_demo', 'schema_laporan')
       AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
       AND pg_get_userbyid(c.relowner) <> 'siakad_owner'
       AND (c.relkind <> 'S' OR NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i'))) -- sequence milik kolom ikut tabelnya

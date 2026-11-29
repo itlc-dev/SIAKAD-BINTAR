@@ -26,6 +26,7 @@ export const NAMA_JENJANG_BAWAAN: Record<Jenjang, string> = {
   SMA: 'SMA',
   SMKTR: 'SMK Teknik & Rekayasa',
   SMKBM: 'SMK Bisnis & Manajemen',
+  DEMO: 'Sekolah Demo',
 };
 
 /** Konversi nilai numerik / Decimal / string ke satuan sen (BigInt) agar penjumlahan uang bebas galat floating-point. */

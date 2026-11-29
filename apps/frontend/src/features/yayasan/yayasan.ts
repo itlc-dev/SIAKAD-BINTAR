@@ -20,6 +20,7 @@ export const LABEL_SINGKAT_JENJANG: Record<Jenjang, string> = {
   SMA: 'SMA',
   SMKTR: 'SMK-TR',
   SMKBM: 'SMK-BM',
+  DEMO: 'DEMO',
 };
 
 const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];

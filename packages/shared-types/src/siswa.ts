@@ -180,6 +180,7 @@ export const BATAS_USIA_JENJANG: Record<Jenjang, BatasUsiaJenjang> = {
   SMA: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
   SMKTR: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
   SMKBM: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
+  DEMO: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
 };
 
 /**

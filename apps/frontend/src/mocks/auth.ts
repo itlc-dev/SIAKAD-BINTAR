@@ -10,7 +10,7 @@ import { http, HttpResponse } from 'msw';
  */
 const API = import.meta.env.VITE_API_BASE_URL;
 const PASSWORD = 'rahasia123';
-const SEMUA = ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'] as const;
+const SEMUA = ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM', 'DEMO'] as const;
 
 const AKUN: Record<string, AuthMe> = {
   superadmin: { id: '10000000-0000-4000-8000-000000000001', username: 'superadmin', nama_lengkap: 'Super Admin Dummy', email: 'superadmin@example.test', avatar_url: null, roles: [{ role: 'SUPER_ADMIN', jenjang: null }], jenjang: [...SEMUA], must_change_password: false },

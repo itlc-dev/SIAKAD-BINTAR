@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
-const SEMUA = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
+const SEMUA = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm', 'demo'];
 
 const argv = process.argv.slice(2);
 const opsi = (nama) => {

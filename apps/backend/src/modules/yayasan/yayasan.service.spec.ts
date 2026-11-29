@@ -102,7 +102,7 @@ describe('utilitas nominal dan bulan YayasanService', () => {
 });
 
 describe('YayasanService.dashboard (YAY-01)', () => {
-  it('mengagregasi 6 jenjang, PPDB, dan ringkasan sistem secara akurat', async () => {
+  it('mengagregasi semua jenjang, PPDB, dan ringkasan sistem secara akurat', async () => {
     const { manager } = buatManager({
       userAktif: 420,
       audit24Jam: 87,
@@ -123,7 +123,7 @@ describe('YayasanService.dashboard (YAY-01)', () => {
     const d = res.data;
 
     expect(d.diperbarui_pada).toBe('2026-11-28T03:25:00.000Z');
-    expect(d.per_jenjang).toHaveLength(6);
+    expect(d.per_jenjang).toHaveLength(JENJANG_LIST.length);
     expect(d.per_jenjang.map((x) => x.jenjang)).toEqual([...JENJANG_LIST]);
 
     expect(d.ringkasan).toEqual({
@@ -154,7 +154,7 @@ describe('YayasanService.dashboard (YAY-01)', () => {
       diterima: 65,
       ditolak: 7,
     });
-    expect(d.ppdb.per_jenjang).toHaveLength(6);
+    expect(d.ppdb.per_jenjang).toHaveLength(JENJANG_LIST.length);
     expect(d.ringkasan_sistem).toEqual({ total_user_aktif: 420, audit_log_24_jam: 87 });
   });
 
@@ -171,7 +171,7 @@ describe('YayasanService.dashboard (YAY-01)', () => {
       total_tunggakan: '0',
       rata_kehadiran_persen: null,
     });
-    expect(res.data.per_jenjang).toHaveLength(6);
+    expect(res.data.per_jenjang).toHaveLength(JENJANG_LIST.length);
     expect(res.data.per_jenjang[0]?.nama_jenjang).toBe('SD');
     expect(res.data.per_jenjang.every((j) => j.kehadiran_persen === null)).toBe(true);
     expect(res.data.ppdb).toMatchObject({ total_pendaftar: 0, diterima: 0, ditolak: 0 });
@@ -185,22 +185,22 @@ describe('YayasanService.dashboard (YAY-01)', () => {
     const tLewatCache = new Date(t0.getTime() + CACHE_DASHBOARD_TTL_MS + 1000);
 
     const r1 = await svc.dashboard(t0);
-    expect(hitungPanggilan()).toEqual({ panggilanYayasan: 1, panggilanJenjang: 6 });
+    expect(hitungPanggilan()).toEqual({ panggilanYayasan: 1, panggilanJenjang: JENJANG_LIST.length });
 
     // Dalam 5 menit: mengembalikan data tersimpan tanpa query ulang
     const r2 = await svc.dashboard(tDalamCache);
     expect(r2.data.diperbarui_pada).toBe(r1.data.diperbarui_pada);
-    expect(hitungPanggilan()).toEqual({ panggilanYayasan: 1, panggilanJenjang: 6 });
+    expect(hitungPanggilan()).toEqual({ panggilanYayasan: 1, panggilanJenjang: JENJANG_LIST.length });
 
     // Lewat 5 menit: query ulang
     const r3 = await svc.dashboard(tLewatCache);
     expect(r3.data.diperbarui_pada).toBe(tLewatCache.toISOString());
-    expect(hitungPanggilan()).toEqual({ panggilanYayasan: 2, panggilanJenjang: 12 });
+    expect(hitungPanggilan()).toEqual({ panggilanYayasan: 2, panggilanJenjang: JENJANG_LIST.length * 2 });
   });
 });
 
 describe('YayasanService.laporanKeuangan (YAY-05)', () => {
-  it('menyusun ringkasan, tabel 6 jenjang, dan tren bulanan lengkap', async () => {
+  it('menyusun ringkasan, tabel semua jenjang, dan tren bulanan lengkap', async () => {
     const { manager } = buatManager({
       jenjang: {
         SD: {
@@ -231,7 +231,7 @@ describe('YayasanService.laporanKeuangan (YAY-05)', () => {
       total_siswa_menunggak: 14,
       jumlah_transaksi: 84,
     });
-    expect(d.per_jenjang).toHaveLength(6);
+    expect(d.per_jenjang).toHaveLength(JENJANG_LIST.length);
     expect(d.per_jenjang.find((x) => x.jenjang === 'SD')).toMatchObject({
       pendapatan: '11000000',
       tunggakan: '750000',
@@ -242,12 +242,12 @@ describe('YayasanService.laporanKeuangan (YAY-05)', () => {
     expect(d.tren_bulanan[0]).toEqual({
       bulan: '2026-01',
       total: '17500000',
-      per_jenjang: { SD: '5000000', SMP: '0', MTS: '0', SMA: '0', SMKTR: '0', SMKBM: '12500000' },
+      per_jenjang: { SD: '5000000', SMP: '0', MTS: '0', SMA: '0', SMKTR: '0', SMKBM: '12500000', DEMO: '0' },
     });
     expect(d.tren_bulanan[2]).toEqual({
       bulan: '2026-03',
       total: '0',
-      per_jenjang: { SD: '0', SMP: '0', MTS: '0', SMA: '0', SMKTR: '0', SMKBM: '0' },
+      per_jenjang: { SD: '0', SMP: '0', MTS: '0', SMA: '0', SMKTR: '0', SMKBM: '0', DEMO: '0' },
     });
   });
 

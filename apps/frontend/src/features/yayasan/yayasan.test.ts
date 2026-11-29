@@ -82,13 +82,13 @@ describe('barisCsvKeuanganYayasan', () => {
         {
           bulan: '2026-01',
           total: '5000000',
-          per_jenjang: { SD: '5000000', SMP: '0', MTS: '0', SMA: '0', SMKTR: '0', SMKBM: '0' },
+          per_jenjang: { SD: '5000000', SMP: '0', MTS: '0', SMA: '0', SMKTR: '0', SMKBM: '0', DEMO: '0' },
         },
       ],
     };
     const baris = barisCsvKeuanganYayasan(sampel);
     expect(baris[0]).toEqual(['Laporan Keuangan Yayasan', 'Periode 2026-01-01 s.d. 2026-02-28']);
     expect(baris).toContainEqual(['TOTAL', 'Seluruh Yayasan', '5000000', '1000000', 4, 20]);
-    expect(baris[baris.length - 1]).toEqual(['2026-01', '5000000', '0', '0', '0', '0', '0', '5000000']);
+    expect(baris[baris.length - 1]).toEqual(['2026-01', '5000000', '0', '0', '0', '0', '0', '0', '5000000']);
   });
 });
