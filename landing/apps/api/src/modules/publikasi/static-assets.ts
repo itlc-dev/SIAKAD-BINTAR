@@ -561,6 +561,8 @@ button { font-family: inherit; }
   display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
   background: var(--warna-aksen-muda); color: var(--warna-aksen-gelap); flex: none;
 }
+.bl__tri { display: block; width: 22px; height: 22px; flex: none; margin-top: 1px; color: var(--warna-aksen); }
+.bl__tri svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 .bl--besar li { font-size: 1.125rem; padding: 14px 0; }
 .gal { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 12px; height: 360px; }
 .gal .foto, .gal .foto-kotak { min-height: 0; height: 100%; }
@@ -584,7 +586,6 @@ button { font-family: inherit; }
 .pn a { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; text-decoration: none; }
 .pn small { display: block; font-weight: 400; color: var(--warna-teks-2); font-size: 0.8125rem; }
 .pn__n { text-align: right; }
-.mbar { display: none; }
 
 /* Fasilitas & Lightbox */
 .fg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
@@ -717,14 +718,9 @@ button { font-family: inherit; }
   .g1 { grid-row: auto; grid-column: 1 / -1; aspect-ratio: 16 / 9; }
   .g2, .g3 { aspect-ratio: 4 / 3; }
   .hero .ak .bt-btn, .pp .ak .bt-btn, .ph .ak .bt-btn { flex: 1 1 100%; }
-  .prog { padding-bottom: 76px; }
-  .mbar {
-    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px;
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
-    padding: 12px var(--gt); background: var(--warna-putih); border-top: var(--garis);
-  }
   .pn { padding-bottom: 32px; }
   .ft__grid { grid-template-columns: 1fr; gap: 22px; }
+  .ft__info { order: 1; }
   .ft__brand img { height: 42px; }
   .ft__itlc-col { justify-content: flex-start; padding-top: 8px; }
   .ft__itlc img { width: 156px; }
