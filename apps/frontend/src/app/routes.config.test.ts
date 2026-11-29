@@ -82,6 +82,15 @@ describe('konfigurasi route', () => {
     expect(routeDikunci('/surat')).toBeUndefined();
   });
 
+  it('Gelombang 2 · N6 (R6): ADM-49 Mutasi Siswa dapat dibaca KS/WKS/BK/wali kelas, dicatat hanya AJ dan TU lewat halaman', () => {
+    const r = ROUTES.find((x) => x.kode === 'ADM-49')!;
+    expect(r.dikunci).toBeUndefined();
+    expect(r.path).toBe('/admin/mutasi-siswa');
+    expect(r.roles).toEqual(expect.arrayContaining(['ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'WALI_KELAS']));
+    expect(r.roles).not.toContain('GURU');
+    expect(HALAMAN['ADM-49']).toBeDefined();
+  });
+
   it('BUG-074 / K-05: halaman Staf Kasir hanya untuk BENDAHARA (bukan ADMIN_JENJANG)', () => {
     const ksr = ROUTES.find((r) => r.kode === 'KSR-10')!;
     const adm = ROUTES.find((r) => r.kode === 'KSR-10A')!;
