@@ -205,8 +205,13 @@ button { font-family: inherit; }
 .bar__x:focus-visible { outline-color: var(--warna-di-aksen); }
 .bar a { color: var(--warna-sorot); font-weight: 600; }
 .bar a:hover { color: var(--warna-sorot); text-decoration: none; }
-:root[data-jenjang='SMA'] .bar a,
-:root[data-jenjang='SMA'] .bar a:hover { color: var(--warna-putih); }
+
+/* Bilah PPDB & menu navigasi selalu memakai hijau yayasan, tidak mengikuti warna jenjang. */
+.bar, .hd {
+  --warna-aksen: var(--warna-yayasan);
+  --warna-aksen-gelap: color-mix(in srgb, var(--warna-aksen) 82%, black);
+  --warna-aksen-muda: color-mix(in srgb, var(--warna-aksen) 12%, var(--warna-putih));
+}
 
 .hd { position: sticky; top: 0; z-index: 20; background: var(--warna-putih); border-bottom: var(--garis); }
 .hd__in { display: flex; align-items: center; gap: 16px; min-height: 68px; }
@@ -561,8 +566,8 @@ button { font-family: inherit; }
   display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
   background: var(--warna-aksen-muda); color: var(--warna-aksen-gelap); flex: none;
 }
-.bl__tri { display: block; width: 22px; height: 22px; flex: none; margin-top: 1px; color: var(--warna-aksen); }
-.bl__tri svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.bl__tri { display: flex; align-items: center; flex: none; width: 1.375em; height: calc(1em * var(--lh-lp)); color: var(--warna-aksen); }
+.bl__tri svg { display: block; width: 100%; height: auto; aspect-ratio: 1; fill: currentColor; }
 .bl--besar li { font-size: 1.125rem; padding: 14px 0; }
 .gal { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 12px; height: 360px; }
 .gal .foto, .gal .foto-kotak { min-height: 0; height: 100%; }

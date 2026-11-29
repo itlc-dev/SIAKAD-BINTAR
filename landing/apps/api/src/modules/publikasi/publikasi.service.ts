@@ -22,6 +22,7 @@ import type {
 } from '@bintar-cms/types';
 import { getCmsEnv } from '../../config/env';
 import { PrismaService } from '../../prisma/prisma.service';
+import { selesaikanTautanPendek } from './peta-lokasi';
 import { renderStaticSite } from './static-builder.service';
 
 const POLA_ASET_BAWAAN = /\.(png|jpe?g|webp|svg|ico)$/i;
@@ -193,12 +194,15 @@ export class PublikasiService {
       }));
 
       const assetHashes = bacaHashAsetBawaan(env.assetsDir);
+      const petaUrlTerurai = await selesaikanTautanPendek(pengaturan.peta_embed_url);
+
       const pages = renderStaticSite({
         pengaturan,
         programs,
         posTerbit,
         fasilitasAktif,
         assetHashes,
+        petaUrlTerurai,
       });
 
       this.salinAsetBawaan(env.assetsDir, env.staticOutDir);
