@@ -74,7 +74,8 @@ export function UbahStatusSiswaModal({
             <CAlert color="info" className="py-2 small">
               Dalam konteks akademik, siswa yang sudah terdaftar sebaiknya <strong>diubah statusnya</strong> (Lulus, Pindah, Keluar, atau
               Dikeluarkan) alih-alih dihapus. Status non-aktif akan melepas penempatan rombel aktif tanpa menghilangkan riwayat akademik/keuangan,
-              dan dicatat otomatis pada <strong>Audit Log</strong>.
+              otomatis tersinkron pada <strong>Mutasi Siswa</strong> (untuk Pindah, Keluar, Dikeluarkan, atau aktivasi kembali), serta dicatat di{' '}
+              <strong>Audit Log</strong>.
             </CAlert>
             <div className="mb-3">
               <CFormLabel htmlFor="ubah-status-siswa">Status Baru</CFormLabel>

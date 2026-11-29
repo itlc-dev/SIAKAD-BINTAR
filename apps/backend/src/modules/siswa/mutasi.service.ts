@@ -313,7 +313,10 @@ export class MutasiService {
       await tx.mutasiSiswa.delete({ where: { id } });
 
       let dipulihkan = false;
-      if (mutasi.jenis === 'KELUAR' && (siswa.status_siswa === 'PINDAH' || siswa.status_siswa === 'KELUAR')) {
+      if (
+        mutasi.jenis === 'KELUAR' &&
+        (siswa.status_siswa === 'PINDAH' || siswa.status_siswa === 'KELUAR' || siswa.status_siswa === 'DIKELUARKAN')
+      ) {
         const terakhir = await tx.mutasiSiswa.findFirst({
           where: { id_siswa: mutasi.id_siswa },
           orderBy: [{ tanggal: 'desc' }, { created_at: 'desc' }, { id: 'desc' }],

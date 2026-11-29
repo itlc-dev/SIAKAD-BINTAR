@@ -46,6 +46,58 @@ export interface TahunAjaran {
   created_at: string;
 }
 
+/** Format baku kode tahun ajaran: `XXXX/XXXX` (mis. `2026/2027`). */
+export const POLA_KODE_TAHUN_AJARAN = /^\d{4}\/\d{4}$/;
+
+const BULAN_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+] as const;
+
+function tanggalIndonesiaIso(iso?: string | null): string {
+  if (!iso) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return '';
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+  const bulan = BULAN_ID[mo - 1];
+  return bulan ? `${d} ${bulan} ${y}` : '';
+}
+
+/**
+ * Validasi kode tahun ajaran (`XXXX/XXXX`, tahun kedua = tahun pertama + 1, rentang wajar 1990–2100).
+ * Mengembalikan pesan galat atau `null` bila sah.
+ */
+export function validasiKodeTahunAjaran(kode: string): string | null {
+  const k = kode.trim();
+  if (!POLA_KODE_TAHUN_AJARAN.test(k)) {
+    return 'Format kode tahun ajaran harus XXXX/XXXX (mis. 2026/2027)';
+  }
+  const awal = Number(k.slice(0, 4));
+  const akhir = Number(k.slice(5, 9));
+  if (awal < 1990 || awal > 2100) {
+    return 'Tahun awal harus berada di antara 1990 dan 2100';
+  }
+  if (akhir !== awal + 1) {
+    return `Tahun kedua harus ${awal + 1} (${awal}/${awal + 1})`;
+  }
+  return null;
+}
+
+/**
+ * Template nama tahun ajaran otomatis mengikuti kode dan rentang tanggal input user:
+ * `Tahun Ajaran 2026/2027 (13 Juli 2026 - 19 Juni 2027)`.
+ */
+export function formatNamaTahunAjaran(kode: string, tglMulai?: string | null, tglSelesai?: string | null): string {
+  const k = kode.trim();
+  if (!k) return '';
+  const mulai = tanggalIndonesiaIso(tglMulai);
+  const selesai = tanggalIndonesiaIso(tglSelesai);
+  if (mulai && selesai) return `Tahun Ajaran ${k} (${mulai} - ${selesai})`;
+  return `Tahun Ajaran ${k}`;
+}
+
 export interface Semester {
   id: string;
   id_tahun_ajaran: string;
@@ -84,7 +136,7 @@ export interface Kelas {
   updated_at: string;
 }
 
-/** Template akhiran/paralel nama kelas per jenjang (ADM-11), mis. `A`, `B`, `1`, `Unggulan`. */
+/** Template akhiran/paralel nama rombel per jenjang (ADM-12), mis. `A`, `B`, `1`, `Unggulan`. */
 export interface TemplateKelas {
   id: string;
   nama_template: string;
@@ -93,6 +145,10 @@ export interface TemplateKelas {
   created_at: string;
   updated_at: string;
 }
+
+/** Opsi penempatan urutan template rombel: paling atas, paling bawah, atau tukar dengan urutan yang sudah ada. */
+export const POSISI_TEMPLATE_KELAS_LIST = ['ATAS', 'BAWAH', 'TUKAR'] as const;
+export type PosisiTemplateKelas = (typeof POSISI_TEMPLATE_KELAS_LIST)[number];
 
 /**
  * Membentuk nama kelas dari tingkat, akhiran template, dan peminatan (khusus SMK):
@@ -105,6 +161,20 @@ export function formatNamaKelas(tingkat: string, namaTemplate: string, programKe
   const prog = programKeahlian?.trim().toUpperCase() || '';
   if (!t || !suf) return '';
   return prog ? `Kelas ${t} ${prog} ${suf}` : `Kelas ${t} ${suf}`;
+}
+
+/**
+ * Membentuk nama rombel dari tingkat, akhiran template, dan peminatan (khusus SMK):
+ * - Non-SMK: `7-A`, `1-Unggulan`
+ * - SMK: `10-TKR-1`, `11-AKL-A`
+ * Konsisten dengan seed `10_akademik.sql` dan kenaikan otomatis `24_kenaikan.sql` (`^\d+`).
+ */
+export function formatNamaRombel(tingkat: string, namaTemplate: string, programKeahlian?: string | null): string {
+  const t = tingkat.trim();
+  const suf = namaTemplate.trim();
+  const prog = programKeahlian?.trim().toUpperCase() || '';
+  if (!t || !suf) return '';
+  return prog ? `${t}-${prog}-${suf}` : `${t}-${suf}`;
 }
 
 export interface Rombel {

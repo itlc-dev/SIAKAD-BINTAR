@@ -527,31 +527,33 @@ describe('MutasiService.ubah & hapus', () => {
     await expect(svcSemHilang.ubah(ID_MUTASI, { id_semester: ID_SEMESTER }, aktor)).rejects.toThrow(/Semester tidak ditemukan/);
   });
 
-  it('hapus mutasi KELUAR memulihkan status siswa PINDAH/KELUAR menjadi AKTIF bila tidak ada mutasi KELUAR tersisa', async () => {
-    let dipulihkanKe: string | undefined;
-    let dihapusId: string | undefined;
-    const svc = buatSvc({
-      $queryRaw: async () => [{ id: ID_SISWA, status_siswa: 'PINDAH' }],
-      mutasiSiswa: {
-        findFirst: async (a: { where: Obj }) => (a.where.id ? { id: ID_MUTASI, id_siswa: ID_SISWA, jenis: 'KELUAR' } : null),
-        delete: async (a: { where: { id: string } }) => {
-          dihapusId = a.where.id;
-          return {};
+  it('hapus mutasi KELUAR memulihkan status siswa PINDAH/KELUAR/DIKELUARKAN menjadi AKTIF bila tidak ada mutasi KELUAR tersisa', async () => {
+    for (const statusLama of ['PINDAH', 'KELUAR', 'DIKELUARKAN']) {
+      let dipulihkanKe: string | undefined;
+      let dihapusId: string | undefined;
+      const svc = buatSvc({
+        $queryRaw: async () => [{ id: ID_SISWA, status_siswa: statusLama }],
+        mutasiSiswa: {
+          findFirst: async (a: { where: Obj }) => (a.where.id ? { id: ID_MUTASI, id_siswa: ID_SISWA, jenis: 'KELUAR' } : null),
+          delete: async (a: { where: { id: string } }) => {
+            dihapusId = a.where.id;
+            return {};
+          },
         },
-      },
-      siswa: {
-        update: async (a: { data: { status_siswa: string } }) => {
-          dipulihkanKe = a.data.status_siswa;
-          return {};
+        siswa: {
+          update: async (a: { data: { status_siswa: string } }) => {
+            dipulihkanKe = a.data.status_siswa;
+            return {};
+          },
         },
-      },
-    });
+      });
 
-    const r = await svc.hapus(ID_MUTASI, aktor);
-    expect(dihapusId).toBe(ID_MUTASI);
-    expect(dipulihkanKe).toBe('AKTIF');
-    expect(r.data).toEqual({ id: ID_MUTASI, id_siswa: ID_SISWA, status_siswa_dipulihkan: true });
-    expect(r.message).toContain('AKTIF');
+      const r = await svc.hapus(ID_MUTASI, aktor);
+      expect(dihapusId).toBe(ID_MUTASI);
+      expect(dipulihkanKe).toBe('AKTIF');
+      expect(r.data).toEqual({ id: ID_MUTASI, id_siswa: ID_SISWA, status_siswa_dipulihkan: true });
+      expect(r.message).toContain('AKTIF');
+    }
   });
 
   it('hapus mutasi KELUAR tidak memulihkan status bila masih ada mutasi KELUAR terbaru lain atau siswa sudah LULUS', async () => {

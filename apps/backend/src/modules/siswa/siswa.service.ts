@@ -6,7 +6,7 @@ import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AkunSiswaService } from './akun-siswa.service';
 import type { CreateSiswaDto, HapusSiswaDto, ListSiswaQueryDto, UbahStatusSiswaDto, UpdateSiswaDto } from './siswa.dto';
-import { bentrokUnik, keTanggal, parseTanggal } from './tanggal';
+import { bentrokUnik, hariIniWib, keTanggal, parseTanggal } from './tanggal';
 import { emailUbah } from './ubah-nilai';
 
 type Baris = Prisma.SiswaGetPayload<object>;
@@ -220,11 +220,13 @@ export class SiswaService {
   /**
    * Ubah status siswa (`AKTIF`, `LULUS`, `PINDAH`, `KELUAR`, `DIKELUARKAN`) alih-alih menghapus data akademik.
    * Bila menjadi non-aktif, penempatan rombel AKTIF otomatis disesuaikan (`SELESAI`/`PINDAH`/`KELUAR`) dan `jumlah_siswa`
-   * dihitung ulang. Perubahan dicatat otomatis di `schema_yayasan.audit_log` (`UBAH_STATUS_SISWA`) beserta aktor, waktu, dan alasan.
+   * dihitung ulang. Perubahan ke/dari status keluar (`PINDAH`, `KELUAR`, `DIKELUARKAN`) otomatis disinkronkan ke `mutasi_siswa`
+   * (`KELUAR` saat meninggalkan sekolah, `MASUK` saat diaktifkan kembali), serta dicatat di `schema_yayasan.audit_log`.
    */
   async ubahStatus(id: string, dto: UbahStatusSiswaDto, aktor: Aktor) {
     const statusPenempatan = (s: StatusSiswa): 'SELESAI' | 'PINDAH' | 'KELUAR' =>
       s === 'LULUS' ? 'SELESAI' : s === 'PINDAH' ? 'PINDAH' : 'KELUAR';
+    const statusMutasiKeluar = new Set<string>(['PINDAH', 'KELUAR', 'DIKELUARKAN']);
 
     const row = await this.tenant.transaksi(aktor, async (tx) => {
       const lama = await tx.siswa.findFirst({ where: { id, deleted_at: null } });
@@ -246,6 +248,54 @@ export class SiswaService {
           }
         }
       }
+
+      // Sinkronkan riwayat mutasi_siswa saat status diubah manual dari halaman Siswa.
+      const lamaKeluar = statusMutasiKeluar.has(lama.status_siswa);
+      const baruKeluar = statusMutasiKeluar.has(dto.status_siswa);
+      if (baruKeluar || (dto.status_siswa === 'AKTIF' && lamaKeluar)) {
+        const semAktif = await tx.semester.findFirst({ where: { is_active: true }, select: { id: true } });
+        const idSemester = semAktif?.id ?? null;
+        if (baruKeluar) {
+          const catatan = dto.alasan ?? `Perubahan status siswa menjadi ${LABEL_STATUS_SISWA[dto.status_siswa]}`;
+          const terakhir = lamaKeluar
+            ? await tx.mutasiSiswa.findFirst({
+                where: { id_siswa: id },
+                orderBy: [{ tanggal: 'desc' }, { created_at: 'desc' }, { id: 'desc' }],
+                select: { id: true, jenis: true },
+              })
+            : null;
+          if (terakhir?.jenis === 'KELUAR') {
+            await tx.mutasiSiswa.update({ where: { id: terakhir.id }, data: { alasan: catatan } });
+          } else {
+            await tx.mutasiSiswa.create({
+              data: {
+                id_siswa: id,
+                id_semester: idSemester,
+                jenis: 'KELUAR',
+                tanggal: hariIniWib(),
+                sekolah_asal_tujuan: null,
+                alasan: catatan,
+                no_surat: null,
+              },
+            });
+          }
+        } else {
+          const labelLama = LABEL_STATUS_SISWA[lama.status_siswa as StatusSiswa] ?? lama.status_siswa;
+          const catatan = dto.alasan ?? `Diaktifkan kembali dari status ${labelLama}`;
+          await tx.mutasiSiswa.create({
+            data: {
+              id_siswa: id,
+              id_semester: idSemester,
+              jenis: 'MASUK',
+              tanggal: hariIniWib(),
+              sekolah_asal_tujuan: null,
+              alasan: catatan,
+              no_surat: null,
+            },
+          });
+        }
+      }
+
       return baru;
     });
     return ok(keSiswa(row), `Status siswa diubah menjadi ${LABEL_STATUS_SISWA[dto.status_siswa]}`);

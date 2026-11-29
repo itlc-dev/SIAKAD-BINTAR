@@ -62,8 +62,10 @@ export interface MasterConfig<T extends { id: string }> {
   catatanForm?: string;
   /** Tombol tambahan di header kartu (mis. Import). */
   aksiHeader?: ReactNode;
-  /** Tombol tambahan per baris. */
+  /** Tombol tambahan per baris khusus role pengubah (`roleUbah`). */
   aksiBaris?: (baris: T) => ReactNode;
+  /** Tombol per baris yang tampil untuk semua role pembaca halaman (mis. tombol Detail), diletakkan sebelum Ubah. */
+  aksiBarisPublik?: (baris: T) => ReactNode;
   /** Pembatasan Ubah/Hapus per baris (mis. TU tidak boleh mengubah/menghapus staf keuangan, BUG-102). Bawaan semua baris boleh. */
   bolehKelolaBaris?: (baris: T) => boolean;
   /** Callback tambahan setelah tambah/ubah/hapus sukses (mis. invalidasi cache terkait). */
@@ -123,16 +125,18 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
   }
 
   const kolomAksi: Kolom<T> | null =
-    bolehUbah && (c.dariBaris || c.hapus || c.aksiBaris)
+    c.aksiBarisPublik || (bolehUbah && (c.dariBaris || c.hapus || c.aksiBaris))
       ? {
           judul: 'Aksi',
           rata: 'tengah',
           sel: (b) => {
-            const kelola = c.bolehKelolaBaris ? c.bolehKelolaBaris(b) : true;
-            const ekstra = c.aksiBaris?.(b);
-            if (!kelola && !ekstra) return <span className="text-body-secondary">-</span>;
+            const publik = c.aksiBarisPublik?.(b);
+            const kelola = bolehUbah && (c.bolehKelolaBaris ? c.bolehKelolaBaris(b) : true);
+            const ekstra = bolehUbah ? c.aksiBaris?.(b) : undefined;
+            if (!publik && !kelola && !ekstra) return <span className="text-body-secondary">-</span>;
             return (
               <span className="d-inline-flex gap-1">
+                {publik}
                 {kelola && c.dariBaris && (
                   <CButton size="sm" color="warning" variant="outline" onClick={() => setForm({ mode: 'ubah', id: b.id })}>Ubah</CButton>
                 )}

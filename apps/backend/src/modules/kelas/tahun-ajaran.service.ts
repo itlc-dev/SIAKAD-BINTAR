@@ -1,5 +1,8 @@
 import { ConflictException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
-import { labelSemester, namaSemester, type HasilNaikSemester, type KesiapanNaikSemester, type Semester, type TahunAjaran } from '@siakad/shared-types';
+import {
+  formatNamaTahunAjaran, labelSemester, namaSemester, validasiKodeTahunAjaran,
+  type HasilNaikSemester, type KesiapanNaikSemester, type Semester, type TahunAjaran,
+} from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
 import type { AuthUser } from '../../common/guards/access';
 import type { Prisma } from '../../generated/jenjang';
@@ -69,14 +72,18 @@ export class TahunAjaranService {
   }
 
   async buatTahunAjaran(dto: CreateTahunAjaranDto, aktor: Aktor) {
+    const kode = dto.kode.trim();
+    const galatKode = validasiKodeTahunAjaran(kode);
+    if (galatKode) throw new UnprocessableEntityException([{ field: 'kode', message: galatKode }]);
     const { mulai, selesai } = periode(dto.tgl_mulai, dto.tgl_selesai, 'tahun ajaran');
+    const nama = formatNamaTahunAjaran(kode, dto.tgl_mulai, dto.tgl_selesai);
     try {
       const row = await this.tenant.transaksi(aktor, async (tx) => {
         // BUG-069: rentang tahun ajaran tidak boleh beririsan dengan tahun ajaran lain (trigger database menjaga hal yang sama).
         const lain = await tx.tahunAjaran.findMany({ select: { kode: true, tgl_mulai: true, tgl_selesai: true } });
         const tumpang = lain.find((t) => beririsan({ mulai, selesai }, { mulai: t.tgl_mulai, selesai: t.tgl_selesai }));
         if (tumpang) throw new ConflictException(`Rentang tanggal bertumpang tindih dengan tahun ajaran ${tumpang.kode} (${keTanggal(tumpang.tgl_mulai)} s.d. ${keTanggal(tumpang.tgl_selesai)})`);
-        return tx.tahunAjaran.create({ data: { kode: dto.kode, nama: dto.nama, tgl_mulai: mulai, tgl_selesai: selesai } });
+        return tx.tahunAjaran.create({ data: { kode, nama, tgl_mulai: mulai, tgl_selesai: selesai } });
       });
       return ok(keTahunAjaran(row), 'Tahun ajaran dibuat');
     } catch (e) {

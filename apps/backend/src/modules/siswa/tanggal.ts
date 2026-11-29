@@ -7,7 +7,15 @@ export function parseTanggal(s: string): Date | null {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? dt : null;
 }
 
+const ZONA_WIB_MS = 7 * 3600 * 1000;
+
 export const keTanggal = (d: Date): string => d.toISOString().slice(0, 10);
+
+/** Tanggal hari ini menurut WIB (GMT+7) sebagai tengah malam UTC untuk kolom PostgreSQL DATE. */
+export function hariIniWib(sekarang = new Date()): Date {
+  const iso = new Date(sekarang.getTime() + ZONA_WIB_MS).toISOString().slice(0, 10);
+  return parseTanggal(iso)!;
+}
 
 /** Galat unik Prisma (P2002) dari model, atau 23505 dari raw SQL (P2010). */
 export function bentrokUnik(e: unknown): boolean {

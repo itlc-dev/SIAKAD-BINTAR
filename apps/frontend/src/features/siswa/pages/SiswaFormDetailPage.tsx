@@ -12,6 +12,7 @@ import { ambil, ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
 import { useSesi } from '../../auth/sesi';
 import { AGAMA, JENIS_KELAMIN, opsi, type OrangTua } from '../../master/tipe';
+import { kunciMutasi } from '../../mutasi/components/kunci';
 import { ambilSiswa, buatSiswaLengkap, hapusSiswa, simpanOrangTuaSiswa, ubahSiswa, ubahStatusSiswa, type OrangTuaSiswa, type SiswaDetail } from '../api';
 import { HapusSiswaModal, labelStatusSiswa, UbahStatusSiswaModal, WARNA_STATUS_SISWA } from '../components/SiswaStatusHapusModal';
 import { bodyBuatSiswa, bodySimpanOrtu, bodyUbahSiswa, dariDetail, hubunganGanda, keHubungan, periksaSiswa } from '../payload';
@@ -119,6 +120,8 @@ function DetailSiswa({ siswa }: { siswa: SiswaDetail }) {
     onSuccess: async (r) => {
       setBukaStatus(false);
       await qc.invalidateQueries({ queryKey: kunciSiswa });
+      await qc.invalidateQueries({ queryKey: kunciMutasi() });
+      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'rombel'] });
       dialog.sukses(r.message || 'Status siswa berhasil diperbarui');
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),

@@ -14,6 +14,7 @@ import { useSesi } from '../../auth/sesi';
 import { STATUS_SISWA_LIST, TINGKAT_JENJANG, type Siswa, type StatusSiswa } from '@siakad/shared-types';
 import { ambilSemua } from '../../master/semua';
 import { AGAMA, type Rombel } from '../../master/tipe';
+import { kunciMutasi } from '../../mutasi/components/kunci';
 import { daftarSiswa, hapusSiswa, ubahStatusSiswa } from '../api';
 import { HapusSiswaModal, labelStatusSiswa, UbahStatusSiswaModal, WARNA_STATUS_SISWA } from '../components/SiswaStatusHapusModal';
 import { tahunMasukSah } from '../query';
@@ -68,6 +69,8 @@ export function SiswaDaftarPage() {
     onSuccess: async (r) => {
       setTargetStatus(null);
       await qc.invalidateQueries({ queryKey: kunci });
+      await qc.invalidateQueries({ queryKey: kunciMutasi() });
+      await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'rombel'] });
       dialog.sukses(r.message || 'Status siswa berhasil diperbarui');
     },
     onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
