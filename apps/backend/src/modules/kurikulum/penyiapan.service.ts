@@ -11,10 +11,24 @@ import type {
 type BarisBerlaku = Prisma.KurikulumBerlakuGetPayload<object>;
 type BarisInterval = Prisma.IntervalPredikatGetPayload<object>;
 
-const keBerlaku = (b: BarisBerlaku, k: { kode: string; nama: string } | undefined): KurikulumBerlaku => ({
+const keBerlaku = (
+  b: BarisBerlaku,
+  k: { kode: string; nama: string } | undefined,
+  stat?: { rombel_total: number; rombel_cocok: number },
+): KurikulumBerlaku => ({
   id: b.id, id_tahun_ajaran: b.id_tahun_ajaran, tingkat: b.tingkat, program_keahlian: b.program_keahlian, id_kurikulum: b.id_kurikulum,
   kode_kurikulum: k?.kode ?? null, nama_kurikulum: k?.nama ?? null,
+  ...(stat ? { rombel_total: stat.rombel_total, rombel_cocok: stat.rombel_cocok } : {}),
 });
+
+const pesanSinkron = (dasar: string, s: { diperbarui: number; dilewati: number }): string => {
+  if (s.diperbarui > 0 && s.dilewati > 0) {
+    return `${dasar} (${s.diperbarui} rombel ikut diperbarui; ${s.dilewati} rombel dilewati karena sudah memiliki rapor atau terkunci)`;
+  }
+  if (s.diperbarui > 0) return `${dasar} (${s.diperbarui} rombel ikut diperbarui)`;
+  if (s.dilewati > 0) return `${dasar} (${s.dilewati} rombel dilewati karena sudah memiliki rapor atau terkunci)`;
+  return dasar;
+};
 
 const keInterval = (i: BarisInterval): IntervalPredikat => ({
   id: i.id, id_semester: i.id_semester, predikat: i.predikat, nilai_min: Number(i.nilai_min), nilai_maks: Number(i.nilai_maks), keterangan: i.keterangan,
@@ -69,14 +83,110 @@ export class PenyiapanService {
   }
 
   async listBerlaku(q: ListKurikulumBerlakuQueryDto) {
-    const rows = await this.tenant.db.kurikulumBerlaku.findMany({ where: q.id_tahun_ajaran ? { id_tahun_ajaran: q.id_tahun_ajaran } : {} });
-    const nama = await this.kurikulumDari([...new Set(rows.map((r) => r.id_kurikulum))]);
+    const db = this.tenant.db;
+    const rows = await db.kurikulumBerlaku.findMany({ where: q.id_tahun_ajaran ? { id_tahun_ajaran: q.id_tahun_ajaran } : {} });
+    const [nama, statMap] = await Promise.all([
+      this.kurikulumDari([...new Set(rows.map((r) => r.id_kurikulum))]),
+      this.statistikRombelBerlaku(db, rows.map((r) => r.id)),
+    ]);
     const items = rows
-      .map((r) => keBerlaku(r, nama.get(r.id_kurikulum)))
+      .map((r) => keBerlaku(r, nama.get(r.id_kurikulum), statMap.get(r.id)))
       .sort((a, b) => Number(a.tingkat) - Number(b.tingkat) || (a.program_keahlian ?? '').localeCompare(b.program_keahlian ?? ''));
     const page = q.page ?? 1;
     const limit = q.limit ?? 100;
     return paged(items.slice((page - 1) * limit, page * limit), page, limit, items.length);
+  }
+
+  private async statistikRombelBerlaku(
+    db: Prisma.TransactionClient | typeof this.tenant.db,
+    ids: string[],
+  ): Promise<Map<string, { rombel_total: number; rombel_cocok: number }>> {
+    if (!ids.length || typeof db.$queryRaw !== 'function') return new Map();
+    const rows = await db.$queryRaw<{ id: string; rombel_total: number; rombel_cocok: number }[]>`
+      SELECT kb.id,
+             count(r.id)::int AS rombel_total,
+             count(r.id) FILTER (WHERE r.id_kurikulum = kb.id_kurikulum)::int AS rombel_cocok
+      FROM kurikulum_berlaku kb
+      LEFT JOIN semester s ON s.id_tahun_ajaran = kb.id_tahun_ajaran
+      LEFT JOIN rombel r ON r.id_semester = s.id
+        AND EXISTS (
+          SELECT 1 FROM kelas k
+          WHERE k.id = r.id_kelas
+            AND k.tingkat = kb.tingkat
+            AND (
+              (kb.program_keahlian IS NOT NULL AND k.program_keahlian = kb.program_keahlian)
+              OR (
+                kb.program_keahlian IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM kurikulum_berlaku kb2
+                  WHERE kb2.id_tahun_ajaran = kb.id_tahun_ajaran
+                    AND kb2.tingkat = kb.tingkat
+                    AND kb2.program_keahlian IS NOT NULL
+                    AND kb2.program_keahlian = k.program_keahlian
+                )
+              )
+            )
+        )
+      WHERE kb.id = ANY(${ids}::uuid[])
+      GROUP BY kb.id`;
+    return new Map(rows.map((r) => [r.id, { rombel_total: Number(r.rombel_total), rombel_cocok: Number(r.rombel_cocok) }]));
+  }
+
+  /**
+   * Menyinkronkan `rombel.id_kurikulum` untuk seluruh rombel aktif/mendatang dalam cakupan baris `kurikulum_berlaku` ini.
+   * Rombel yang sudah memiliki rapor terkunci/diajukan atau rapor dengan jenis kurikulum berbeda dilewati agar integritas rapor tetap aman.
+   */
+  private async sinkronRombelBerlaku(
+    tx: Prisma.TransactionClient,
+    row: BarisBerlaku,
+    jenisPenilaian: string | null,
+  ): Promise<{ diperbarui: number; dilewati: number }> {
+    if (typeof tx.$queryRaw !== 'function' || typeof tx.$executeRaw !== 'function') {
+      return { diperbarui: 0, dilewati: 0 };
+    }
+    const kandidat = await tx.$queryRaw<{ id: string; boleh_ubah: boolean }[]>`
+      SELECT r.id,
+             (
+               NOT EXISTS (
+                 SELECT 1 FROM rapor_catatan rc
+                 WHERE rc.id_rombel = r.id AND (rc.is_locked OR rc.status_rapor <> 'DRAFT')
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM rapor_intrakurikuler ri
+                 WHERE ri.id_rombel = r.id
+                   AND (ri.is_locked OR (${jenisPenilaian}::varchar IS NOT NULL AND ri.jenis_kurikulum <> ${jenisPenilaian}::varchar))
+               )
+             ) AS boleh_ubah
+      FROM rombel r
+      JOIN semester s ON s.id = r.id_semester
+      JOIN kelas k ON k.id = r.id_kelas
+      WHERE s.id_tahun_ajaran = ${row.id_tahun_ajaran}::uuid
+        AND NOT fn_semester_lampau(r.id_semester)
+        AND k.tingkat = ${row.tingkat}::varchar
+        AND r.id_kurikulum <> ${row.id_kurikulum}::uuid
+        AND (
+          (${row.program_keahlian}::varchar IS NOT NULL AND k.program_keahlian = ${row.program_keahlian}::varchar)
+          OR (
+            ${row.program_keahlian}::varchar IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM kurikulum_berlaku kb2
+              WHERE kb2.id_tahun_ajaran = ${row.id_tahun_ajaran}::uuid
+                AND kb2.tingkat = ${row.tingkat}::varchar
+                AND kb2.program_keahlian IS NOT NULL
+                AND kb2.program_keahlian = k.program_keahlian
+            )
+          )
+        )
+      FOR UPDATE OF r`;
+    const boleh = kandidat.filter((k) => k.boleh_ubah).map((k) => k.id);
+    const dilewati = kandidat.length - boleh.length;
+    if (boleh.length > 0) {
+      await tx.$executeRaw`
+        UPDATE rombel
+        SET id_kurikulum = ${row.id_kurikulum}::uuid, updated_at = now()
+        WHERE id = ANY(${boleh}::uuid[])`;
+    }
+    return { diperbarui: boleh.length, dilewati };
   }
 
   async pilihanKurikulum() {
@@ -85,10 +195,10 @@ export class PenyiapanService {
     return ok(data);
   }
 
-  private async pastikanKurikulum(id: string) {
-    if (!(await this.tenant.yayasan.kurikulum.findUnique({ where: { id }, select: { id: true } }))) {
-      throw new UnprocessableEntityException('Kurikulum tidak ditemukan');
-    }
+  private async pastikanKurikulum(id: string): Promise<{ id: string; jenis_penilaian: string | null }> {
+    const kur = await this.tenant.yayasan.kurikulum.findUnique({ where: { id }, select: { id: true, jenis_penilaian: true } });
+    if (!kur) throw new UnprocessableEntityException('Kurikulum tidak ditemukan');
+    return { id: kur.id, jenis_penilaian: kur.jenis_penilaian ?? null };
   }
 
   async buatBerlaku(dto: CreateKurikulumBerlakuDto, aktor: Aktor) {
@@ -96,15 +206,20 @@ export class PenyiapanService {
     const sah = TINGKAT_JENJANG[jenjang];
     if (!sah.includes(dto.tingkat)) throw new UnprocessableEntityException(`Tingkat ${dto.tingkat} tidak berlaku untuk ${jenjang} (${sah.join(', ')})`);
     if (dto.program_keahlian && !adalahSmk(jenjang)) throw new UnprocessableEntityException('program_keahlian hanya untuk SMK');
-    await this.pastikanKurikulum(dto.id_kurikulum);
+    const kur = await this.pastikanKurikulum(dto.id_kurikulum);
     try {
-      const row = await this.tenant.transaksi(aktor, async (tx) => {
+      const { row, sinkron } = await this.tenant.transaksi(aktor, async (tx) => {
         if (!(await tx.tahunAjaran.findUnique({ where: { id: dto.id_tahun_ajaran }, select: { id: true } }))) throw new NotFoundException('Tahun ajaran tidak ditemukan');
-        return tx.kurikulumBerlaku.create({
+        const dibuat = await tx.kurikulumBerlaku.create({
           data: { id_tahun_ajaran: dto.id_tahun_ajaran, tingkat: dto.tingkat, program_keahlian: dto.program_keahlian ?? null, id_kurikulum: dto.id_kurikulum },
         });
+        const s = dto.terapkan_ke_rombel ? await this.sinkronRombelBerlaku(tx, dibuat, kur.jenis_penilaian) : { diperbarui: 0, dilewati: 0 };
+        return { row: dibuat, sinkron: s };
       });
-      return ok(keBerlaku(row, (await this.kurikulumDari([row.id_kurikulum])).get(row.id_kurikulum)), 'Kurikulum berlaku ditambahkan');
+      return ok(
+        keBerlaku(row, (await this.kurikulumDari([row.id_kurikulum])).get(row.id_kurikulum)),
+        pesanSinkron('Kurikulum berlaku ditambahkan', sinkron),
+      );
     } catch (e) {
       if (bentrokUnik(e)) throw new ConflictException('Tahun ajaran ini sudah punya kurikulum untuk tingkat dan peminatan itu');
       throw e;
@@ -112,12 +227,17 @@ export class PenyiapanService {
   }
 
   async ubahBerlaku(id: string, dto: UpdateKurikulumBerlakuDto, aktor: Aktor) {
-    await this.pastikanKurikulum(dto.id_kurikulum);
-    const row = await this.tenant.transaksi(aktor, async (tx) => {
+    const kur = await this.pastikanKurikulum(dto.id_kurikulum);
+    const { row, sinkron } = await this.tenant.transaksi(aktor, async (tx) => {
       if (!(await tx.kurikulumBerlaku.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Kurikulum berlaku tidak ditemukan');
-      return tx.kurikulumBerlaku.update({ where: { id }, data: { id_kurikulum: dto.id_kurikulum } });
+      const diubah = await tx.kurikulumBerlaku.update({ where: { id }, data: { id_kurikulum: dto.id_kurikulum } });
+      const s = dto.terapkan_ke_rombel !== false ? await this.sinkronRombelBerlaku(tx, diubah, kur.jenis_penilaian) : { diperbarui: 0, dilewati: 0 };
+      return { row: diubah, sinkron: s };
     });
-    return ok(keBerlaku(row, (await this.kurikulumDari([row.id_kurikulum])).get(row.id_kurikulum)), 'Kurikulum berlaku diperbarui');
+    return ok(
+      keBerlaku(row, (await this.kurikulumDari([row.id_kurikulum])).get(row.id_kurikulum)),
+      pesanSinkron('Kurikulum berlaku diperbarui', sinkron),
+    );
   }
 
   // ─── Interval predikat ──────────────────────────────────────────────────────────────────────

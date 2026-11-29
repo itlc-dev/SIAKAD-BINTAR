@@ -109,6 +109,10 @@ export interface KurikulumBerlaku {
   id_kurikulum: string;
   kode_kurikulum: string | null;
   nama_kurikulum: string | null;
+  /** Jumlah seluruh rombel pada tahun ajaran & cakupan tingkat/peminatan ini. */
+  rombel_total?: number;
+  /** Jumlah rombel yang sudah memakai kurikulum yang sama dengan baris ini. */
+  rombel_cocok?: number;
 }
 
 /** Pilihan kurikulum (master yayasan) untuk form ADM-45: `GET /kurikulum/berlaku/pilihan`. */
@@ -124,18 +128,21 @@ export interface ListKurikulumBerlakuQuery {
   id_tahun_ajaran?: string;
 }
 
-// POST /kurikulum/berlaku (AJ, WK). Kombinasi tahun ajaran + tingkat + peminatan unik (409). Rombel yang sudah ada tidak berubah.
+// POST /kurikulum/berlaku (AJ, WK). Kombinasi tahun ajaran + tingkat + peminatan unik (409).
 export interface CreateKurikulumBerlakuRequest {
   id_tahun_ajaran: string;
   tingkat: string;
   /** Hanya SMK; kosong = semua peminatan. */
   program_keahlian?: ProgramKeahlian;
   id_kurikulum: string;
+  /** Jika true, ikut memperbarui rombel aktif/mendatang yang belum memiliki rapor kurikulum berbeda atau terkunci. */
+  terapkan_ke_rombel?: boolean;
 }
 
-// PATCH /kurikulum/berlaku/:id (AJ, WK). Hanya kurikulumnya yang bisa diganti.
+// PATCH /kurikulum/berlaku/:id (AJ, WK). Hanya kurikulumnya yang bisa diganti; bawaan ikut memperbarui rombel yang aman diubah.
 export interface UpdateKurikulumBerlakuRequest {
   id_kurikulum: string;
+  terapkan_ke_rombel?: boolean;
 }
 
 export const PREDIKAT_LIST = ['A', 'B', 'C', 'D'] as const;
