@@ -6,7 +6,7 @@
 --   3. 36 eksemplar fisik (`PERPUS-0001-01` s.d. `PERPUS-0012-03`); stok `jumlah_eksemplar` & `jumlah_tersedia`
 --      disinkronkan otomatis oleh trigger `trg_sinkron_jumlah_buku`.
 --   4. 6 transaksi peminjaman lintas jenjang (2 DIPINJAM aktif, 1 DIPINJAM terlambat untuk uji denda & blokir bebas
---      pustaka, 2 DIKEMBALIKAN tepat waktu, 1 TERLAMBAT sudah kembali dengan denda Rp3.000).
+--      pustaka, 2 DIKEMBALIKAN tepat waktu, 1 DIKEMBALIKAN terlambat dengan denda Rp3.000).
 -- DILARANG dipakai di produksi: berkas ini menolak jalan tanpa seed.lingkungan = dev atau uji.
 DO $$ BEGIN
   IF coalesce(current_setting('seed.lingkungan', true), '') NOT IN ('dev', 'uji') THEN
@@ -116,8 +116,8 @@ FROM (VALUES
   -- 2 riwayat dikembalikan tepat waktu (bebas pustaka = true)
   ('TRX-04', 'sd.s0004',    'SD',    'PERPUS-0006-02', DATE '2026-11-02', DATE '2026-11-09', DATE '2026-11-08', 'DIKEMBALIKAN', 0.00::numeric,    'Dikembalikan tepat waktu dalam kondisi baik'),
   ('TRX-05', 'smktr.s0004', 'SMKTR', 'PERPUS-0008-02', DATE '2026-11-04', DATE '2026-11-11', DATE '2026-11-11', 'DIKEMBALIKAN', 0.00::numeric,    'Dikembalikan sesuai jadwal'),
-  -- 1 riwayat dikembalikan terlambat 3 hari dengan denda Rp3.000 (Rp1.000/hari)
-  ('TRX-06', 'mts.s0004',   'MTS',   'PERPUS-0004-02', DATE '2026-10-20', DATE '2026-10-27', DATE '2026-10-30', 'TERLAMBAT',    3000.00::numeric, 'Terlambat 3 hari, denda telah dilunasi')
+  -- 1 riwayat dikembalikan terlambat 3 hari dengan denda Rp3.000 (Rp1.000/hari; status akhir DIKEMBALIKAN sesuai service)
+  ('TRX-06', 'mts.s0004',   'MTS',   'PERPUS-0004-02', DATE '2026-10-20', DATE '2026-10-27', DATE '2026-10-30', 'DIKEMBALIKAN', 3000.00::numeric, 'Terlambat 3 hari, denda telah dilunasi')
 ) AS t(kode_trx, username, kode_jenjang, kode_eksemplar, tgl_pinjam, tgl_wajib_kembali, tgl_kembali, status_peminjaman, denda, catatan)
 JOIN schema_yayasan.users u ON u.username = t.username AND u.deleted_at IS NULL
 JOIN schema_yayasan.unit_jenjang uj ON uj.kode_jenjang = t.kode_jenjang
