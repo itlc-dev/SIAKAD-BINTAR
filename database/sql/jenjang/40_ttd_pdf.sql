@@ -8,7 +8,7 @@
 --   sp_kembalikan_rapor DIAJUKAN -> DRAFT        KEPALA_SEKOLAH/SUPER_ADMIN, catatan wajib
 --   sp_setujui_rapor  DIAJUKAN -> DISETUJUI      KEPALA_SEKOLAH/SUPER_ADMIN: mengunci rapor + membuat storage_objects PENDING.
 --                     Trigger KEP-21 (trg_rapor_kenaikan_otomatis, 24_kenaikan.sql) memindahkan siswa; service TIDAK menulis kenaikan.
---   sp_lampirkan_pdf_ttd  dipanggil backend setelah pdf-worker mengirim PDF: ATTACHED + sha256 + id PDF di rapor.
+--   sp_lampirkan_pdf_ttd  dipanggil backend setelah pdf-worker mengirim PDF: ATTACHED + sha256 + id PDF di rapor atau surat_digital.
 -- Identitas aktor dibaca dari app.actor_* yang dipasang TenantPrisma.transaksi (schema_yayasan.fn_actor_id/fn_actor_punya_role).
 --
 -- Penyimpangan dari rancangan:
@@ -367,6 +367,12 @@ BEGIN
     UPDATE rapor_intrakurikuler r SET id_storage_object_pdf = p_id_storage, updated_at = now()
     FROM rapor_catatan c
     WHERE c.id = v_record AND r.id_siswa = c.id_siswa AND r.id_semester = c.id_semester;
+  ELSIF v_modul = 'SURAT' THEN
+    UPDATE surat_digital SET id_storage_object_pdf = p_id_storage, sha256_hash = p_sha256, updated_at = now()
+    WHERE id = v_record;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Surat digital tidak ditemukan' USING ERRCODE = 'BT404';
+    END IF;
   ELSE
     RAISE EXCEPTION 'Modul % tidak didukung', v_modul USING ERRCODE = 'BT422';
   END IF;
