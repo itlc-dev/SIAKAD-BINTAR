@@ -75,6 +75,9 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-53': () => import('../features/rapor/pages/EksporRaporZipPage').then((m) => ({ default: m.EksporRaporZipPage })),
   'YAY-01': () => import('../features/yayasan/pages/DashboardYayasanPage').then((m) => ({ default: m.DashboardYayasanPage })),
   'YAY-05': () => import('../features/yayasan/pages/KeuanganYayasanPage').then((m) => ({ default: m.KeuanganYayasanPage })),
+  // Gelombang 2 · N8 Pengaduan (R12): ADM-39 untuk penangan, SO-06 untuk pelapor.
+  'ADM-39': () => import('../features/pengaduan/pages/PengaduanAdminPage').then((m) => ({ default: m.PengaduanAdminPage })),
+  'SO-06': () => import('../features/pengaduan/pages/PengaduanSayaPage').then((m) => ({ default: m.PengaduanSayaPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */
