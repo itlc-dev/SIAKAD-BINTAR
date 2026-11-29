@@ -68,7 +68,9 @@ DECLARE
     'tahun_ajaran', 'semester', 'kelas', 'template_kelas', 'rombel', 'kurikulum_berlaku',
     'mata_pelajaran', 'lingkup_materi', 'tujuan_pembelajaran', 'pengampu_mapel',
     'slot_jam', 'jadwal_pelajaran',
-    'periode_ujian', 'sesi_ujian', 'ruang_ujian', 'jadwal_ujian', 'peserta_ujian', 'pengawas_ujian'
+    'periode_ujian', 'sesi_ujian', 'ruang_ujian', 'jadwal_ujian', 'peserta_ujian', 'pengawas_ujian',
+    -- Gelombang 2 (N7, N8): jejak audit surat digital dan pengaduan beserta responnya
+    'template_surat', 'surat_digital', 'pengaduan', 'pengaduan_respon'
   ];
 BEGIN
   FOREACH t IN ARRAY massal LOOP

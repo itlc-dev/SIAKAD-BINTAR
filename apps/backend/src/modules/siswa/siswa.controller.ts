@@ -4,6 +4,8 @@ import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
+import { CreateMutasiSiswaDto, ListMutasiSiswaQueryDto, UpdateMutasiSiswaDto } from './mutasi.dto';
+import { MutasiService } from './mutasi.service';
 import { OrangTuaService } from './orang-tua.service';
 import {
   CreateOrangTuaDto, CreateSiswaDto, ListOrangTuaQueryDto, ListSiswaQueryDto, SetOrtuSiswaDto, SimpanNikOrangTuaDto, UpdateOrangTuaDto,
@@ -18,13 +20,64 @@ import { SiswaService } from './siswa.service';
 @Controller('siswa')
 @JenjangScope()
 export class SiswaController {
-  constructor(private readonly siswa: SiswaService, private readonly ortu: OrangTuaService) {}
+  constructor(
+    private readonly siswa: SiswaService,
+    private readonly ortu: OrangTuaService,
+    private readonly mutasi: MutasiService,
+  ) {}
 
-  /** `GET /siswa/me` harus dideklarasikan sebelum `:id`, kalau tidak "me" ditolak ParseUUIDPipe. */
+  /** `GET /siswa/me` dan route `/siswa/mutasi*` harus dideklarasikan sebelum `:id`, kalau tidak tertangkap ParseUUIDPipe. */
   @ApiOperation({ summary: 'GET /siswa/me (saya)', description: 'SQL: siswa, siswaOrtu, orangTua.' })
   @Roles('SISWA') @Get('me')
   saya(@CurrentUser() user: AuthUser) {
     return this.siswa.saya(user);
+  }
+
+  // ─── Mutasi Siswa (F3-16, ADM-49) ──────────────────────────────────────────────────────────────
+
+  @ApiOperation({
+    summary: 'GET /siswa/mutasi (listMutasi)',
+    description: 'SQL: mutasi_siswa, siswa, semester, tahun_ajaran, penempatan_siswa (saringan WALI_KELAS).',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'WALI_KELAS') @Get('mutasi')
+  listMutasi(@Query() q: ListMutasiSiswaQueryDto, @CurrentUser() user: AuthUser) {
+    return this.mutasi.list(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'POST /siswa/mutasi (buatMutasi)',
+    description: 'SQL: mutasi_siswa, siswa (FOR UPDATE), penempatan_siswa, rombel, semester, schema_yayasan.wilayah, users, user_roles, user_jenjang_access.',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Post('mutasi')
+  buatMutasi(@Body() dto: CreateMutasiSiswaDto, @Aktor() aktor: AktorDb) {
+    return this.mutasi.buat(dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'GET /siswa/mutasi/:id (detailMutasi)',
+    description: 'SQL: mutasi_siswa, siswa, semester, tahun_ajaran, penempatan_siswa (saringan WALI_KELAS).',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU_BK', 'WALI_KELAS') @Get('mutasi/:id')
+  detailMutasi(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.mutasi.detail(id, user);
+  }
+
+  @ApiOperation({
+    summary: 'PATCH /siswa/mutasi/:id (ubahMutasi)',
+    description: 'SQL: mutasi_siswa, siswa, semester, tahun_ajaran.',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Patch('mutasi/:id')
+  ubahMutasi(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMutasiSiswaDto, @Aktor() aktor: AktorDb) {
+    return this.mutasi.ubah(id, dto, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'DELETE /siswa/mutasi/:id (hapusMutasi)',
+    description: 'SQL: mutasi_siswa, siswa (FOR UPDATE). Audit hapus dicatat trg_z_audit.',
+  })
+  @Roles('ADMIN_JENJANG', 'STAF_TU') @Delete('mutasi/:id') @HttpCode(200)
+  hapusMutasi(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
+    return this.mutasi.hapus(id, aktor);
   }
 
   /** GURU dan WALI_KELAS hanya melihat siswa di rombel yang mereka walikan atau ajar (disaring di service). */
