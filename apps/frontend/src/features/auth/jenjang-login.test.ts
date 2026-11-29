@@ -40,6 +40,7 @@ describe('jenjang-login', () => {
     expect(infoJenjangAktif({ mode: 'yayasan', jenjang: null })).toEqual(INFO_YAYASAN_LOGIN);
     expect(infoJenjangAktif({ mode: 'sso', jenjang: null })).toEqual(INFO_SSO_LOGIN);
     expect(infoJenjangAktif({ mode: 'siakad', jenjang: null })).toEqual(INFO_SIAKAD_LOGIN);
+    expect(infoJenjangAktif({ mode: 'perpustakaan', jenjang: null })).toMatchObject({ id: 'perpustakaan', nama: 'Perpustakaan Bina Taruna' });
     expect(infoTargetUnit('admin')).toEqual(INFO_YAYASAN_LOGIN);
     expect(infoTargetUnit('SMKTR').abbr).toBe('SMK-TR');
   });

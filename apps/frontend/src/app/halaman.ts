@@ -97,6 +97,15 @@ export const HALAMAN: Record<string, Halaman> = {
   // Gelombang 2 · N12 Prestasi Siswa: PRESTASI untuk staf/guru, SO-15 untuk siswa.
   'PRESTASI': () => import('../features/prestasi/pages/PrestasiPage').then((m) => ({ default: m.PrestasiPage })),
   'SO-15': () => import('../features/prestasi/pages/PrestasiSayaPage').then((m) => ({ default: m.PrestasiSayaPage })),
+  // Gelombang 3 · S2 Perpustakaan Yayasan: layar petugas (ADM-31, ADM-32), siswa (SO-07), dan portal perpustakaan.<domain> (PERP-xx).
+  'ADM-31': () => import('../features/perpustakaan/pages/DaftarBukuPage').then((m) => ({ default: m.KoleksiPage })),
+  'ADM-32': () => import('../features/perpustakaan/pages/SirkulasiPage').then((m) => ({ default: m.SirkulasiPage })),
+  'SO-07': () => import('../features/perpustakaan/pages/PinjamanSayaPage').then((m) => ({ default: m.PerpustakaanSayaPage })),
+  'PERP-01': () => import('../features/perpustakaan/pages/RingkasanPerpustakaanPage').then((m) => ({ default: m.RingkasanPerpustakaanPage })),
+  'PERP-02': () => import('../features/perpustakaan/pages/DaftarBukuPage').then((m) => ({ default: m.KatalogPage })),
+  'PERP-03': () => import('../features/perpustakaan/pages/PinjamanSayaPage').then((m) => ({ default: m.PinjamanSayaPage })),
+  'PERP-04': () => import('../features/perpustakaan/pages/DaftarBukuPage').then((m) => ({ default: m.KoleksiPage })),
+  'PERP-05': () => import('../features/perpustakaan/pages/SirkulasiPage').then((m) => ({ default: m.SirkulasiPage })),
 };
 
 /** F3-15: semua route bertanda `dikunci` memakai SATU halaman reusable "Fitur Dalam Pengembangan". */

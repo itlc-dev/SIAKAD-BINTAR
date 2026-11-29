@@ -4,7 +4,7 @@ import type { HostInfo } from '../../app/host';
 export type TargetLoginJenjang = Jenjang | 'admin';
 
 export interface InfoJenjangLogin {
-  id: TargetLoginJenjang | 'sso' | 'siakad';
+  id: TargetLoginJenjang | 'sso' | 'siakad' | 'perpustakaan';
   abbr: string;
   nama: string;
   subjudul: string;
@@ -12,7 +12,7 @@ export interface InfoJenjangLogin {
 }
 
 export interface AplikasiSso {
-  id: 'siakad';
+  id: 'siakad' | 'perpustakaan';
   abbr: string;
   nama: string;
   deskripsi: string;
@@ -25,6 +25,12 @@ export const DAFTAR_APLIKASI_SSO: readonly AplikasiSso[] = [
     abbr: 'SIAKAD',
     nama: 'SIAKAD Bina Taruna',
     deskripsi: 'Sistem Informasi Akademik, Rapor, & Keuangan Sekolah',
+  },
+  {
+    id: 'perpustakaan',
+    abbr: 'PUSTAKA',
+    nama: 'Perpustakaan Bina Taruna',
+    deskripsi: 'Katalog buku, peminjaman, dan sirkulasi perpustakaan yayasan',
   },
 ] as const;
 
@@ -65,6 +71,14 @@ export const INFO_SIAKAD_LOGIN: InfoJenjangLogin = {
   pillText: 'SIAKAD Bina Taruna',
 };
 
+export const INFO_PERPUSTAKAAN_LOGIN: InfoJenjangLogin = {
+  id: 'perpustakaan',
+  abbr: 'Pustaka',
+  nama: 'Perpustakaan Bina Taruna',
+  subjudul: 'Masuk ke Perpustakaan Bina Taruna',
+  pillText: 'Perpustakaan Bina Taruna',
+};
+
 /** Metadata tampilan untuk satu target unit (Portal Yayasan atau salah satu jenjang). */
 export function infoTargetUnit(target: TargetLoginJenjang): InfoJenjangLogin {
   if (target === 'admin') return INFO_YAYASAN_LOGIN;
@@ -75,6 +89,7 @@ export function infoTargetUnit(target: TargetLoginJenjang): InfoJenjangLogin {
 export function infoJenjangAktif(infoHost: Pick<HostInfo, 'mode' | 'jenjang'>): InfoJenjangLogin {
   if (infoHost.mode === 'sso') return INFO_SSO_LOGIN;
   if (infoHost.mode === 'siakad') return INFO_SIAKAD_LOGIN;
+  if (infoHost.mode === 'perpustakaan') return INFO_PERPUSTAKAAN_LOGIN;
   if (infoHost.mode === 'yayasan') return INFO_YAYASAN_LOGIN;
   const cocok = PILIHAN_JENJANG_LOGIN.find((item) => item.id === infoHost.jenjang);
   return cocok ?? PILIHAN_JENJANG_LOGIN[0];

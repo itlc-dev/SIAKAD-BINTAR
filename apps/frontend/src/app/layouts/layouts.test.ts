@@ -21,11 +21,11 @@ describe('LAYOUT_PORTAL', () => {
     for (const p of portal) expect(typeof LAYOUT_PORTAL[p as keyof typeof LAYOUT_PORTAL], `layout portal ${p}`).toBe('function');
   });
 
-  it('tepat empat layout berlogin (PLAN frontend §4.2)', () => {
-    expect(Object.keys(LAYOUT_PORTAL).sort()).toEqual(['admin', 'kasir', 'siswa-ortu', 'yayasan']);
+  it('tepat lima layout berlogin (PLAN frontend §4.2)', () => {
+    expect(Object.keys(LAYOUT_PORTAL).sort()).toEqual(['admin', 'kasir', 'perpustakaan', 'siswa-ortu', 'yayasan']);
   });
 
   it('tiap portal memakai komponen yang berbeda', () => {
-    expect(new Set(Object.values(LAYOUT_PORTAL)).size).toBe(4);
+    expect(new Set(Object.values(LAYOUT_PORTAL)).size).toBe(5);
   });
 });

@@ -1,6 +1,6 @@
 import type { AuthMe } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { bolehBuka, hasRole, roleDiJenjang } from './access';
+import { bolehBuka, bolehBukaLintasJenjang, hasRole, roleDiJenjang } from './access';
 
 const user = (roles: AuthMe['roles']): Pick<AuthMe, 'roles'> => ({ roles });
 
@@ -63,5 +63,20 @@ describe('bolehBuka (meniru RolesGuard)', () => {
     expect(bolehBuka(dev, ['DEVELOPER', 'SUPER_ADMIN'], null)).toBe(true);
     expect(bolehBuka(dev, ['DEVELOPER'], null)).toBe(true);
     expect(bolehBuka(sa, ['DEVELOPER'], null)).toBe(false);
+  });
+});
+
+describe('bolehBukaLintasJenjang (Perpustakaan Yayasan, host tanpa jenjang)', () => {
+  it('peran di unit mana pun cukup, tidak harus peran global', () => {
+    const siswa = user([{ role: 'SISWA', jenjang: 'SMA' }]);
+    expect(bolehBukaLintasJenjang(siswa, ['SISWA', 'GURU'])).toBe(true);
+    expect(bolehBuka(siswa, ['SISWA'], null)).toBe(false); // host yayasan biasa tetap menolak peran per jenjang
+  });
+
+  it('peran yang tidak diminta ditolak, SUPER_ADMIN selalu lolos, daftar kosong ditolak', () => {
+    expect(bolehBukaLintasJenjang(user([{ role: 'GURU', jenjang: 'SD' }]), ['PUSTAKAWAN'])).toBe(false);
+    expect(bolehBukaLintasJenjang(user([{ role: 'SUPER_ADMIN', jenjang: null }]), ['PUSTAKAWAN'])).toBe(true);
+    expect(bolehBukaLintasJenjang(user([{ role: 'SUPER_ADMIN', jenjang: null }]), [])).toBe(false);
+    expect(bolehBukaLintasJenjang(user([{ role: 'PUSTAKAWAN', jenjang: null }]), undefined)).toBe(false);
   });
 });

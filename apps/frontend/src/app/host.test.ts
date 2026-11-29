@@ -19,6 +19,12 @@ describe('resolveHost', () => {
     expect(resolveHost('MTS.sekolah.test', false, null)).toEqual({ mode: 'jenjang', jenjang: 'MTS' });
   });
 
+  it('Gelombang 3 · S2: perpustakaan.<domain> → mode perpustakaan tanpa jenjang, dan ?jenjang=PERPUSTAKAAN di dev', () => {
+    expect(resolveHost('perpustakaan.sekolah.test', false, null)).toEqual({ mode: 'perpustakaan', jenjang: null });
+    expect(resolveHost('localhost', true, 'perpustakaan')).toEqual({ mode: 'perpustakaan', jenjang: null });
+    expect(resolveHost('localhost', false, 'perpustakaan')).toEqual({ mode: 'invalid', jenjang: null });
+  });
+
   it('admin.<domain> → yayasan, sso.<domain> → sso, dan siakad.<domain> → siakad tanpa jenjang', () => {
     expect(resolveHost('admin.sekolah.test', false, null)).toEqual({ mode: 'yayasan', jenjang: null });
     expect(resolveHost('sso.sekolah.test', false, null)).toEqual({ mode: 'sso', jenjang: null });

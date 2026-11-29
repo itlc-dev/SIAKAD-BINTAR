@@ -5,6 +5,15 @@ export function hasRole(me: Pick<AuthMe, 'roles'>, roles: Role[], jenjang: Jenja
   return me.roles.some((r) => roles.includes(r.role) && (r.jenjang === null || r.jenjang === jenjang));
 }
 
+/**
+ * Untuk host lintas jenjang non-yayasan (Perpustakaan Yayasan): cukup memegang salah satu peran di unit mana pun. Tetap hanya
+ * penyaring tampilan; backend memeriksa peran yang sebenarnya.
+ */
+export function bolehBukaLintasJenjang(me: Pick<AuthMe, 'roles'>, roles: Role[] | undefined): boolean {
+  if (!roles?.length) return false;
+  return me.roles.some((r) => r.role === 'SUPER_ADMIN' || roles.includes(r.role));
+}
+
 /** Role yang berlaku di jenjang `jenjang` (role global `jenjang: null` ikut). Dipakai untuk label peran di menu profil. */
 export function roleDiJenjang<R extends { jenjang: Jenjang | null }>(roles: R[], jenjang: Jenjang | null): R[] {
   return roles.filter((r) => r.jenjang === null || r.jenjang === jenjang);
