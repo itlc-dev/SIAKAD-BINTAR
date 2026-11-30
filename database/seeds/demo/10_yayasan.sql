@@ -1,17 +1,13 @@
--- database/seeds/demo/10_yayasan.sql: mengaktifkan dan melengkapi profil unit DEMO, kalender akademik (R10), dan papan pengumuman (R13)
--- pada schema_yayasan.
+-- database/seeds/demo/10_yayasan.sql: mengaktifkan dan melengkapi profil unit DEMO, kalender akademik (R10),
+-- papan pengumuman (R13), PPDB unit demo (S1), dan koleksi perpustakaan demo (S2) pada schema_yayasan.
 -- Dijalankan SEKALI pada database yang sama (search_path bebas; semua tabel ditulis dengan nama schema lengkap). IDEMPOTEN.
--- Unit yang diisi ditentukan -v jenjang=... (bawaan DEMO). Unit itu harus sudah diseed (sintetis/* dengan --jenjang demo).
+-- Unit yang diisi ditentukan setting demo.jenjang (bawaan DEMO). Unit itu harus sudah diseed (sintetis/* dengan --jenjang demo).
 --
---   PGOPTIONS="-c seed.lingkungan=uji" psql -v ON_ERROR_STOP=1 -v jenjang=DEMO -f database/seeds/demo/10_yayasan.sql
+--   PGOPTIONS="-c seed.lingkungan=uji -c demo.jenjang=DEMO" psql -v ON_ERROR_STOP=1 -f database/seeds/demo/10_yayasan.sql
 --
--- Jalankan SEBELUM 40_layanan.sql supaya "nama_sekolah" pada surat memakai nama demo.
+-- Jalankan SESUDAH 05_akun_global.sql dan SEBELUM 40_layanan.sql supaya "nama_sekolah" pada surat memakai nama demo.
 
-\if :{?jenjang}
-\else
-  \set jenjang DEMO
-\endif
-SELECT set_config('demo.jenjang', upper(:'jenjang'), false);
+SELECT set_config('demo.jenjang', upper(coalesce(nullif(current_setting('demo.jenjang', true), ''), 'DEMO')), false);
 
 DO $$ BEGIN
   IF coalesce(current_setting('seed.lingkungan', true), '') NOT IN ('dev', 'uji') THEN
@@ -43,10 +39,13 @@ END $$;
 DO $$
 DECLARE v_admin uuid; v_j text := current_setting('demo.jenjang');
 BEGIN
-  SELECT id INTO v_admin FROM schema_yayasan.users WHERE username = 'superadmin';
+  SELECT coalesce(
+    (SELECT id FROM schema_yayasan.users WHERE username = 'demo.yayasan' AND deleted_at IS NULL),
+    (SELECT id FROM schema_yayasan.users WHERE username = 'superadmin' AND deleted_at IS NULL)
+  ) INTO v_admin;
 
   INSERT INTO schema_yayasan.agenda_kalender (id, judul, deskripsi, jenis, tgl_mulai, tgl_selesai, kode_jenjang, tahun_ajaran, warna, dibuat_oleh)
-  SELECT pg_temp.uid('demo:kalender:' || v.no), v.judul, v.deskripsi, v.jenis, v.mulai, v.selesai,
+  SELECT pg_temp.uid((CASE WHEN v_j = 'DEMO' THEN 'demo' ELSE lower(v_j) END) || ':kalender:' || v.no), v.judul, v.deskripsi, v.jenis, v.mulai, v.selesai,
          v_j, '2026/2027', v.warna, v_admin
   FROM (VALUES
     (1,  'Masa Pengenalan Lingkungan Sekolah', 'Orientasi siswa baru.',                              'KEGIATAN', DATE '2026-07-13', DATE '2026-07-15', false, 'green'),
@@ -74,13 +73,16 @@ END $$;
 DO $$
 DECLARE v_admin uuid; v_j text := current_setting('demo.jenjang'); v_rombel uuid;
 BEGIN
-  SELECT id INTO v_admin FROM schema_yayasan.users WHERE username = 'superadmin';
+  SELECT coalesce(
+    (SELECT id FROM schema_yayasan.users WHERE username = 'demo.yayasan' AND deleted_at IS NULL),
+    (SELECT id FROM schema_yayasan.users WHERE username = 'superadmin' AND deleted_at IS NULL)
+  ) INTO v_admin;
   EXECUTE format('SELECT r.id FROM %I.rombel r JOIN %I.semester s ON s.id = r.id_semester AND s.is_active ORDER BY r.nama_rombel LIMIT 1',
                  'schema_' || lower(v_j), 'schema_' || lower(v_j)) INTO v_rombel;
 
   INSERT INTO schema_yayasan.pengumuman (id, judul, isi, kategori, target_peran, kode_jenjang, id_rombel, disematkan, status,
                                          dipublikasikan_pada, kedaluwarsa_pada, dibuat_oleh)
-  SELECT pg_temp.uid('demo:pengumuman:' || v.no), v.judul, v.isi, v.kategori, v.target, v_j, v.rombel, v.sematkan, v.status,
+  SELECT pg_temp.uid((CASE WHEN v_j = 'DEMO' THEN 'demo' ELSE lower(v_j) END) || ':pengumuman:' || v.no), v.judul, v.isi, v.kategori, v.target, v_j, v.rombel, v.sematkan, v.status,
          CASE WHEN v.status = 'DRAFT' THEN NULL ELSE now() - (v.hari || ' days')::interval END,
          CASE WHEN v.status = 'ARSIP' THEN now() - interval '2 days' END, v_admin
   FROM (VALUES
@@ -143,7 +145,7 @@ BEGIN
     (1, 'Aldo Ferdian',     '9987000001', 'MEDAN',   DATE '2011-02-11', 'L', 'ISLAM',   'Jl. Contoh Raya No. 12, Medan', '081299870001', 'Ferdian Syah',   'Rina Marlina',  'Karyawan Swasta', 'Ibu Rumah Tangga', 'SMPN 5 Contoh',      'DAFTAR'),
     (2, 'Maya Anggraeni',   '9987000002', 'BINJAI',  DATE '2011-06-23', 'P', 'ISLAM',   'Jl. Contoh Indah No. 7, Medan', '081299870002', 'Bambang S.',     'Dewi Sartika',  'Wiraswasta',      'Guru',             'SMP Nusantara',      'VERIFIKASI'),
     (3, 'Christian Manurung', '9987000003', 'MEDAN', DATE '2011-04-02', 'L', 'KRISTEN', 'Jl. Contoh Baru No. 3, Medan', '081299870003', 'Ronald Manurung', 'Lastri Silalahi', 'PNS',             'Perawat',          'SMP Swasta Harapan', 'DITERIMA'),
-    (4, 'Putri Salsabila',  '9987000004', 'MEDAN',   DATE '2011-09-17', 'P', 'ISLAM',   'Jl. Contoh Asri No. 21, Medan', '081299870004', 'Hendri Gunawan', 'Siska Rahayu',  'Pedagang',        'Ibu Rumah Tangga', 'SMPN 9 Contoh',      'DITOLAK')
+    (4, 'Rania Salsabila',  '9987000004', 'MEDAN',   DATE '2011-09-17', 'P', 'ISLAM',   'Jl. Contoh Asri No. 21, Medan', '081299870004', 'Hendri Gunawan', 'Siska Rahayu',  'Pedagang',        'Ibu Rumah Tangga', 'SMPN 9 Contoh',      'DITOLAK')
   ) AS d(no, nama, nisn, tempat, lahir, jk, agama, alamat, hp, ayah, ibu, kerja_ayah, kerja_ibu, asal, status)
   WHERE v_uj IS NOT NULL
   ON CONFLICT (no_pendaftaran) DO NOTHING;
@@ -158,9 +160,83 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'BLOK 4 (PPDB demo) gagal: % [%]', SQLERRM, SQLSTATE;
 END $$;
 
+-- ═══ BLOK 5: perpustakaan yayasan untuk unit demo (`demo.pustakawan`) ═══════════════════════════════════════════
+-- Koleksi katalog dan eksemplar khusus demo (`DEMO-0001-01` s.d. `DEMO-0012-03`) agar tidak bentrok dengan `PERPUS-*`
+-- dari sintetis/86, lengkap dengan 4 transaksi peminjaman pengguna `demo.*` (1 terlambat, 1 aktif, 2 kembali).
+DO $$
+DECLARE
+  v_j text := current_setting('demo.jenjang');
+  v_uj uuid;
+  v_pustakawan uuid;
+BEGIN
+  SELECT id INTO v_uj FROM schema_yayasan.unit_jenjang WHERE kode_jenjang = v_j;
+  SELECT id INTO v_pustakawan FROM schema_yayasan.users WHERE username = 'demo.pustakawan' AND deleted_at IS NULL;
+
+  INSERT INTO schema_yayasan.buku (id, id_kategori, isbn, judul, pengarang, penerbit, tahun_terbit, lokasi_rak)
+  SELECT pg_temp.uid('demo:perpus:buku:' || b.kode_buku), k.id, b.isbn, b.judul, b.pengarang, b.penerbit, b.tahun_terbit, b.lokasi_rak
+  FROM (VALUES
+    ('0001', '000', '978-602-9910-01-8', 'Dasar Informatika dan Literasi Digital',          'Prof. Dr. Hendryanto',   'Pustaka Bina Taruna',   2025, 'RAK-D1'),
+    ('0002', '100', '978-602-9910-02-5', 'Pendidikan Karakter dan Etika Pelajar',           'Dr. Siska Amelia',       'Pustaka Bina Taruna',   2024, 'RAK-D2'),
+    ('0003', '200', '978-602-9910-03-2', 'Pendidikan Agama dan Budi Pekerti',               'Drs. Ahmad Zaki',        'Cahaya Ilmu Nusantara', 2024, 'RAK-D3'),
+    ('0004', '300', '978-602-9910-04-9', 'Pendidikan Pancasila untuk SMA/MA',               'Dr. Kartini Lestari',    'Pustaka Bina Taruna',   2025, 'RAK-D4'),
+    ('0005', '400', '978-602-9910-05-6', 'Kamus Praktis Bahasa Indonesia dan Inggris',      'Tim Bahasa Nusantara',   'Cahaya Ilmu Nusantara', 2023, 'RAK-D5'),
+    ('0006', '500', '978-602-9910-06-3', 'Matematika Terapan Tingkat Lanjut',               'Dr. Teguh Prakasa',      'Pustaka Bina Taruna',   2025, 'RAK-D6'),
+    ('0007', '500', '978-602-9910-07-0', 'Fisika dan Kimia Terpadu SMA',                    'Dr. Nadia Kusumawati',   'Cahaya Ilmu Nusantara', 2024, 'RAK-D7'),
+    ('0008', '600', '978-602-9910-08-7', 'Pengantar Rekayasa Perangkat Lunak',              'Ir. Wahyu Nugroho',      'Lentera Vokasi',        2025, 'RAK-D8'),
+    ('0009', '600', '978-602-9910-09-4', 'Ekonomi Mikro dan Kewirausahaan Pelajar',         'Dr. Desi Anggraini',     'Lentera Vokasi',        2025, 'RAK-D9'),
+    ('0010', '700', '978-602-9910-10-0', 'Seni Budaya Nusantara dan Pendidikan Jasmani',    'Drs. Bambang Sutrisno',  'Pustaka Bina Taruna',   2023, 'RAK-D10'),
+    ('0011', '800', '978-602-9910-11-7', 'Antologi Sastra Remaja Sumatera Utara',           'Ratih Purnamasari',      'Cahaya Ilmu Nusantara', 2024, 'RAK-D11'),
+    ('0012', '900', '978-602-9910-12-4', 'Atlas Geografi dan Sejarah Perjuangan Indonesia', 'Dr. Arif Budiman',       'Pustaka Bina Taruna',   2024, 'RAK-D12')
+  ) AS b(kode_buku, kode_kategori, isbn, judul, pengarang, penerbit, tahun_terbit, lokasi_rak)
+  JOIN schema_yayasan.kategori_buku k ON k.kode_kategori = b.kode_kategori
+  ON CONFLICT (id) DO NOTHING;
+
+  INSERT INTO schema_yayasan.eksemplar_buku (id, id_buku, kode_eksemplar, kondisi, status)
+  SELECT pg_temp.uid('demo:perpus:eksemplar:DEMO-' || b.kode_buku || '-' || lpad(n::text, 2, '0')),
+         pg_temp.uid('demo:perpus:buku:' || b.kode_buku),
+         'DEMO-' || b.kode_buku || '-' || lpad(n::text, 2, '0'),
+         CASE WHEN b.kode_buku = '0010' AND n = 3 THEN 'RUSAK_BERAT'
+              WHEN b.kode_buku IN ('0005', '0011') AND n = 2 THEN 'RUSAK_RINGAN'
+              ELSE 'BAIK' END,
+         CASE WHEN b.kode_buku = '0010' AND n = 3 THEN 'RUSAK' ELSE 'TERSEDIA' END
+  FROM (VALUES ('0001'), ('0002'), ('0003'), ('0004'), ('0005'), ('0006'),
+               ('0007'), ('0008'), ('0009'), ('0010'), ('0011'), ('0012')) AS b(kode_buku)
+  CROSS JOIN generate_series(1, 3) AS n
+  WHERE EXISTS (SELECT 1 FROM schema_yayasan.buku bk WHERE bk.id = pg_temp.uid('demo:perpus:buku:' || b.kode_buku))
+  ON CONFLICT (kode_eksemplar) DO NOTHING;
+
+  INSERT INTO schema_yayasan.peminjaman (
+    id, id_peminjam, id_unit_jenjang, id_eksemplar, id_petugas_pinjam, id_petugas_kembali,
+    tgl_pinjam, tgl_wajib_kembali, tgl_kembali, status_peminjaman, denda, catatan
+  )
+  SELECT pg_temp.uid('demo:perpus:peminjaman:' || t.kode_trx),
+         u.id, v_uj, e.id, v_pustakawan,
+         CASE WHEN t.tgl_kembali IS NOT NULL THEN v_pustakawan ELSE NULL END,
+         t.tgl_pinjam, t.tgl_wajib_kembali, t.tgl_kembali, t.status_peminjaman, t.denda, t.catatan
+  FROM (VALUES
+    ('TRX-D01', lower(v_j) || '.s0013',   'DEMO-0003-03', DATE '2026-11-10', DATE '2026-11-17', NULL::date,        'DIPINJAM',     0.00::numeric,    'Melewati batas kembali untuk uji denda dan blokir bebas pustaka'),
+    ('TRX-D02', lower(v_j) || '.guru004', 'DEMO-0007-03', DATE '2026-11-26', DATE '2026-12-03', NULL::date,        'DIPINJAM',     0.00::numeric,    'Pinjaman bahan ajar guru Matematika'),
+    ('TRX-D03', lower(v_j) || '.s0025',   'DEMO-0006-02', DATE '2026-11-02', DATE '2026-11-09', DATE '2026-11-08', 'DIKEMBALIKAN', 0.00::numeric,    'Dikembalikan tepat waktu dalam kondisi baik'),
+    ('TRX-D04', lower(v_j) || '.s0049',   'DEMO-0004-02', DATE '2026-10-20', DATE '2026-10-27', DATE '2026-10-30', 'DIKEMBALIKAN', 3000.00::numeric, 'Terlambat 3 hari, denda telah dilunasi')
+  ) AS t(kode_trx, username, kode_eksemplar, tgl_pinjam, tgl_wajib_kembali, tgl_kembali, status_peminjaman, denda, catatan)
+  JOIN schema_yayasan.users u ON u.username = t.username AND u.deleted_at IS NULL
+  JOIN schema_yayasan.eksemplar_buku e ON e.kode_eksemplar = t.kode_eksemplar
+  WHERE v_uj IS NOT NULL
+    AND (t.tgl_kembali IS NOT NULL OR NOT EXISTS (SELECT 1 FROM schema_yayasan.peminjaman px WHERE px.id_eksemplar = e.id AND px.tgl_kembali IS NULL))
+  ON CONFLICT (id) DO NOTHING;
+
+  UPDATE schema_yayasan.eksemplar_buku e
+  SET status = 'DIPINJAM', updated_at = now()
+  WHERE e.kode_eksemplar LIKE 'DEMO-%' AND e.status = 'TERSEDIA'
+    AND EXISTS (SELECT 1 FROM schema_yayasan.peminjaman p WHERE p.id_eksemplar = e.id AND p.status_peminjaman = 'DIPINJAM');
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'BLOK 5 (perpustakaan demo) gagal: % [%]', SQLERRM, SQLSTATE;
+END $$;
+
 DO $$ BEGIN
-  RAISE NOTICE 'Yayasan: unit % = "%", % agenda kalender, % pengumuman',
+  RAISE NOTICE 'Yayasan: unit % = "%", % agenda kalender, % pengumuman, % buku perpustakaan',
     current_setting('demo.jenjang'),
     (SELECT nama_jenjang FROM schema_yayasan.unit_jenjang WHERE kode_jenjang = current_setting('demo.jenjang')),
-    (SELECT count(*) FROM schema_yayasan.agenda_kalender), (SELECT count(*) FROM schema_yayasan.pengumuman);
+    (SELECT count(*) FROM schema_yayasan.agenda_kalender), (SELECT count(*) FROM schema_yayasan.pengumuman),
+    (SELECT count(*) FROM schema_yayasan.buku);
 END $$;

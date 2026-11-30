@@ -16,6 +16,10 @@ UPDATE users u
 SET activated_at = coalesce(u.activated_at, now())
 WHERE u.deleted_at IS NULL
   AND u.activated_at IS NULL
+  AND (
+    u.username ~ '^(sd|smp|mts|sma|smktr|smkbm|demo)\.'
+    OR u.username IN ('superadmin', 'pustakawan', 'guru.lintas', 'admin.smk', 'staf.lintas')
+  )
   AND u.username !~ '^(sd|smp|mts|sma|smktr|smkbm|demo)\.s000[1-3]$';
 
 -- Akun demo belum aktif dikembalikan ke NULL bila sudah pernah diaktifkan (seed ulang = demo bisa diulang).

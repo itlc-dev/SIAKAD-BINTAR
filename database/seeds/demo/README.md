@@ -11,38 +11,42 @@ Lapisan ini bekerja di atas seed sintetis biasa: ia mengubah nama tokoh menjadi 
 ## Menjalankan
 
 ```bash
-# 0. Database baru: bootstrap role, lalu db:deploy (membuat 7 schema, termasuk schema_demo)
-# 1. Seed biasa, DEMO saja (±1 menit). Jalankan SEBELUM tanggal demo, lihat "Tanggal" di bawah.
-node --env-file=.env database/seeds/seed.mjs --sintetis --skala 1 --jenjang demo --lingkungan uji --riwayat-rapor --pdf-sampel 0
+# 0. Database baru: bootstrap role, lalu db:deploy (membuat schema_yayasan + 7 schema jenjang, termasuk schema_demo)
+# 1. Satu perintah penuh untuk unit DEMO + akun global demo.* (aman jika 6 jenjang nyata diisi data asli!):
+node --env-file=.env database/seeds/seed.mjs --demo --lingkungan uji --riwayat-rapor --pdf-sampel 0
 
-# 2. Lapisan cerita (butuh klien psql dan koneksi sebagai siakad_owner)
+# 2. Reset panggung kapan saja via psql (±3 detik, mencetak kartu contekan & 33 pemeriksaan OK):
 export PGHOST=... PGPORT=5432 PGUSER=siakad_owner PGPASSWORD=... PGDATABASE=...
-pg_dump -Fc -f demo_sebelum_cerita.dump        # snapshot dulu
-bash database/seeds/demo/jalankan.sh demo      # ±3 detik; mencetak ringkasan tokoh dan 25 pemeriksaan (kolom status harus OK semua)
+bash database/seeds/demo/jalankan.sh demo      # reset panggung + pemeriksaan
 bash database/seeds/demo/jalankan.sh demo cek  # hanya pemeriksaan
 ```
 
-`jalankan.sh` lagi = **reset panggung** (absen hari ini kosong lagi, SAS Matematika kosong lagi, pembayaran Nabila hilang, rapor DIAJUKAN dihitung ulang, dispensasi Kevin dibuat ulang). Untuk kembali ke keadaan semula sepenuhnya (mutasi keluar, rapor yang sudah disetujui, dsb.) pakai `pg_restore` dari snapshot.
+`--demo` (atau `--sintetis --jenjang demo`) menjalankan data dasar `schema_demo` lalu lapisan cerita di bawah tanpa menyentuh `SD`, `SMP`, `MTS`, `SMA`, `SMKTR`, `SMKBM`, maupun akun non-`demo.*`. Menjalankan `jalankan.sh` lagi = **reset panggung** (absen hari ini kosong lagi, SAS Matematika kosong lagi, pembayaran Nabila hilang, rapor DIAJUKAN dihitung ulang, dispensasi Kevin dibuat ulang). Untuk kembali ke keadaan semula sepenuhnya (mutasi keluar, rapor yang sudah disetujui, dsb.) pakai `pg_restore` dari snapshot.
 
 | Berkas | Schema | Isi |
 |--------|--------|-----|
-| `10_yayasan.sql` | `schema_yayasan` | mengaktifkan unit DEMO + profil fiktif, 14 agenda kalender, 9 pengumuman, PPDB (1 periode, 4 pendaftar). Semua baris berkode jenjang `DEMO` |
-| `20_cerita_kelas.sql` | `schema_demo` | tokoh dan nama, tingkat 10 → Kurikulum Merdeka 2025, nilai, absensi + konflik dua buku, SPP dirapikan, kartu ujian, periode input nilai, ekskul |
+| `05_akun_global.sql` | `schema_yayasan` | akun global demo: `demo.yayasan` (`SUPER_ADMIN`), `demo.developer` (`DEVELOPER`), `demo.pustakawan` (`PUSTAKAWAN`) |
+| `10_yayasan.sql` | `schema_yayasan` | mengaktifkan unit DEMO + profil fiktif, 14 agenda kalender, 9 pengumuman, PPDB (1 periode, 4 pendaftar), koleksi perpustakaan demo (`DEMO-0001-01`..`DEMO-0012-03` + 4 peminjaman) |
+| `20_cerita_kelas.sql` | `schema_demo` | tokoh & nama unik 100% untuk seluruh guru, staf, siswa, dan orang tua demo; tingkat 10 → Kurikulum Merdeka 2025; nilai, absensi + konflik dua buku, SPP dirapikan, kartu ujian, periode input nilai, ekskul |
 | `30_rapor.sql` | `schema_demo` | kokurikuler, rapor mapel dihitung, catatan wali, rapor DIAJUKAN (kelas B 18/24, kelas K 16/23) |
 | `40_layanan.sql` | `schema_demo` | riwayat dispensasi, 4 pengaduan, 2 surat, mutasi masuk, 4 prestasi, 8 aset + pemeliharaan |
-| `90_cek_demo.sql` | `schema_demo` | baca saja: kartu contekan akun dan 25 pemeriksaan OK/PERIKSA |
+| `90_cek_demo.sql` | `schema_demo` | baca saja: kartu contekan akun (termasuk global, guru, ortu) dan 33 pemeriksaan OK/PERIKSA |
 | `jalankan.sh` | | pembungkus berurutan |
 
 ## Menjaga sekolah nyata tetap utuh
 
-Lapisan demo **hanya menulis** ke `schema_demo`, ke akun berawalan `demo.`, ke baris yayasan berkode jenjang `DEMO`, dan ke unit `DEMO` sendiri. Akun global `superadmin` **tidak diubah**. Ini dibuktikan dengan membandingkan sidik jari seluruh tabel SMKTR plus baris yayasan terkait sebelum dan sesudah (identik). Seed biasa pun tidak mengisi DEMO kecuali dipilih (`--jenjang demo`).
+Lapisan demo **hanya menulis** ke `schema_demo`, ke akun berawalan `demo.`, ke baris yayasan berkode jenjang `DEMO` (plus koleksi buku `DEMO-*` untuk perpustakaan), dan ke unit `DEMO` sendiri. Saat dijalankan dengan `--demo` / `--jenjang demo`, `seed.mjs` **tidak** menyentuh `SD..SMKBM`, tidak membuat `superadmin`/`guru.lintas`/`admin.smk`/`staf.lintas`/`pustakawan`, dan tidak mengubah status aktivasi akun sekolah nyata (`admin.*`, `superadmin.yayasan`, NISN asli).
 
 ## Tokoh (kata sandi semua akun: `Siakad#Dev2026`)
 
+Mencakup **seluruh 15 role sistem (`ROLE_LIST`)** dengan nama unik yang tidak kembar satu sama lain maupun dengan jenjang lain:
+
 | Peran | Akun | Nama |
 |-------|------|------|
-| Yayasan | `superadmin` | (akun global bawaan seed, tidak diubah) |
-| Admin | `demo.admin` | Dina Pane, S.Kom. |
+| Yayasan (`SUPER_ADMIN`) | `demo.yayasan` | Darman Hutagalung, M.M. |
+| Developer (`DEVELOPER`) | `demo.developer` | Bintang Panggabean, S.T. |
+| Pustakawan (`PUSTAKAWAN`) | `demo.pustakawan` | Melati Sihombing, S.IP. |
+| Admin (`ADMIN_JENJANG`) | `demo.admin` | Dina Pane, S.Kom. |
 | Kepala sekolah / wakasek / BK | `demo.kepsek` / `.wakasek` / `.bk` | Hendra Simanjuntak, M.Pd. / Mira Daulay, S.Pd. / Gita Batubara, S.Psi. |
 | TU | `demo.tu1`, `demo.tu2` | Sari Rahman, Joko Pane |
 | Kasir / bendahara | `demo.kasir1`, `demo.kasir2` / `demo.bendahara` | Citra Daulay, Raka Batubara / Wulan Simanjuntak, S.E. |
@@ -50,8 +54,10 @@ Lapisan demo **hanya menulis** ke `schema_demo`, ke akun berawalan `demo.`, ke b
 | Wali kelas B (10-B) | `demo.guru002` | Siti Aminah, S.Pd. |
 | Guru Matematika di kelas A | `demo.guru004` | Budi Santoso, S.Pd. |
 | Wali kelas K13 (11-A) | `demo.guru005` | Rudi Hartono, S.Pd. |
+| Guru lain (`GURU` / `WALI_KELAS`) | `demo.guru003`, `demo.guru006`..`demo.guru014` | Nama unik per guru (pool terpisah dari siswa dan jenjang lain) |
 | Sekretaris kelas A | `demo.sekretaris1` | Putri Wulandari |
-| Siswa | `demo.s0001` BARU, `s0013` PERHATIAN, `s0025` BINTANG, `s0037` TUNGGAKAN, `s0049` DISPENSASI | Dimas Aditya Pratama, Rizky Fajar Nasution, Aisyah Putri Lubis, Nabila Citra Hasibuan, Kevin Galih Siregar |
+| Siswa (`SISWA`) | `demo.s0001` BARU, `s0013` PERHATIAN, `s0025` BINTANG, `s0037` TUNGGAKAN, `s0049` DISPENSASI (`s0002`..`s0280` unik) | Dimas Aditya Pratama, Rizky Fajar Nasution, Aisyah Putri Lubis, Nabila Citra Hasibuan, Kevin Galih Siregar |
+| Orang tua (`ORANG_TUA`) | `demo.ortu001`..`demo.ortu005` | Nama ibu unik sesuai marga siswa 1–5 (`90_cek_demo.sql` bagian 1b) |
 
 Nama dapat diganti di blok CAST pada `20_cerita_kelas.sql` (dan nama kepala sekolah di `10_yayasan.sql`, supaya sama). Nama siswa dikenali berdasarkan teksnya oleh `30_rapor.sql` dan `40_layanan.sql`; ubah di ketiga berkas bila diganti. Daftar akun dan keadaan terkini selalu tercetak oleh `jalankan.sh ... cek`.
 

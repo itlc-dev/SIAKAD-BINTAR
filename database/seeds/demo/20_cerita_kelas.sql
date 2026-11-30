@@ -55,7 +55,7 @@ JOIN _demo d ON d.id_rombel = ps.id_rombel
 JOIN siswa sw ON sw.id = ps.id_siswa AND sw.deleted_at IS NULL
 WHERE ps.status = 'AKTIF';
 
--- ═══ CAST: nama tokoh. Ubah di sini ═════════════════════════════════════════════════════════════════════════════
+-- ═══ CAST: nama tokoh & penjamin keunikan nama unit demo. Ubah tokoh utama di sini ═══════════════════════════════
 CREATE TEMP TABLE _akun (username text, nama text);
 INSERT INTO _akun
 SELECT p.kode || '.' || v.akun, v.nama
@@ -69,34 +69,133 @@ FROM _p p, (VALUES
   ('kasir1',      'Citra Daulay'),
   ('kasir2',      'Raka Batubara'),
   ('bendahara',   'Wulan Simanjuntak, S.E.'),
-  ('sekretaris1', 'Putri Wulandari (Sekretaris Kelas)')
+  ('sekretaris1', 'Putri Wulandari')
 ) AS v(akun, nama);
--- Akun global `superadmin` TIDAK diubah: ia dipakai semua unit, jadi lapisan demo hanya menyentuh akun milik unit DEMO.
+-- Akun global (`demo.yayasan`, `demo.developer`, `demo.pustakawan`) dikelola `05_akun_global.sql` dan `superadmin` tidak diubah.
 
--- Wali kelas A, B, K
-INSERT INTO _akun
-SELECT u.username, CASE d.peran WHEN 'A' THEN 'Ani Lestari, S.Pd.' WHEN 'B' THEN 'Siti Aminah, S.Pd.' ELSE 'Rudi Hartono, S.Pd.' END
+-- Wali kelas A, B, K dan Guru Matematika kelas A (tokoh utama guru)
+CREATE TEMP TABLE _guru_cerita (id_guru uuid, id_user uuid, username text, nama text, jk text);
+INSERT INTO _guru_cerita
+SELECT g.id, u.id, u.username,
+       CASE d.peran WHEN 'A' THEN 'Ani Lestari, S.Pd.' WHEN 'B' THEN 'Siti Aminah, S.Pd.' ELSE 'Rudi Hartono, S.Pd.' END,
+       CASE d.peran WHEN 'A' THEN 'P' WHEN 'B' THEN 'P' ELSE 'L' END
 FROM _demo d
 JOIN guru g ON g.id = d.id_wali_kelas
 JOIN schema_yayasan.users u ON u.id = g.id_user;
 
--- Guru Matematika yang mengajar di kelas A (bila bukan wali kelas A/B/K)
-INSERT INTO _akun
-SELECT DISTINCT u.username, 'Budi Santoso, S.Pd.'
+INSERT INTO _guru_cerita
+SELECT DISTINCT g.id, u.id, u.username, 'Budi Santoso, S.Pd.', 'L'
 FROM _demo d
 JOIN pengampu_mapel pm ON pm.id_rombel = d.id_rombel AND pm.id_semester = d.id_semester
 JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran AND mp.kode_mapel = 'MAT'
 JOIN guru g ON g.id = pm.id_guru
 JOIN schema_yayasan.users u ON u.id = g.id_user
-WHERE d.peran = 'A' AND u.username NOT IN (SELECT username FROM _akun);
+WHERE d.peran = 'A' AND u.id NOT IN (SELECT id_user FROM _guru_cerita);
+
+-- Seluruh guru lain di unit demo mendapat nama unik (tidak kembar dengan tokoh cerita, jenjang lain, maupun siswa).
+-- Pool marga guru dipisah total dari marga siswa (20 depan × 17 marga = 340 unik per jenis kelamin, gcd(7, 340) = 1).
+CREATE TEMP TABLE _pool_demo AS
+SELECT
+  ARRAY['Agus','Arif','Bagyo','Bambang','Darma','Eko','Faisal','Gunawan','Haryanto','Ilham',
+        'Kamal','Lukman','Maman','Nugraha','Pramono','Ridwan','Slamet','Taufik','Wahyu','Yusuf'] AS guru_l,
+  ARRAY['Astuti','Dewi','Endah','Fitri','Hartini','Indri','Kartika','Lina','Murni','Ningsih',
+        'Nurul','Rahma','Ratna','Rini','Rosita','Sri','Susanti','Tri','Wahyuni','Yuni'] AS guru_p,
+  ARRAY['Kusuma','Marpaung','Sihite','Silitonga','Nainggolan','Hutauruk','Situmorang','Pardosi','Sinambela','Tambunan',
+        'Manik','Pasaribu','Purnama','Wibowo','Prakoso','Samosir','Tobing'] AS guru_marga,
+  ARRAY['S.Pd.','S.Pd.','M.Pd.','S.Kom.','S.Si.'] AS guru_gelar,
+  ARRAY['Abyan','Adnan','Alif','Andika','Ardian','Arya','Bagas','Bayu','Cakra','Daffa',
+        'Danang','Dani','Dika','Fadel','Farel','Farhan','Gilang','Hafiz','Haikal','Hanif',
+        'Iqbal','Naufal','Pasha','Rafi','Rama','Rayhan','Reza','Satria','Zaki'] AS siswa_l,
+  ARRAY['Alisa','Amira','Anisa','Aulia','Ayunda','Bella','Cahya','Clarissa','Dinda','Elsa',
+        'Fanny','Intan','Jasmine','Kayla','Keisya','Khansa','Kirana','Laras','Maira','Nadya',
+        'Nayla','Nisrina','Olivia','Qory','Raisa','Salsabila','Syifa','Tiara','Zahra'] AS siswa_p,
+  ARRAY['Abimanyu','Adriansyah','Alamsyah','Anugrah','Baskoro','Dalimunthe','Darmawan','Fadillah','Firmansyah','Ginting',
+        'Gunawan','Harahap','Hasibuan','Hidayat','Kurniawan','Lubis','Matondang','Nasution','Nugroho','Panjaitan',
+        'Pratama','Pulungan','Purba','Ramadhan','Ritonga','Saputra','Saragih','Siregar','Sitompul','Syahputra',
+        'Tarigan'] AS siswa_marga,
+  ARRAY['Aditya','Bagus','Candra','Dwi','Fajar','Galih','Hadi','Indra','Jaya','Karya'] AS tengah_l,
+  ARRAY['Amalia','Ayu','Cahaya','Dewi','Fitri','Kartika','Lestari','Maulida','Nur','Puspita'] AS tengah_p,
+  ARRAY['Abdul','Achmad','Aditia','Agung','Anwar','Azis','Burhan','Choirul','Dedi','Didik',
+        'Edi','Fauzi','Halim','Hamzah','Hasan','Herman','Ibrahim','Iskandar','Iwan','Junaidi',
+        'Kamaruddin','Mulyadi','Nazaruddin','Ruslan','Sofyan','Sudirman','Suherman','Syahrul','Teguh','Wahyudi',
+        'Zulkifli'] AS ayah_depan,
+  ARRAY['Aminah','Asmah','Astuti','Atikah','Dahniar','Dahlia','Endang','Erna','Farida','Fatimah',
+        'Fitriani','Halimah','Hamidah','Hartati','Hasnah','Kartini','Khadijah','Laila','Mardiah','Marlina',
+        'Masitah','Nurlaila','Rahmawati','Roslina','Rosmawati','Rumondang','Sartika','Sulastri','Sumiati','Suriani',
+        'Yusniar'] AS ibu_depan;
+
+INSERT INTO _akun
+SELECT username, nama FROM _guru_cerita;
+
+CREATE TEMP TABLE _guru_unik AS
+SELECT id_guru, id_user, username, nama, jk FROM _guru_cerita
+UNION ALL
+SELECT x.id_guru, x.id_user, x.username,
+       (CASE WHEN x.jk = 'L' THEN pl.guru_l[1 + (x.idx % 20)] ELSE pl.guru_p[1 + (x.idx % 20)] END)
+         || ' ' || pl.guru_marga[1 + (((x.idx / 20) + CASE WHEN x.jk = 'L' THEN 7 ELSE 0 END) % 17)]
+         || CASE WHEN x.tier > 0 THEN ' ' || (x.tier + 1)::text ELSE '' END
+         || ', ' || pl.guru_gelar[1 + ((x.rn - 1) % 5)] AS nama,
+       x.jk
+FROM (
+  SELECT g0.id_guru, g0.id_user, g0.username, g0.jk,
+         g0.rn,
+         (((g0.rn - 1) * 83) % 340)::int AS idx,
+         ((g0.rn - 1) / 340)::int AS tier
+  FROM (
+    SELECT g1.id_guru, g1.id_user, g1.username, g1.jk,
+           row_number() OVER (PARTITION BY g1.jk ORDER BY g1.username, g1.id_guru)::int AS rn
+    FROM (
+      SELECT g.id AS id_guru, u.id AS id_user, u.username,
+             coalesce(nullif(g.jenis_kelamin, ''), CASE WHEN row_number() OVER (ORDER BY u.username, g.id) % 2 = 0 THEN 'L' ELSE 'P' END) AS jk
+      FROM guru g
+      JOIN schema_yayasan.users u ON u.id = g.id_user AND u.deleted_at IS NULL
+      WHERE g.deleted_at IS NULL
+        AND g.id NOT IN (SELECT id_guru FROM _guru_cerita)
+    ) g1
+  ) g0
+) x
+CROSS JOIN _pool_demo pl;
+
+INSERT INTO _akun
+SELECT username, nama FROM _guru_unik WHERE username NOT IN (SELECT username FROM _akun);
 
 -- Siswa cerita di kelas A, menurut nomor urut. SPP semua siswa dirapikan di BLOK 6, jadi BINTANG pasti lunas.
-CREATE TEMP TABLE _cerita (peran text, id_siswa uuid, nama text);
-INSERT INTO _cerita SELECT 'BARU',       id_siswa, 'Dimas Aditya Pratama'  FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 1;
-INSERT INTO _cerita SELECT 'PERHATIAN',  id_siswa, 'Rizky Fajar Nasution'  FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 2;
-INSERT INTO _cerita SELECT 'BINTANG',    id_siswa, 'Aisyah Putri Lubis'    FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 3;
-INSERT INTO _cerita SELECT 'TUNGGAKAN',  id_siswa, 'Nabila Citra Hasibuan' FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 4;
-INSERT INTO _cerita SELECT 'DISPENSASI', id_siswa, 'Kevin Galih Siregar'   FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 5;
+CREATE TEMP TABLE _cerita (peran text, id_siswa uuid, nama text, jk text);
+INSERT INTO _cerita SELECT 'BARU',       id_siswa, 'Dimas Aditya Pratama',  'L' FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 1;
+INSERT INTO _cerita SELECT 'PERHATIAN',  id_siswa, 'Rizky Fajar Nasution',  'L' FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 2;
+INSERT INTO _cerita SELECT 'BINTANG',    id_siswa, 'Aisyah Putri Lubis',    'P' FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 3;
+INSERT INTO _cerita SELECT 'TUNGGAKAN',  id_siswa, 'Nabila Citra Hasibuan', 'P' FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 4;
+INSERT INTO _cerita SELECT 'DISPENSASI', id_siswa, 'Kevin Galih Siregar',   'L' FROM _kelas_demo WHERE peran = 'A' AND nomor_urut = 5;
+
+-- Semua siswa lain di schema_demo mendapat nama bijektif yang 100% unik (29 depan × 31 marga = 899 unik per jenis kelamin, gcd(173, 899) = 1).
+CREATE TEMP TABLE _siswa_semua AS
+SELECT id_siswa, nama, split_part(nama, ' ', 1) AS panggilan, jk FROM _cerita
+UNION ALL
+SELECT x.id_siswa,
+       CASE WHEN x.tier = 0 THEN x.depan || ' ' || x.marga
+            ELSE x.depan || ' ' || x.tengah || ' ' || x.marga || CASE WHEN x.tier > 10 THEN ' ' || (x.tier - 9)::text ELSE '' END
+       END AS nama,
+       x.depan AS panggilan,
+       x.jk
+FROM (
+  SELECT s.id AS id_siswa, s.jenis_kelamin AS jk,
+         CASE WHEN s.jenis_kelamin = 'L' THEN pl.siswa_l[1 + (idx % 29)] ELSE pl.siswa_p[1 + (idx % 29)] END AS depan,
+         pl.siswa_marga[1 + ((idx / 29) % 31)] AS marga,
+         CASE WHEN s.jenis_kelamin = 'L' THEN pl.tengah_l[1 + (greatest(0, tier - 1) % 10)]
+              ELSE pl.tengah_p[1 + (greatest(0, tier - 1) % 10)] END AS tengah,
+         tier
+  FROM (
+    SELECT sw.id, sw.jenis_kelamin,
+           row_number() OVER (PARTITION BY sw.jenis_kelamin ORDER BY sw.nis, sw.id)::int AS rn
+    FROM siswa sw
+    WHERE sw.deleted_at IS NULL AND sw.id NOT IN (SELECT id_siswa FROM _cerita)
+  ) s
+  CROSS JOIN _pool_demo pl
+  CROSS JOIN LATERAL (
+    SELECT (((s.rn - 1) * 173) % 899)::int AS idx,
+           ((s.rn - 1) / 899)::int AS tier
+  ) m
+) x;
 
 -- ═══ BLOK 1: kurikulum. Tingkat 10 memakai Kurikulum Merdeka 2025 (kokurikuler); 11-12 tetap K13 ═══════════════════
 DO $$
@@ -111,39 +210,85 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'BLOK 1 (kurikulum tingkat 10) gagal: % [%]', SQLERRM, SQLSTATE;
 END $$;
 
--- ═══ BLOK 2: nama tokoh ═════════════════════════════════════════════════════════════════════════════════════════
+-- ═══ BLOK 2: nama tokoh, guru, staf, siswa, dan orang tua unik ════════════════════════════════════════════════════
 DO $$ BEGIN
   UPDATE schema_yayasan.users u SET nama_lengkap = a.nama
-  FROM _akun a WHERE u.username = a.username AND u.nama_lengkap IS DISTINCT FROM a.nama;
+  FROM _akun a WHERE u.username = a.username AND u.deleted_at IS NULL AND u.nama_lengkap IS DISTINCT FROM a.nama;
 
-  UPDATE guru g SET nama_lengkap = u.nama_lengkap
-  FROM schema_yayasan.users u JOIN _akun a ON a.username = u.username
-  WHERE g.id_user = u.id AND g.nama_lengkap IS DISTINCT FROM u.nama_lengkap;
+  UPDATE guru g SET nama_lengkap = gu.nama, jenis_kelamin = gu.jk
+  FROM _guru_unik gu
+  WHERE g.id = gu.id_guru AND (g.nama_lengkap IS DISTINCT FROM gu.nama OR g.jenis_kelamin IS DISTINCT FROM gu.jk);
 
   UPDATE staf s SET nama_lengkap = u.nama_lengkap
   FROM schema_yayasan.users u JOIN _akun a ON a.username = u.username
-  WHERE s.id_user = u.id AND s.nama_lengkap IS DISTINCT FROM u.nama_lengkap;
+  WHERE s.id_user = u.id AND u.deleted_at IS NULL AND s.nama_lengkap IS DISTINCT FROM u.nama_lengkap;
 
-  UPDATE siswa sw SET nama_lengkap = c.nama, nama_panggilan = split_part(c.nama, ' ', 1)
-  FROM _cerita c WHERE sw.id = c.id_siswa AND sw.nama_lengkap IS DISTINCT FROM c.nama;
+  UPDATE siswa sw SET nama_lengkap = s.nama, nama_panggilan = s.panggilan, jenis_kelamin = s.jk
+  FROM _siswa_semua s
+  WHERE sw.id = s.id_siswa
+    AND (sw.nama_lengkap IS DISTINCT FROM s.nama OR sw.nama_panggilan IS DISTINCT FROM s.panggilan OR sw.jenis_kelamin IS DISTINCT FROM s.jk);
 
-  UPDATE schema_yayasan.users u SET nama_lengkap = c.nama
-  FROM _cerita c JOIN siswa sw ON sw.id = c.id_siswa
-  WHERE u.id = sw.id_user AND u.nama_lengkap IS DISTINCT FROM c.nama;
+  UPDATE schema_yayasan.users u SET nama_lengkap = s.nama
+  FROM _siswa_semua s JOIN siswa sw ON sw.id = s.id_siswa
+  WHERE u.id = sw.id_user AND u.deleted_at IS NULL AND u.nama_lengkap IS DISTINCT FROM s.nama;
+
+  -- Orang tua: nama depan dewasa unik per (hubungan, marga anak) + marga anak yang sebenarnya.
+  WITH ortu_urut AS (
+    SELECT o.id, o.hubungan, x.marga,
+           row_number() OVER (PARTITION BY o.hubungan, x.marga ORDER BY x.nis, o.id)::int AS rn
+    FROM orang_tua o
+    JOIN LATERAL (
+      SELECT sw.nis, regexp_replace(sw.nama_lengkap, '^.* ', '') AS marga
+      FROM siswa_ortu so
+      JOIN siswa sw ON sw.id = so.id_siswa AND sw.deleted_at IS NULL
+      WHERE so.id_orang_tua = o.id
+      ORDER BY sw.nis, sw.id
+      LIMIT 1
+    ) x ON true
+    WHERE o.hubungan IN ('AYAH', 'IBU')
+  ), ortu_baru AS (
+    SELECT ou.id,
+           CASE WHEN ou.hubungan = 'AYAH'
+                THEN pl.ayah_depan[1 + (((ou.rn - 1) + abs(hashtext(ou.marga))) % 31)]
+                ELSE pl.ibu_depan[1 + (((ou.rn - 1) + abs(hashtext(ou.marga))) % 31)]
+           END
+           || CASE WHEN (ou.rn - 1) >= 31
+                   THEN ' ' || chr(64 + ((ou.rn - 1) / 31)::int) || '.'
+                   ELSE '' END
+           || ' ' || ou.marga AS nama
+    FROM ortu_urut ou
+    CROSS JOIN _pool_demo pl
+  )
+  UPDATE orang_tua o SET nama_lengkap = ob.nama
+  FROM ortu_baru ob
+  WHERE o.id = ob.id AND o.nama_lengkap IS DISTINCT FROM ob.nama;
+
+  -- Sinkronkan nama akun orang tua demo (<kode>.ortu001 ...) dengan nama ibu di tabel orang_tua.
+  UPDATE schema_yayasan.users u SET nama_lengkap = o.nama_lengkap
+  FROM orang_tua o, _p p
+  WHERE o.id_user = u.id AND u.deleted_at IS NULL
+    AND u.username ~ ('^' || p.kode || '\.ortu[0-9]{3}$')
+    AND u.nama_lengkap IS DISTINCT FROM o.nama_lengkap;
 EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'BLOK 2 (nama tokoh) gagal: % [%]', SQLERRM, SQLSTATE;
+  RAISE WARNING 'BLOK 2 (nama tokoh & unik) gagal: % [%]', SQLERRM, SQLSTATE;
 END $$;
 
--- ═══ BLOK 3: aktivasi akun ══════════════════════════════════════════════════════════════════════════════════════
--- BARU belum aktif (login pertama wajib ganti sandi, sandi awal tetap Siakad#Dev2026); tokoh siswa lain aktif.
+-- ═══ BLOK 3: aktivasi akun unit demo (hanya akun berawalan <kode>.) ═════════════════════════════════════════════
+-- s0001..s0003 (termasuk Dimas/BARU) belum aktif (login pertama wajib ganti sandi); semua akun demo.* lainnya aktif.
 DO $$ BEGIN
   UPDATE schema_yayasan.users u SET activated_at = NULL
-  FROM _cerita c JOIN siswa sw ON sw.id = c.id_siswa
-  WHERE u.id = sw.id_user AND c.peran = 'BARU';
+  FROM _p p
+  WHERE u.deleted_at IS NULL
+    AND (u.username ~ ('^' || p.kode || '\.s000[1-3]$')
+         OR u.id IN (SELECT sw.id_user FROM _cerita c JOIN siswa sw ON sw.id = c.id_siswa WHERE c.peran = 'BARU'));
 
   UPDATE schema_yayasan.users u SET activated_at = coalesce(u.activated_at, now())
-  FROM _cerita c JOIN siswa sw ON sw.id = c.id_siswa
-  WHERE u.id = sw.id_user AND c.peran <> 'BARU';
+  FROM _p p
+  WHERE u.deleted_at IS NULL
+    AND u.username LIKE p.kode || '.%'
+    AND u.username !~ ('^' || p.kode || '\.s000[1-3]$')
+    AND u.id NOT IN (SELECT sw.id_user FROM _cerita c JOIN siswa sw ON sw.id = c.id_siswa WHERE c.peran = 'BARU')
+    AND u.activated_at IS NULL;
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'BLOK 3 (aktivasi akun) gagal: % [%]', SQLERRM, SQLSTATE;
 END $$;

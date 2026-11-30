@@ -17,21 +17,37 @@ INSERT INTO _demo SELECT 'K', id_rombel, id_semester, id_wali_kelas, nama_rombel
  WHERE tingkat::int >= 11 AND jenis_penilaian = 'K13' ORDER BY ord LIMIT 1;
 
 \echo
-\echo '=== 1. KARTU CONTEKAN: AKUN TOKOH (kata sandi: Siakad#Dev2026) ==='
+\echo '=== 1. KARTU CONTEKAN: AKUN TOKOH & GLOBAL DEMO (kata sandi: Siakad#Dev2026) ==='
 SELECT u.username, u.nama_lengkap AS nama,
        string_agg(DISTINCT ro.nama_role, ', ' ORDER BY ro.nama_role) AS peran,
        CASE WHEN u.activated_at IS NULL THEN 'BELUM AKTIF (ganti sandi saat login)' ELSE 'aktif' END AS akun
 FROM schema_yayasan.users u
 JOIN schema_yayasan.user_roles ur ON ur.id_user = u.id
 JOIN schema_yayasan.roles ro ON ro.id = ur.id_role
-WHERE u.username = 'superadmin'
-   OR u.username ~ ('^' || lower(replace(current_schema(), 'schema_', '')) || '\.(admin|kepsek|wakasek|bk|tu1|tu2|kasir1|kasir2|bendahara|sekretaris1)$')
-   OR u.id IN (SELECT g.id_user FROM guru g JOIN _demo d ON g.id = d.id_wali_kelas)
-   OR u.id IN (SELECT g.id_user FROM pengampu_mapel pm JOIN guru g ON g.id = pm.id_guru
-               JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran AND mp.kode_mapel = 'MAT'
-               JOIN _demo d ON d.id_rombel = pm.id_rombel AND d.peran = 'A')
+WHERE u.deleted_at IS NULL
+  AND (
+    u.username IN ('demo.yayasan', 'demo.developer', 'demo.pustakawan')
+    OR u.username ~ ('^' || lower(replace(current_schema(), 'schema_', '')) || '\.(admin|kepsek|wakasek|bk|tu1|tu2|kasir1|kasir2|bendahara|sekretaris1)$')
+    OR u.id IN (SELECT g.id_user FROM guru g JOIN _demo d ON g.id = d.id_wali_kelas)
+    OR u.id IN (SELECT g.id_user FROM pengampu_mapel pm JOIN guru g ON g.id = pm.id_guru
+                JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran AND mp.kode_mapel = 'MAT'
+                JOIN _demo d ON d.id_rombel = pm.id_rombel AND d.peran = 'A')
+  )
 GROUP BY u.id, u.username, u.nama_lengkap, u.activated_at
-ORDER BY (u.username = 'superadmin') DESC, u.username;
+ORDER BY (u.username IN ('demo.yayasan', 'demo.developer', 'demo.pustakawan')) DESC, u.username;
+
+\echo
+\echo '=== 1b. SELURUH AKUN GURU & ORANG TUA UNIT DEMO ==='
+SELECT u.username, u.nama_lengkap AS nama,
+       string_agg(DISTINCT ro.nama_role, ', ' ORDER BY ro.nama_role) AS peran,
+       CASE WHEN u.activated_at IS NULL THEN 'BELUM AKTIF' ELSE 'aktif' END AS akun
+FROM schema_yayasan.users u
+JOIN schema_yayasan.user_roles ur ON ur.id_user = u.id
+JOIN schema_yayasan.roles ro ON ro.id = ur.id_role
+WHERE u.deleted_at IS NULL
+  AND u.username ~ ('^' || lower(replace(current_schema(), 'schema_', '')) || '\.(guru|ortu)[0-9]+$')
+GROUP BY u.id, u.username, u.nama_lengkap, u.activated_at
+ORDER BY u.username;
 
 \echo
 \echo '=== 2. KELAS DEMO ==='
@@ -127,7 +143,32 @@ WITH x(no, pemeriksaan, nilai, min, maks, harapan) AS (VALUES
   (24, 'Nama unit',               (SELECT count(*) FROM schema_yayasan.unit_jenjang WHERE nama_jenjang = 'Sekolah Demo SIAKAD' AND is_active), 1, 1, '1 ("Sekolah Demo SIAKAD", aktif)'),
   (25, 'Pendaftar PPDB unit demo',    (SELECT count(*) FROM schema_yayasan.ppdb_pendaftar p JOIN schema_yayasan.ppdb_periode r ON r.id = p.id_ppdb_periode
                                          JOIN schema_yayasan.unit_jenjang u ON u.id = r.id_unit_jenjang
-                                         WHERE u.kode_jenjang = upper(replace(current_schema(), 'schema_', ''))), 4, 1000, '>= 4')
+                                         WHERE u.kode_jenjang = upper(replace(current_schema(), 'schema_', ''))), 4, 1000, '>= 4'),
+  (26, 'Akun global demo aktif (yayasan, developer, pustakawan)',
+        (SELECT count(*) FROM schema_yayasan.users u
+          WHERE u.username IN ('demo.yayasan', 'demo.developer', 'demo.pustakawan')
+            AND u.deleted_at IS NULL AND u.is_active AND u.activated_at IS NOT NULL), 3, 3, '3'),
+  (27, 'Cakupan role sistem pada akun demo.*',
+        (SELECT count(DISTINCT r.nama_role)
+           FROM schema_yayasan.users u
+           JOIN schema_yayasan.user_roles ur ON ur.id_user = u.id
+           JOIN schema_yayasan.roles r ON r.id = ur.id_role
+          WHERE u.deleted_at IS NULL AND u.username LIKE 'demo.%'), 15, 15, '15 (seluruh ROLE_LIST)'),
+  (28, 'Siswa kembar nama di schema demo',
+        (SELECT count(*) FROM (SELECT nama_lengkap FROM siswa WHERE deleted_at IS NULL GROUP BY nama_lengkap HAVING count(*) > 1) t), 0, 0, '0 (semua unik)'),
+  (29, 'Guru kembar nama di schema demo',
+        (SELECT count(*) FROM (SELECT nama_lengkap FROM guru WHERE deleted_at IS NULL GROUP BY nama_lengkap HAVING count(*) > 1) t), 0, 0, '0 (semua unik)'),
+  (30, 'Guru dan siswa kembar nama',
+        (SELECT count(*) FROM guru g JOIN siswa s ON lower(s.nama_lengkap) = lower(g.nama_lengkap)
+          WHERE g.deleted_at IS NULL AND s.deleted_at IS NULL), 0, 0, '0'),
+  (31, 'Orang tua kembar nama per hubungan',
+        (SELECT count(*) FROM (SELECT hubungan, nama_lengkap FROM orang_tua GROUP BY hubungan, nama_lengkap HAVING count(*) > 1) t), 0, 0, '0 (semua unik)'),
+  (32, 'Akun demo.* masih bertuliskan (sintetis)',
+        (SELECT count(*) FROM schema_yayasan.users WHERE deleted_at IS NULL AND username LIKE 'demo.%' AND nama_lengkap ILIKE '%sintetis%'), 0, 0, '0'),
+  (33, 'Akun ortu demo sinkron dengan orang_tua',
+        (SELECT count(*) FROM orang_tua o JOIN schema_yayasan.users u ON u.id = o.id_user
+          WHERE u.deleted_at IS NULL AND u.username ~ ('^' || lower(replace(current_schema(), 'schema_', '')) || '\.ortu[0-9]{3}$')
+            AND u.nama_lengkap = o.nama_lengkap), 5, 1000, '5')
 )
 SELECT no, pemeriksaan, nilai, harapan, CASE WHEN nilai BETWEEN min AND maks THEN 'OK' ELSE 'PERIKSA' END AS status
 FROM x ORDER BY no;

@@ -46,7 +46,10 @@ END $$;
 -- Aktor untuk fungsi SQL yang memeriksa peran (sp_hitung_rapor_kokurikuler, sp_ajukan_rapor). Hanya berlaku di sesi ini dan
 -- dikosongkan lagi di akhir berkas.
 SELECT set_config('app.actor_roles', 'SUPER_ADMIN', false),
-       set_config('app.actor_id', (SELECT id::text FROM schema_yayasan.users WHERE username = 'superadmin'), false);
+       set_config('app.actor_id', coalesce(
+         (SELECT id::text FROM schema_yayasan.users WHERE username = 'demo.yayasan' AND deleted_at IS NULL),
+         (SELECT id::text FROM schema_yayasan.users WHERE username = 'superadmin' AND deleted_at IS NULL)
+       ), false);
 
 -- ═══ BLOK 1: kokurikuler tingkat 10 (Kurikulum Merdeka 2025) ════════════════════════════════════════════════════
 -- Dua kegiatan, masing-masing dinilai pada tiga subdimensi profil; skor 1-4 per siswa. BINTANG = 4, PERHATIAN = 1-2

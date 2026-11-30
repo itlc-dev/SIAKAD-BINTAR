@@ -22,9 +22,11 @@ command -v psql >/dev/null || { echo "psql tidak ditemukan. Pasang klien Postgre
 jenjang_sql() { PGOPTIONS="-c search_path=schema_${JENJANG} -c seed.lingkungan=${LING}" psql -X -v ON_ERROR_STOP=1 -q -f "$DIR/$1"; }
 
 if [ "$MODE" != "cek" ]; then
-  echo "== 10 yayasan: profil unit, kalender, pengumuman"
-  PGOPTIONS="-c seed.lingkungan=${LING}" psql -X -v ON_ERROR_STOP=1 -q -v jenjang="$KODE" -f "$DIR/10_yayasan.sql"
-  echo "== 20 cerita kelas: tokoh, nilai, absensi, SPP, kartu, periode input"
+  echo "== 05 akun global: demo.yayasan, demo.developer, demo.pustakawan"
+  PGOPTIONS="-c seed.lingkungan=${LING}" psql -X -v ON_ERROR_STOP=1 -q -f "$DIR/05_akun_global.sql"
+  echo "== 10 yayasan: profil unit, kalender, pengumuman, PPDB, perpustakaan"
+  PGOPTIONS="-c seed.lingkungan=${LING} -c demo.jenjang=${KODE}" psql -X -v ON_ERROR_STOP=1 -q -f "$DIR/10_yayasan.sql"
+  echo "== 20 cerita kelas: tokoh, nama unik, nilai, absensi, SPP, kartu, periode input"
   jenjang_sql 20_cerita_kelas.sql
   echo "== 30 rapor: kokurikuler, hitung, ajukan"
   jenjang_sql 30_rapor.sql
