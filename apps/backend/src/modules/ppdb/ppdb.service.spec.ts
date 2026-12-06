@@ -52,7 +52,7 @@ const periodeBuka = (o: Record<string, unknown> = {}) => ({
   status: 'DIBUKA',
   tahun_ajaran: '2026/2027',
   tgl_buka: parseTanggal('2026-11-01')!,
-  tgl_tutup: parseTanggal('2026-11-30')!,
+  tgl_tutup: parseTanggal('2099-12-30')!,
   persyaratan: [{ jenis_berkas: 'KK', nama: 'Kartu Keluarga', wajib: true }],
   unit_jenjang: { kode_jenjang: 'SMKTR' },
   ...o,
@@ -140,7 +140,7 @@ describe('PeriodeService', () => {
       expect(where).toMatchObject({ status: 'DIBUKA', unit_jenjang: { kode_jenjang: 'SMKTR' } });
       expect(where.tgl_buka).toHaveProperty('lte');
       expect(where.tgl_tutup).toHaveProperty('gte');
-      expect(r.data).toEqual([expect.objectContaining({ id: ID, jenjang: 'SMKTR', tgl_buka: '2026-11-01', tgl_tutup: '2026-11-30' })]);
+      expect(r.data).toEqual([expect.objectContaining({ id: ID, jenjang: 'SMKTR', tgl_buka: '2026-11-01', tgl_tutup: '2099-12-30' })]);
       expect(r.data[0]).not.toHaveProperty('kuota');
     });
   });
@@ -219,7 +219,7 @@ describe('PeriodeService', () => {
       await expect(svc({ dipakai: 8 }).svc.ubah(ID, { kuota: 8 }, AKTOR)).resolves.toBeDefined();
     });
     it('rentang tanggal digabung dengan nilai lama sebelum divalidasi', async () => {
-      await expect(svc().svc.ubah(ID, { tgl_buka: '2026-12-15' }, AKTOR)).rejects.toThrow(/tgl_tutup tidak boleh sebelum tgl_buka/);
+      await expect(svc().svc.ubah(ID, { tgl_buka: '2099-12-31' }, AKTOR)).rejects.toThrow(/tgl_tutup tidak boleh sebelum tgl_buka/);
     });
   });
 });
