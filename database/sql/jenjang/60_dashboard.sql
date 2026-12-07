@@ -48,42 +48,84 @@ BEGIN
   SELECT COUNT(*) INTO v_guru FROM guru WHERE deleted_at IS NULL AND is_active;
   SELECT COUNT(*) INTO v_kelas FROM kelas WHERE is_active;
   SELECT COUNT(*) INTO v_rombel FROM rombel WHERE id_semester = v_sem AND is_active;
-  SELECT COUNT(*) INTO v_ditempatkan FROM fn_dashboard_pen(v_sem);
 
-  -- Kehadiran hari ini (seluruh sekolah).
-  SELECT jsonb_build_object(
-           'tanggal', v_tgl, 'tercatat', COUNT(*),
-           'hadir', COUNT(*) FILTER (WHERE a.status_kehadiran = 'HADIR'),
-           'sakit', COUNT(*) FILTER (WHERE a.status_kehadiran = 'SAKIT'),
-           'izin', COUNT(*) FILTER (WHERE a.status_kehadiran = 'IZIN'),
-           'alpha', COUNT(*) FILTER (WHERE a.status_kehadiran = 'ALPHA'),
-           'tidak_hadir', COUNT(*) FILTER (WHERE a.status_kehadiran <> 'HADIR'),
-           'persen_hadir', CASE WHEN COUNT(*) = 0 THEN NULL
-                                ELSE round(100.0 * COUNT(*) FILTER (WHERE a.status_kehadiran = 'HADIR') / COUNT(*), 1) END)
-  INTO v_hari
-  FROM absensi_harian a WHERE a.tanggal = v_tgl AND a.id_siswa IN (SELECT id_siswa FROM fn_dashboard_pen(v_sem));
-
-  -- Rincian per peminatan (unit SMK) atau per tingkat (unit lain). Angka KS ikut hanya bila p_eksekutif.
-  SELECT COALESCE(jsonb_agg(
-           jsonb_build_object(
-             'kunci', x.kunci, 'siswa', x.siswa, 'rombel', x.rombel, 'tercatat', x.tercatat, 'hadir', x.hadir,
-             'persen_hadir', CASE WHEN x.tercatat = 0 THEN NULL ELSE round(100.0 * x.hadir / x.tercatat, 1) END)
-           || CASE WHEN p_eksekutif THEN jsonb_build_object(
-                'rata_nilai', (SELECT round(avg(ri.nilai_akhir_angka), 2) FROM rapor_intrakurikuler ri
-                                JOIN fn_dashboard_pen(v_sem) p2 ON p2.id_siswa = ri.id_siswa
-                               WHERE ri.id_semester = v_sem AND ri.nilai_akhir_angka IS NOT NULL AND p2.kunci = x.kunci),
-                'tunggakan', COALESCE((SELECT sum(t.sisa_tagihan) FROM tagihan_spp t
-                                         JOIN fn_dashboard_pen(v_sem) p3 ON p3.id_siswa = t.id_siswa
-                                        WHERE t.status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN') AND p3.kunci = x.kunci), 0))
-                   ELSE '{}'::jsonb END
-           ORDER BY x.urut, x.kunci), '[]'::jsonb)
-  INTO v_rincian
-  FROM (
+  -- Materialisasikan fn_dashboard_pen(v_sem) dan presensi hari ini SEKALI untuk seluruh bagian dashboard.
+  WITH pen AS MATERIALIZED (
+    SELECT id_siswa, id_rombel, kunci, urut FROM fn_dashboard_pen(v_sem)
+  ),
+  abs_hari AS MATERIALIZED (
+    SELECT a.id, a.id_siswa, a.status_kehadiran
+    FROM absensi_harian a
+    WHERE a.tanggal = v_tgl AND a.id_siswa IN (SELECT id_siswa FROM pen)
+  ),
+  rata_kunci AS (
+    SELECT p.kunci, round(avg(ri.nilai_akhir_angka), 2) AS rata_nilai
+    FROM rapor_intrakurikuler ri
+    JOIN pen p ON p.id_siswa = ri.id_siswa
+    WHERE p_eksekutif AND ri.id_semester = v_sem AND ri.nilai_akhir_angka IS NOT NULL
+    GROUP BY p.kunci
+  ),
+  tunggak_kunci AS (
+    SELECT p.kunci, sum(t.sisa_tagihan) AS tunggakan
+    FROM tagihan_spp t
+    JOIN pen p ON p.id_siswa = t.id_siswa
+    WHERE p_eksekutif AND t.status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN')
+    GROUP BY p.kunci
+  ),
+  rincian_agg AS (
     SELECT p.kunci, MIN(p.urut) AS urut, COUNT(DISTINCT p.id_siswa) AS siswa, COUNT(DISTINCT p.id_rombel) AS rombel,
            COUNT(a.id) AS tercatat, COUNT(a.id) FILTER (WHERE a.status_kehadiran = 'HADIR') AS hadir
-    FROM fn_dashboard_pen(v_sem) p
-    LEFT JOIN absensi_harian a ON a.id_siswa = p.id_siswa AND a.tanggal = v_tgl
-    GROUP BY p.kunci) x;
+    FROM pen p
+    LEFT JOIN abs_hari a ON a.id_siswa = p.id_siswa
+    GROUP BY p.kunci
+  )
+  SELECT
+    (SELECT COUNT(*)::int FROM pen),
+    (SELECT jsonb_build_object(
+              'tanggal', v_tgl, 'tercatat', COUNT(*),
+              'hadir', COUNT(*) FILTER (WHERE a.status_kehadiran = 'HADIR'),
+              'sakit', COUNT(*) FILTER (WHERE a.status_kehadiran = 'SAKIT'),
+              'izin', COUNT(*) FILTER (WHERE a.status_kehadiran = 'IZIN'),
+              'alpha', COUNT(*) FILTER (WHERE a.status_kehadiran = 'ALPHA'),
+              'tidak_hadir', COUNT(*) FILTER (WHERE a.status_kehadiran <> 'HADIR'),
+              'persen_hadir', CASE WHEN COUNT(*) = 0 THEN NULL
+                                   ELSE round(100.0 * COUNT(*) FILTER (WHERE a.status_kehadiran = 'HADIR') / COUNT(*), 1) END)
+     FROM abs_hari a),
+    (SELECT COALESCE(jsonb_agg(
+              jsonb_build_object(
+                'kunci', x.kunci, 'siswa', x.siswa, 'rombel', x.rombel, 'tercatat', x.tercatat, 'hadir', x.hadir,
+                'persen_hadir', CASE WHEN x.tercatat = 0 THEN NULL ELSE round(100.0 * x.hadir / x.tercatat, 1) END)
+              || CASE WHEN p_eksekutif THEN jsonb_build_object(
+                   'rata_nilai', rk.rata_nilai,
+                   'tunggakan', COALESCE(tk.tunggakan, 0))
+                      ELSE '{}'::jsonb END
+              ORDER BY x.urut, x.kunci), '[]'::jsonb)
+     FROM rincian_agg x
+     LEFT JOIN rata_kunci rk ON p_eksekutif AND rk.kunci = x.kunci
+     LEFT JOIN tunggak_kunci tk ON p_eksekutif AND tk.kunci = x.kunci),
+    CASE WHEN p_eksekutif THEN jsonb_build_object(
+      'rata_nilai', (SELECT round(avg(nilai_akhir_angka), 2) FROM rapor_intrakurikuler WHERE id_semester = v_sem AND nilai_akhir_angka IS NOT NULL),
+      'tunggakan_total', COALESCE((SELECT sum(t.sisa_tagihan) FROM tagihan_spp t JOIN siswa s ON s.id = t.id_siswa AND s.deleted_at IS NULL
+                                    WHERE t.status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN')), 0),
+      -- Tren 7 hari terakhir (termasuk hari ini), satu pindai rentang 7 hari + hash join ke pen.
+      'tren_kehadiran', (
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'tanggal', h.tgl,
+            'tercatat', COALESCE(d.tercatat, 0),
+            'hadir', COALESCE(d.hadir, 0),
+            'persen_hadir', CASE WHEN COALESCE(d.tercatat, 0) = 0 THEN NULL ELSE round(100.0 * d.hadir / d.tercatat, 1) END)
+          ORDER BY h.tgl)
+        FROM generate_series(0, 6) AS g(n)
+        CROSS JOIN LATERAL (SELECT v_tgl - 6 + g.n AS tgl) h
+        LEFT JOIN (
+          SELECT a.tanggal, COUNT(*) AS tercatat, COUNT(*) FILTER (WHERE a.status_kehadiran = 'HADIR') AS hadir
+          FROM absensi_harian a
+          WHERE p_eksekutif AND a.tanggal BETWEEN v_tgl - 6 AND v_tgl AND a.id_siswa IN (SELECT id_siswa FROM pen)
+          GROUP BY a.tanggal
+        ) d ON d.tanggal = h.tgl))
+    END
+  INTO v_ditempatkan, v_hari, v_rincian, v_eks;
 
   -- Pintasan tugas: AJ melihat kelengkapan data master, KS menambah rapor yang menunggu pengesahan.
   v_pintasan := jsonb_build_object(
@@ -92,19 +134,6 @@ BEGIN
   IF p_eksekutif THEN
     v_pintasan := v_pintasan || jsonb_build_object(
       'rapor_menunggu', (SELECT COUNT(*) FROM rapor_catatan WHERE id_semester = v_sem AND status_rapor = 'DIAJUKAN'));
-    v_eks := jsonb_build_object(
-      'rata_nilai', (SELECT round(avg(nilai_akhir_angka), 2) FROM rapor_intrakurikuler WHERE id_semester = v_sem AND nilai_akhir_angka IS NOT NULL),
-      'tunggakan_total', COALESCE((SELECT sum(t.sisa_tagihan) FROM tagihan_spp t JOIN siswa s ON s.id = t.id_siswa AND s.deleted_at IS NULL
-                                    WHERE t.status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN')), 0),
-      -- Tren 7 hari terakhir (termasuk hari ini), tanpa grafik: daftar angka per tanggal.
-      'tren_kehadiran', (SELECT jsonb_agg(jsonb_build_object(
-                                'tanggal', d.tgl, 'tercatat', d.tercatat, 'hadir', d.hadir,
-                                'persen_hadir', CASE WHEN d.tercatat = 0 THEN NULL ELSE round(100.0 * d.hadir / d.tercatat, 1) END) ORDER BY d.tgl)
-                           FROM (SELECT h.tgl AS tgl, COUNT(a.id) AS tercatat, COUNT(a.id) FILTER (WHERE a.status_kehadiran = 'HADIR') AS hadir
-                                 FROM generate_series(0, 6) AS g(n)
-                                 CROSS JOIN LATERAL (SELECT v_tgl - 6 + g.n AS tgl) h
-                                 LEFT JOIN absensi_harian a ON a.tanggal = h.tgl AND a.id_siswa IN (SELECT id_siswa FROM fn_dashboard_pen(v_sem))
-                                 GROUP BY h.tgl) d));
   END IF;
 
   RETURN jsonb_build_object(

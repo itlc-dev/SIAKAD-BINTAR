@@ -53,41 +53,62 @@ CREATE CONSTRAINT TRIGGER ctrg_rapor_subtipe AFTER INSERT ON rapor_intrakurikule
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fn_cek_rapor_subtipe();
 
 -- ─── 1c. Disjoint: CHECK diskriminator di subtype (FK komposit (id_rapor, jenis_kurikulum) dibuat Prisma) ─────────
-ALTER TABLE rapor_detail_merdeka DROP CONSTRAINT IF EXISTS ck_detail_merdeka_jenis;
-ALTER TABLE rapor_detail_merdeka ADD  CONSTRAINT ck_detail_merdeka_jenis CHECK (jenis_kurikulum = 'MERDEKA');
-ALTER TABLE rapor_detail_k13 DROP CONSTRAINT IF EXISTS ck_detail_k13_jenis;
-ALTER TABLE rapor_detail_k13 ADD  CONSTRAINT ck_detail_k13_jenis CHECK (jenis_kurikulum = 'K13');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND conrelid = to_regclass(format('%I.rapor_detail_merdeka', current_schema())) AND conname = 'ck_detail_merdeka_jenis') THEN
+    ALTER TABLE rapor_detail_merdeka ADD CONSTRAINT ck_detail_merdeka_jenis CHECK (jenis_kurikulum = 'MERDEKA');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND conrelid = to_regclass(format('%I.rapor_detail_k13', current_schema())) AND conname = 'ck_detail_k13_jenis') THEN
+    ALTER TABLE rapor_detail_k13 ADD CONSTRAINT ck_detail_k13_jenis CHECK (jenis_kurikulum = 'K13');
+  END IF;
+END $$;
 
--- ─── 1d. D19, D21, D27: kolom range (generated) + EXCLUDE ────────────────────────────────────────────────────────
+-- ─── 1d. D19, D21, D27: kolom range (generated) + EXCLUDE (idempoten tanpa drop/rebuild indeks GiST) ─────────────
 -- Prisma tidak bisa menulis tipe range, jadi kolomnya dibuat di sini. Prisma tetap membaca tabel tanpa masalah.
 -- D19: rentang nilai predikat tidak boleh tumpang tindih untuk (semester, tingkat, mapel) yang sama.
 ALTER TABLE interval_predikat
   ADD COLUMN IF NOT EXISTS rentang numrange GENERATED ALWAYS AS (numrange(nilai_min, nilai_maks, '[]')) STORED;
-ALTER TABLE interval_predikat DROP CONSTRAINT IF EXISTS ex_interval_predikat_tumpang;
-ALTER TABLE interval_predikat ADD CONSTRAINT ex_interval_predikat_tumpang EXCLUDE USING gist (
-  id_semester WITH =,
-  (COALESCE(tingkat, '*')) WITH =,
-  (COALESCE(id_mata_pelajaran, '00000000-0000-0000-0000-000000000000'::uuid)) WITH =,
-  rentang WITH &&);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND conrelid = to_regclass(format('%I.interval_predikat', current_schema())) AND conname = 'ex_interval_predikat_tumpang') THEN
+    ALTER TABLE interval_predikat ADD CONSTRAINT ex_interval_predikat_tumpang EXCLUDE USING gist (
+      id_semester WITH =,
+      (COALESCE(tingkat, '*')) WITH =,
+      (COALESCE(id_mata_pelajaran, '00000000-0000-0000-0000-000000000000'::uuid)) WITH =,
+      rentang WITH &&);
+  END IF;
+END $$;
 
 -- D21: dua periode input nilai untuk (semester, jenis, rombel atau semua) tidak boleh berimpit.
 ALTER TABLE periode_input_nilai
   ADD COLUMN IF NOT EXISTS berlaku tstzrange GENERATED ALWAYS AS (tstzrange(mulai, selesai, '[)')) STORED;
-ALTER TABLE periode_input_nilai DROP CONSTRAINT IF EXISTS ex_periode_input_tumpang;
-ALTER TABLE periode_input_nilai ADD CONSTRAINT ex_periode_input_tumpang EXCLUDE USING gist (
-  id_semester WITH =, jenis WITH =,
-  (COALESCE(id_rombel, '00000000-0000-0000-0000-000000000000'::uuid)) WITH =,
-  berlaku WITH &&);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND conrelid = to_regclass(format('%I.periode_input_nilai', current_schema())) AND conname = 'ex_periode_input_tumpang') THEN
+    ALTER TABLE periode_input_nilai ADD CONSTRAINT ex_periode_input_tumpang EXCLUDE USING gist (
+      id_semester WITH =, jenis WITH =,
+      (COALESCE(id_rombel, '00000000-0000-0000-0000-000000000000'::uuid)) WITH =,
+      berlaku WITH &&);
+  END IF;
+END $$;
 
 -- D27: satu jabatan hanya dijabat satu orang pada satu waktu. tgl_selesai NULL = masih menjabat (batas atas terbuka).
 -- PDF rapor memilih pejabat yang berlaku @> tanggal_cetak.
-ALTER TABLE pejabat_penandatangan DROP CONSTRAINT IF EXISTS ck_pejabat_tanggal;
-ALTER TABLE pejabat_penandatangan ADD  CONSTRAINT ck_pejabat_tanggal CHECK (tgl_selesai IS NULL OR tgl_selesai >= tgl_mulai);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND conrelid = to_regclass(format('%I.pejabat_penandatangan', current_schema())) AND conname = 'ck_pejabat_tanggal') THEN
+    ALTER TABLE pejabat_penandatangan ADD CONSTRAINT ck_pejabat_tanggal CHECK (tgl_selesai IS NULL OR tgl_selesai >= tgl_mulai);
+  END IF;
+END $$;
 ALTER TABLE pejabat_penandatangan
   ADD COLUMN IF NOT EXISTS berlaku daterange GENERATED ALWAYS AS (daterange(tgl_mulai, tgl_selesai, '[]')) STORED;
-ALTER TABLE pejabat_penandatangan DROP CONSTRAINT IF EXISTS ex_pejabat_tumpang;
-ALTER TABLE pejabat_penandatangan ADD CONSTRAINT ex_pejabat_tumpang EXCLUDE USING gist (
-  jabatan WITH =, berlaku WITH &&);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND conrelid = to_regclass(format('%I.pejabat_penandatangan', current_schema())) AND conname = 'ex_pejabat_tumpang') THEN
+    ALTER TABLE pejabat_penandatangan ADD CONSTRAINT ex_pejabat_tumpang EXCLUDE USING gist (
+      jabatan WITH =, berlaku WITH &&);
+  END IF;
+END $$;
 
 -- ─── 1e. D17: sumatif per TP, id_lingkup_materi diisi otomatis dari TP ──────────────────────────────────────────
 CREATE OR REPLACE FUNCTION trg_sumatif_isi_lm() RETURNS trigger

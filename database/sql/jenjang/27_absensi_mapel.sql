@@ -22,30 +22,35 @@ ALTER TABLE absensi_mapel ADD  CONSTRAINT ck_absensi_mapel_status CHECK (status_
 CREATE OR REPLACE FUNCTION trg_absensi_mapel_valid() RETURNS trigger
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE
-  v_pm pengampu_mapel;
-  v_slot slot_jam;
-  v_sem semester;
+  v_rec record;
 BEGIN
-  SELECT * INTO v_pm FROM pengampu_mapel WHERE id = NEW.id_pengampu;
-  IF v_pm.id_rombel IS DISTINCT FROM NEW.id_rombel THEN
+  -- Gabungkan tiga pembacaan referensi (pengampu, slot_jam, semester) dalam satu kueri.
+  SELECT pm.id_rombel AS pm_rombel, pm.id_semester AS pm_sem,
+         sj.jenis AS slot_jenis, sj.id_semester AS slot_sem, sj.hari AS slot_hari,
+         sem.tgl_mulai, sem.tgl_selesai
+  INTO v_rec
+  FROM (SELECT NEW.id_pengampu AS id_pm, NEW.id_slot_jam AS id_sj) x
+  LEFT JOIN pengampu_mapel pm ON pm.id = x.id_pm
+  LEFT JOIN slot_jam sj ON sj.id = x.id_sj
+  LEFT JOIN semester sem ON sem.id = pm.id_semester;
+
+  IF v_rec.pm_rombel IS DISTINCT FROM NEW.id_rombel THEN
     RAISE EXCEPTION 'Pengampu ini tidak mengajar di rombel tersebut' USING ERRCODE = 'BT422';
   END IF;
 
-  SELECT * INTO v_slot FROM slot_jam WHERE id = NEW.id_slot_jam;
-  IF v_slot.jenis <> 'PELAJARAN' THEN
+  IF v_rec.slot_jenis <> 'PELAJARAN' THEN
     RAISE EXCEPTION 'Slot istirahat tidak punya presensi mapel' USING ERRCODE = 'BT422';
   END IF;
-  IF v_slot.id_semester <> v_pm.id_semester THEN
+  IF v_rec.slot_sem <> v_rec.pm_sem THEN
     RAISE EXCEPTION 'Slot jam bukan milik semester pengampu ini' USING ERRCODE = 'BT422';
   END IF;
   -- slot_jam.hari: 1 = Senin ... 6 = Sabtu, sama dengan ISODOW.
-  IF EXTRACT(ISODOW FROM NEW.tanggal)::int <> v_slot.hari THEN
+  IF EXTRACT(ISODOW FROM NEW.tanggal)::int <> v_rec.slot_hari THEN
     RAISE EXCEPTION 'Tanggal % tidak jatuh pada hari jam pelajaran ini', NEW.tanggal USING ERRCODE = 'BT422';
   END IF;
 
-  SELECT * INTO v_sem FROM semester WHERE id = v_pm.id_semester;
-  IF NEW.tanggal < v_sem.tgl_mulai OR NEW.tanggal > v_sem.tgl_selesai THEN
-    RAISE EXCEPTION 'Tanggal % di luar semester pengampu (% s.d. %)', NEW.tanggal, v_sem.tgl_mulai, v_sem.tgl_selesai USING ERRCODE = 'BT422';
+  IF NEW.tanggal < v_rec.tgl_mulai OR NEW.tanggal > v_rec.tgl_selesai THEN
+    RAISE EXCEPTION 'Tanggal % di luar semester pengampu (% s.d. %)', NEW.tanggal, v_rec.tgl_mulai, v_rec.tgl_selesai USING ERRCODE = 'BT422';
   END IF;
   RETURN NEW;
 END $$;

@@ -27,6 +27,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_penempatan_nomor_urut ON penempatan_siswa (
 CREATE OR REPLACE FUNCTION trg_penempatan_jumlah_siswa() RETURNS trigger
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
+  IF current_setting('app.tunda_jumlah_siswa', true) = 'on' THEN
+    RETURN NULL;
+  END IF;
   IF TG_OP = 'INSERT' THEN
     UPDATE rombel r SET jumlah_siswa = (SELECT count(*) FROM penempatan_siswa p WHERE p.id_rombel = r.id AND p.status = 'AKTIF')
     WHERE r.id IN (SELECT id_rombel FROM tabel_baru);
@@ -71,6 +74,8 @@ BEGIN
   -- Kunci rombel tujuan berurutan id agar dua wali kelas yang menaikkan ke rombel sama tidak deadlock.
   PERFORM 1 FROM rombel WHERE id IN (p_id_rombel_naik, p_id_rombel_tinggal) ORDER BY id FOR UPDATE;
 
+  -- Tunda trigger per-baris agar penghitungan rombel.jumlah_siswa cukup sekali sesudah loop selesai.
+  PERFORM set_config('app.tunda_jumlah_siswa', 'on', true);
   FOR v_row IN
     SELECT ps.id AS id_penempatan, ps.id_siswa, rc.keputusan
     FROM penempatan_siswa ps
@@ -94,11 +99,23 @@ BEGIN
       v_ok := v_ok + 1;
     EXCEPTION
       -- Galat konkurensi harus naik ke service supaya seluruh transaksi diulang, bukan ditelan.
-      WHEN serialization_failure OR deadlock_detected THEN RAISE;
+      WHEN serialization_failure OR deadlock_detected THEN
+        PERFORM set_config('app.tunda_jumlah_siswa', '', true);
+        RAISE;
       WHEN OTHERS THEN
         v_gagal := v_gagal || jsonb_build_object('id_siswa', v_row.id_siswa, 'alasan', SQLERRM);
     END;
   END LOOP;
+  PERFORM set_config('app.tunda_jumlah_siswa', '', true);
+
+  UPDATE rombel r
+  SET jumlah_siswa = agg.jml
+  FROM (
+    SELECT r2.id, COALESCE((SELECT count(*) FROM penempatan_siswa p WHERE p.id_rombel = r2.id AND p.status = 'AKTIF'), 0)::int AS jml
+    FROM rombel r2
+    WHERE r2.id IN (p_id_rombel_asal, p_id_rombel_naik, p_id_rombel_tinggal)
+  ) agg
+  WHERE r.id = agg.id AND r.jumlah_siswa IS DISTINCT FROM agg.jml;
 
   RETURN jsonb_build_object('diproses', v_ok, 'gagal', v_gagal);
 END $$;
@@ -110,7 +127,9 @@ CREATE OR REPLACE FUNCTION sp_salin_jadwal_rombel(p_id_rombel_asal uuid, p_id_ro
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE v_n integer;
 BEGIN
-  PERFORM sp_salin_slot_semester((SELECT id_semester FROM rombel WHERE id = p_id_rombel_asal), (SELECT id_semester FROM rombel WHERE id = p_id_rombel_tujuan));
+  IF COALESCE(current_setting('app.slot_sudah_disalin', true), '') <> 'on' THEN
+    PERFORM sp_salin_slot_semester((SELECT id_semester FROM rombel WHERE id = p_id_rombel_asal), (SELECT id_semester FROM rombel WHERE id = p_id_rombel_tujuan));
+  END IF;
   INSERT INTO jadwal_pelajaran (id_semester, id_pengampu, id_guru, id_rombel, id_slot_jam, id_ruangan)
   SELECT rt.id_semester, pt.id, pt.id_guru, rt.id, st.id, j.id_ruangan
   FROM jadwal_pelajaran j
@@ -144,18 +163,25 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM semester WHERE id = p_id_semester_asal) OR NOT EXISTS (SELECT 1 FROM semester WHERE id = p_id_semester_tujuan) THEN
     RAISE EXCEPTION 'Semester tidak ditemukan' USING ERRCODE = 'BT404';
   END IF;
-  -- BUG-098: jam bel semester tujuan disalin dulu bila belum ada.
+  -- BUG-098: jam bel semester tujuan disalin sekali di awal, lalu tandai agar sp_salin_jadwal_rombel tidak mengulang.
   PERFORM sp_salin_slot_semester(p_id_semester_asal, p_id_semester_tujuan);
-  FOR r IN
-    SELECT ra.id AS asal, rt.id AS tujuan
-    FROM rombel ra JOIN rombel rt ON rt.id_kelas = ra.id_kelas AND rt.nama_rombel = ra.nama_rombel AND rt.id_semester = p_id_semester_tujuan
-    WHERE ra.id_semester = p_id_semester_asal
-    ORDER BY ra.nama_rombel
-  LOOP
-    v_n := sp_salin_jadwal_rombel(r.asal, r.tujuan);
-    v_rombel := v_rombel + 1;
-    v_jadwal := v_jadwal + v_n;
-  END LOOP;
+  PERFORM set_config('app.slot_sudah_disalin', 'on', true);
+  BEGIN
+    FOR r IN
+      SELECT ra.id AS asal, rt.id AS tujuan
+      FROM rombel ra JOIN rombel rt ON rt.id_kelas = ra.id_kelas AND rt.nama_rombel = ra.nama_rombel AND rt.id_semester = p_id_semester_tujuan
+      WHERE ra.id_semester = p_id_semester_asal
+      ORDER BY ra.nama_rombel
+    LOOP
+      v_n := sp_salin_jadwal_rombel(r.asal, r.tujuan);
+      v_rombel := v_rombel + 1;
+      v_jadwal := v_jadwal + v_n;
+    END LOOP;
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('app.slot_sudah_disalin', '', true);
+    RAISE;
+  END;
+  PERFORM set_config('app.slot_sudah_disalin', '', true);
   RETURN jsonb_build_object('rombel', v_rombel, 'jadwal', v_jadwal);
 END $$;
 
@@ -398,16 +424,34 @@ CREATE OR REPLACE FUNCTION sp_kenaikan_otomatis(p_id_semester uuid) RETURNS json
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE v_row record; v_hasil jsonb; v_rekap jsonb := '{}'::jsonb; v_status text;
 BEGIN
-  FOR v_row IN
-    SELECT rc.id_siswa FROM rapor_catatan rc
-    JOIN penempatan_siswa ps ON ps.id_siswa = rc.id_siswa AND ps.id_rombel = rc.id_rombel AND ps.status = 'AKTIF'
-    WHERE rc.id_semester = p_id_semester AND rc.status_rapor = 'DISETUJUI'
-    ORDER BY rc.id_rombel, ps.nomor_urut NULLS LAST, rc.id_siswa
-  LOOP
-    v_hasil := sp_naikkan_siswa(v_row.id_siswa, p_id_semester);
-    v_status := v_hasil ->> 'status';
-    v_rekap := jsonb_set(v_rekap, ARRAY[v_status], to_jsonb(coalesce((v_rekap ->> v_status)::int, 0) + 1));
-  END LOOP;
+  PERFORM set_config('app.tunda_jumlah_siswa', 'on', true);
+  BEGIN
+    FOR v_row IN
+      SELECT rc.id_siswa FROM rapor_catatan rc
+      JOIN penempatan_siswa ps ON ps.id_siswa = rc.id_siswa AND ps.id_rombel = rc.id_rombel AND ps.status = 'AKTIF'
+      WHERE rc.id_semester = p_id_semester AND rc.status_rapor = 'DISETUJUI'
+      ORDER BY rc.id_rombel, ps.nomor_urut NULLS LAST, rc.id_siswa
+    LOOP
+      v_hasil := sp_naikkan_siswa(v_row.id_siswa, p_id_semester);
+      v_status := v_hasil ->> 'status';
+      v_rekap := jsonb_set(v_rekap, ARRAY[v_status], to_jsonb(coalesce((v_rekap ->> v_status)::int, 0) + 1));
+    END LOOP;
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('app.tunda_jumlah_siswa', '', true);
+    RAISE;
+  END;
+  PERFORM set_config('app.tunda_jumlah_siswa', '', true);
+
+  UPDATE rombel r
+  SET jumlah_siswa = agg.jml
+  FROM (
+    SELECT r2.id, COALESCE((SELECT count(*) FROM penempatan_siswa p WHERE p.id_rombel = r2.id AND p.status = 'AKTIF'), 0)::int AS jml
+    FROM rombel r2
+    JOIN semester s ON s.id = r2.id_semester
+    WHERE s.tgl_mulai >= (SELECT tgl_mulai FROM semester WHERE id = p_id_semester)
+  ) agg
+  WHERE r.id = agg.id AND r.jumlah_siswa IS DISTINCT FROM agg.jml;
+
   RETURN v_rekap;
 END $$;
 

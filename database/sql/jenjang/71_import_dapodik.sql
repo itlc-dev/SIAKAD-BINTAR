@@ -119,8 +119,8 @@ BEGIN
       CASE WHEN btrim(COALESCE(b.data ->> 'nama', '')) = '' THEN 'nama: wajib diisi'
            WHEN length(btrim(b.data ->> 'nama')) > 150 THEN 'nama: maksimal 150 karakter' END,
       CASE WHEN upper(btrim(COALESCE(b.data ->> 'jk', ''))) NOT IN ('L', 'P') THEN 'jk: isi L atau P' END,
-      CASE WHEN fn_coba_tanggal(b.data ->> 'tanggal_lahir') IS NULL THEN 'tanggal_lahir: format tidak dikenali'
-           WHEN fn_coba_tanggal(b.data ->> 'tanggal_lahir') > current_date THEN 'tanggal_lahir: tidak boleh di masa depan' END,
+      CASE WHEN d.tgl_lahir IS NULL THEN 'tanggal_lahir: format tidak dikenali'
+           WHEN d.tgl_lahir > current_date THEN 'tanggal_lahir: tidak boleh di masa depan' END,
       CASE WHEN length(COALESCE(d.nipd, '')) > 20 THEN 'nipd: maksimal 20 karakter' END,
       CASE WHEN d.kembar_nis > 1 THEN 'nipd: nilai NIS yang sama muncul ' || d.kembar_nis || ' kali di berkas ini' END,
       -- NIS (NIPD, atau NISN bila NIPD kosong pada siswa baru) milik siswa lain menabrak ux_siswa_nis saat diterapkan.
@@ -169,6 +169,7 @@ BEGIN
            NULLIF(btrim(COALESCE(x.data ->> 'tingkat', '')), '') AS tingkat,
            NULLIF(btrim(COALESCE(x.data ->> 'peminatan', '')), '') AS peminatan,
            NULLIF(btrim(COALESCE(x.data ->> 'nama_rombel', '')), '') AS nama_rombel,
+           fn_coba_tanggal(x.data ->> 'tanggal_lahir') AS tgl_lahir,
            COUNT(*) OVER (PARTITION BY btrim(x.data ->> 'nisn')) AS kembar_nisn,
            array_agg(x.no_baris) OVER (PARTITION BY btrim(x.data ->> 'nisn')) AS baris_kembar,
            -- Hanya NIPD yang terisi: NIS cadangan (NISN) yang sama sudah dilaporkan sebagai NISN ganda.
@@ -194,25 +195,28 @@ DECLARE
 BEGIN
   SELECT s.id INTO v_sem FROM semester s WHERE s.is_active ORDER BY s.tgl_mulai DESC LIMIT 1;
 
-  SELECT COUNT(*) INTO v_baru FROM fn_import_dapodik_sumber(p_id_batch) s
-  WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
   SELECT COUNT(*) INTO v_lewati FROM import_baris WHERE id_batch = p_id_batch AND cardinality(galat) > 0;
 
   -- Akun untuk siswa baru: users (tanpa kata sandi), role SISWA di unit ini, akses unit utama.
   INSERT INTO schema_yayasan.users (id, username, nama_lengkap, auth_provider, is_active)
   SELECT s.id_user_baru, s.nisn, s.nama_lengkap, 'LOCAL', true FROM fn_import_dapodik_sumber(p_id_batch) s
   WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
-  INSERT INTO schema_yayasan.user_roles (id_user, id_role, id_unit_jenjang)
-  SELECT s.id_user_baru, r.id, un.id
-  FROM fn_import_dapodik_sumber(p_id_batch) s
-  JOIN schema_yayasan.roles r ON r.nama_role = 'SISWA'
-  JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang
-  WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
+  GET DIAGNOSTICS v_baru = ROW_COUNT;
+
+  WITH baru AS MATERIALIZED (
+    SELECT s.id_user_baru FROM fn_import_dapodik_sumber(p_id_batch) s
+    WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL)
+  ), ins_roles AS (
+    INSERT INTO schema_yayasan.user_roles (id_user, id_role, id_unit_jenjang)
+    SELECT b.id_user_baru, r.id, un.id
+    FROM baru b
+    JOIN schema_yayasan.roles r ON r.nama_role = 'SISWA'
+    JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang
+  )
   INSERT INTO schema_yayasan.user_jenjang_access (id_user, id_unit_jenjang, is_primary)
-  SELECT s.id_user_baru, un.id, true
-  FROM fn_import_dapodik_sumber(p_id_batch) s
-  JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang
-  WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
+  SELECT b.id_user_baru, un.id, true
+  FROM baru b
+  JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang;
 
   -- Koreksi nama siswa lama ikut ke akunnya (sama dengan PATCH /siswa/:id dan impor CSV, BUG-021).
   UPDATE schema_yayasan.users u SET nama_lengkap = s.nama_lengkap, updated_at = now()
@@ -258,14 +262,21 @@ BEGIN
   GET DIAGNOSTICS v_ortu_baru = ROW_COUNT;
 
   -- Penempatan. Tanpa semester aktif, siswa tetap masuk (tanpa rombel) dan jumlahnya dilaporkan.
-  SELECT COUNT(*) INTO v_tanpa_kelas FROM fn_import_dapodik_sumber(p_id_batch) WHERE tingkat IS NULL;
-  IF v_sem IS NULL THEN
-    SELECT COUNT(*) INTO v_tanpa_semester FROM fn_import_dapodik_sumber(p_id_batch) WHERE tingkat IS NOT NULL;
-  ELSE
+  SELECT COUNT(*) FILTER (WHERE NULLIF(btrim(b.data ->> 'tingkat'), '') IS NULL),
+         CASE WHEN v_sem IS NULL THEN COUNT(*) FILTER (WHERE NULLIF(btrim(b.data ->> 'tingkat'), '') IS NOT NULL) ELSE 0 END
+  INTO v_tanpa_kelas, v_tanpa_semester
+  FROM import_baris b
+  WHERE b.id_batch = p_id_batch AND cardinality(b.galat) = 0;
+
+  IF v_sem IS NOT NULL THEN
+    WITH sumber AS MATERIALIZED (
+      SELECT DISTINCT tingkat, CASE WHEN v_smk THEN peminatan END AS program, nama_rombel
+      FROM fn_import_dapodik_sumber(p_id_batch)
+      WHERE tingkat IS NOT NULL
+    )
     INSERT INTO kelas (nama_kelas, tingkat, fase, program_keahlian)
     SELECT 'Kelas ' || p.tingkat || COALESCE(' ' || p.program, ''), p.tingkat, fn_fase_tingkat(p.tingkat::int), p.program
-    FROM (SELECT DISTINCT s.tingkat, CASE WHEN v_smk THEN s.peminatan END AS program
-          FROM fn_import_dapodik_sumber(p_id_batch) s WHERE s.tingkat IS NOT NULL) p
+    FROM (SELECT DISTINCT tingkat, program FROM sumber) p
     WHERE NOT EXISTS (SELECT 1 FROM kelas k WHERE k.tingkat = p.tingkat AND k.program_keahlian IS NOT DISTINCT FROM p.program);
     GET DIAGNOSTICS v_kelas_baru = ROW_COUNT;
 
@@ -280,22 +291,36 @@ BEGIN
     WHERE NOT EXISTS (SELECT 1 FROM rombel r WHERE r.id_semester = v_sem AND r.id_kelas = p.id_kelas AND r.nama_rombel = p.nama_rombel);
     GET DIAGNOSTICS v_rombel_baru = ROW_COUNT;
 
-    -- Siswa yang sudah AKTIF di rombel lain pada semester ini tidak dipindahkan (Dapodik bukan perintah pindah kelas); dilaporkan saja.
-    SELECT COUNT(*) INTO v_dilewati_tempat
-    FROM fn_import_dapodik_calon(p_id_batch, v_sem) c
-    WHERE EXISTS (SELECT 1 FROM penempatan_siswa ps JOIN rombel r2 ON r2.id = ps.id_rombel
-                  WHERE ps.id_siswa = c.id_siswa AND r2.id_semester = v_sem AND ps.status = 'AKTIF' AND ps.id_rombel <> c.id_rombel);
-
-    INSERT INTO penempatan_siswa (id_siswa, id_rombel, nomor_urut, status)
-    SELECT c.id_siswa, c.id_rombel,
-           COALESCE((SELECT MAX(p.nomor_urut) FROM penempatan_siswa p WHERE p.id_rombel = c.id_rombel), 0)
-             + ROW_NUMBER() OVER (PARTITION BY c.id_rombel ORDER BY c.nama_lengkap, c.id_siswa),
-           'AKTIF'
-    FROM fn_import_dapodik_calon(p_id_batch, v_sem) c
-    WHERE NOT EXISTS (SELECT 1 FROM penempatan_siswa ps JOIN rombel r2 ON r2.id = ps.id_rombel
-                      WHERE ps.id_siswa = c.id_siswa AND r2.id_semester = v_sem AND ps.status = 'AKTIF')
-    ON CONFLICT (id_siswa, id_rombel) DO NOTHING;
-    GET DIAGNOSTICS v_ditempatkan = ROW_COUNT;
+    WITH calon AS MATERIALIZED (
+      SELECT c.id_siswa, c.id_rombel, c.nama_lengkap
+      FROM fn_import_dapodik_calon(p_id_batch, v_sem) c
+    ),
+    ditempati AS MATERIALIZED (
+      SELECT ps.id_siswa, ps.id_rombel
+      FROM penempatan_siswa ps
+      JOIN rombel r2 ON r2.id = ps.id_rombel
+      WHERE r2.id_semester = v_sem AND ps.status = 'AKTIF'
+    ),
+    maks_urut AS (
+      SELECT p.id_rombel, COALESCE(MAX(p.nomor_urut), 0) AS maks
+      FROM penempatan_siswa p
+      WHERE p.id_rombel IN (SELECT DISTINCT id_rombel FROM calon)
+      GROUP BY p.id_rombel
+    ),
+    ins AS (
+      INSERT INTO penempatan_siswa (id_siswa, id_rombel, nomor_urut, status)
+      SELECT c.id_siswa, c.id_rombel,
+             COALESCE(m.maks, 0) + ROW_NUMBER() OVER (PARTITION BY c.id_rombel ORDER BY c.nama_lengkap, c.id_siswa),
+             'AKTIF'
+      FROM calon c
+      LEFT JOIN maks_urut m ON m.id_rombel = c.id_rombel
+      WHERE NOT EXISTS (SELECT 1 FROM ditempati d WHERE d.id_siswa = c.id_siswa)
+      ON CONFLICT (id_siswa, id_rombel) DO NOTHING
+      RETURNING 1
+    )
+    SELECT (SELECT COUNT(*)::int FROM calon c WHERE EXISTS (SELECT 1 FROM ditempati d WHERE d.id_siswa = c.id_siswa AND d.id_rombel <> c.id_rombel)),
+           (SELECT COUNT(*)::int FROM ins)
+    INTO v_dilewati_tempat, v_ditempatkan;
   END IF;
 
   RETURN jsonb_build_object('ditambah', v_baru, 'diperbarui', v_total - v_baru, 'dilewati', v_lewati,

@@ -257,155 +257,165 @@ CREATE STATISTICS IF NOT EXISTS st_sumatif_dep (dependencies) ON id_pengampu, id
 -- F5-08 (spesifikasi-msbd/10 §5): tabel penilaian besar dengan update sedang -> autovacuum/analyze lebih responsif.
 ALTER TABLE penilaian_sumatif SET (autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02);
 
--- ─── CHECK: jenis kelamin, tanggal, kapasitas ────────────────────────────────────────────────────────────────────
-ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_jk;
-ALTER TABLE siswa ADD  CONSTRAINT ck_siswa_jk CHECK (jenis_kelamin IN ('L', 'P'));
-ALTER TABLE siswa DROP CONSTRAINT IF EXISTS ck_siswa_status;
-ALTER TABLE siswa ADD  CONSTRAINT ck_siswa_status
-  CHECK (status_siswa IN ('AKTIF', 'LULUS', 'PINDAH', 'KELUAR', 'DIKELUARKAN'));
-ALTER TABLE guru DROP CONSTRAINT IF EXISTS ck_guru_jk;
-ALTER TABLE guru ADD  CONSTRAINT ck_guru_jk CHECK (jenis_kelamin IS NULL OR jenis_kelamin IN ('L', 'P'));
+-- ─── Indeks audit performa & penghapusan indeks redundan (opt-audit-2026) ────────────────────────────────────────
+-- 6 FK lintas-schema ke schema_yayasan.storage_objects (cegah Seq Scan saat Storage GC ON DELETE RESTRICT).
+CREATE INDEX IF NOT EXISTS ix_rapor_intra_storage_pdf ON rapor_intrakurikuler (id_storage_object_pdf) WHERE id_storage_object_pdf IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_surat_digital_storage_pdf ON surat_digital (id_storage_object_pdf) WHERE id_storage_object_pdf IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_pembayaran_storage_bukti ON pembayaran (id_storage_object_bukti) WHERE id_storage_object_bukti IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_absensi_harian_storage_bukti ON absensi_harian (id_storage_object_bukti) WHERE id_storage_object_bukti IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_arsip_dokumen_storage ON arsip_dokumen (id_storage_object);
+CREATE INDEX IF NOT EXISTS ix_inventaris_aset_storage_foto ON inventaris_aset (id_storage_object_foto) WHERE id_storage_object_foto IS NOT NULL;
 
--- D29: NIK polos dilarang. nik_enc dan nik_hash datang berpasangan.
-ALTER TABLE orang_tua DROP CONSTRAINT IF EXISTS ck_orang_tua_nik_pasangan;
-ALTER TABLE orang_tua ADD  CONSTRAINT ck_orang_tua_nik_pasangan CHECK ((nik_enc IS NULL) = (nik_hash IS NULL));
+-- Siswa, orang tua, guru, staf
+CREATE UNIQUE INDEX IF NOT EXISTS ux_siswa_ppdb_pendaftar ON siswa (id_ppdb_pendaftar) WHERE id_ppdb_pendaftar IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_siswa_aktif_nama ON siswa (nama_lengkap, id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_siswa_nis_trgm ON siswa USING gin (nis ext.gin_trgm_ops) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_siswa_nisn_trgm ON siswa USING gin (nisn ext.gin_trgm_ops) WHERE deleted_at IS NULL AND nisn IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_siswa_filter_aktif ON siswa (status_siswa, tahun_masuk, jenis_kelamin) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_siswa_wilayah ON siswa (kode_wilayah) WHERE kode_wilayah IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_ortu_nama_trgm ON orang_tua USING gin (nama_lengkap ext.gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_ortu_nama_id ON orang_tua (nama_lengkap, id);
+CREATE INDEX IF NOT EXISTS ix_siswa_ortu_wali_utama ON siswa_ortu (id_siswa, is_wali_utama, created_at);
+CREATE INDEX IF NOT EXISTS ix_guru_nama_trgm ON guru USING gin (nama_lengkap ext.gin_trgm_ops) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_guru_nip_trgm ON guru USING gin (nip ext.gin_trgm_ops) WHERE deleted_at IS NULL AND nip IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_guru_nuptk_trgm ON guru USING gin (nuptk ext.gin_trgm_ops) WHERE deleted_at IS NULL AND nuptk IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_guru_aktif_nama ON guru (is_active, nama_lengkap, id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_staf_nama_trgm ON staf USING gin (nama_lengkap ext.gin_trgm_ops) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_staf_nip_trgm ON staf USING gin (nip ext.gin_trgm_ops) WHERE deleted_at IS NULL AND nip IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_staf_aktif_nama ON staf (is_active, nama_lengkap, id) WHERE deleted_at IS NULL;
 
-ALTER TABLE tahun_ajaran DROP CONSTRAINT IF EXISTS ck_tahun_ajaran_tanggal;
-ALTER TABLE tahun_ajaran ADD  CONSTRAINT ck_tahun_ajaran_tanggal CHECK (tgl_selesai >= tgl_mulai);
-ALTER TABLE semester DROP CONSTRAINT IF EXISTS ck_semester_ke;
-ALTER TABLE semester ADD  CONSTRAINT ck_semester_ke CHECK (semester_ke IN (1, 2));
-ALTER TABLE semester DROP CONSTRAINT IF EXISTS ck_semester_tanggal;
-ALTER TABLE semester ADD  CONSTRAINT ck_semester_tanggal CHECK (tgl_selesai >= tgl_mulai);
-ALTER TABLE kelas DROP CONSTRAINT IF EXISTS ck_kelas_kapasitas;
-ALTER TABLE kelas ADD  CONSTRAINT ck_kelas_kapasitas CHECK (kapasitas IS NULL OR kapasitas > 0);
+-- Kelas, rombel, penempatan, kurikulum
+CREATE INDEX IF NOT EXISTS ix_rombel_sekretaris_user ON rombel (id_user_sekretaris) WHERE id_user_sekretaris IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_penempatan_rombel_urut ON penempatan_siswa (id_rombel, status, nomor_urut, id_siswa);
+CREATE INDEX IF NOT EXISTS ix_penempatan_siswa_aktif ON penempatan_siswa (id_siswa, id_rombel) WHERE status = 'AKTIF';
+CREATE INDEX IF NOT EXISTS ix_pengampu_sem_rombel ON pengampu_mapel (id_semester, id_rombel) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS ix_pengampu_sem_guru ON pengampu_mapel (id_semester, id_guru) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS ix_pengampu_mapel_aktif ON pengampu_mapel (id_mata_pelajaran, id_semester) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS ix_tp_mapel_lm_tingkat ON tujuan_pembelajaran (id_mata_pelajaran, id_lingkup_materi, tingkat, urutan);
+CREATE INDEX IF NOT EXISTS ix_lm_mapel_tingkat ON lingkup_materi (id_mata_pelajaran, tingkat, urutan);
 
--- D34
-ALTER TABLE penempatan_siswa DROP CONSTRAINT IF EXISTS ck_penempatan_status;
-ALTER TABLE penempatan_siswa ADD  CONSTRAINT ck_penempatan_status CHECK (status IN ('AKTIF', 'SELESAI', 'PINDAH', 'KELUAR'));
+-- Penilaian, absensi, rapor
+CREATE INDEX IF NOT EXISTS ix_sumatif_pengampu_sem ON penilaian_sumatif (id_pengampu, id_semester, id_siswa);
+CREATE INDEX IF NOT EXISTS ix_formatif_tp ON penilaian_formatif (id_tujuan_pembelajaran);
+CREATE INDEX IF NOT EXISTS ix_formatif_pengampu_sem ON penilaian_formatif (id_pengampu, id_semester, id_tujuan_pembelajaran, id_siswa);
+CREATE INDEX IF NOT EXISTS ix_absensi_harian_rombel_tgl_st ON absensi_harian (id_rombel, tanggal, status_kehadiran);
+CREATE INDEX IF NOT EXISTS ix_absensi_mapel_tgl_konflik ON absensi_mapel (id_rombel, tanggal, id_siswa, id_slot_jam)
+  INCLUDE (id_pengampu, status_kehadiran, alasan) WHERE status_kehadiran <> 'HADIR';
+CREATE INDEX IF NOT EXISTS ix_absensi_mapel_tgl_sesi ON absensi_mapel (tanggal, id_pengampu, id_slot_jam);
+CREATE INDEX IF NOT EXISTS ix_absensi_mapel_pm_tgl_slot ON absensi_mapel (id_pengampu, tanggal, id_slot_jam);
+CREATE INDEX IF NOT EXISTS ix_rapor_intra_sem_rombel_lock ON rapor_intrakurikuler (id_semester, id_rombel, id_mata_pelajaran) WHERE is_locked = true;
+CREATE INDEX IF NOT EXISTS ix_rapor_catatan_sem_status ON rapor_catatan (id_semester, status_rapor, id_rombel);
+CREATE INDEX IF NOT EXISTS ix_rapor_catatan_rombel_status ON rapor_catatan (id_rombel, status_rapor);
 
--- D23, D24 (Potong). SEMENTARA: erd.md hanya menulis "SEKOLAH … INTERNASIONAL" untuk tingkat prestasi; jenjang di
--- tengahnya disusun dari tingkat lomba umum di Indonesia. Pemilik: Vasha. Ganti lewat usulan bila sekolah punya daftar sendiri.
-ALTER TABLE mutasi_siswa DROP CONSTRAINT IF EXISTS ck_mutasi_jenis;
-ALTER TABLE mutasi_siswa ADD  CONSTRAINT ck_mutasi_jenis CHECK (jenis IN ('MASUK', 'KELUAR'));
-ALTER TABLE prestasi_siswa DROP CONSTRAINT IF EXISTS ck_prestasi_jenis;
-ALTER TABLE prestasi_siswa ADD  CONSTRAINT ck_prestasi_jenis CHECK (jenis IN ('AKADEMIK', 'NON_AKADEMIK'));
-ALTER TABLE prestasi_siswa DROP CONSTRAINT IF EXISTS ck_prestasi_tingkat;
-ALTER TABLE prestasi_siswa ADD  CONSTRAINT ck_prestasi_tingkat
-  CHECK (tingkat IN ('SEKOLAH', 'KECAMATAN', 'KABUPATEN', 'PROVINSI', 'NASIONAL', 'INTERNASIONAL'));
+-- Keuangan, kasir, ujian, import, arsip, aset
+CREATE INDEX IF NOT EXISTS ix_tagihan_status_tempo ON tagihan_spp (status_tagihan, tgl_jatuh_tempo, id);
+CREATE INDEX IF NOT EXISTS ix_tagihan_sem_jenis_bulan ON tagihan_spp (id_semester, id_jenis_tagihan, bulan) WHERE status_tagihan <> 'BATAL';
+CREATE INDEX IF NOT EXISTS ix_pembayaran_shift_created ON pembayaran (id_shift_kasir, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_kartu_override_aktif ON hak_akses_kartu_ujian (batas_waktu_sementara) WHERE status_akses = 'TEMPORARY_OVERRIDE';
+CREATE INDEX IF NOT EXISTS ix_kartu_periode_status ON hak_akses_kartu_ujian (id_periode_ujian, status_akses);
+CREATE INDEX IF NOT EXISTS ix_riwayat_override_hak_waktu ON riwayat_override_kasir (id_hak_akses, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_jadwal_ujian_kohort ON jadwal_ujian (id_periode_ujian, tingkat, (COALESCE(program_keahlian, '')), tanggal);
+CREATE INDEX IF NOT EXISTS ix_peserta_ujian_no_trgm ON peserta_ujian USING gin (no_peserta ext.gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_pengawas_periode_guru ON pengawas_ujian (id_periode_ujian, id_guru, tanggal);
+CREATE INDEX IF NOT EXISTS ix_import_baris_gagal ON import_baris (id_batch, no_baris) WHERE cardinality(galat) > 0;
+CREATE INDEX IF NOT EXISTS ix_arsip_kategori_created ON arsip_dokumen (kategori, created_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_arsip_judul_trgm ON arsip_dokumen USING gin (judul ext.gin_trgm_ops) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_aset_nama_trgm ON inventaris_aset USING gin (nama_aset ext.gin_trgm_ops) WHERE deleted_at IS NULL;
 
--- ─── CHECK: kurikulum dan penilaian ──────────────────────────────────────────────────────────────────────────────
--- D16: nilai kelompok_mapel dikunci.
-ALTER TABLE mata_pelajaran DROP CONSTRAINT IF EXISTS ck_mapel_kelompok;
-ALTER TABLE mata_pelajaran ADD  CONSTRAINT ck_mapel_kelompok CHECK (kelompok_mapel IN ('UMUM', 'PILIHAN', 'MULOK', 'KEJURUAN'));
+-- Hapus indeks prefiks kiri yang sepenuhnya tercakup oleh indeks komposit/unik yang ada.
+DROP INDEX IF EXISTS
+  ix_pengampu_guru,
+  slot_jam_id_semester_idx,
+  periode_ujian_id_semester_idx,
+  jadwal_ujian_id_periode_ujian_idx,
+  kurikulum_berlaku_id_tahun_ajaran_idx,
+  kegiatan_kokurikuler_id_semester_idx,
+  rombel_id_semester_idx,
+  ix_sumatif_siswa,
+  penempatan_siswa_id_rombel_idx,
+  pembayaran_id_shift_kasir_idx,
+  riwayat_override_kasir_id_hak_akses_idx;
 
-ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_positif;
-ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_positif
-  CHECK (bobot_sumatif_lm >= 0 AND bobot_sumatif_akhir >= 0 AND bobot_sumatif_lm + bobot_sumatif_akhir > 0);
--- D18
-ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_metode;
-ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_metode CHECK (metode_nilai_akhir IN ('RATA_LM_SAS', 'BOBOT_LM_SAS'));
-ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_sumber_deskripsi;
-ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_sumber_deskripsi CHECK (sumber_deskripsi IN ('SUMATIF_TP', 'FORMATIF_TP'));
--- Nilai disimpan dua desimal, jadi pembulatan cetak tidak melebihi 2.
-ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_pembulatan;
-ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_pembulatan CHECK (pembulatan BETWEEN 0 AND 2);
-ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_tambahan_obj;
-ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_tambahan_obj CHECK (jsonb_typeof(bobot_tambahan) = 'object');
-ALTER TABLE konfigurasi_bobot_nilai DROP CONSTRAINT IF EXISTS ck_bobot_kkm;
-ALTER TABLE konfigurasi_bobot_nilai ADD  CONSTRAINT ck_bobot_kkm CHECK (kkm IS NULL OR (kkm >= 0 AND kkm <= 100));
-
--- D19 (rentang 0-100, min <= maks; tumpang tindih ditolak EXCLUDE di 06_kurikulum.sql)
-ALTER TABLE interval_predikat DROP CONSTRAINT IF EXISTS ck_interval_rentang;
-ALTER TABLE interval_predikat ADD  CONSTRAINT ck_interval_rentang CHECK (nilai_min >= 0 AND nilai_maks <= 100 AND nilai_min <= nilai_maks);
--- D20
-ALTER TABLE template_deskripsi DROP CONSTRAINT IF EXISTS ck_template_deskripsi_jenis;
-ALTER TABLE template_deskripsi ADD  CONSTRAINT ck_template_deskripsi_jenis CHECK (jenis IN ('INTRA', 'KOKURIKULER', 'EKSTRA', 'CATATAN'));
--- D21
-ALTER TABLE periode_input_nilai DROP CONSTRAINT IF EXISTS ck_periode_input_jenis;
-ALTER TABLE periode_input_nilai ADD  CONSTRAINT ck_periode_input_jenis CHECK (jenis IN ('HARIAN', 'STS', 'SAS', 'KOKURIKULER'));
-ALTER TABLE periode_input_nilai DROP CONSTRAINT IF EXISTS ck_periode_input_waktu;
-ALTER TABLE periode_input_nilai ADD  CONSTRAINT ck_periode_input_waktu CHECK (selesai > mulai);
-
--- D17: SLM wajib id_lingkup_materi. SAS/STS wajib tanpa LM dan tanpa TP. Trigger trg_sumatif_isi_lm (06_kurikulum.sql)
--- mengisi LM dari TP sebelum CHECK ini dievaluasi.
-ALTER TABLE penilaian_sumatif DROP CONSTRAINT IF EXISTS ck_sumatif_jenis;
-ALTER TABLE penilaian_sumatif ADD  CONSTRAINT ck_sumatif_jenis CHECK (jenis_sumatif IN ('SLM', 'SAS', 'STS'));
-ALTER TABLE penilaian_sumatif DROP CONSTRAINT IF EXISTS ck_sumatif_teknik;
-ALTER TABLE penilaian_sumatif ADD  CONSTRAINT ck_sumatif_teknik CHECK (teknik IN ('TES', 'NON_TES'));
-ALTER TABLE penilaian_sumatif DROP CONSTRAINT IF EXISTS ck_sumatif_konsistensi;
-ALTER TABLE penilaian_sumatif ADD  CONSTRAINT ck_sumatif_konsistensi CHECK (
-  (jenis_sumatif = 'SLM' AND id_lingkup_materi IS NOT NULL) OR
-  (jenis_sumatif IN ('SAS', 'STS') AND id_lingkup_materi IS NULL AND id_tujuan_pembelajaran IS NULL));
--- D14
-ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_aspek;
-ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_aspek CHECK (aspek IN ('PENGETAHUAN', 'KETERAMPILAN'));
-ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_jenis;
-ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_jenis
-  CHECK (jenis IN ('HARIAN', 'PTS', 'PAS', 'PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO'));
-ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_aspek_jenis;
-ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_aspek_jenis CHECK (
-  (aspek = 'PENGETAHUAN' AND jenis IN ('HARIAN', 'PTS', 'PAS')) OR
-  (aspek = 'KETERAMPILAN' AND jenis IN ('PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO')));
-ALTER TABLE penilaian_k13 DROP CONSTRAINT IF EXISTS ck_k13_urutan;
-ALTER TABLE penilaian_k13 ADD  CONSTRAINT ck_k13_urutan CHECK (urutan >= 1);
--- Sikap K13: predikat standar SB (Sangat Baik), B (Baik), C (Cukup), K (Kurang).
-ALTER TABLE rapor_sikap_k13 DROP CONSTRAINT IF EXISTS ck_sikap_k13_spiritual;
-ALTER TABLE rapor_sikap_k13 ADD  CONSTRAINT ck_sikap_k13_spiritual
-  CHECK (predikat_spiritual IS NULL OR predikat_spiritual IN ('SB', 'B', 'C', 'K'));
-ALTER TABLE rapor_sikap_k13 DROP CONSTRAINT IF EXISTS ck_sikap_k13_sosial;
-ALTER TABLE rapor_sikap_k13 ADD  CONSTRAINT ck_sikap_k13_sosial
-  CHECK (predikat_sosial IS NULL OR predikat_sosial IN ('SB', 'B', 'C', 'K'));
--- Kokurikuler (erd.md §8.3)
-ALTER TABLE kegiatan_kokurikuler DROP CONSTRAINT IF EXISTS ck_kegiatan_jenis;
-ALTER TABLE kegiatan_kokurikuler ADD  CONSTRAINT ck_kegiatan_jenis CHECK (jenis IN ('LINTAS_DISIPLIN', 'KAIH', 'CARA_LAIN'));
-ALTER TABLE kegiatan_kokurikuler DROP CONSTRAINT IF EXISTS ck_kegiatan_urutan;
-ALTER TABLE kegiatan_kokurikuler ADD  CONSTRAINT ck_kegiatan_urutan CHECK (urutan_sumatif BETWEEN 1 AND 5);
-ALTER TABLE rapor_kokurikuler DROP CONSTRAINT IF EXISTS ck_rapor_kokurikuler_ringkasan;
-ALTER TABLE rapor_kokurikuler ADD  CONSTRAINT ck_rapor_kokurikuler_ringkasan CHECK (jsonb_typeof(ringkasan) = 'object');
-
--- ─── CHECK: rapor ────────────────────────────────────────────────────────────────────────────────────────────────
--- D11
-ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_jenis_kurikulum;
-ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_jenis_kurikulum CHECK (jenis_kurikulum IN ('K13', 'MERDEKA'));
-ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_jenis_rapor;
-ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_jenis_rapor CHECK (jenis_rapor IN ('STS', 'SAS'));
-ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_sumber;
-ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_sumber CHECK (sumber IN ('HITUNG', 'IMPORT'));
--- Rapor historis hasil impor selalu terkunci.
-ALTER TABLE rapor_intrakurikuler DROP CONSTRAINT IF EXISTS ck_rapor_import_terkunci;
-ALTER TABLE rapor_intrakurikuler ADD  CONSTRAINT ck_rapor_import_terkunci CHECK (sumber <> 'IMPORT' OR is_locked);
-
--- D2, D34
-ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_status;
-ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_status CHECK (status_rapor IN ('DRAFT', 'DIAJUKAN', 'DISETUJUI'));
-ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_keputusan;
-ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_keputusan CHECK (keputusan IS NULL OR keputusan IN ('NAIK', 'TINGGAL', 'LULUS'));
-ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_kesehatan;
-ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_kesehatan CHECK (jsonb_typeof(kondisi_kesehatan) = 'object');
-ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_absen;
-ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_absen CHECK (sakit >= 0 AND izin >= 0 AND alpha >= 0);
-ALTER TABLE rapor_catatan DROP CONSTRAINT IF EXISTS ck_rapor_catatan_badan;
-ALTER TABLE rapor_catatan ADD  CONSTRAINT ck_rapor_catatan_badan
-  CHECK ((tinggi_badan IS NULL OR tinggi_badan > 0) AND (berat_badan IS NULL OR berat_badan > 0));
-
--- D27, D26 dan D12-D13 (CHECK diskriminator) ada di 06_kurikulum.sql.
-
--- ─── CHECK: keuangan dan kartu ujian ────────────────────────────────────────────────────────────────────────────
-ALTER TABLE tagihan_spp DROP CONSTRAINT IF EXISTS ck_tagihan_status;
-ALTER TABLE tagihan_spp ADD  CONSTRAINT ck_tagihan_status CHECK (status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN', 'LUNAS', 'BATAL'));
-ALTER TABLE tagihan_spp DROP CONSTRAINT IF EXISTS ck_tagihan_saldo;
-ALTER TABLE tagihan_spp ADD  CONSTRAINT ck_tagihan_saldo
-  CHECK (sisa_tagihan >= 0 AND total_dibayar >= 0 AND sisa_tagihan = total_tagihan - total_dibayar);
-ALTER TABLE pembayaran DROP CONSTRAINT IF EXISTS ck_pembayaran_nominal;
-ALTER TABLE pembayaran ADD  CONSTRAINT ck_pembayaran_nominal CHECK (nominal_bayar > 0);
-ALTER TABLE shift_kasir DROP CONSTRAINT IF EXISTS ck_shift_status;
-ALTER TABLE shift_kasir ADD  CONSTRAINT ck_shift_status CHECK (status_shift IN ('BUKA', 'TUTUP'));
-
--- D7
-ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_penempatan;
-ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_penempatan CHECK (status_penempatan IN ('BELUM', 'DRAFT', 'DIUMUMKAN'));
-ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_tanggal;
-ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_tanggal CHECK (tgl_selesai >= tgl_mulai);
+-- ─── CHECK (idempoten tanpa DROP/ACCESS EXCLUSIVE LOCK saat sudah ada) ───────────────────────────────────────────
+DO $$
+DECLARE r text[];
+BEGIN
+  FOREACH r SLICE 1 IN ARRAY ARRAY[
+    ['siswa',                   'ck_siswa_jk',                  $c$jenis_kelamin IN ('L', 'P')$c$],
+    ['siswa',                   'ck_siswa_status',              $c$status_siswa IN ('AKTIF', 'LULUS', 'PINDAH', 'KELUAR', 'DIKELUARKAN')$c$],
+    ['guru',                    'ck_guru_jk',                   $c$jenis_kelamin IS NULL OR jenis_kelamin IN ('L', 'P')$c$],
+    ['orang_tua',               'ck_orang_tua_nik_pasangan',    $c$(nik_enc IS NULL) = (nik_hash IS NULL)$c$],
+    ['tahun_ajaran',            'ck_tahun_ajaran_tanggal',      $c$tgl_selesai >= tgl_mulai$c$],
+    ['semester',                'ck_semester_ke',               $c$semester_ke IN (1, 2)$c$],
+    ['semester',                'ck_semester_tanggal',          $c$tgl_selesai >= tgl_mulai$c$],
+    ['kelas',                   'ck_kelas_kapasitas',           $c$kapasitas IS NULL OR kapasitas > 0$c$],
+    ['penempatan_siswa',        'ck_penempatan_status',         $c$status IN ('AKTIF', 'SELESAI', 'PINDAH', 'KELUAR')$c$],
+    ['mutasi_siswa',            'ck_mutasi_jenis',              $c$jenis IN ('MASUK', 'KELUAR')$c$],
+    ['prestasi_siswa',          'ck_prestasi_jenis',            $c$jenis IN ('AKADEMIK', 'NON_AKADEMIK')$c$],
+    ['prestasi_siswa',          'ck_prestasi_tingkat',          $c$tingkat IN ('SEKOLAH', 'KECAMATAN', 'KABUPATEN', 'PROVINSI', 'NASIONAL', 'INTERNASIONAL')$c$],
+    ['mata_pelajaran',          'ck_mapel_kelompok',            $c$kelompok_mapel IN ('UMUM', 'PILIHAN', 'MULOK', 'KEJURUAN')$c$],
+    ['konfigurasi_bobot_nilai', 'ck_bobot_positif',             $c$bobot_sumatif_lm >= 0 AND bobot_sumatif_akhir >= 0 AND bobot_sumatif_lm + bobot_sumatif_akhir > 0$c$],
+    ['konfigurasi_bobot_nilai', 'ck_bobot_metode',              $c$metode_nilai_akhir IN ('RATA_LM_SAS', 'BOBOT_LM_SAS')$c$],
+    ['konfigurasi_bobot_nilai', 'ck_bobot_sumber_deskripsi',    $c$sumber_deskripsi IN ('SUMATIF_TP', 'FORMATIF_TP')$c$],
+    ['konfigurasi_bobot_nilai', 'ck_bobot_pembulatan',          $c$pembulatan BETWEEN 0 AND 2$c$],
+    ['konfigurasi_bobot_nilai', 'ck_bobot_tambahan_obj',        $c$jsonb_typeof(bobot_tambahan) = 'object'$c$],
+    ['konfigurasi_bobot_nilai', 'ck_bobot_kkm',                 $c$kkm IS NULL OR (kkm >= 0 AND kkm <= 100)$c$],
+    ['interval_predikat',       'ck_interval_rentang',          $c$nilai_min >= 0 AND nilai_maks <= 100 AND nilai_min <= nilai_maks$c$],
+    ['template_deskripsi',      'ck_template_deskripsi_jenis',  $c$jenis IN ('INTRA', 'KOKURIKULER', 'EKSTRA', 'CATATAN')$c$],
+    ['periode_input_nilai',     'ck_periode_input_jenis',       $c$jenis IN ('HARIAN', 'STS', 'SAS', 'KOKURIKULER')$c$],
+    ['periode_input_nilai',     'ck_periode_input_waktu',       $c$selesai > mulai$c$],
+    ['penilaian_sumatif',       'ck_sumatif_jenis',             $c$jenis_sumatif IN ('SLM', 'SAS', 'STS')$c$],
+    ['penilaian_sumatif',       'ck_sumatif_teknik',            $c$teknik IN ('TES', 'NON_TES')$c$],
+    ['penilaian_sumatif',       'ck_sumatif_konsistensi',       $c$(jenis_sumatif = 'SLM' AND id_lingkup_materi IS NOT NULL) OR (jenis_sumatif IN ('SAS', 'STS') AND id_lingkup_materi IS NULL AND id_tujuan_pembelajaran IS NULL)$c$],
+    ['penilaian_k13',           'ck_k13_aspek',                 $c$aspek IN ('PENGETAHUAN', 'KETERAMPILAN')$c$],
+    ['penilaian_k13',           'ck_k13_jenis',                 $c$jenis IN ('HARIAN', 'PTS', 'PAS', 'PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO')$c$],
+    ['penilaian_k13',           'ck_k13_aspek_jenis',           $c$(aspek = 'PENGETAHUAN' AND jenis IN ('HARIAN', 'PTS', 'PAS')) OR (aspek = 'KETERAMPILAN' AND jenis IN ('PRAKTIK', 'PRODUK', 'PROYEK', 'PORTOFOLIO'))$c$],
+    ['penilaian_k13',           'ck_k13_urutan',                $c$urutan >= 1$c$],
+    ['rapor_sikap_k13',         'ck_sikap_k13_spiritual',       $c$predikat_spiritual IS NULL OR predikat_spiritual IN ('SB', 'B', 'C', 'K')$c$],
+    ['rapor_sikap_k13',         'ck_sikap_k13_sosial',          $c$predikat_sosial IS NULL OR predikat_sosial IN ('SB', 'B', 'C', 'K')$c$],
+    ['kegiatan_kokurikuler',    'ck_kegiatan_jenis',            $c$jenis IN ('LINTAS_DISIPLIN', 'KAIH', 'CARA_LAIN')$c$],
+    ['kegiatan_kokurikuler',    'ck_kegiatan_urutan',           $c$urutan_sumatif BETWEEN 1 AND 5$c$],
+    ['rapor_kokurikuler',       'ck_rapor_kokurikuler_ringkasan',$c$jsonb_typeof(ringkasan) = 'object'$c$],
+    ['rapor_intrakurikuler',    'ck_rapor_jenis_kurikulum',     $c$jenis_kurikulum IN ('K13', 'MERDEKA')$c$],
+    ['rapor_intrakurikuler',    'ck_rapor_jenis_rapor',         $c$jenis_rapor IN ('STS', 'SAS')$c$],
+    ['rapor_intrakurikuler',    'ck_rapor_sumber',              $c$sumber IN ('HITUNG', 'IMPORT')$c$],
+    ['rapor_intrakurikuler',    'ck_rapor_import_terkunci',     $c$sumber <> 'IMPORT' OR is_locked$c$],
+    ['rapor_catatan',           'ck_rapor_status',              $c$status_rapor IN ('DRAFT', 'DIAJUKAN', 'DISETUJUI')$c$],
+    ['rapor_catatan',           'ck_rapor_catatan_keputusan',   $c$keputusan IS NULL OR keputusan IN ('NAIK', 'TINGGAL', 'LULUS')$c$],
+    ['rapor_catatan',           'ck_rapor_catatan_kesehatan',   $c$jsonb_typeof(kondisi_kesehatan) = 'object'$c$],
+    ['rapor_catatan',           'ck_rapor_catatan_absen',       $c$sakit >= 0 AND izin >= 0 AND alpha >= 0$c$],
+    ['rapor_catatan',           'ck_rapor_catatan_badan',       $c$(tinggi_badan IS NULL OR tinggi_badan > 0) AND (berat_badan IS NULL OR berat_badan > 0)$c$],
+    ['tagihan_spp',             'ck_tagihan_status',            $c$status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN', 'LUNAS', 'BATAL')$c$],
+    ['tagihan_spp',             'ck_tagihan_saldo',             $c$sisa_tagihan >= 0 AND total_dibayar >= 0 AND sisa_tagihan = total_tagihan - total_dibayar$c$],
+    ['pembayaran',              'ck_pembayaran_nominal',        $c$nominal_bayar > 0$c$],
+    ['shift_kasir',             'ck_shift_status',              $c$status_shift IN ('BUKA', 'TUTUP')$c$],
+    ['periode_ujian',           'ck_periode_ujian_penempatan',  $c$status_penempatan IN ('BELUM', 'DRAFT', 'DIUMUMKAN')$c$],
+    ['periode_ujian',           'ck_periode_ujian_tanggal',     $c$tgl_selesai >= tgl_mulai$c$],
+    ['absensi_harian',          'ck_absensi_status',            $c$status_kehadiran IN ('HADIR', 'SAKIT', 'IZIN', 'ALPHA')$c$],
+    ['rekap_absensi_bulanan',   'ck_rekap_absensi_bulan',       $c$bulan BETWEEN 1 AND 12$c$],
+    ['template_surat',          'ck_template_surat_jenis',      $c$jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA')$c$],
+    ['template_surat',          'ck_template_surat_placeholder',$c$jsonb_typeof(placeholder_fields) = 'array'$c$],
+    ['surat_digital',           'ck_surat_status',              $c$status_surat IN ('DRAFT', 'DIAJUKAN', 'DITANDATANGANI')$c$],
+    ['surat_digital',           'ck_surat_jenis',               $c$jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA')$c$],
+    ['surat_digital',           'ck_surat_data_isian',          $c$jsonb_typeof(data_isian) = 'object'$c$],
+    ['surat_digital',           'ck_surat_kunci',               $c$status_surat <> 'DITANDATANGANI' OR is_locked$c$],
+    ['pengaduan',               'ck_pengaduan_tujuan',          $c$tujuan_pengaduan IN ('BK', 'ADMIN', 'YAYASAN')$c$],
+    ['pengaduan',               'ck_pengaduan_prioritas',       $c$prioritas IN ('RENDAH', 'NORMAL', 'TINGGI', 'DARURAT')$c$],
+    ['pengaduan',               'ck_pengaduan_status',          $c$status IN ('BARU', 'DIPROSES', 'SELESAI', 'DITUTUP')$c$],
+    ['pengaduan_respon',        'ck_pengaduan_respon_tipe',     $c$tipe_respon IN ('BALASAN', 'INTERNAL', 'ESKALASI')$c$],
+    ['import_batch',            'ck_import_status',             $c$status IN ('DIUNGGAH', 'DIVALIDASI', 'DITERAPKAN', 'GAGAL')$c$]
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+      WHERE n.nspname = current_schema()
+        AND c.conrelid = to_regclass(format('%I.%I', current_schema(), r[1]))
+        AND c.conname = r[2]
+    ) THEN
+      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s)', r[1], r[2], r[3]);
+    END IF;
+  END LOOP;
+END $$;
 
 -- ACC-3 (BUG-089): kondisi ruangan hanya BAIK atau TIDAK BAIK, rincian di keterangan_kondisi. Isi lama yang bukan keduanya dipindahkan
 -- ke keterangan_kondisi dan kondisinya menjadi TIDAK BAIK (isian bebas seperti "lumayan" tidak bisa dianggap BAIK).
@@ -413,13 +423,8 @@ UPDATE ruangan SET kondisi = 'BAIK' WHERE kondisi IS NOT NULL AND upper(btrim(ko
 UPDATE ruangan SET kondisi = 'TIDAK BAIK' WHERE kondisi IS NOT NULL AND upper(btrim(kondisi)) = 'TIDAK BAIK' AND kondisi <> 'TIDAK BAIK';
 UPDATE ruangan SET keterangan_kondisi = coalesce(keterangan_kondisi, left(kondisi, 200)), kondisi = 'TIDAK BAIK'
 WHERE kondisi IS NOT NULL AND kondisi NOT IN ('BAIK', 'TIDAK BAIK');
-ALTER TABLE ruangan DROP CONSTRAINT IF EXISTS ck_ruangan_kondisi;
-ALTER TABLE ruangan ADD  CONSTRAINT ck_ruangan_kondisi CHECK (kondisi IS NULL OR kondisi IN ('BAIK', 'TIDAK BAIK'));
 
 -- ACC-1 (BUG-059, BUG-061, BUG-063): jenis ujian hanya PTS/PAS, satu periode per (semester, jenis), dan paling banyak SATU periode aktif.
--- Data lama dibereskan dulu supaya constraint bisa dibuat: UTS menjadi PTS dan UAS menjadi PAS; periode aktif di luar semester aktif
--- dinonaktifkan, dan bila masih ada beberapa yang aktif hanya periode dengan tanggal mulai terbaru yang dipertahankan. Kembar dalam
--- satu semester TIDAK dibuang otomatis (bisa membawa kartu dan nomor peserta): deploy berhenti dengan pesan supaya admin yang memilih.
 UPDATE periode_ujian SET jenis_ujian = 'PTS' WHERE jenis_ujian = 'UTS';
 UPDATE periode_ujian SET jenis_ujian = 'PAS' WHERE jenis_ujian = 'UAS';
 DO $$
@@ -435,48 +440,28 @@ UPDATE periode_ujian p SET is_active = false
 WHERE p.is_active AND NOT EXISTS (SELECT 1 FROM semester s WHERE s.id = p.id_semester AND s.is_active);
 UPDATE periode_ujian p SET is_active = false
 WHERE p.is_active AND p.id <> (SELECT x.id FROM periode_ujian x WHERE x.is_active ORDER BY x.tgl_mulai DESC, x.id LIMIT 1);
-ALTER TABLE periode_ujian DROP CONSTRAINT IF EXISTS ck_periode_ujian_jenis;
-ALTER TABLE periode_ujian ADD  CONSTRAINT ck_periode_ujian_jenis CHECK (jenis_ujian IN ('PTS', 'PAS'));
+
 CREATE UNIQUE INDEX IF NOT EXISTS ux_periode_ujian_semester_jenis ON periode_ujian (id_semester, jenis_ujian);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_periode_ujian_aktif ON periode_ujian (is_active) WHERE is_active;
-ALTER TABLE hak_akses_kartu_ujian DROP CONSTRAINT IF EXISTS ck_kartu_status;
-ALTER TABLE hak_akses_kartu_ujian ADD  CONSTRAINT ck_kartu_status CHECK (
-  (status_akses = 'BLOCKED'            AND jenis_desain_kartu = 'NONE') OR
-  (status_akses = 'REGULAR_UNLOCKED'   AND jenis_desain_kartu = 'KARTU_REGULER') OR
-  (status_akses = 'TEMPORARY_OVERRIDE' AND jenis_desain_kartu = 'KARTU_SEMENTARA' AND batas_waktu_sementara IS NOT NULL) OR
-  (status_akses = 'EXPIRED_OVERRIDE'   AND jenis_desain_kartu = 'NONE'));
-ALTER TABLE ruang_ujian DROP CONSTRAINT IF EXISTS ck_ruang_ujian_kapasitas;
-ALTER TABLE ruang_ujian ADD  CONSTRAINT ck_ruang_ujian_kapasitas CHECK (kapasitas_ujian > 0);
-ALTER TABLE peserta_ujian DROP CONSTRAINT IF EXISTS ck_peserta_ujian_kursi;
-ALTER TABLE peserta_ujian ADD  CONSTRAINT ck_peserta_ujian_kursi CHECK (no_kursi > 0);
 
--- ─── CHECK: absensi, surat, pengaduan, impor ─────────────────────────────────────────────────────────────────────
-ALTER TABLE absensi_harian DROP CONSTRAINT IF EXISTS ck_absensi_status;
-ALTER TABLE absensi_harian ADD  CONSTRAINT ck_absensi_status CHECK (status_kehadiran IN ('HADIR', 'SAKIT', 'IZIN', 'ALPHA'));
-ALTER TABLE rekap_absensi_bulanan DROP CONSTRAINT IF EXISTS ck_rekap_absensi_bulan;
-ALTER TABLE rekap_absensi_bulanan ADD  CONSTRAINT ck_rekap_absensi_bulan CHECK (bulan BETWEEN 1 AND 12);
-ALTER TABLE template_surat DROP CONSTRAINT IF EXISTS ck_template_surat_jenis;
-ALTER TABLE template_surat ADD  CONSTRAINT ck_template_surat_jenis
-  CHECK (jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA'));
-ALTER TABLE template_surat DROP CONSTRAINT IF EXISTS ck_template_surat_placeholder;
-ALTER TABLE template_surat ADD  CONSTRAINT ck_template_surat_placeholder
-  CHECK (jsonb_typeof(placeholder_fields) = 'array');
-ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_status;
-ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_status CHECK (status_surat IN ('DRAFT', 'DIAJUKAN', 'DITANDATANGANI'));
-ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_jenis;
-ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_jenis
-  CHECK (jenis_surat IN ('KETERANGAN_AKTIF', 'MUTASI', 'BERKELAKUAN_BAIK', 'UNDANGAN', 'LAINNYA'));
-ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_data_isian;
-ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_data_isian CHECK (jsonb_typeof(data_isian) = 'object');
-ALTER TABLE surat_digital DROP CONSTRAINT IF EXISTS ck_surat_kunci;
-ALTER TABLE surat_digital ADD  CONSTRAINT ck_surat_kunci CHECK (status_surat <> 'DITANDATANGANI' OR is_locked);
-ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_tujuan;
-ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_tujuan CHECK (tujuan_pengaduan IN ('BK', 'ADMIN', 'YAYASAN'));
-ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_prioritas;
-ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_prioritas CHECK (prioritas IN ('RENDAH', 'NORMAL', 'TINGGI', 'DARURAT'));
-ALTER TABLE pengaduan DROP CONSTRAINT IF EXISTS ck_pengaduan_status;
-ALTER TABLE pengaduan ADD  CONSTRAINT ck_pengaduan_status CHECK (status IN ('BARU', 'DIPROSES', 'SELESAI', 'DITUTUP'));
-ALTER TABLE pengaduan_respon DROP CONSTRAINT IF EXISTS ck_pengaduan_respon_tipe;
-ALTER TABLE pengaduan_respon ADD  CONSTRAINT ck_pengaduan_respon_tipe CHECK (tipe_respon IN ('BALASAN', 'INTERNAL', 'ESKALASI'));
-ALTER TABLE import_batch DROP CONSTRAINT IF EXISTS ck_import_status;
-ALTER TABLE import_batch ADD  CONSTRAINT ck_import_status CHECK (status IN ('DIUNGGAH', 'DIVALIDASI', 'DITERAPKAN', 'GAGAL'));
+DO $$
+DECLARE r text[];
+BEGIN
+  FOREACH r SLICE 1 IN ARRAY ARRAY[
+    ['ruangan',               'ck_ruangan_kondisi',           $c$kondisi IS NULL OR kondisi IN ('BAIK', 'TIDAK BAIK')$c$],
+    ['periode_ujian',         'ck_periode_ujian_jenis',       $c$jenis_ujian IN ('PTS', 'PAS')$c$],
+    ['hak_akses_kartu_ujian', 'ck_kartu_status',              $c$(status_akses = 'BLOCKED' AND jenis_desain_kartu = 'NONE') OR (status_akses = 'REGULAR_UNLOCKED' AND jenis_desain_kartu = 'KARTU_REGULER') OR (status_akses = 'TEMPORARY_OVERRIDE' AND jenis_desain_kartu = 'KARTU_SEMENTARA' AND batas_waktu_sementara IS NOT NULL) OR (status_akses = 'EXPIRED_OVERRIDE' AND jenis_desain_kartu = 'NONE')$c$],
+    ['ruang_ujian',           'ck_ruang_ujian_kapasitas',     $c$kapasitas_ujian > 0$c$],
+    ['peserta_ujian',         'ck_peserta_ujian_kursi',       $c$no_kursi > 0$c$]
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+      WHERE n.nspname = current_schema()
+        AND c.conrelid = to_regclass(format('%I.%I', current_schema(), r[1]))
+        AND c.conname = r[2]
+    ) THEN
+      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s)', r[1], r[2], r[3]);
+    END IF;
+  END LOOP;
+END $$;
