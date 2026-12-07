@@ -48,6 +48,7 @@ export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: J
       kirim<UnggahImporResult>('/import/batch', f, {
         params: { jenis: p.jenis.jenis, nama_berkas: f.name },
         headers: { 'Content-Type': format === 'xlsx' ? CONTENT_TYPE_XLSX : 'text/csv' },
+        timeout: 120_000,
         onUploadProgress: (e) => setProgres(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
       }),
     onSuccess: (r) => {
@@ -66,7 +67,7 @@ export function ImportWizard(p: { tampil: boolean; onTutup: () => void; jenis: J
   });
 
   const terapkan = useMutation({
-    mutationFn: () => kirim<TerapkanImporResult>(`/import/batch/${idBatch}/terapkan`),
+    mutationFn: () => kirim<TerapkanImporResult>(`/import/batch/${idBatch}/terapkan`, undefined, { timeout: 120_000 }),
     onSuccess: (r) => {
       setHasil(r.data);
       setGalat(null);

@@ -53,11 +53,6 @@ LANGUAGE plpgsql STABLE SET search_path FROM CURRENT AS $$
 DECLARE
   v_id_rombel uuid;
   v_kelas kelas;
-  v_rec record;
-  v_cfg konfigurasi_bobot_nilai;
-  v_jumlah_lm numeric; v_n_lm int; v_lm_rombel int; v_rata_lm numeric; v_akhir_sem numeric;
-  v_p numeric; v_k numeric;
-  v_akhir numeric;
 BEGIN
   SELECT r.id INTO v_id_rombel
   FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel
@@ -67,75 +62,103 @@ BEGIN
 
   SELECT k.* INTO v_kelas FROM rombel ro JOIN kelas k ON k.id = ro.id_kelas WHERE ro.id = v_id_rombel;
 
-  FOR v_rec IN
-    SELECT r.id_mata_pelajaran, COALESCE(mp.nama_rapor, mp.nama_mapel)::varchar AS nama,
-           r.jenis_kurikulum, r.nilai_akhir_angka, COALESCE(r.id_pengampu, pm.id) AS id_pengampu
+  RETURN QUERY
+  WITH target AS MATERIALIZED (
+    SELECT r.id_mata_pelajaran,
+           COALESCE(mp.nama_rapor, mp.nama_mapel)::varchar AS nama,
+           r.jenis_kurikulum,
+           r.nilai_akhir_angka,
+           COALESCE(r.id_pengampu, pm.id) AS id_pengampu,
+           cfg.metode_nilai_akhir,
+           cfg.bobot_sumatif_lm,
+           cfg.bobot_sumatif_akhir,
+           cfg.bobot_tambahan
     FROM rapor_intrakurikuler r
     JOIN mata_pelajaran mp ON mp.id = r.id_mata_pelajaran
     JOIN siswa s ON s.id = p_id_siswa
     JOIN pengampu_mapel pm ON pm.id_rombel = v_id_rombel AND pm.id_semester = p_id_semester
       AND pm.id_mata_pelajaran = r.id_mata_pelajaran AND pm.is_active
+    JOIN LATERAL (
+      SELECT b.*
+      FROM konfigurasi_bobot_nilai b
+      WHERE (b.id_mata_pelajaran = r.id_mata_pelajaran OR b.id_mata_pelajaran IS NULL)
+        AND (b.tingkat = v_kelas.tingkat OR b.tingkat IS NULL)
+        AND (b.fase = v_kelas.fase OR b.fase IS NULL)
+        AND (b.program_keahlian = v_kelas.program_keahlian OR b.program_keahlian IS NULL)
+        AND (b.id_semester = p_id_semester OR b.id_semester IS NULL)
+      ORDER BY (b.id_mata_pelajaran IS NOT NULL) DESC, (b.tingkat IS NOT NULL) DESC, (b.fase IS NOT NULL) DESC,
+               (b.program_keahlian IS NOT NULL) DESC, (b.id_semester IS NOT NULL) DESC
+      LIMIT 1
+    ) cfg ON true
     WHERE r.id_siswa = p_id_siswa AND r.id_semester = p_id_semester AND r.jenis_rapor = 'SAS'
       AND r.nilai_akhir_angka IS NOT NULL
       AND (mp.untuk_agama IS NULL OR mp.untuk_agama IS NOT DISTINCT FROM s.agama)
-  LOOP
-    SELECT b.* INTO v_cfg FROM konfigurasi_bobot_nilai b
-    WHERE (b.id_mata_pelajaran = v_rec.id_mata_pelajaran OR b.id_mata_pelajaran IS NULL)
-      AND (b.tingkat = v_kelas.tingkat OR b.tingkat IS NULL)
-      AND (b.fase = v_kelas.fase OR b.fase IS NULL)
-      AND (b.program_keahlian = v_kelas.program_keahlian OR b.program_keahlian IS NULL)
-      AND (b.id_semester = p_id_semester OR b.id_semester IS NULL)
-    ORDER BY (b.id_mata_pelajaran IS NOT NULL) DESC, (b.tingkat IS NOT NULL) DESC, (b.fase IS NOT NULL) DESC,
-             (b.program_keahlian IS NOT NULL) DESC, (b.id_semester IS NOT NULL) DESC
-    LIMIT 1;
-    IF NOT FOUND THEN CONTINUE; END IF;
-
-    v_akhir := NULL;
-    IF v_rec.jenis_kurikulum = 'MERDEKA' THEN
-      SELECT SUM(lm.nilai_lm), COUNT(*), AVG(lm.nilai_lm) INTO v_jumlah_lm, v_n_lm, v_rata_lm
-      FROM (
-        SELECT AVG(ps.nilai) AS nilai_lm
-        FROM penilaian_sumatif ps
-        WHERE ps.id_siswa = p_id_siswa AND ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
-          AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL
-        GROUP BY ps.id_lingkup_materi
-      ) lm;
-      SELECT COUNT(DISTINCT ps.id_lingkup_materi) INTO v_lm_rombel
+  ),
+  merdeka_slm AS (
+    SELECT lm.id_pengampu, SUM(lm.nilai_lm) AS jumlah_lm, COUNT(*) AS n_lm, AVG(lm.nilai_lm) AS rata_lm
+    FROM (
+      SELECT ps.id_pengampu, ps.id_lingkup_materi, AVG(ps.nilai) AS nilai_lm
       FROM penilaian_sumatif ps
-      JOIN siswa sw ON sw.id = ps.id_siswa AND sw.deleted_at IS NULL
-      WHERE ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
-        AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL;
-      SELECT AVG(ps.nilai) INTO v_akhir_sem
-      FROM penilaian_sumatif ps
-      WHERE ps.id_siswa = p_id_siswa AND ps.id_pengampu = v_rec.id_pengampu AND ps.id_semester = p_id_semester
-        AND ps.jenis_sumatif = 'SAS';
-      v_akhir := CASE
-        WHEN v_akhir_sem IS NULL OR COALESCE(v_n_lm, 0) = 0 OR v_n_lm < v_lm_rombel THEN NULL
-        WHEN v_cfg.metode_nilai_akhir = 'RATA_LM_SAS' THEN (v_jumlah_lm + v_akhir_sem) / (v_n_lm + 1)
-        ELSE (v_rata_lm * v_cfg.bobot_sumatif_lm + v_akhir_sem * v_cfg.bobot_sumatif_akhir)
-             / (v_cfg.bobot_sumatif_lm + v_cfg.bobot_sumatif_akhir)
-      END;
-    ELSIF v_rec.jenis_kurikulum = 'K13' THEN
-      WITH per_jenis AS (
-        SELECT n.aspek, n.jenis, AVG(n.nilai) AS rata,
-               COALESCE((v_cfg.bobot_tambahan ->> n.jenis)::numeric, 1) AS bobot
-        FROM penilaian_k13 n
-        WHERE n.id_siswa = p_id_siswa AND n.id_pengampu = v_rec.id_pengampu AND n.id_semester = p_id_semester
-        GROUP BY n.aspek, n.jenis
-      )
-      SELECT SUM(rata * bobot) FILTER (WHERE aspek = 'PENGETAHUAN') / NULLIF(SUM(bobot) FILTER (WHERE aspek = 'PENGETAHUAN'), 0),
-             SUM(rata * bobot) FILTER (WHERE aspek = 'KETERAMPILAN') / NULLIF(SUM(bobot) FILTER (WHERE aspek = 'KETERAMPILAN'), 0)
-      INTO v_p, v_k
-      FROM per_jenis;
-      v_akhir := CASE WHEN v_p IS NULL OR v_k IS NULL THEN NULL ELSE (v_p + v_k) / 2 END;
-    END IF;
-
-    IF ROUND(v_akhir, 2) IS DISTINCT FROM v_rec.nilai_akhir_angka THEN
-      id_mata_pelajaran := v_rec.id_mata_pelajaran;
-      nama_mapel := v_rec.nama;
-      RETURN NEXT;
-    END IF;
-  END LOOP;
+      WHERE ps.id_siswa = p_id_siswa AND ps.id_semester = p_id_semester
+        AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL
+        AND EXISTS (SELECT 1 FROM target t WHERE t.id_pengampu = ps.id_pengampu AND t.jenis_kurikulum = 'MERDEKA')
+      GROUP BY ps.id_pengampu, ps.id_lingkup_materi
+    ) lm
+    GROUP BY lm.id_pengampu
+  ),
+  merdeka_lm_rombel AS (
+    SELECT ps.id_pengampu, COUNT(DISTINCT ps.id_lingkup_materi) AS lm_rombel
+    FROM penilaian_sumatif ps
+    JOIN siswa sw ON sw.id = ps.id_siswa AND sw.deleted_at IS NULL
+    WHERE ps.id_semester = p_id_semester
+      AND ps.jenis_sumatif = 'SLM' AND ps.id_lingkup_materi IS NOT NULL
+      AND EXISTS (SELECT 1 FROM target t WHERE t.id_pengampu = ps.id_pengampu AND t.jenis_kurikulum = 'MERDEKA')
+    GROUP BY ps.id_pengampu
+  ),
+  merdeka_sas AS (
+    SELECT ps.id_pengampu, AVG(ps.nilai) AS akhir_sem
+    FROM penilaian_sumatif ps
+    WHERE ps.id_siswa = p_id_siswa AND ps.id_semester = p_id_semester AND ps.jenis_sumatif = 'SAS'
+      AND EXISTS (SELECT 1 FROM target t WHERE t.id_pengampu = ps.id_pengampu AND t.jenis_kurikulum = 'MERDEKA')
+    GROUP BY ps.id_pengampu
+  ),
+  k13_jenis AS (
+    SELECT n.id_pengampu, n.aspek, n.jenis, AVG(n.nilai) AS rata
+    FROM penilaian_k13 n
+    WHERE n.id_siswa = p_id_siswa AND n.id_semester = p_id_semester
+      AND EXISTS (SELECT 1 FROM target t WHERE t.id_pengampu = n.id_pengampu AND t.jenis_kurikulum = 'K13')
+    GROUP BY n.id_pengampu, n.aspek, n.jenis
+  ),
+  k13_agg AS (
+    SELECT t.id_pengampu,
+           SUM(k.rata * COALESCE((t.bobot_tambahan ->> k.jenis)::numeric, 1)) FILTER (WHERE k.aspek = 'PENGETAHUAN')
+             / NULLIF(SUM(COALESCE((t.bobot_tambahan ->> k.jenis)::numeric, 1)) FILTER (WHERE k.aspek = 'PENGETAHUAN'), 0) AS nilai_p,
+           SUM(k.rata * COALESCE((t.bobot_tambahan ->> k.jenis)::numeric, 1)) FILTER (WHERE k.aspek = 'KETERAMPILAN')
+             / NULLIF(SUM(COALESCE((t.bobot_tambahan ->> k.jenis)::numeric, 1)) FILTER (WHERE k.aspek = 'KETERAMPILAN'), 0) AS nilai_k
+    FROM target t
+    JOIN k13_jenis k ON k.id_pengampu = t.id_pengampu
+    WHERE t.jenis_kurikulum = 'K13'
+    GROUP BY t.id_pengampu
+  )
+  SELECT t.id_mata_pelajaran, t.nama
+  FROM target t
+  LEFT JOIN merdeka_slm mslm ON t.jenis_kurikulum = 'MERDEKA' AND mslm.id_pengampu = t.id_pengampu
+  LEFT JOIN merdeka_lm_rombel mlr ON t.jenis_kurikulum = 'MERDEKA' AND mlr.id_pengampu = t.id_pengampu
+  LEFT JOIN merdeka_sas msas ON t.jenis_kurikulum = 'MERDEKA' AND msas.id_pengampu = t.id_pengampu
+  LEFT JOIN k13_agg ka ON t.jenis_kurikulum = 'K13' AND ka.id_pengampu = t.id_pengampu
+  WHERE ROUND(
+    CASE t.jenis_kurikulum
+      WHEN 'MERDEKA' THEN CASE
+        WHEN msas.akhir_sem IS NULL OR COALESCE(mslm.n_lm, 0) = 0 OR mslm.n_lm < COALESCE(mlr.lm_rombel, 0) THEN NULL
+        WHEN t.metode_nilai_akhir = 'RATA_LM_SAS' THEN (mslm.jumlah_lm + msas.akhir_sem) / (mslm.n_lm + 1)
+        ELSE (mslm.rata_lm * t.bobot_sumatif_lm + msas.akhir_sem * t.bobot_sumatif_akhir)
+             / (t.bobot_sumatif_lm + t.bobot_sumatif_akhir)
+      END
+      WHEN 'K13' THEN CASE WHEN ka.nilai_p IS NULL OR ka.nilai_k IS NULL THEN NULL ELSE (ka.nilai_p + ka.nilai_k) / 2 END
+      ELSE NULL
+    END,
+    2
+  ) IS DISTINCT FROM t.nilai_akhir_angka;
 END $$;
 
 -- ─── 0c. Deteksi LM belum lengkap per rombel/semester (BUG-056): siswa kosong pada LM yang sudah dinilai untuk siswa lain

@@ -3,10 +3,12 @@ import type { SuratDigitalItem } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DataTable, type Kolom } from '../../../components/ui/DataTable';
+import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
-import { daftarSuratSaya } from '../api';
+import { useAnakOrtu } from '../../orang-tua/AnakOrtuContext';
+import { bukaPdfSurat, daftarSuratSaya } from '../api';
 import { DetailSuratModal } from '../components/DetailSuratModal';
 import { kunciSurat } from '../components/kunci';
 import { LABEL_JENIS, LABEL_PDF, LABEL_STATUS, pdfSiap, WARNA_STATUS } from '../surat';
@@ -18,14 +20,29 @@ const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.mess
  * ditandatangani. Hanya baca: surat disusun staf TU. Penerbitan surat atas permohonan siswa belum tersedia di API.
  */
 export function SuratSayaPage() {
+  const dialog = useDialog();
+  const { idSiswaAktif, siap } = useAnakOrtu();
   const [halaman, setHalaman] = useState(1);
   const [batas, setBatas] = useState(10);
   const [dibuka, setDibuka] = useState<string | null>(null);
+  const [mengunduhId, setMengunduhId] = useState<string | null>(null);
 
   const query = useQuery({
-    queryKey: [...kunciSurat(), 'saya', { halaman, batas }],
-    queryFn: () => daftarSuratSaya({ page: halaman, limit: batas }),
+    queryKey: [...kunciSurat(), 'saya', idSiswaAktif ?? 'saya', { halaman, batas }],
+    queryFn: () => daftarSuratSaya({ page: halaman, limit: batas, ...(idSiswaAktif ? { id_siswa: idSiswaAktif } : {}) }),
+    enabled: siap,
   });
+
+  async function unduh(id: string) {
+    setMengunduhId(id);
+    try {
+      await bukaPdfSurat(id);
+    } catch (err) {
+      dialog.gagal(pesanGalat(err));
+    } finally {
+      setMengunduhId(null);
+    }
+  }
 
   const kolom: Kolom<SuratDigitalItem>[] = [
     {
@@ -43,8 +60,24 @@ export function SuratSayaPage() {
     { judul: 'Status', lebar: '12rem', sel: (s) => <CBadge color={WARNA_STATUS[s.status_surat]}>{LABEL_STATUS[s.status_surat]}</CBadge> },
     {
       judul: 'PDF',
-      lebar: '10rem',
-      sel: (s) => (s.status_surat === 'DITANDATANGANI' ? <CBadge color={pdfSiap(s) ? 'success' : 'warning'}>{LABEL_PDF[s.status_pdf]}</CBadge> : '-'),
+      lebar: '11rem',
+      sel: (s) => {
+        if (s.status_surat !== 'DITANDATANGANI') return '-';
+        if (pdfSiap(s)) {
+          return (
+            <CButton
+              size="sm"
+              color="primary"
+              variant="outline"
+              disabled={mengunduhId === s.id}
+              onClick={() => void unduh(s.id)}
+            >
+              {mengunduhId === s.id ? 'Membuka…' : 'Unduh PDF'}
+            </CButton>
+          );
+        }
+        return <CBadge color="warning">{LABEL_PDF[s.status_pdf]}</CBadge>;
+      },
     },
     { judul: 'Tanggal', lebar: '9rem', sel: (s) => tanggalIndonesia(s.signed_at ?? s.created_at) },
   ];

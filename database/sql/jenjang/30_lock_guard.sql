@@ -161,6 +161,7 @@ DECLARE
   v_mode text := COALESCE(TG_ARGV[0], 'id_semester');
   v_sem_old uuid; v_sem_new uuid;
   v_ta_old uuid; v_ta_new uuid;
+  v_kunci_old uuid; v_kunci_new uuid;
   v_old_j jsonb; v_new_j jsonb;
 BEGIN
   -- Seed riwayat (80_riwayat_rapor.sql) berjalan sebagai siakad_owner/superuser dengan seed.lingkungan dev/uji.
@@ -192,46 +193,47 @@ BEGIN
   IF v_mode = 'id_semester' THEN
     IF TG_OP IN ('UPDATE', 'DELETE') THEN v_sem_old := NULLIF(v_old_j ->> 'id_semester', '')::uuid; END IF;
     IF TG_OP IN ('INSERT', 'UPDATE') THEN v_sem_new := NULLIF(v_new_j ->> 'id_semester', '')::uuid; END IF;
-  ELSIF v_mode = 'id_rombel' THEN
-    IF TG_OP IN ('UPDATE', 'DELETE') THEN
-      SELECT id_semester INTO v_sem_old FROM rombel WHERE id = NULLIF(v_old_j ->> 'id_rombel', '')::uuid;
-    END IF;
-    IF TG_OP IN ('INSERT', 'UPDATE') THEN
-      SELECT id_semester INTO v_sem_new FROM rombel WHERE id = NULLIF(v_new_j ->> 'id_rombel', '')::uuid;
-    END IF;
-  ELSIF v_mode = 'id_periode_ujian' THEN
-    IF TG_OP IN ('UPDATE', 'DELETE') THEN
-      SELECT id_semester INTO v_sem_old FROM periode_ujian WHERE id = NULLIF(v_old_j ->> 'id_periode_ujian', '')::uuid;
-    END IF;
-    IF TG_OP IN ('INSERT', 'UPDATE') THEN
-      SELECT id_semester INTO v_sem_new FROM periode_ujian WHERE id = NULLIF(v_new_j ->> 'id_periode_ujian', '')::uuid;
-    END IF;
-  ELSIF v_mode = 'id_rapor' THEN
-    IF TG_OP IN ('UPDATE', 'DELETE') THEN
-      SELECT id_semester INTO v_sem_old FROM rapor_intrakurikuler WHERE id = NULLIF(v_old_j ->> 'id_rapor', '')::uuid;
-    END IF;
-    IF TG_OP IN ('INSERT', 'UPDATE') THEN
-      SELECT id_semester INTO v_sem_new FROM rapor_intrakurikuler WHERE id = NULLIF(v_new_j ->> 'id_rapor', '')::uuid;
-    END IF;
-  ELSIF v_mode = 'id_kegiatan' THEN
-    IF TG_OP IN ('UPDATE', 'DELETE') THEN
-      SELECT id_semester INTO v_sem_old FROM kegiatan_kokurikuler WHERE id = NULLIF(v_old_j ->> 'id_kegiatan', '')::uuid;
-    END IF;
-    IF TG_OP IN ('INSERT', 'UPDATE') THEN
-      SELECT id_semester INTO v_sem_new FROM kegiatan_kokurikuler WHERE id = NULLIF(v_new_j ->> 'id_kegiatan', '')::uuid;
+  ELSIF v_mode IN ('id_rombel', 'id_periode_ujian', 'id_rapor', 'id_kegiatan') THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN v_kunci_old := NULLIF(v_old_j ->> v_mode, '')::uuid; END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN v_kunci_new := NULLIF(v_new_j ->> v_mode, '')::uuid; END IF;
+    IF v_mode = 'id_rombel' THEN
+      IF v_kunci_old IS NOT NULL THEN SELECT id_semester INTO v_sem_old FROM rombel WHERE id = v_kunci_old; END IF;
+      IF v_kunci_new IS NOT NULL THEN
+        IF v_kunci_new IS NOT DISTINCT FROM v_kunci_old THEN v_sem_new := v_sem_old;
+        ELSE SELECT id_semester INTO v_sem_new FROM rombel WHERE id = v_kunci_new; END IF;
+      END IF;
+    ELSIF v_mode = 'id_periode_ujian' THEN
+      IF v_kunci_old IS NOT NULL THEN SELECT id_semester INTO v_sem_old FROM periode_ujian WHERE id = v_kunci_old; END IF;
+      IF v_kunci_new IS NOT NULL THEN
+        IF v_kunci_new IS NOT DISTINCT FROM v_kunci_old THEN v_sem_new := v_sem_old;
+        ELSE SELECT id_semester INTO v_sem_new FROM periode_ujian WHERE id = v_kunci_new; END IF;
+      END IF;
+    ELSIF v_mode = 'id_rapor' THEN
+      IF v_kunci_old IS NOT NULL THEN SELECT id_semester INTO v_sem_old FROM rapor_intrakurikuler WHERE id = v_kunci_old; END IF;
+      IF v_kunci_new IS NOT NULL THEN
+        IF v_kunci_new IS NOT DISTINCT FROM v_kunci_old THEN v_sem_new := v_sem_old;
+        ELSE SELECT id_semester INTO v_sem_new FROM rapor_intrakurikuler WHERE id = v_kunci_new; END IF;
+      END IF;
+    ELSIF v_mode = 'id_kegiatan' THEN
+      IF v_kunci_old IS NOT NULL THEN SELECT id_semester INTO v_sem_old FROM kegiatan_kokurikuler WHERE id = v_kunci_old; END IF;
+      IF v_kunci_new IS NOT NULL THEN
+        IF v_kunci_new IS NOT DISTINCT FROM v_kunci_old THEN v_sem_new := v_sem_old;
+        ELSE SELECT id_semester INTO v_sem_new FROM kegiatan_kokurikuler WHERE id = v_kunci_new; END IF;
+      END IF;
     END IF;
   ELSIF v_mode = 'id_tahun_ajaran' THEN
     IF TG_OP IN ('UPDATE', 'DELETE') THEN v_ta_old := NULLIF(v_old_j ->> 'id_tahun_ajaran', '')::uuid; END IF;
     IF TG_OP IN ('INSERT', 'UPDATE') THEN v_ta_new := NULLIF(v_new_j ->> 'id_tahun_ajaran', '')::uuid; END IF;
     IF (v_ta_old IS NOT NULL AND EXISTS (SELECT 1 FROM tahun_ajaran t JOIN semester sa ON sa.is_active WHERE t.id = v_ta_old AND t.tgl_selesai < sa.tgl_mulai))
-       OR (v_ta_new IS NOT NULL AND EXISTS (SELECT 1 FROM tahun_ajaran t JOIN semester sa ON sa.is_active WHERE t.id = v_ta_new AND t.tgl_selesai < sa.tgl_mulai)) THEN
+       OR (v_ta_new IS NOT NULL AND v_ta_new IS DISTINCT FROM v_ta_old AND EXISTS (SELECT 1 FROM tahun_ajaran t JOIN semester sa ON sa.is_active WHERE t.id = v_ta_new AND t.tgl_selesai < sa.tgl_mulai)) THEN
       RAISE EXCEPTION 'Tahun ajaran ini sudah selesai dan terkunci baca saja (% tidak dapat diubah)', TG_TABLE_NAME USING ERRCODE = 'BT423';
     END IF;
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END IF;
 
-  IF fn_semester_lampau(v_sem_old) OR fn_semester_lampau(v_sem_new) THEN
+  IF fn_semester_lampau(v_sem_old)
+     OR (v_sem_new IS DISTINCT FROM v_sem_old AND fn_semester_lampau(v_sem_new)) THEN
     RAISE EXCEPTION 'Semester ini sudah selesai dan terkunci baca saja (% tidak dapat diubah)', TG_TABLE_NAME USING ERRCODE = 'BT423';
   END IF;
 

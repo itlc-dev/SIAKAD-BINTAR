@@ -103,7 +103,10 @@ export class QueueService implements OnModuleDestroy {
       return;
     }
     this.tugas.set(nama, kerja);
-    this.terjadwal ??= this.buatAntrean(ANTREAN_TERJADWAL, { connection, defaultJobOptions: { removeOnComplete: true, removeOnFail: { age: 86400 } } });
+    if (!this.terjadwal) {
+      this.terjadwal = this.buatAntrean(ANTREAN_TERJADWAL, { connection, defaultJobOptions: { removeOnComplete: true, removeOnFail: { age: 86400 } } });
+      this.terjadwal.on('error', (e) => this.log.error(`Antrean ${ANTREAN_TERJADWAL}: ${e.message}`));
+    }
     await this.terjadwal.upsertJobScheduler(nama, { every: setiapMs }, { name: nama });
     if (!this.pekerja) {
       this.pekerja = this.buatPekerja(ANTREAN_TERJADWAL, async (job) => {

@@ -105,7 +105,7 @@ export class DispensasiService implements OnModuleInit {
         SELECT r.id, r.created_at, h.id_siswa, s.nama_lengkap AS nama_siswa, s.nis, st.nama_lengkap AS nama_petugas, r.alasan_dispensasi,
                r.nominal_tunggakan_saat_itu, r.berlaku_mulai, r.berlaku_sampai,
                (h.status_akses = 'TEMPORARY_OVERRIDE' AND r.berlaku_sampai > now()
-                AND r.created_at = (SELECT max(x.created_at) FROM riwayat_override_kasir x WHERE x.id_hak_akses = h.id)) AS aktif
+                AND NOT EXISTS (SELECT 1 FROM riwayat_override_kasir x WHERE x.id_hak_akses = h.id AND x.created_at > r.created_at)) AS aktif
         FROM riwayat_override_kasir r
         JOIN hak_akses_kartu_ujian h ON h.id = r.id_hak_akses
         JOIN siswa s ON s.id = h.id_siswa

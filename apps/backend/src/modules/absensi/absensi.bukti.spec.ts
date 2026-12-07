@@ -129,4 +129,16 @@ describe('AbsensiService.bukaBukti', () => {
     const bukanAnak = new AbsensiService(tenant({ ...rec('obj-1'), siswaOrtu: { findFirst: async () => null } }) as never, penyimpanan() as never);
     await expect(bukanAnak.bukaBukti('a-1', user('ORANG_TUA', 'u-o'))).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('AUD-04 multi-role WALI_KELAS+ORANG_TUA melihat bukti anak di rombel lain', async () => {
+    const multi = {
+      sub: 'u-lain',
+      jenjang: ['SD'] as Jenjang[],
+      roles: [{ role: 'WALI_KELAS' as Role, jenjang: 'SD' as Jenjang }, { role: 'ORANG_TUA' as Role, jenjang: 'SD' as Jenjang }],
+    };
+    const boleh = new AbsensiService(tenant({ ...rec('obj-1'), siswaOrtu: { findFirst: async () => ({ id: 'so-1' }) } }) as never, penyimpanan() as never);
+    await expect(boleh.bukaBukti('a-1', multi)).resolves.toBeInstanceOf(StreamableFile);
+    const tolak = new AbsensiService(tenant({ ...rec('obj-1'), siswaOrtu: { findFirst: async () => null } }) as never, penyimpanan() as never);
+    await expect(tolak.bukaBukti('a-1', multi)).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });

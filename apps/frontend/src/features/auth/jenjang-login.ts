@@ -47,6 +47,20 @@ export const PILIHAN_JENJANG_LOGIN: readonly InfoJenjangLogin[] = [
   { id: 'SMKTR', abbr: 'SMK-TR', nama: 'SMK Teknologi dan Rekayasa', subjudul: 'Masuk ke SIAKAD SMK-TR', pillText: 'SIAKAD SMK-TR' },
 ] as const;
 
+/**
+ * Sekolah fiktif untuk demo (`demo.<domain>`). Sengaja TIDAK masuk `PILIHAN_JENJANG_LOGIN`: pemilih jenjang di halaman login hanya
+ * memuat sekolah nyata, sedangkan host `demo.` tetap mendapat tampilan login sendiri lewat `infoTargetUnit` dan `infoJenjangAktif`.
+ */
+export const INFO_DEMO_LOGIN: InfoJenjangLogin = {
+  id: 'DEMO',
+  abbr: 'DEMO',
+  nama: 'Sekolah Demo SIAKAD',
+  subjudul: 'Masuk ke SIAKAD Demo',
+  pillText: 'SIAKAD Demo',
+};
+
+const SEMUA_INFO_JENJANG: readonly InfoJenjangLogin[] = [...PILIHAN_JENJANG_LOGIN, INFO_DEMO_LOGIN];
+
 export const INFO_YAYASAN_LOGIN: InfoJenjangLogin = {
   id: 'admin',
   abbr: 'Yayasan',
@@ -82,7 +96,7 @@ export const INFO_PERPUSTAKAAN_LOGIN: InfoJenjangLogin = {
 /** Metadata tampilan untuk satu target unit (Portal Yayasan atau salah satu jenjang). */
 export function infoTargetUnit(target: TargetLoginJenjang): InfoJenjangLogin {
   if (target === 'admin') return INFO_YAYASAN_LOGIN;
-  return PILIHAN_JENJANG_LOGIN.find((item) => item.id === target) ?? PILIHAN_JENJANG_LOGIN[0];
+  return SEMUA_INFO_JENJANG.find((item) => item.id === target) ?? PILIHAN_JENJANG_LOGIN[0];
 }
 
 /** Mengembalikan metadata jenjang, Portal Yayasan, hub SIAKAD, atau gerbang SSO sesuai host aktif. */
@@ -91,6 +105,6 @@ export function infoJenjangAktif(infoHost: Pick<HostInfo, 'mode' | 'jenjang'>): 
   if (infoHost.mode === 'siakad') return INFO_SIAKAD_LOGIN;
   if (infoHost.mode === 'perpustakaan') return INFO_PERPUSTAKAAN_LOGIN;
   if (infoHost.mode === 'yayasan') return INFO_YAYASAN_LOGIN;
-  const cocok = PILIHAN_JENJANG_LOGIN.find((item) => item.id === infoHost.jenjang);
+  const cocok = SEMUA_INFO_JENJANG.find((item) => item.id === infoHost.jenjang);
   return cocok ?? PILIHAN_JENJANG_LOGIN[0];
 }

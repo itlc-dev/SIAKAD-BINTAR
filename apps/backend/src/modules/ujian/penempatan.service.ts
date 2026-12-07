@@ -360,24 +360,33 @@ export class PenempatanUjianService {
     const offset = (page - 1) * limit;
     const cari = q.search ? `%${q.search.replace(/[%_\\]/g, '\\$&')}%` : null;
 
-    const [totalRow] = await db.$queryRaw<{ total: number }[]>`
-      SELECT count(*)::int AS total
-      FROM peserta_ujian pu
-      JOIN periode_ujian p ON p.id = pu.id_periode_ujian
-      JOIN siswa s ON s.id = pu.id_siswa
-      LEFT JOIN LATERAL (
-        SELECT ps.id_rombel, r.nama_rombel
-        FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = p.id_semester
-        WHERE ps.id_siswa = pu.id_siswa
-        ORDER BY (ps.status = 'AKTIF') DESC, ps.created_at DESC LIMIT 1
-      ) rm ON true
-      WHERE pu.id_periode_ujian = ${q.id_periode_ujian}::uuid
-        AND (${q.id_ruang_ujian ?? null}::uuid IS NULL OR pu.id_ruang_ujian = ${q.id_ruang_ujian ?? null}::uuid)
-        AND (${q.id_rombel ?? null}::uuid IS NULL OR rm.id_rombel = ${q.id_rombel ?? null}::uuid)
-        AND (${cari}::text IS NULL OR s.nama_lengkap ILIKE ${cari} ESCAPE '\\' OR coalesce(s.nis, '') ILIKE ${cari} ESCAPE '\\'
-             OR coalesce(s.nisn, '') ILIKE ${cari} ESCAPE '\\' OR pu.no_peserta ILIKE ${cari} ESCAPE '\\')`;
+    const hitungPromise = q.id_rombel
+      ? db.$queryRaw<{ total: number }[]>`
+          SELECT count(*)::int AS total
+          FROM peserta_ujian pu
+          JOIN periode_ujian p ON p.id = pu.id_periode_ujian
+          JOIN siswa s ON s.id = pu.id_siswa
+          LEFT JOIN LATERAL (
+            SELECT ps.id_rombel
+            FROM penempatan_siswa ps JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = p.id_semester
+            WHERE ps.id_siswa = pu.id_siswa
+            ORDER BY (ps.status = 'AKTIF') DESC, ps.created_at DESC LIMIT 1
+          ) rm ON true
+          WHERE pu.id_periode_ujian = ${q.id_periode_ujian}::uuid
+            AND (${q.id_ruang_ujian ?? null}::uuid IS NULL OR pu.id_ruang_ujian = ${q.id_ruang_ujian ?? null}::uuid)
+            AND rm.id_rombel = ${q.id_rombel}::uuid
+            AND (${cari}::text IS NULL OR s.nama_lengkap ILIKE ${cari} ESCAPE '\\' OR s.nis ILIKE ${cari} ESCAPE '\\'
+                 OR s.nisn ILIKE ${cari} ESCAPE '\\' OR pu.no_peserta ILIKE ${cari} ESCAPE '\\')`
+      : db.$queryRaw<{ total: number }[]>`
+          SELECT count(*)::int AS total
+          FROM peserta_ujian pu
+          JOIN siswa s ON s.id = pu.id_siswa
+          WHERE pu.id_periode_ujian = ${q.id_periode_ujian}::uuid
+            AND (${q.id_ruang_ujian ?? null}::uuid IS NULL OR pu.id_ruang_ujian = ${q.id_ruang_ujian ?? null}::uuid)
+            AND (${cari}::text IS NULL OR s.nama_lengkap ILIKE ${cari} ESCAPE '\\' OR s.nis ILIKE ${cari} ESCAPE '\\'
+                 OR s.nisn ILIKE ${cari} ESCAPE '\\' OR pu.no_peserta ILIKE ${cari} ESCAPE '\\')`;
 
-    const rows = await db.$queryRaw<PesertaUjianBaris[]>`
+    const rowsPromise = db.$queryRaw<PesertaUjianBaris[]>`
       SELECT pu.id, pu.id_periode_ujian, pu.id_siswa, s.nis, s.nisn, s.nama_lengkap,
              rm.id_rombel, rm.nama_rombel, pu.no_peserta, pu.id_ruang_ujian,
              rg.kode_ruangan, rg.nama_ruangan, pu.no_kursi::int AS no_kursi
@@ -395,10 +404,12 @@ export class PenempatanUjianService {
       WHERE pu.id_periode_ujian = ${q.id_periode_ujian}::uuid
         AND (${q.id_ruang_ujian ?? null}::uuid IS NULL OR pu.id_ruang_ujian = ${q.id_ruang_ujian ?? null}::uuid)
         AND (${q.id_rombel ?? null}::uuid IS NULL OR rm.id_rombel = ${q.id_rombel ?? null}::uuid)
-        AND (${cari}::text IS NULL OR s.nama_lengkap ILIKE ${cari} ESCAPE '\\' OR coalesce(s.nis, '') ILIKE ${cari} ESCAPE '\\'
-             OR coalesce(s.nisn, '') ILIKE ${cari} ESCAPE '\\' OR pu.no_peserta ILIKE ${cari} ESCAPE '\\')
+        AND (${cari}::text IS NULL OR s.nama_lengkap ILIKE ${cari} ESCAPE '\\' OR s.nis ILIKE ${cari} ESCAPE '\\'
+             OR s.nisn ILIKE ${cari} ESCAPE '\\' OR pu.no_peserta ILIKE ${cari} ESCAPE '\\')
       ORDER BY ru.urutan ASC, rg.kode_ruangan ASC, pu.no_kursi ASC
       LIMIT ${limit}::int OFFSET ${offset}::int`;
+
+    const [[totalRow], rows] = await Promise.all([hitungPromise, rowsPromise]);
 
     return paged(rows.map((r) => ({ ...r, no_kursi: Number(r.no_kursi) })), page, limit, Number(totalRow?.total ?? 0));
   }

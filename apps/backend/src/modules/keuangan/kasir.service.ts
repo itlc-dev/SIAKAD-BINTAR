@@ -1,18 +1,20 @@
 import { createHash } from 'node:crypto';
 import QRCode from 'qrcode';
 import {
-  BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit, Optional, UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  IDEMPOTENCY_KEY_POLA, type BayarHasil, type KwitansiPembayaran, type PembayaranRingkas, type ShiftAktif, type ShiftKasir, type StatusShift,
+  IDEMPOTENCY_KEY_POLA, JENJANG_LIST, type BayarHasil, type KwitansiPembayaran, type PembayaranRingkas, type ShiftAktif, type ShiftKasir, type StatusShift,
   type StatusTagihan,
 } from '@siakad/shared-types';
 import { ApiResult, ok } from '../../common/api-result';
 import type { AuthUser } from '../../common/guards/access';
 import { siswaMilikUser } from '../../common/siswa-milik';
 import type { Prisma } from '../../generated/jenjang';
+import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { buatTokenKwitansi, tautanHalamanVerifikasi } from '../../common/ttd.util';
+import { QueueService } from '../queue/queue.service';
 import type { BayarDto, BukaShiftDto, TutupShiftDto } from './keuangan.dto';
 
 type Db = Prisma.TransactionClient;
@@ -81,8 +83,31 @@ const keShift = (s: ShiftDb): ShiftKasir => ({
  * milik petugas, dan nominal (BT403/BT409/BT422); pemeriksaan di service memberi pesan lebih awal.
  */
 @Injectable()
-export class KasirService {
-  constructor(private readonly tenant: TenantPrisma) {}
+export class KasirService implements OnModuleInit {
+  private readonly log = new Logger(KasirService.name);
+
+  constructor(
+    private readonly tenant: TenantPrisma,
+    @Optional() private readonly manager?: PrismaManager,
+    @Optional() private readonly queue?: QueueService,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!this.queue || !this.manager) return;
+    try {
+      await this.queue.jadwalkan('kasir-bersihkan-idempotency', 6 * 60 * 60 * 1000, async () => {
+        for (const j of JENJANG_LIST) {
+          try {
+            await this.manager!.jenjang(j).$executeRaw`DELETE FROM idempotency_key WHERE created_at < now() - interval '24 hours'`;
+          } catch (e) {
+            this.log.warn(`Bersihkan idempotency_key ${j} gagal: ${(e as Error).message}`);
+          }
+        }
+      });
+    } catch (e) {
+      this.log.warn(`Gagal menjadwalkan kasir-bersihkan-idempotency: ${(e as Error).message}`);
+    }
+  }
 
   // ─── Shift ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -275,8 +300,12 @@ export class KasirService {
   /** Mengunci (petugas, kunci) sampai akhir transaksi, membuang kunci lewat TTL 24 jam, lalu membaca kunci yang masih berlaku. */
   private async kunciTersimpan(tx: Db, idPetugas: string, kunci: string) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`idem:${idPetugas}:${kunci}`}))`;
-    await tx.$executeRaw`DELETE FROM idempotency_key WHERE id_petugas = ${idPetugas}::uuid AND created_at < now() - interval '24 hours'`;
-    return tx.idempotencyKey.findUnique({ where: { id_petugas_kunci: { id_petugas: idPetugas, kunci } } });
+    const lama = await tx.idempotencyKey.findUnique({ where: { id_petugas_kunci: { id_petugas: idPetugas, kunci } } });
+    if (lama && lama.created_at instanceof Date && lama.created_at.getTime() < Date.now() - 24 * 3_600_000) {
+      await tx.$executeRaw`DELETE FROM idempotency_key WHERE id_petugas = ${idPetugas}::uuid AND kunci = ${kunci}`;
+      return null;
+    }
+    return lama;
   }
 
   private replay(lama: { hash_body: string; status_http: number; respons: unknown }, hash: string): HasilBayar {

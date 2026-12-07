@@ -21,15 +21,27 @@ export class StatusAkunService {
 
   constructor(private readonly manager: PrismaManager) {}
 
-  async status(idUser: string, sekarang = Date.now()): Promise<StatusAkun> {
+  async status(idUser: string, sekarang = Date.now(), bolehBelumAktif = false): Promise<StatusAkun> {
     const c = this.cache.get(idUser);
-    if (c && c.sampai > sekarang) return c;
+    if (c) {
+      if (c.sampai > sekarang && (!c.belumAktif || bolehBelumAktif)) {
+        // Promosikan entri MRU agar akun yang aktif dipakai tidak ikut tereviksi saat penuh.
+        this.cache.delete(idUser);
+        this.cache.set(idUser, c);
+        return c;
+      }
+      if (c.sampai <= sekarang) this.cache.delete(idUser);
+    }
     const u = await this.manager.yayasan.user.findUnique({ where: { id: idUser }, select: { is_active: true, deleted_at: true, activated_at: true } });
     const s: StatusAkun = { aktif: !!u && u.is_active && u.deleted_at === null, belumAktif: !!u && u.activated_at === null };
-    // Hanya status "aktif penuh" yang disimpan. Status buruk (nonaktif, dihapus, belum aktif) selalu dibaca ulang, jadi akun yang
-    // diaktifkan kembali atau baru mengganti sandi langsung diterima di semua worker, tanpa menunggu cache kedaluwarsa.
-    if (s.aktif && !s.belumAktif) {
-      if (this.cache.size > 10_000) this.cache.clear();
+    // Hanya status "aktif penuh" yang disimpan (atau ORANG_TUA bila diizinkan pemanggil). Status nonaktif/dihapus selalu dibaca ulang.
+    if (s.aktif && (!s.belumAktif || bolehBelumAktif)) {
+      if (this.cache.has(idUser)) {
+        this.cache.delete(idUser);
+      } else if (this.cache.size >= 10_000) {
+        const tertua = this.cache.keys().next().value;
+        if (tertua !== undefined) this.cache.delete(tertua);
+      }
       this.cache.set(idUser, { ...s, sampai: sekarang + CACHE_STATUS_MS });
     } else {
       this.cache.delete(idUser);

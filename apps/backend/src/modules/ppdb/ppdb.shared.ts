@@ -68,5 +68,5 @@ export function transaksiYayasan<T>(prisma: PrismaManager, aktor: Aktor | null, 
                                   set_config('app.actor_ip', ${aktor.ip ?? ''}, true)`;
     }
     return fn(tx);
-  });
+  }, { maxWait: 10_000 });
 }

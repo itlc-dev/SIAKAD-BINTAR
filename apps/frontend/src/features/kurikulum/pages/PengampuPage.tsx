@@ -25,7 +25,7 @@ export function PengampuPage() {
 
   const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
   const mapel = useQuery({
-    queryKey: [jenjang, 'mapel', 'pilihan'],
+    queryKey: [jenjang, 'mapel', 'pilihan', 'aktif'],
     queryFn: () => ambilSemua<MataPelajaran>('/mapel', { is_active: true }),
     retry: false,
   });

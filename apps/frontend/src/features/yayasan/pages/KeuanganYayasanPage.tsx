@@ -4,6 +4,7 @@ import { JENJANG_LIST } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { urlUnit } from '../../../app/portal';
+import { KopLaporanCetak, TandaTanganLaporanCetak } from '../../../components/ui/KopLaporanCetak';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
@@ -65,10 +66,10 @@ export function KeuanganYayasanPage() {
   }
 
   return (
-    <>
+    <div className="laporan-keuangan-cetak">
       <style>{CSS_CETAK_KEUANGAN_YAYASAN}</style>
 
-      <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+      <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3 d-print-none">
         <div>
           <h4 className="mb-1">Laporan Keuangan Yayasan</h4>
           <p className="text-body-secondary small mb-0">
@@ -77,7 +78,7 @@ export function KeuanganYayasanPage() {
               : 'Rekap pendapatan, tunggakan, dan tren bulanan seluruh unit jenjang'}
           </p>
         </div>
-        <div className="d-flex flex-wrap gap-2 d-print-none">
+        <div className="d-flex flex-wrap gap-2">
           <CButton size="sm" color="success" variant="outline" disabled={!d} onClick={eksporCsv}>
             Unduh CSV
           </CButton>
@@ -87,63 +88,65 @@ export function KeuanganYayasanPage() {
         </div>
       </div>
 
-      <PanelCard judul="Filter Periode" aksi={null}>
-        <div className="d-flex flex-wrap align-items-end gap-3 d-print-none">
-          <div>
-            <label htmlFor="yay-keu-tahun" className="form-label small mb-1">
-              Tahun
-            </label>
-            <CFormInput
-              id="yay-keu-tahun"
-              size="sm"
-              inputMode="numeric"
-              maxLength={4}
-              placeholder={tahunBawaan}
-              value={isian.tahun}
-              onChange={(e) => setIsian((s) => ({ ...s, tahun: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
-              style={{ width: '6.5rem' }}
-            />
+      <div className="d-print-none">
+        <PanelCard judul="Filter Periode" aksi={null}>
+          <div className="d-flex flex-wrap align-items-end gap-3">
+            <div>
+              <label htmlFor="yay-keu-tahun" className="form-label small mb-1">
+                Tahun
+              </label>
+              <CFormInput
+                id="yay-keu-tahun"
+                size="sm"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder={tahunBawaan}
+                value={isian.tahun}
+                onChange={(e) => setIsian((s) => ({ ...s, tahun: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+                style={{ width: '6.5rem' }}
+              />
+            </div>
+            <div>
+              <label htmlFor="yay-keu-dari" className="form-label small mb-1">
+                Dari Tanggal (opsional)
+              </label>
+              <CFormInput
+                id="yay-keu-dari"
+                size="sm"
+                type="date"
+                value={isian.dari}
+                onChange={(e) => setIsian((s) => ({ ...s, dari: e.target.value }))}
+                style={{ width: '10.5rem' }}
+              />
+            </div>
+            <div>
+              <label htmlFor="yay-keu-sampai" className="form-label small mb-1">
+                Sampai Tanggal (opsional)
+              </label>
+              <CFormInput
+                id="yay-keu-sampai"
+                size="sm"
+                type="date"
+                value={isian.sampai}
+                onChange={(e) => setIsian((s) => ({ ...s, sampai: e.target.value }))}
+                style={{ width: '10.5rem' }}
+              />
+            </div>
+            <div className="d-flex gap-2">
+              <CButton size="sm" color="primary" disabled={q.isFetching} onClick={terapkanFilter}>
+                Terapkan
+              </CButton>
+              <CButton size="sm" color="secondary" variant="outline" disabled={q.isFetching} onClick={resetFilter}>
+                Reset
+              </CButton>
+            </div>
           </div>
-          <div>
-            <label htmlFor="yay-keu-dari" className="form-label small mb-1">
-              Dari Tanggal (opsional)
-            </label>
-            <CFormInput
-              id="yay-keu-dari"
-              size="sm"
-              type="date"
-              value={isian.dari}
-              onChange={(e) => setIsian((s) => ({ ...s, dari: e.target.value }))}
-              style={{ width: '10.5rem' }}
-            />
-          </div>
-          <div>
-            <label htmlFor="yay-keu-sampai" className="form-label small mb-1">
-              Sampai Tanggal (opsional)
-            </label>
-            <CFormInput
-              id="yay-keu-sampai"
-              size="sm"
-              type="date"
-              value={isian.sampai}
-              onChange={(e) => setIsian((s) => ({ ...s, sampai: e.target.value }))}
-              style={{ width: '10.5rem' }}
-            />
-          </div>
-          <div className="d-flex gap-2">
-            <CButton size="sm" color="primary" disabled={q.isFetching} onClick={terapkanFilter}>
-              Terapkan
-            </CButton>
-            <CButton size="sm" color="secondary" variant="outline" disabled={q.isFetching} onClick={resetFilter}>
-              Reset
-            </CButton>
-          </div>
-        </div>
-        {galatFilter && <CAlert color="warning" className="mt-2 mb-0 py-2 small">{galatFilter}</CAlert>}
-        <p className="small text-body-secondary mt-2 mb-0 d-print-none">
-          Kosongkan tanggal untuk menampilkan satu tahun penuh. Rentang tanggal kustom maksimal 36 bulan.
-        </p>
-      </PanelCard>
+          {galatFilter && <CAlert color="warning" className="mt-2 mb-0 py-2 small">{galatFilter}</CAlert>}
+          <p className="small text-body-secondary mt-2 mb-0">
+            Kosongkan tanggal untuk menampilkan satu tahun penuh. Rentang tanggal kustom maksimal 36 bulan.
+          </p>
+        </PanelCard>
+      </div>
 
       {q.isLoading && <CSpinner size="sm" className="mb-3" />}
       {q.isError && (
@@ -157,7 +160,9 @@ export function KeuanganYayasanPage() {
 
       {d && (
         <>
-          <CRow className="mb-1">
+          <KopLaporanCetak judul="LAPORAN KEUANGAN YAYASAN" periode={`${tanggalIndonesia(d.dari)} s.d. ${tanggalIndonesia(d.sampai)} (WIB)`} yayasan />
+
+          <CRow className="mb-1 d-print-none">
             <CCol sm={6} lg={3} className="mb-3">
               <StatCard
                 label="Total Pendapatan"
@@ -193,6 +198,27 @@ export function KeuanganYayasanPage() {
               />
             </CCol>
           </CRow>
+
+          <div className="d-none d-print-block cetak-blok-utuh mb-3">
+            <CTable small bordered className="mb-0">
+              <thead>
+                <tr className="table-light">
+                  <th>Total Pendapatan</th>
+                  <th className="text-end">Total Tunggakan</th>
+                  <th className="text-end">Siswa Menunggak</th>
+                  <th className="text-end">Jumlah Transaksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="fw-semibold">
+                  <td>{rupiahString(d.ringkasan.total_pendapatan)}</td>
+                  <td className="text-end">{rupiahString(d.ringkasan.total_tunggakan)}</td>
+                  <td className="text-end">{angkaIndonesia(d.ringkasan.total_siswa_menunggak)}</td>
+                  <td className="text-end">{angkaIndonesia(d.ringkasan.jumlah_transaksi)}</td>
+                </tr>
+              </tbody>
+            </CTable>
+          </div>
 
           <PanelCard judul="Rekap Keuangan Per Jenjang">
             <div className="table-responsive">
@@ -295,8 +321,10 @@ export function KeuanganYayasanPage() {
               Angka berasal dari transaksi kasir yang tercatat. Tanda <code>-</code> menandakan belum ada penerimaan pada bulan tersebut.
             </p>
           </PanelCard>
+
+          <TandaTanganLaporanCetak jabatan="Bendahara Yayasan" />
         </>
       )}
-    </>
+    </div>
   );
 }

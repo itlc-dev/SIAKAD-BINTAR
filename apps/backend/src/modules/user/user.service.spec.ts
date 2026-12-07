@@ -55,7 +55,7 @@ describe('referensi untuk "Kelola role" (USL-025, BUG-006)', () => {
     expect(r.data).toEqual([{ id: 'r-1', nama_role: 'SUPER_ADMIN', deskripsi: 'Admin', level_hierarki: 100 }]);
   });
 
-  it('GET /unit-jenjang: urut JENJANG_LIST (SD, SMP, MTS, SMA, SMKTR, SMKBM), kode tak dikenal di akhir', async () => {
+  it('GET /unit-jenjang: urut JENJANG_LIST (SD, SMP, MTS, SMA, SMKTR, SMKBM, DEMO), kode tak dikenal di akhir', async () => {
     const unit = (kode: string) => ({ id: `u-${kode}`, kode_jenjang: kode, nama_jenjang: kode, is_active: true });
     const r = await svc({ unitJenjang: { findMany: async () => ['SMKTR', 'XYZ', 'SD', 'SMA', 'MTS', 'SMP'].map(unit) } }).daftarUnitJenjang();
     expect(r.data.map((u) => u.kode_jenjang)).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'XYZ']);
@@ -145,7 +145,7 @@ describe('GET /users?q=: NIS dan NISN siswa (BUG-104)', () => {
   it('SUPER_ADMIN mencari di semua jenjang; ADMIN_JENJANG hanya di jenjangnya; filter jenjang menyempitkan lagi', async () => {
     const semua = layanan({});
     await semua.svc.list({ q: '123456' }, superAdmin);
-    expect(semua.dibaca.map((d) => d.jenjang)).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM']);
+    expect(semua.dibaca.map((d) => d.jenjang)).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM', 'DEMO']);
     const sd = layanan({});
     await sd.svc.list({ q: '123456' }, admin('SD'));
     expect(sd.dibaca.map((d) => d.jenjang)).toEqual(['SD']);

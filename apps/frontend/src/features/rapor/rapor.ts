@@ -147,11 +147,17 @@ export function labelRaporSiswa(status: StatusRapor, pdf: 'BELUM' | 'DIPROSES' |
   return { teks: 'Rapor sedang disiapkan. Coba lagi beberapa menit lagi.', warna: 'info' };
 }
 
-/** Label status semester pada halaman Transkrip Nilai siswa (SO-02). */
-export function labelStatusTranskrip(status: StatusRapor): { teks: string; warna: 'success' | 'secondary' } {
-  return status === 'DISETUJUI'
+/** Label status semester pada halaman Transkrip Nilai siswa/orang tua (SO-02, BUG-03). */
+export function labelStatusTranskrip(
+  status: StatusRapor,
+  sppLunas = true,
+): { teks: string; warna: 'success' | 'warning' | 'secondary' } {
+  if (status !== 'DISETUJUI') {
+    return { teks: 'Menunggu persetujuan Kepala Sekolah', warna: 'secondary' };
+  }
+  return sppLunas
     ? { teks: 'Disetujui · Nilai tersedia', warna: 'success' }
-    : { teks: 'Menunggu persetujuan Kepala Sekolah', warna: 'secondary' };
+    : { teks: 'Disetujui · Tertahan SPP belum lunas', warna: 'warning' };
 }
 
 /** Nilai satu semester terbuka bagi siswa hanya bila rapornya DISETUJUI dan SPP semester itu lunas (server menyembunyikan isinya bila tidak). */

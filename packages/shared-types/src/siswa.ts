@@ -95,6 +95,19 @@ export interface OrangTuaAnak {
   nis: string;
 }
 
+/** Profil ringkas anak milik akun `ORANG_TUA` yang sedang login (`GET /orang-tua/anak`, ROLE-02). */
+export interface AnakOrangTua {
+  id_siswa: string;
+  nis: string;
+  nisn: string | null;
+  nama_lengkap: string;
+  status_siswa: string;
+  nama_rombel: string | null;
+  tingkat: number | null;
+  hubungan: string | null;
+  is_wali_utama: boolean;
+}
+
 export interface OrangTua {
   id: string;
   /** NULL = belum punya akun (akun orang tua dibuat lewat `bulk-generate`, USL-012). */
@@ -180,6 +193,7 @@ export const BATAS_USIA_JENJANG: Record<Jenjang, BatasUsiaJenjang> = {
   SMA: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
   SMKTR: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
   SMKBM: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
+  DEMO: { minBulan: 168, maksTahun: 21, label: '14–21 tahun' },
 };
 
 /**

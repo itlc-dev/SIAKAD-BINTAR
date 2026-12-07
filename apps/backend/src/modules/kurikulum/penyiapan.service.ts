@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { adalahSmk, TINGKAT_JENJANG, type IntervalPredikat, type KurikulumBerlaku, type PilihanKurikulum } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
+import { MemoryCache } from '../../common/cache';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type {
@@ -71,6 +72,8 @@ export function periksaRentang(items: readonly ItemIntervalPredikatDto[]): void 
  */
 @Injectable()
 export class PenyiapanService {
+  private readonly cacheKurikulum = new MemoryCache<PilihanKurikulum[]>({ ttlMs: 5 * 60_000, maxEntries: 1 });
+
   constructor(private readonly tenant: TenantPrisma) {}
 
   // ─── Kurikulum berlaku ──────────────────────────────────────────────────────────────────────
@@ -190,8 +193,12 @@ export class PenyiapanService {
   }
 
   async pilihanKurikulum() {
-    const rows = await this.tenant.yayasan.kurikulum.findMany({ orderBy: { kode: 'asc' } });
-    const data: PilihanKurikulum[] = rows.map((k) => ({ id: k.id, kode: k.kode, nama: k.nama, jenis_penilaian: k.jenis_penilaian as PilihanKurikulum['jenis_penilaian'] }));
+    const data = await this.cacheKurikulum.getOrLoad('semua', async () => {
+      const rows = await this.tenant.yayasan.kurikulum.findMany({ orderBy: { kode: 'asc' } });
+      return rows.map((k): PilihanKurikulum => ({
+        id: k.id, kode: k.kode, nama: k.nama, jenis_penilaian: k.jenis_penilaian as PilihanKurikulum['jenis_penilaian'],
+      }));
+    });
     return ok(data);
   }
 

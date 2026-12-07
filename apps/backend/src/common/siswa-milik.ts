@@ -25,7 +25,10 @@ export async function siswaMilikUser(
   }
   if (hasRole(user, ['ORANG_TUA'], jenjang)) {
     if (!idSiswa) throw new BadRequestException('id_siswa anak wajib dikirim');
-    const anak = await db.siswaOrtu.findFirst({ where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub } }, select: { id: true } });
+    const anak = await db.siswaOrtu.findFirst({
+      where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+      select: { id: true },
+    });
     if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
     return idSiswa;
   }

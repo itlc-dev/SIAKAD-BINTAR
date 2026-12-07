@@ -226,3 +226,24 @@ export interface KonflikAbsensi {
   /** Urut jam_ke. */
   mapel: KonflikAbsensiMapel[];
 }
+
+// ─── Riwayat absensi harian siswa / orang tua (GET /absensi/riwayat, ROLE-02) ──────────────────
+
+export interface RiwayatAbsensiQuery {
+  bulan?: number;
+  tahun?: number;
+  id_siswa?: string;
+}
+
+export interface RiwayatAbsensiItem {
+  id: string;
+  /** `YYYY-MM-DD`. */
+  tanggal: string;
+  status_kehadiran: StatusKehadiran;
+  /** `HH:MM` atau null. */
+  jam_masuk: string | null;
+  /** `HH:MM` atau null. */
+  jam_pulang: string | null;
+  keterangan: string | null;
+  ada_bukti: boolean;
+}

@@ -140,12 +140,18 @@ BEGIN
   END;
 
   -- TP tertinggi dan terendah. Seri: TP dengan urutan terkecil (sama dengan HLOOKUP Excel).
-  SELECT t.id_tp, t.deskripsi_tp, t.rata INTO v_tinggi_id, v_tinggi_txt, v_tinggi_n
-  FROM fn_rata_per_tp(p_siswa.id, p_pm.id, p_pm.id_semester, v_cfg.sumber_deskripsi) t
-  ORDER BY t.rata DESC, t.urutan ASC LIMIT 1;
-  SELECT t.id_tp, t.deskripsi_tp, t.rata INTO v_rendah_id, v_rendah_txt, v_rendah_n
-  FROM fn_rata_per_tp(p_siswa.id, p_pm.id, p_pm.id_semester, v_cfg.sumber_deskripsi) t
-  ORDER BY t.rata ASC, t.urutan ASC LIMIT 1;
+  WITH tp AS MATERIALIZED (
+    SELECT t.id_tp, t.deskripsi_tp, t.rata, t.urutan
+    FROM fn_rata_per_tp(p_siswa.id, p_pm.id, p_pm.id_semester, v_cfg.sumber_deskripsi) t
+  )
+  SELECT
+    (SELECT id_tp FROM tp ORDER BY rata DESC, urutan ASC LIMIT 1),
+    (SELECT deskripsi_tp FROM tp ORDER BY rata DESC, urutan ASC LIMIT 1),
+    (SELECT rata FROM tp ORDER BY rata DESC, urutan ASC LIMIT 1),
+    (SELECT id_tp FROM tp ORDER BY rata ASC, urutan ASC LIMIT 1),
+    (SELECT deskripsi_tp FROM tp ORDER BY rata ASC, urutan ASC LIMIT 1),
+    (SELECT rata FROM tp ORDER BY rata ASC, urutan ASC LIMIT 1)
+  INTO v_tinggi_id, v_tinggi_txt, v_tinggi_n, v_rendah_id, v_rendah_txt, v_rendah_n;
 
   v_tpl := fn_template_deskripsi('INTRA', p_pm.id_mata_pelajaran);
   v_sapaan := fn_sapaan(v_tpl, p_siswa);
@@ -317,7 +323,9 @@ END $$;
 CREATE OR REPLACE FUNCTION sp_hitung_rapor_rombel(p_id_pengampu uuid, p_jenis_rapor varchar DEFAULT 'SAS') RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
-  v_pm pengampu_mapel; v_mapel mata_pelajaran; v_siswa record; v_r rapor_intrakurikuler;
+  v_pm pengampu_mapel; v_rombel rombel; v_kelas kelas; v_mapel mata_pelajaran;
+  v_jenis varchar;
+  v_rec record; v_r rapor_intrakurikuler;
   v_dihitung int := 0; v_belum int := 0; v_terkunci int := 0; v_dilewati int := 0;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('rapor:' || current_schema() || ':' || p_id_pengampu::text, 0)) THEN
@@ -330,24 +338,41 @@ BEGIN
   END IF;
   -- BUG-117 (K-13): periksa penutupan periode sekali di awal sebelum memproses rombel.
   PERFORM fn_cek_periode_input(v_pm.id_semester, v_pm.id_rombel, p_jenis_rapor, 'rapor_intrakurikuler', v_pm.id);
-  SELECT * INTO v_mapel FROM mata_pelajaran WHERE id = v_pm.id_mata_pelajaran;
 
-  FOR v_siswa IN
-    SELECT ps.id_siswa, s.agama FROM penempatan_siswa ps JOIN siswa s ON s.id = ps.id_siswa
-    WHERE ps.id_rombel = v_pm.id_rombel AND ps.status = 'AKTIF' ORDER BY ps.id_siswa
+  -- Hoist metadata rombel/kelas/mapel/kurikulum sekali sebelum loop agar tidak diulang per siswa.
+  SELECT * INTO v_rombel FROM rombel WHERE id = v_pm.id_rombel;
+  SELECT * INTO v_kelas FROM kelas WHERE id = v_rombel.id_kelas;
+  SELECT * INTO v_mapel FROM mata_pelajaran WHERE id = v_pm.id_mata_pelajaran;
+  SELECT k.jenis_penilaian INTO v_jenis FROM schema_yayasan.kurikulum k WHERE k.id = v_rombel.id_kurikulum;
+
+  FOR v_rec IN
+    SELECT s AS sw,
+           (EXISTS (
+             SELECT 1 FROM rapor_intrakurikuler ri
+             WHERE ri.id_siswa = ps.id_siswa AND ri.id_mata_pelajaran = v_pm.id_mata_pelajaran
+               AND ri.id_semester = v_pm.id_semester AND ri.jenis_rapor = p_jenis_rapor AND ri.is_locked
+           ) OR (p_jenis_rapor = 'SAS' AND EXISTS (
+             SELECT 1 FROM rapor_catatan rc
+             WHERE rc.id_siswa = ps.id_siswa AND rc.id_semester = v_pm.id_semester AND rc.status_rapor <> 'DRAFT'
+           ))) AS is_terkunci
+    FROM penempatan_siswa ps
+    JOIN siswa s ON s.id = ps.id_siswa
+    WHERE ps.id_rombel = v_pm.id_rombel AND ps.status = 'AKTIF'
+    ORDER BY ps.id_siswa
   LOOP
-    IF v_mapel.untuk_agama IS NOT NULL AND v_mapel.untuk_agama IS DISTINCT FROM v_siswa.agama THEN
+    IF v_mapel.untuk_agama IS NOT NULL AND v_mapel.untuk_agama IS DISTINCT FROM (v_rec.sw).agama THEN
       v_dilewati := v_dilewati + 1; CONTINUE;
     END IF;
-    IF EXISTS (SELECT 1 FROM rapor_intrakurikuler
-               WHERE id_siswa = v_siswa.id_siswa AND id_mata_pelajaran = v_pm.id_mata_pelajaran
-                 AND id_semester = v_pm.id_semester AND jenis_rapor = p_jenis_rapor AND is_locked)
-       OR (p_jenis_rapor = 'SAS' AND EXISTS (
-             SELECT 1 FROM rapor_catatan
-             WHERE id_siswa = v_siswa.id_siswa AND id_semester = v_pm.id_semester AND status_rapor <> 'DRAFT')) THEN
+    IF v_rec.is_terkunci THEN
       v_terkunci := v_terkunci + 1; CONTINUE;
     END IF;
-    v_r := sp_hitung_rapor_mapel(v_siswa.id_siswa, p_id_pengampu, p_jenis_rapor);
+    IF v_jenis IS NULL OR v_jenis NOT IN ('MERDEKA', 'K13') THEN
+      RAISE EXCEPTION 'Kurikulum rombel % belum diatur', v_rombel.nama_rombel USING ERRCODE = 'BT422';
+    END IF;
+    v_r := CASE v_jenis
+      WHEN 'MERDEKA' THEN fn_hitung_rapor_merdeka(v_pm, v_kelas, v_rec.sw, p_jenis_rapor)
+      WHEN 'K13'     THEN fn_hitung_rapor_k13(v_pm, v_kelas, v_rec.sw, p_jenis_rapor)
+    END;
     IF v_r.nilai_akhir_angka IS NULL THEN v_belum := v_belum + 1; ELSE v_dihitung := v_dihitung + 1; END IF;
   END LOOP;
 

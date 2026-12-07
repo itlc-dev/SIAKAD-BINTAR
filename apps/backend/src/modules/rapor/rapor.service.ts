@@ -81,7 +81,7 @@ export class RaporService {
       const [r] = await tx.$queryRaw<{ hasil: HitungRaporHasil }[]>`
         SELECT sp_hitung_rapor_rombel(${dto.id_pengampu}::uuid, ${jenis}::varchar) AS hasil`;
       return r!.hasil;
-    });
+    }, { timeout: 30_000 });
     return ok(hasil, `Rapor ${jenis}: ${hasil.dihitung} siswa dihitung, ${hasil.belum_lengkap} belum lengkap, ${hasil.terkunci} terkunci`);
   }
 
@@ -104,7 +104,7 @@ export class RaporService {
           await pasangAlasanOverridePeriode(tx, dto.alasan_override);
           const [x] = await tx.$queryRaw<{ hasil: HitungRaporHasil }[]>`SELECT sp_hitung_rapor_rombel(${p.id}::uuid, ${jenis}::varchar) AS hasil`;
           return x!.hasil;
-        });
+        }, { timeout: 30_000 });
         hasil.mapel_diproses += 1;
         hasil.rapor_dihitung += r.dihitung;
         hasil.belum_lengkap += r.belum_lengkap;
@@ -134,19 +134,23 @@ export class RaporService {
         nilai_pengetahuan?: unknown;
         nilai_keterampilan?: unknown;
       })[]>`
+        WITH lm_mapel AS (
+          SELECT lm.id_mata_pelajaran, count(*)::int AS total_lm
+          FROM lingkup_materi lm
+          JOIN rombel ro ON ro.id = ${q.id_rombel}::uuid
+          JOIN kelas kl ON kl.id = ro.id_kelas
+          WHERE lm.tingkat IS NULL OR lm.tingkat = kl.tingkat
+          GROUP BY lm.id_mata_pelajaran
+        )
         SELECT v.id, v.id_siswa, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor, v.jenis_rapor, v.jenis_kurikulum,
                v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.is_locked,
                v.kkm, v.nilai_pengetahuan, v.predikat_pengetahuan, v.deskripsi_pengetahuan,
                v.nilai_keterampilan, v.predikat_keterampilan, v.deskripsi_keterampilan,
                CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN m.jumlah_lm ELSE NULL END AS jumlah_lm,
-               CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN (
-                 SELECT count(*)::int FROM lingkup_materi lm
-                 WHERE lm.id_mata_pelajaran = v.id_mata_pelajaran AND (lm.tingkat IS NULL OR lm.tingkat = kl.tingkat)
-               ) ELSE NULL END AS total_lm_terdaftar
+               CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN COALESCE(lmm.total_lm, 0) ELSE NULL END AS total_lm_terdaftar
         FROM v_rapor_intrakurikuler v
         JOIN siswa s ON s.id = v.id_siswa
-        JOIN rombel ro ON ro.id = v.id_rombel
-        JOIN kelas kl ON kl.id = ro.id_kelas
+        LEFT JOIN lm_mapel lmm ON v.jenis_kurikulum = 'MERDEKA' AND lmm.id_mata_pelajaran = v.id_mata_pelajaran
         LEFT JOIN rapor_detail_merdeka m ON m.id_rapor = v.id
         WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar
         ORDER BY s.nama_lengkap, s.id, v.urutan_rapor NULLS LAST, v.nama_mapel_rapor
@@ -394,6 +398,14 @@ export class RaporService {
     const db = this.tenant.db;
     await this.bolehLihatRombel(db, q.id_rombel, user);
     const baris = await db.$queryRaw<BarisCatatanSql[]>`
+      WITH lm_mapel AS (
+        SELECT lm.id_mata_pelajaran, count(*)::int AS total_lm
+        FROM lingkup_materi lm
+        JOIN rombel ro ON ro.id = ${q.id_rombel}::uuid
+        JOIN kelas kl ON kl.id = ro.id_kelas
+        WHERE lm.tingkat IS NULL OR lm.tingkat = kl.tingkat
+        GROUP BY lm.id_mata_pelajaran
+      )
       SELECT ps.id_siswa, ps.nomor_urut, s.nama_lengkap, c.catatan_wali_kelas,
              -- Catatan 0/0/0 (bawaan kolom) = belum diisi wali kelas: tampilkan rekap absensi, sama dengan yang dicetak ke PDF.
              CASE WHEN c.sakit + c.izin + c.alpha > 0 THEN c.sakit ELSE COALESCE(rk.sakit, 0)::int END AS sakit,
@@ -402,7 +414,7 @@ export class RaporService {
              COALESCE(rk.sakit, 0)::int AS rekap_sakit,
              COALESCE(rk.izin, 0)::int AS rekap_izin,
              COALESCE(rk.alpha, 0)::int AS rekap_alpha,
-             c.keputusan, kl.tingkat, sm.semester_ke, fn_hari_semester(sm.id) AS hari_semester,
+             c.keputusan, kl.tingkat, sm.semester_ke, hs.hari_semester,
              COALESCE(c.status_rapor, 'DRAFT') AS status_rapor, COALESCE(c.is_locked, false) AS is_locked,
              k.total AS mapel_total, k.lengkap AS mapel_lengkap, COALESCE(kk.n, 0)::int AS mapel_di_bawah_kkm,
              COALESCE(bs.n, 0)::int AS mapel_basi,
@@ -417,6 +429,7 @@ export class RaporService {
       JOIN rombel ro ON ro.id = ps.id_rombel
       JOIN kelas kl ON kl.id = ro.id_kelas
       JOIN semester sm ON sm.id = ${q.id_semester}::uuid
+      CROSS JOIN LATERAL (SELECT fn_hari_semester(sm.id) AS hari_semester) hs
       LEFT JOIN schema_yayasan.kurikulum ku ON ku.id = ro.id_kurikulum
       LEFT JOIN rapor_sikap_k13 sk ON sk.id_siswa = ps.id_siswa AND sk.id_semester = ${q.id_semester}::uuid
       LEFT JOIN rapor_catatan c ON c.id_siswa = ps.id_siswa AND c.id_semester = ${q.id_semester}::uuid
@@ -431,13 +444,11 @@ export class RaporService {
         SELECT count(*)::int AS n
         FROM rapor_intrakurikuler ri
         JOIN rapor_detail_merdeka dm ON dm.id_rapor = ri.id
+        LEFT JOIN lm_mapel lmm ON lmm.id_mata_pelajaran = ri.id_mata_pelajaran
         WHERE ri.id_siswa = ps.id_siswa AND ri.id_semester = ${q.id_semester}::uuid AND ri.jenis_rapor = 'SAS'
           AND (
             EXISTS (SELECT 1 FROM fn_lm_kurang_rapor(ps.id_siswa, ${q.id_semester}::uuid) lk WHERE lk.id_mata_pelajaran = ri.id_mata_pelajaran)
-            OR (ri.nilai_akhir_angka IS NOT NULL AND COALESCE(dm.jumlah_lm, 0) < (
-              SELECT count(*)::int FROM lingkup_materi lm
-              WHERE lm.id_mata_pelajaran = ri.id_mata_pelajaran AND (lm.tingkat IS NULL OR lm.tingkat = kl.tingkat)
-            ))
+            OR (ri.nilai_akhir_angka IS NOT NULL AND COALESCE(dm.jumlah_lm, 0) < COALESCE(lmm.total_lm, 0))
           )
       ) lmk ON true
       -- BUG-058: catatan pengembalian terakhir kepala sekolah di audit_log selama status masih DRAFT.
@@ -490,7 +501,12 @@ export class RaporService {
   async simpanCatatan(dto: SimpanCatatanDto, user: AuthUser, aktor: Aktor) {
     const hasil = await this.tenant.transaksi(aktor, async (tx) => {
       const [k] = await tx.$queryRaw<{ id_rombel: string | null }[]>`
-        SELECT id_rombel FROM fn_kelengkapan_rapor(${dto.id_siswa}::uuid, ${dto.id_semester}::uuid)`;
+        SELECT r.id AS id_rombel
+        FROM penempatan_siswa ps
+        JOIN rombel r ON r.id = ps.id_rombel
+        WHERE ps.id_siswa = ${dto.id_siswa}::uuid AND r.id_semester = ${dto.id_semester}::uuid
+        ORDER BY (ps.status = 'AKTIF') DESC, ps.created_at DESC
+        LIMIT 1`;
       if (!k?.id_rombel) throw new NotFoundException('Siswa tidak terdaftar di rombel pada semester ini');
       const rombel = await this.bolehKelolaRombel(tx, k.id_rombel, user);
       const ada = await tx.raporCatatan.findUnique({

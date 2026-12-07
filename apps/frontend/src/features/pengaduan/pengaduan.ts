@@ -105,14 +105,15 @@ export const sudahTuntas = (p: Pick<PengaduanItem, 'status'>): boolean => p.stat
  * `roles` = peran user di unit ini. UI hanya menyembunyikan tombol; penolakan sebenarnya di server.
  */
 export function bolehKelolaPengaduan(p: Pick<PengaduanItem, 'tujuan_pengaduan'>, roles: Role[]): boolean {
+  if (roles.includes('SUPER_ADMIN')) return true;
   if (p.tujuan_pengaduan === 'YAYASAN') return false;
   if (roles.includes('ADMIN_JENJANG')) return true;
   return roles.includes('GURU_BK') && p.tujuan_pengaduan === 'BK';
 }
 
-/** Eskalasi ke Yayasan: hanya yang boleh mengelola, dan selama belum dieskalasi (server menjawab 409 bila sudah). */
+/** Eskalasi ke Yayasan: hanya jika belum bertujuan YAYASAN, belum dieskalasi, dan masih boleh dikelola. */
 export const bolehEskalasi = (p: Pick<PengaduanItem, 'sudah_dieskalasi' | 'tujuan_pengaduan'>, roles: Role[]): boolean =>
-  !p.sudah_dieskalasi && bolehKelolaPengaduan(p, roles);
+  p.tujuan_pengaduan !== 'YAYASAN' && !p.sudah_dieskalasi && bolehKelolaPengaduan(p, roles);
 
 /** Linimasa untuk pembaca: urut waktu naik, catatan internal tetap tampil bagi penangan dan disaring server untuk pelapor. */
 export const urutkanRespon = (respon: PengaduanResponItem[]): PengaduanResponItem[] =>

@@ -2,23 +2,21 @@ import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import { PrismaClient as JenjangClient } from '../generated/jenjang';
 import { PrismaClient as YayasanClient } from '../generated/yayasan';
-import { bacaUkuranPool, normalisasiHostLokal } from './db-url';
+import { bacaUkuranPool, urlUntukSchema } from './db-url';
 
-// Anggaran koneksi bawaan: 4 worker PM2 x (6 x 3 + 5) = 92. Pada Dedicated DB 4 GB (max_connections 180),
-// DB_POOL_JENJANG (mis. 5) dan DB_POOL_YAYASAN (mis. 6) bisa dinaikkan lewat env untuk meredam P2028 (BUG-048).
+// Anggaran koneksi bawaan: tanpa PgBouncer tetap aman di bawah batas koneksi PostgreSQL;
+// dengan PgBouncer (`?pgbouncer=true`), DB_POOL_JENJANG & DB_POOL_YAYASAN dapat dinaikkan (mis. 15/15)
+// karena jumlah koneksi fisik ke PostgreSQL dibatasi di sisi PgBouncer.
 const POOL_JENJANG_BAWAAN = 3;
 const POOL_YAYASAN_BAWAAN = 5;
 
 function urlFor(schema: string, limit: number): string {
-  const url = new URL(normalisasiHostLokal(process.env.DATABASE_URL!));
-  url.searchParams.set('schema', schema);
-  url.searchParams.set('connection_limit', String(limit));
-  return url.toString();
+  return urlUntukSchema(process.env.DATABASE_URL!, schema, limit);
 }
 
 @Injectable()
 export class PrismaManager implements OnModuleDestroy {
-  private readonly poolJenjang = bacaUkuranPool(process.env.DB_POOL_JENJANG, POOL_JENJANG_BAWAAN, 20);
+  private readonly poolJenjang = bacaUkuranPool(process.env.DB_POOL_JENJANG, POOL_JENJANG_BAWAAN, 30);
   readonly yayasan = new YayasanClient({
     datasourceUrl: urlFor('schema_yayasan', bacaUkuranPool(process.env.DB_POOL_YAYASAN, POOL_YAYASAN_BAWAAN, 30)),
   });

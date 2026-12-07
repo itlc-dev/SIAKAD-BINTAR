@@ -2,8 +2,13 @@
  * Unit jenjang = satu schema database = satu sekolah. SMK dipecah menjadi dua sekolah terpisah (kepala sekolah, kop, dan tanda
  * tangan masing-masing): SMKTR (Teknik/Rekayasa, SMK lama) dan SMKBM (Bisnis/Manajemen). Kode tanpa garis bawah karena dipakai
  * sebagai label subdomain (`smktr.<domain>`), nama schema (`schema_smktr`), dan nilai `X-Jenjang`.
+ *
+ * DEMO = sekolah FIKTIF untuk demo dan presentasi (`demo.<domain>`, `schema_demo`), bukan satuan pendidikan nyata. Strukturnya
+ * seperti SMA (tingkat 10-12, Merdeka dan K13, tanpa peminatan) dan datanya hanya dari `database/seeds/demo/`. Di produksi
+ * schema-nya ada tetapi kosong dan unitnya `is_active = false` (daftar jenjang di backend belum menyaring unit nonaktif, jadi
+ * laporan lintas jenjang tetap memuat satu baris DEMO bernilai nol).
  */
-export const JENJANG_LIST = ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'] as const;
+export const JENJANG_LIST = ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM', 'DEMO'] as const;
 export type Jenjang = (typeof JENJANG_LIST)[number];
 
 /** Unit yang berjenis SMK: punya peminatan (`program_keahlian`), PKL, dan UKK. */

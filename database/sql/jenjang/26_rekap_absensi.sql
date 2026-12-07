@@ -27,31 +27,82 @@ BEGIN
   v_awal := make_date(p_tahun, p_bulan, 1);
   v_akhir := (v_awal + interval '1 month')::date;
 
-  -- Tanpa filter siswa: hapus baris rekap yang sudah tidak punya catatan harian di bulan itu.
   IF p_id_siswa IS NULL THEN
+    -- Tanpa filter siswa (jalur job malam / hitung massal): hapus rekap yatim, lalu upsert perubahan saja.
     DELETE FROM rekap_absensi_bulanan rb
     WHERE rb.id_semester = p_id_semester AND rb.bulan = p_bulan AND rb.tahun = p_tahun
       AND NOT EXISTS (
         SELECT 1 FROM absensi_harian a JOIN rombel r ON r.id = a.id_rombel AND r.id_semester = p_id_semester
         WHERE a.id_siswa = rb.id_siswa AND a.tanggal >= v_awal AND a.tanggal < v_akhir);
-  END IF;
 
-  INSERT INTO rekap_absensi_bulanan (id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin,
-                                     total_alpha, total_hari_efektif, persentase_kehadiran)
-  SELECT a.id_siswa, (array_agg(a.id_rombel ORDER BY a.tanggal DESC))[1], p_id_semester, p_bulan, p_tahun,
-         count(*) FILTER (WHERE a.status_kehadiran = 'HADIR'), count(*) FILTER (WHERE a.status_kehadiran = 'SAKIT'),
-         count(*) FILTER (WHERE a.status_kehadiran = 'IZIN'),  count(*) FILTER (WHERE a.status_kehadiran = 'ALPHA'),
-         count(*), round(100.0 * count(*) FILTER (WHERE a.status_kehadiran = 'HADIR') / count(*), 2)
-  FROM absensi_harian a
-  JOIN rombel r ON r.id = a.id_rombel AND r.id_semester = p_id_semester
-  WHERE a.tanggal >= v_awal AND a.tanggal < v_akhir
-    AND (p_id_siswa IS NULL OR a.id_siswa = ANY(p_id_siswa))
-  GROUP BY a.id_siswa
-  ON CONFLICT (id_siswa, id_semester, bulan, tahun) DO UPDATE
-    SET id_rombel = EXCLUDED.id_rombel, total_hadir = EXCLUDED.total_hadir, total_sakit = EXCLUDED.total_sakit,
-        total_izin = EXCLUDED.total_izin, total_alpha = EXCLUDED.total_alpha, total_hari_efektif = EXCLUDED.total_hari_efektif,
-        persentase_kehadiran = EXCLUDED.persentase_kehadiran, updated_at = now();
-  GET DIAGNOSTICS v_n = ROW_COUNT;
+    WITH agregat AS (
+      SELECT a.id_siswa, (array_agg(a.id_rombel ORDER BY a.tanggal DESC))[1] AS id_rombel,
+             p_id_semester AS id_semester, p_bulan AS bulan, p_tahun AS tahun,
+             count(*) FILTER (WHERE a.status_kehadiran = 'HADIR') AS total_hadir,
+             count(*) FILTER (WHERE a.status_kehadiran = 'SAKIT') AS total_sakit,
+             count(*) FILTER (WHERE a.status_kehadiran = 'IZIN')  AS total_izin,
+             count(*) FILTER (WHERE a.status_kehadiran = 'ALPHA') AS total_alpha,
+             count(*) AS total_hari_efektif,
+             round(100.0 * count(*) FILTER (WHERE a.status_kehadiran = 'HADIR') / count(*), 2) AS persentase_kehadiran
+      FROM absensi_harian a
+      JOIN rombel r ON r.id = a.id_rombel AND r.id_semester = p_id_semester
+      WHERE a.tanggal >= v_awal AND a.tanggal < v_akhir
+      GROUP BY a.id_siswa
+    ), tulis AS (
+      INSERT INTO rekap_absensi_bulanan (id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin,
+                                         total_alpha, total_hari_efektif, persentase_kehadiran)
+      SELECT id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin,
+             total_alpha, total_hari_efektif, persentase_kehadiran
+      FROM agregat
+      ON CONFLICT (id_siswa, id_semester, bulan, tahun) DO UPDATE
+        SET id_rombel = EXCLUDED.id_rombel, total_hadir = EXCLUDED.total_hadir, total_sakit = EXCLUDED.total_sakit,
+            total_izin = EXCLUDED.total_izin, total_alpha = EXCLUDED.total_alpha, total_hari_efektif = EXCLUDED.total_hari_efektif,
+            persentase_kehadiran = EXCLUDED.persentase_kehadiran, updated_at = now()
+        WHERE (rekap_absensi_bulanan.id_rombel, rekap_absensi_bulanan.total_hadir, rekap_absensi_bulanan.total_sakit,
+               rekap_absensi_bulanan.total_izin, rekap_absensi_bulanan.total_alpha, rekap_absensi_bulanan.total_hari_efektif,
+               rekap_absensi_bulanan.persentase_kehadiran)
+              IS DISTINCT FROM
+              (EXCLUDED.id_rombel, EXCLUDED.total_hadir, EXCLUDED.total_sakit,
+               EXCLUDED.total_izin, EXCLUDED.total_alpha, EXCLUDED.total_hari_efektif,
+               EXCLUDED.persentase_kehadiran)
+    )
+    SELECT count(*)::int INTO v_n FROM agregat;
+  ELSE
+    -- Jalur filter siswa (PUT /absensi/harian): manfaatkan indeks langsung pada (id_siswa, tanggal) tanpa cabang OR.
+    WITH agregat AS (
+      SELECT a.id_siswa, (array_agg(a.id_rombel ORDER BY a.tanggal DESC))[1] AS id_rombel,
+             p_id_semester AS id_semester, p_bulan AS bulan, p_tahun AS tahun,
+             count(*) FILTER (WHERE a.status_kehadiran = 'HADIR') AS total_hadir,
+             count(*) FILTER (WHERE a.status_kehadiran = 'SAKIT') AS total_sakit,
+             count(*) FILTER (WHERE a.status_kehadiran = 'IZIN')  AS total_izin,
+             count(*) FILTER (WHERE a.status_kehadiran = 'ALPHA') AS total_alpha,
+             count(*) AS total_hari_efektif,
+             round(100.0 * count(*) FILTER (WHERE a.status_kehadiran = 'HADIR') / count(*), 2) AS persentase_kehadiran
+      FROM absensi_harian a
+      JOIN rombel r ON r.id = a.id_rombel AND r.id_semester = p_id_semester
+      WHERE a.tanggal >= v_awal AND a.tanggal < v_akhir
+        AND a.id_siswa = ANY(p_id_siswa)
+      GROUP BY a.id_siswa
+    ), tulis AS (
+      INSERT INTO rekap_absensi_bulanan (id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin,
+                                         total_alpha, total_hari_efektif, persentase_kehadiran)
+      SELECT id_siswa, id_rombel, id_semester, bulan, tahun, total_hadir, total_sakit, total_izin,
+             total_alpha, total_hari_efektif, persentase_kehadiran
+      FROM agregat
+      ON CONFLICT (id_siswa, id_semester, bulan, tahun) DO UPDATE
+        SET id_rombel = EXCLUDED.id_rombel, total_hadir = EXCLUDED.total_hadir, total_sakit = EXCLUDED.total_sakit,
+            total_izin = EXCLUDED.total_izin, total_alpha = EXCLUDED.total_alpha, total_hari_efektif = EXCLUDED.total_hari_efektif,
+            persentase_kehadiran = EXCLUDED.persentase_kehadiran, updated_at = now()
+        WHERE (rekap_absensi_bulanan.id_rombel, rekap_absensi_bulanan.total_hadir, rekap_absensi_bulanan.total_sakit,
+               rekap_absensi_bulanan.total_izin, rekap_absensi_bulanan.total_alpha, rekap_absensi_bulanan.total_hari_efektif,
+               rekap_absensi_bulanan.persentase_kehadiran)
+              IS DISTINCT FROM
+              (EXCLUDED.id_rombel, EXCLUDED.total_hadir, EXCLUDED.total_sakit,
+               EXCLUDED.total_izin, EXCLUDED.total_alpha, EXCLUDED.total_hari_efektif,
+               EXCLUDED.persentase_kehadiran)
+    )
+    SELECT count(*)::int INTO v_n FROM agregat;
+  END IF;
   RETURN v_n;
 END $$;
 

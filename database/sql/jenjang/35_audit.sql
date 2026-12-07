@@ -11,7 +11,7 @@
 CREATE OR REPLACE FUNCTION fn_audit_baris() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
-  v_rahasia text[] := ARRAY['nik_enc', 'nik_hash', 'password_hash', 'token_hash'];
+  v_rahasia text[] := ARRAY['nik_enc', 'nik_hash', 'password_hash', 'token_hash', 'penghasilan_bulanan'];
   v_lama jsonb; v_baru jsonb; v_sebelum jsonb; v_sesudah jsonb;
   v_aksi text := TG_OP;
   v_alasan text := NULLIF(btrim(current_setting('app.alasan_aksi', true)), '');
@@ -20,6 +20,10 @@ BEGIN
   IF TG_OP IN ('INSERT', 'UPDATE') THEN v_baru := to_jsonb(NEW) - v_rahasia; END IF;
 
   IF TG_OP = 'UPDATE' THEN
+    IF (v_baru - ARRAY['updated_at', 'versi'])
+       IS NOT DISTINCT FROM (v_lama - ARRAY['updated_at', 'versi']) THEN
+      RETURN NULL;
+    END IF;
     -- Simpan hanya kolom yang berubah (diff), supaya audit_log tidak membengkak
     SELECT jsonb_object_agg(b.key, l.value), jsonb_object_agg(b.key, b.value)
     INTO v_sebelum, v_sesudah

@@ -8,13 +8,17 @@
 CREATE OR REPLACE FUNCTION schema_yayasan.fn_audit_baris() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = schema_yayasan, pg_catalog, pg_temp AS $$
 DECLARE
-  v_rahasia text[] := ARRAY['nik_enc', 'nik_hash', 'password_hash', 'token_hash'];
+  v_rahasia text[] := ARRAY['nik_enc', 'nik_hash', 'password_hash', 'token_hash', 'penghasilan_bulanan'];
   v_lama jsonb; v_baru jsonb; v_sebelum jsonb; v_sesudah jsonb;
 BEGIN
   IF TG_OP IN ('UPDATE', 'DELETE') THEN v_lama := to_jsonb(OLD) - v_rahasia; END IF;
   IF TG_OP IN ('INSERT', 'UPDATE') THEN v_baru := to_jsonb(NEW) - v_rahasia; END IF;
 
   IF TG_OP = 'UPDATE' THEN
+    IF (v_baru - ARRAY['updated_at', 'versi', 'last_login_at'])
+       IS NOT DISTINCT FROM (v_lama - ARRAY['updated_at', 'versi', 'last_login_at']) THEN
+      RETURN NULL;
+    END IF;
     SELECT jsonb_object_agg(b.key, l.value), jsonb_object_agg(b.key, b.value)
     INTO v_sebelum, v_sesudah
     FROM jsonb_each(v_baru) b JOIN jsonb_each(v_lama) l USING (key)

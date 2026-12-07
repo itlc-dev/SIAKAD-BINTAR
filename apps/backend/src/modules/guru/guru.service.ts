@@ -107,8 +107,10 @@ export class GuruService {
       db.guru.findMany({ where, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
       db.guru.count({ where }),
     ]);
-    const nama = await this.usernames(rows.map((r) => r.id_user));
-    const fase = await this.fasePerGuru(rows.map((r) => r.id));
+    const [nama, fase] = await Promise.all([
+      this.usernames(rows.map((r) => r.id_user)),
+      this.fasePerGuru(rows.map((r) => r.id)),
+    ]);
     return paged(rows.map((r) => keGuru(r, nama.get(r.id_user) ?? null, fase.get(r.id) ?? [])), page, limit, total);
   }
 
@@ -220,13 +222,15 @@ export class GuruService {
   async saya(idUser: string) {
     const g = await this.tenant.db.guru.findFirst({ where: { id_user: idUser, deleted_at: null } });
     if (!g) throw new NotFoundException('Data guru untuk akun ini tidak ditemukan di jenjang ini');
-    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null, (await this.fasePerGuru([g.id])).get(g.id) ?? []));
+    const [nama, fase] = await Promise.all([this.usernames([g.id_user]), this.fasePerGuru([g.id])]);
+    return ok(keGuru(g, nama.get(g.id_user) ?? null, fase.get(g.id) ?? []));
   }
 
   async get(id: string) {
     const g = await this.tenant.db.guru.findFirst({ where: { id, deleted_at: null } });
     if (!g) throw new NotFoundException('Guru tidak ditemukan');
-    return ok(keGuru(g, (await this.usernames([g.id_user])).get(g.id_user) ?? null, (await this.fasePerGuru([g.id])).get(g.id) ?? []));
+    const [nama, fase] = await Promise.all([this.usernames([g.id_user]), this.fasePerGuru([g.id])]);
+    return ok(keGuru(g, nama.get(g.id_user) ?? null, fase.get(g.id) ?? []));
   }
 
   async create(dto: CreateGuruDto, aktor: Aktor) {

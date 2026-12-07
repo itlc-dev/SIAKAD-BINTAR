@@ -3,12 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { INFO_SIAKAD_LOGIN, INFO_SSO_LOGIN, INFO_YAYASAN_LOGIN, infoJenjangAktif, infoTargetUnit, PILIHAN_JENJANG_LOGIN } from './jenjang-login';
 
 describe('jenjang-login', () => {
-  it('mencakup seluruh jenjang di JENJANG_LIST tepat sekali', () => {
+  it('pemilih jenjang memuat semua sekolah nyata di JENJANG_LIST tepat sekali, tanpa DEMO', () => {
     const ids = PILIHAN_JENJANG_LOGIN.map((item) => item.id);
-    expect(ids).toHaveLength(JENJANG_LIST.length);
-    for (const j of JENJANG_LIST) {
+    const nyata = JENJANG_LIST.filter((j) => j !== 'DEMO');
+    expect(ids).toHaveLength(nyata.length);
+    for (const j of nyata) {
       expect(ids).toContain(j);
     }
+    expect(ids).not.toContain('DEMO');
+  });
+
+  it('host demo tetap mendapat tampilan login sendiri walau tidak ada di pemilih', () => {
+    expect(infoJenjangAktif({ mode: 'jenjang', jenjang: 'DEMO' })).toMatchObject({ id: 'DEMO', nama: 'Sekolah Demo SIAKAD' });
+    expect(infoTargetUnit('DEMO')).toMatchObject({ id: 'DEMO', subjudul: 'Masuk ke SIAKAD Demo' });
   });
 
   it('memetakan setiap mode host ke informasi tampilan login yang sesuai', () => {

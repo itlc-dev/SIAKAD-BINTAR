@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, InternalServerErrorException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, InternalServerErrorException, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import type { Prisma } from '../../generated/jenjang';
 import { PasswordService } from '../auth/password.service';
+import { StatusAkunService } from '../auth/status-akun.service';
 import { POLA_USERNAME, pilihUsername, usernameDariEmail } from '../user/username';
 
 type Tx = Prisma.TransactionClient;
@@ -35,7 +36,10 @@ export interface AkunBaru {
  */
 @Injectable()
 export class AkunPegawaiService {
-  constructor(private readonly password: PasswordService) {}
+  constructor(
+    private readonly password: PasswordService,
+    @Optional() private readonly statusAkun?: StatusAkunService,
+  ) {}
 
   hash(plain: string): Promise<string> {
     return this.password.hash(plain);
@@ -217,6 +221,7 @@ export class AkunPegawaiService {
       await tx.$executeRaw`
         UPDATE schema_yayasan.users SET is_active = true, updated_at = now() WHERE id = ${idUser}::uuid AND deleted_at IS NULL AND NOT is_active`;
     }
+    this.statusAkun?.lupakan(idUser);
   }
 
   private async cabutRole(tx: Tx, idUser: string, roles: Role[], jenjang: Jenjang): Promise<void> {
@@ -230,6 +235,7 @@ export class AkunPegawaiService {
   private async cabutSesi(tx: Tx, idUser: string): Promise<void> {
     await tx.$executeRaw`
       UPDATE schema_yayasan.refresh_tokens SET is_revoked = true WHERE id_user = ${idUser}::uuid AND is_revoked = false`;
+    this.statusAkun?.lupakan(idUser);
   }
 
   /** UNIQUE-nya parsial (KEP-04): dicek dengan SELECT, dan 23505 saat balapan ditangkap pemanggil lewat `bentrokUnik`. */

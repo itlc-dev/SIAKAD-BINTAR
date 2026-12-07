@@ -2,6 +2,7 @@
 //
 //   pnpm db:seed                                    seed referensi saja (aman di mana pun)
 //   pnpm db:seed:sintetis --skala 1                 referensi + data sintetis 6 jenjang (hanya dev dan uji)
+//   node database/seeds/seed.mjs --demo             khusus unit DEMO + akun global demo.* (tanpa menyentuh 6 jenjang nyata)
 //   node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smktr --lingkungan uji
 //   node --env-file=.env database/seeds/seed.mjs --riwayat-rapor --pdf-sampel 0     tambah riwayat rapor 2 TA lalu saja
 //   node --env-file=.env database/seeds/seed.mjs --sintetis --riwayat-rapor         seed penuh + riwayat rapor 2 TA lalu
@@ -20,7 +21,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
+// `demo` = sekolah fiktif untuk demo (database/seeds/demo). Boleh dipilih lewat --jenjang demo, tetapi BUKAN bagian dari bawaan
+// (semua jenjang nyata), supaya seed biasa di laptop tim tidak ikut mengisi sekolah demo.
+const JENJANG_NYATA = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
+const JENJANG = [...JENJANG_NYATA, 'demo'];
 const SKALA_MAKS = 30; // sama dengan pemeriksaan di database/seeds/sintetis/*.sql
 const PDF_SAMPEL_MAKS = 500; // sama dengan pemeriksaan di database/seeds/sintetis/80_riwayat_rapor.sql
 const root = dirname(fileURLToPath(import.meta.url));
@@ -29,10 +33,11 @@ const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js'
 const { values: opsi } = parseArgs({
   options: {
     sintetis: { type: 'boolean', default: false },
+    demo: { type: 'boolean', default: false },
     'riwayat-rapor': { type: 'boolean', default: false },
     'pdf-sampel': { type: 'string', default: '15' },
     skala: { type: 'string', default: '1' },
-    jenjang: { type: 'string', default: JENJANG.join(',') },
+    jenjang: { type: 'string' },
     lingkungan: { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
   },
@@ -43,13 +48,15 @@ function gagal(pesan) {
   process.exit(1);
 }
 
+const modeSintetis = opsi.sintetis || opsi.demo;
+const jenjangMentah = opsi.jenjang ?? (opsi.demo ? 'demo' : JENJANG_NYATA.join(','));
 const skala = Number(opsi.skala);
 if (!Number.isInteger(skala) || skala < 1 || skala > SKALA_MAKS) gagal(`--skala harus bilangan bulat 1 sampai ${SKALA_MAKS}`);
 const pdfSampel = Number(opsi['pdf-sampel']);
 if (!Number.isInteger(pdfSampel) || pdfSampel < 0 || pdfSampel > PDF_SAMPEL_MAKS) {
   gagal(`--pdf-sampel harus bilangan bulat 0 sampai ${PDF_SAMPEL_MAKS}`);
 }
-const jenjang = opsi.jenjang.split(',').map((j) => j.trim().toLowerCase()).filter(Boolean);
+const jenjang = jenjangMentah.split(',').map((j) => j.trim().toLowerCase()).filter(Boolean);
 const tidakDikenal = jenjang.filter((j) => !JENJANG.includes(j));
 if (!jenjang.length || tidakDikenal.length) gagal(`--jenjang tidak dikenal: ${tidakDikenal.join(',') || '(kosong)'}. Pilihan: ${JENJANG.join(', ')}`);
 if (opsi.lingkungan !== undefined && !['dev', 'uji'].includes(opsi.lingkungan)) gagal('--lingkungan harus dev atau uji');
@@ -62,7 +69,7 @@ const host = url.hostname;
 const lokal = ['localhost', '127.0.0.1', '::1', '[::1]', 'postgres'].includes(host);
 
 const riwayatRapor = opsi['riwayat-rapor'];
-const butuhLingkungan = opsi.sintetis || riwayatRapor;
+const butuhLingkungan = modeSintetis || riwayatRapor;
 let lingkungan = opsi.lingkungan;
 if (butuhLingkungan) {
   if (process.env.NODE_ENV === 'production') gagal('data sintetis tidak boleh dijalankan dengan NODE_ENV=production');
@@ -101,25 +108,37 @@ const SINTETIS_YAYASAN_AKHIR = [
   'sintetis/87_ppdb.sql',
   'sintetis/90_aktivasi_demo.sql',
 ];
+// Lapisan demo khusus unit DEMO: aman dijalankan di database yang 6 jenjang nyatanya akan/sudah berisi data asli.
+const DEMO_YAYASAN_AWAL = ['demo/05_akun_global.sql'];
+const DEMO_YAYASAN_AKHIR = ['demo/10_yayasan.sql'];
+const DEMO_JENJANG = ['demo/20_cerita_kelas.sql', 'demo/30_rapor.sql', 'demo/40_layanan.sql'];
+
+const adaNyata = jenjang.some((j) => JENJANG_NYATA.includes(j));
+const adaDemo = jenjang.includes('demo');
 
 const rencana = [];
 const tambah = (schema, berkas) => berkas.forEach((b) => rencana.push({ schema, berkas: b }));
-if (riwayatRapor && !opsi.sintetis) {
+if (riwayatRapor && !modeSintetis) {
   // Mode tambal cepat ke DB dev yang sudah terisi seed sintetis utama, tanpa mengulang seed dari awal.
   for (const j of jenjang) tambah(`schema_${j}`, SINTETIS_RIWAYAT_RAPOR);
 } else {
   tambah('schema_yayasan', REFERENSI_YAYASAN);
-  if (opsi.sintetis) tambah('schema_yayasan', SINTETIS_YAYASAN);
+  if (modeSintetis && adaNyata) tambah('schema_yayasan', SINTETIS_YAYASAN);
+  if (modeSintetis && adaDemo) tambah('schema_yayasan', DEMO_YAYASAN_AWAL);
   for (const j of jenjang) {
     const schema = `schema_${j}`;
     tambah(schema, REFERENSI_JENJANG_AWAL);
-    if (opsi.sintetis) tambah(schema, SINTETIS_JENJANG);
+    if (modeSintetis) tambah(schema, SINTETIS_JENJANG);
     // Tanpa data sintetis tidak ada semester, jadi interval predikat dilewati (ditambah saat semester dibuat).
-    if (opsi.sintetis) tambah(schema, REFERENSI_JENJANG_AKHIR);
-    if (opsi.sintetis) tambah(schema, SINTETIS_JENJANG_AKHIR);
+    if (modeSintetis) tambah(schema, REFERENSI_JENJANG_AKHIR);
+    if (modeSintetis) tambah(schema, SINTETIS_JENJANG_AKHIR);
   }
-  if (opsi.sintetis) tambah('schema_yayasan', SINTETIS_YAYASAN_AKHIR);
-  // Jalan setelah 90_aktivasi_demo agar pemilihan sampel PDF sudah mengetahui akun siswa yang aktif.
+  if (modeSintetis && adaNyata) tambah('schema_yayasan', SINTETIS_YAYASAN_AKHIR);
+  if (modeSintetis && adaDemo) {
+    tambah('schema_yayasan', DEMO_YAYASAN_AKHIR);
+    tambah('schema_demo', DEMO_JENJANG);
+  }
+  // Jalan setelah aktivasi & lapisan demo agar pemilihan sampel PDF dan nama rapor historis sudah memakai nama demo unik.
   if (riwayatRapor) {
     for (const j of jenjang) tambah(`schema_${j}`, SINTETIS_RIWAYAT_RAPOR);
   }
@@ -129,10 +148,10 @@ for (const { berkas } of rencana) {
   if (!existsSync(join(root, berkas))) gagal(`berkas ${berkas} tidak ada`);
 }
 
-const labelMode = riwayatRapor && !opsi.sintetis
+const labelMode = riwayatRapor && !modeSintetis
   ? ` (riwayat-rapor, pdf_sampel ${pdfSampel}, lingkungan ${lingkungan})`
-  : opsi.sintetis
-    ? ` (sintetis, skala ${skala}${riwayatRapor ? `, +riwayat-rapor pdf_sampel ${pdfSampel}` : ''}, lingkungan ${lingkungan})`
+  : modeSintetis
+    ? ` (${adaDemo && !adaNyata ? 'demo' : 'sintetis'}, skala ${skala}${riwayatRapor ? `, +riwayat-rapor pdf_sampel ${pdfSampel}` : ''}, lingkungan ${lingkungan})`
     : ' (referensi)';
 console.log(`seed sebagai ${decodeURIComponent(url.username)}@${host}${labelMode}`);
 if (opsi['dry-run']) {
@@ -143,10 +162,10 @@ if (opsi['dry-run']) {
 const kerja = mkdtempSync(join(tmpdir(), 'siakad-seed-'));
 try {
   for (const { schema, berkas } of rencana) {
-    const sintetis = berkas.startsWith('sintetis/');
+    const pakaiEnv = berkas.startsWith('sintetis/') || berkas.startsWith('demo/');
     // SET LOCAL tidak dipakai: skrip dikirim sebagai satu pernyataan majemuk, dan SET biasa cukup untuk satu sesi ini.
-    const kepala = sintetis
-      ? `SET seed.lingkungan = '${lingkungan}';\nSET seed.skala = '${skala}';\nSET seed.pdf_sampel = '${pdfSampel}';\n`
+    const kepala = pakaiEnv
+      ? `SET seed.lingkungan = '${lingkungan}';\nSET seed.skala = '${skala}';\nSET seed.pdf_sampel = '${pdfSampel}';\n${berkas === 'demo/10_yayasan.sql' ? "SET demo.jenjang = 'DEMO';\n" : ''}`
       : '';
     const file = join(kerja, 'seed.sql');
     writeFileSync(file, kepala + readFileSync(join(root, berkas), 'utf8'));

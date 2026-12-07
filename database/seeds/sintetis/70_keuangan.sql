@@ -33,7 +33,7 @@ $$ SELECT ('x' || substr(md5('siakad-sintetis:' || kunci), 1, 8))::bit(32)::bigi
 -- SEMENTARA: nominal SPP per jenjang belum diterima dari yayasan (PREREQUISITES). Pemilik: Nabil.
 INSERT INTO jenis_tagihan (id, kode, nama, kategori, nominal_default, is_recurring, frekuensi, is_active)
 SELECT pg_temp.uid('siakad-sintetis:' || p.jenjang || ':jenis_tagihan:SPP'), 'SPP', 'SPP Bulanan', 'SPP',
-       CASE p.jenjang WHEN 'SD' THEN 150000 WHEN 'SMP' THEN 200000 WHEN 'MTS' THEN 175000 WHEN 'SMA' THEN 250000 ELSE 275000 END,
+       CASE p.jenjang WHEN 'SD' THEN 150000 WHEN 'SMP' THEN 200000 WHEN 'MTS' THEN 175000 WHEN 'SMA' THEN 250000 WHEN 'DEMO' THEN 250000 ELSE 275000 END,
        true, 'BULANAN', true
 FROM _p p
 ON CONFLICT (kode) DO NOTHING;

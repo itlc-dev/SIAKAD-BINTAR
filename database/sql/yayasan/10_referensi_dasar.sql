@@ -35,6 +35,13 @@ INSERT INTO unit_jenjang (kode_jenjang, nama_jenjang) VALUES
   ('SMKBM', 'SMK Bisnis Manajemen (BM)')
 ON CONFLICT (kode_jenjang) DO NOTHING;
 
+-- DEMO: sekolah fiktif untuk demo dan presentasi (`demo.<domain>`). Selalu terdaftar supaya schema_demo, enum, dan routing konsisten
+-- di semua lingkungan, tetapi NONAKTIF sampai seed demo (`database/seeds/demo/`) mengaktifkannya, jadi tidak tampil sebagai
+-- sekolah nyata di produksi.
+INSERT INTO unit_jenjang (kode_jenjang, nama_jenjang, is_active) VALUES
+  ('DEMO', 'Sekolah Demo SIAKAD', false)
+ON CONFLICT (kode_jenjang) DO NOTHING;
+
 -- Dispensasi kartu ujian (KSR-03): maksimum 7 hari (keputusan tim 2026-11-19; kasir memilih 1 sampai 7 hari, sesudah itu diperpanjang
 -- dengan dispensasi baru). `sp_override_kartu` menolak semua dispensasi bila nilai ini tidak ada. Hanya diisi bila belum ada, jadi nilai
 -- yang diubah Super Admin lewat PATCH /unit-jenjang/:id tidak tertimpa saat db:deploy berikutnya.

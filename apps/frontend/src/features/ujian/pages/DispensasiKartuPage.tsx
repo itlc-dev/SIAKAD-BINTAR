@@ -34,7 +34,7 @@ export function DispensasiKartuPage() {
   const [salah, setSalah] = useState<string | null>(null);
   const [hasil, setHasil] = useState<DispensasiHasil | null>(null);
 
-  const shift = useQuery({ queryKey: [jenjang, 'kasir', 'shift'], queryFn: shiftAktif });
+  const shift = useQuery({ queryKey: [jenjang, 'kasir', 'shift-aktif'], queryFn: shiftAktif });
   useEffect(() => {
     const t = setTimeout(() => setTunda(kata.trim()), 300);
     return () => clearTimeout(t);

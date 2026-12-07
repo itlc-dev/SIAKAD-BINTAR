@@ -5,6 +5,7 @@ import {
   type RoleAssignment, type RoleRef, type UnitJenjangRingkas, type UserRingkas,
 } from '@siakad/shared-types';
 import { paged, ok } from '../../common/api-result';
+import { MemoryCache } from '../../common/cache';
 import { SYSTEM_USER_ID } from '../../common/decorators/aktor.decorator';
 import type { AuthUser } from '../../common/guards/access';
 import type { Prisma } from '../../generated/yayasan';
@@ -43,6 +44,19 @@ const INCLUDE = {
 } as const;
 type UserLengkap = Prisma.UserGetPayload<{ include: typeof INCLUDE }>;
 
+const SELECT_RINGKAS = {
+  id: true,
+  username: true,
+  nama_lengkap: true,
+  email: true,
+  no_hp: true,
+  auth_provider: true,
+  is_active: true,
+  last_login_at: true,
+  user_roles: { select: { role: { select: { nama_role: true } }, unit_jenjang: { select: { kode_jenjang: true } } } },
+} as const;
+type UserRingkasPayload = Prisma.UserGetPayload<{ select: typeof SELECT_RINGKAS }>;
+
 /** Jenjang yang boleh dikelola/dilihat aktor. `null` = semua (DEVELOPER global, SUPER_ADMIN global, atau ADMIN_JENJANG global). */
 export function jenjangKelola(actor: AuthUser): Jenjang[] | null {
   if (actor.roles.some((r) => (r.role === 'SUPER_ADMIN' || r.role === 'DEVELOPER') && r.jenjang === null)) return null;
@@ -58,7 +72,7 @@ const terkait = (kode: Jenjang[]): Prisma.UserWhereInput => ({
   ],
 });
 
-const keRingkas = (u: UserLengkap): UserRingkas => ({
+const keRingkas = (u: UserRingkasPayload): UserRingkas => ({
   id: u.id,
   username: u.username,
   nama_lengkap: u.nama_lengkap,
@@ -86,6 +100,9 @@ const ROLE_ADMIN: Role[] = ['DEVELOPER', 'SUPER_ADMIN', 'ADMIN_JENJANG'];
 
 @Injectable()
 export class UserService {
+  private readonly cacheRole = new MemoryCache<RoleRef[]>({ ttlMs: 5 * 60_000, maxEntries: 1 });
+  private readonly cacheUnit = new MemoryCache<UnitJenjangRingkas[]>({ ttlMs: 5 * 60_000, maxEntries: 1 });
+
   constructor(
     private readonly tenant: TenantPrisma,
     private readonly password: PasswordService,
@@ -110,7 +127,7 @@ export class UserService {
     const where: Prisma.UserWhereInput = { deleted_at: null, id: { not: SYSTEM_USER_ID }, AND: and };
     const db = this.tenant.yayasan;
     const [rows, total] = await Promise.all([
-      db.user.findMany({ where, include: INCLUDE, orderBy: { nama_lengkap: 'asc' }, skip: (page - 1) * limit, take: limit }),
+      db.user.findMany({ where, select: SELECT_RINGKAS, orderBy: { nama_lengkap: 'asc' }, skip: (page - 1) * limit, take: limit }),
       db.user.count({ where }),
     ]);
     return paged(rows.map(keRingkas), page, limit, total);
@@ -148,7 +165,7 @@ export class UserService {
             username: dto.username, nama_lengkap: dto.nama_lengkap, email, no_hp: dto.no_hp, password_hash,
             user_jenjang_access: { create: unit.map((x, i) => ({ id_unit_jenjang: x.id, is_primary: i === 0 })) },
           },
-          include: INCLUDE,
+          select: SELECT_RINGKAS,
         }));
       return ok(keRingkas(u), 'User dibuat');
     } catch (e) {
@@ -170,7 +187,7 @@ export class UserService {
         tx.user.update({
           where: { id },
           data: { nama_lengkap: dto.nama_lengkap, email, no_hp: dto.no_hp, is_active: dto.is_active },
-          include: INCLUDE,
+          select: SELECT_RINGKAS,
         }));
       if (dto.is_active === false) await this.cabutSesi(id);
       return ok(keRingkas(u));
@@ -305,15 +322,33 @@ export class UserService {
           },
         },
       });
+      const kandidatUsername = ortus
+        .filter((o) => !o.id_user && o.siswa_ortu[0]?.siswa?.nisn)
+        .map((o) => `${AWALAN_USERNAME_ORTU}${o.siswa_ortu[0]!.siswa.nisn!}`);
+      const existingSet =
+        kandidatUsername.length && typeof dbYayasan.user.findMany === 'function'
+          ? new Set(
+              (
+                await dbYayasan.user.findMany({
+                  where: { username: { in: kandidatUsername }, deleted_at: null },
+                  select: { username: true },
+                })
+              ).map((u) => u.username),
+            )
+          : null;
       for (const o of ortus) {
         if (o.id_user) { dilewati += 1; continue; }
         const nisn = o.siswa_ortu[0]?.siswa?.nisn;
         if (!nisn) { dilewati += 1; continue; }
         const username = `${AWALAN_USERNAME_ORTU}${nisn}`;
-        if (await dbYayasan.user.findFirst({ where: { username, deleted_at: null }, select: { id: true } })) {
+        const sudahAda = existingSet
+          ? existingSet.has(username)
+          : Boolean(await dbYayasan.user.findFirst({ where: { username, deleted_at: null }, select: { id: true } }));
+        if (sudahAda) {
           dilewati += 1;
           continue;
         }
+        if (existingSet) existingSet.add(username);
         const baru = await dbYayasan.user.create({
           data: {
             username,
@@ -345,20 +380,26 @@ export class UserService {
 
   /** `GET /roles` (USL-025): referensi `id_role` untuk `PUT /users/:id/roles`. Tertinggi dulu, seri diurutkan nama. */
   async daftarRole() {
-    const rows = await this.tenant.yayasan.role.findMany({ orderBy: [{ level_hierarki: 'desc' }, { nama_role: 'asc' }] });
-    return ok(rows.map((r): RoleRef => ({ id: r.id, nama_role: r.nama_role as Role, deskripsi: r.deskripsi, level_hierarki: r.level_hierarki })));
+    const data = await this.cacheRole.getOrLoad('semua', async () => {
+      const rows = await this.tenant.yayasan.role.findMany({ orderBy: [{ level_hierarki: 'desc' }, { nama_role: 'asc' }] });
+      return rows.map((r): RoleRef => ({ id: r.id, nama_role: r.nama_role as Role, deskripsi: r.deskripsi, level_hierarki: r.level_hierarki }));
+    });
+    return ok(data);
   }
 
   /** `GET /unit-jenjang` (USL-025): referensi `id_unit_jenjang` untuk `PUT /users/:id/roles`, urut `JENJANG_LIST`. */
   async daftarUnitJenjang() {
-    const rows = await this.tenant.yayasan.unitJenjang.findMany({ select: { id: true, kode_jenjang: true, nama_jenjang: true, is_active: true } });
-    const urutan = (k: string) => {
-      const i = (JENJANG_LIST as readonly string[]).indexOf(k);
-      return i < 0 ? JENJANG_LIST.length : i;
-    };
-    return ok(rows
-      .sort((a, b) => urutan(a.kode_jenjang) - urutan(b.kode_jenjang) || a.kode_jenjang.localeCompare(b.kode_jenjang))
-      .map((u): UnitJenjangRingkas => ({ id: u.id, kode_jenjang: u.kode_jenjang as Jenjang, nama_jenjang: u.nama_jenjang, is_active: u.is_active })));
+    const data = await this.cacheUnit.getOrLoad('semua', async () => {
+      const rows = await this.tenant.yayasan.unitJenjang.findMany({ select: { id: true, kode_jenjang: true, nama_jenjang: true, is_active: true } });
+      const urutan = (k: string) => {
+        const i = (JENJANG_LIST as readonly string[]).indexOf(k);
+        return i < 0 ? JENJANG_LIST.length : i;
+      };
+      return rows
+        .sort((a, b) => urutan(a.kode_jenjang) - urutan(b.kode_jenjang) || a.kode_jenjang.localeCompare(b.kode_jenjang))
+        .map((u): UnitJenjangRingkas => ({ id: u.id, kode_jenjang: u.kode_jenjang as Jenjang, nama_jenjang: u.nama_jenjang, is_active: u.is_active }));
+    });
+    return ok(data);
   }
 
   /**

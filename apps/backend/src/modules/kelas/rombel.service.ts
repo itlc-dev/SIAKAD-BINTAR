@@ -334,7 +334,7 @@ export class RombelService {
   async kandidatSekretaris() {
     const jenjang = this.tenant.jenjang;
     const db = this.tenant.db;
-    const akun = await db.$queryRaw<{ id: string; username: string; nama_lengkap: string }[]>`
+    const akun = await this.tenant.yayasan.$queryRaw<{ id: string; username: string; nama_lengkap: string }[]>`
       SELECT u.id, u.username, u.nama_lengkap
       FROM schema_yayasan.users u
       WHERE u.deleted_at IS NULL AND u.is_active

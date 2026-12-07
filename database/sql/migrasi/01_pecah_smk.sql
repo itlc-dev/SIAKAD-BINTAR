@@ -6,11 +6,28 @@
 -- `migrate deploy` ke `schema_smktr` akan membuat schema kosong dan data lama tertinggal di `schema_smk`. Fungsi yang memakai
 -- `SET search_path FROM CURRENT` menyimpan nama schema lama; semuanya dibuat ulang oleh `CREATE OR REPLACE` pada db:deploy yang sama.
 DO $$
+DECLARE
+  fn text;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'schema_smk')
      AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'schema_smktr') THEN
     ALTER SCHEMA schema_smk RENAME TO schema_smktr;
     RAISE NOTICE 'schema_smk diganti nama menjadi schema_smktr';
+  END IF;
+
+  -- Fungsi lama dari schema_smk mempertahankan literal search_path=schema_smk setelah RENAME SCHEMA;
+  -- perbarui sebelum `prisma migrate deploy` mengeksekusi DDL/DML yang memicu trigger (mis. slot_jam).
+  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'schema_smktr') THEN
+    FOR fn IN
+      SELECT p.oid::regprocedure::text
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'schema_smktr'
+        AND p.proconfig IS NOT NULL
+        AND EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg ~ '^search_path=.*"?schema_smk"?($|[, ])')
+    LOOP
+      EXECUTE format('ALTER ROUTINE %s SET search_path = schema_smktr', fn);
+    END LOOP;
   END IF;
 END $$;
 

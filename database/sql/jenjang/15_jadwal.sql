@@ -27,20 +27,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_jadwal_ruang  ON jadwal_pelajaran (id_semes
 CREATE UNIQUE INDEX IF NOT EXISTS uq_jadwal_ujian_kohort
   ON jadwal_ujian (id_periode_ujian, tanggal, id_sesi_ujian, tingkat, COALESCE(program_keahlian, ''));
 
-ALTER TABLE slot_jam
-  DROP CONSTRAINT IF EXISTS ck_slot_hari, DROP CONSTRAINT IF EXISTS ck_slot_jenis, DROP CONSTRAINT IF EXISTS ck_slot_waktu,
-  ADD CONSTRAINT ck_slot_hari  CHECK (hari BETWEEN 1 AND 6),
-  ADD CONSTRAINT ck_slot_jenis CHECK (jenis IN ('PELAJARAN','ISTIRAHAT')),
-  ADD CONSTRAINT ck_slot_waktu CHECK (jam_selesai > jam_mulai);
-ALTER TABLE periode_ujian
-  DROP CONSTRAINT IF EXISTS ck_periode_penempatan,
-  ADD CONSTRAINT ck_periode_penempatan CHECK (status_penempatan IN ('BELUM','DRAFT','DIUMUMKAN'));
-ALTER TABLE ruang_ujian
-  DROP CONSTRAINT IF EXISTS ck_ruang_kapasitas,
-  ADD CONSTRAINT ck_ruang_kapasitas CHECK (kapasitas_ujian > 0);
-ALTER TABLE peserta_ujian
-  DROP CONSTRAINT IF EXISTS ck_peserta_kursi,
-  ADD CONSTRAINT ck_peserta_kursi CHECK ((id_ruang_ujian IS NULL) = (no_kursi IS NULL) AND (no_kursi IS NULL OR no_kursi > 0));
+DO $$
+DECLARE r text[];
+BEGIN
+  FOREACH r SLICE 1 IN ARRAY ARRAY[
+    ['slot_jam',      'ck_slot_hari',          $c$hari BETWEEN 1 AND 6$c$],
+    ['slot_jam',      'ck_slot_jenis',         $c$jenis IN ('PELAJARAN','ISTIRAHAT')$c$],
+    ['slot_jam',      'ck_slot_waktu',         $c$jam_selesai > jam_mulai$c$],
+    ['periode_ujian', 'ck_periode_penempatan', $c$status_penempatan IN ('BELUM','DRAFT','DIUMUMKAN')$c$],
+    ['ruang_ujian',   'ck_ruang_kapasitas',    $c$kapasitas_ujian > 0$c$],
+    ['peserta_ujian', 'ck_peserta_kursi',      $c$(id_ruang_ujian IS NULL) = (no_kursi IS NULL) AND (no_kursi IS NULL OR no_kursi > 0)$c$]
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+      WHERE n.nspname = current_schema()
+        AND c.conrelid = to_regclass(format('%I.%I', current_schema(), r[1]))
+        AND c.conname = r[2]
+    ) THEN
+      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s)', r[1], r[2], r[3]);
+    END IF;
+  END LOOP;
+END $$;
 
 -- id_guru, id_rombel, id_semester selalu mengikuti pengampu_mapel, tidak bisa diisi klien.
 CREATE OR REPLACE FUNCTION trg_jadwal_sinkron() RETURNS trigger
@@ -287,7 +295,12 @@ BEGIN
     RAISE EXCEPTION 'Penempatan sudah diumumkan, gunakan pindah manual' USING ERRCODE = 'BT423';
   END IF;
 
-  SELECT count(*) INTO v_peserta FROM fn_kandidat_peserta(p_id_periode);
+  SELECT count(*) INTO v_peserta
+  FROM periode_ujian p
+  JOIN rombel r ON r.id_semester = p.id_semester
+  JOIN penempatan_siswa ps ON ps.id_rombel = r.id AND ps.status = 'AKTIF'
+  JOIN siswa s ON s.id = ps.id_siswa AND s.status_siswa = 'AKTIF' AND s.deleted_at IS NULL
+  WHERE p.id = p_id_periode;
   SELECT COALESCE(sum(kapasitas_ujian), 0) INTO v_kursi FROM ruang_ujian WHERE id_periode_ujian = p_id_periode;
   IF v_peserta = 0 THEN
     RAISE EXCEPTION 'Tidak ada siswa aktif berrombel pada semester periode ini' USING ERRCODE = 'BT422';
@@ -364,7 +377,13 @@ BEGIN
 
   SELECT * INTO v FROM peserta_ujian WHERE id_periode_ujian = p_id_periode AND id_siswa = p_id_siswa;
   v_sudah := FOUND;
-  IF NOT v_sudah AND NOT EXISTS (SELECT 1 FROM fn_kandidat_peserta(p_id_periode) k WHERE k.id_siswa = p_id_siswa) THEN
+  IF NOT v_sudah AND NOT EXISTS (
+    SELECT 1 FROM periode_ujian p
+    JOIN rombel r ON r.id_semester = p.id_semester
+    JOIN penempatan_siswa ps ON ps.id_rombel = r.id AND ps.status = 'AKTIF'
+    JOIN siswa s ON s.id = ps.id_siswa AND s.status_siswa = 'AKTIF' AND s.deleted_at IS NULL
+    WHERE p.id = p_id_periode AND s.id = p_id_siswa
+  ) THEN
     RAISE EXCEPTION 'Siswa bukan peserta periode ini' USING ERRCODE = 'BT422';
   END IF;
 

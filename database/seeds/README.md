@@ -17,6 +17,8 @@ seeds/
 ├── tools/buat-wilayah-sql.mjs        membuat referensi/yayasan/30_wilayah.sql dari dump Kemendagri
 ├── tools/bersihkan-semester-belum-berjalan.sql   membersihkan seed lama (BUG-023)
 └── tools/samakan-nama-seed.sql       memperbaiki NAMA data sintetis yang sudah ada tanpa menghapus data (BUG-042)
+
+demo/                              lapisan "bercerita" untuk sekolah fiktif DEMO (demo.<domain>), lihat demo/README.md
 ```
 
 ## Menjalankan (runner)
@@ -26,6 +28,7 @@ Sama seperti `pnpm db:deploy`: pakai `DATABASE_URL_DEPLOY` (role `siakad_owner`)
 ```bash
 pnpm db:seed                                   # referensi saja: kurikulum, dimensi, wilayah, template deskripsi & kelas (aman di mana pun)
 pnpm db:seed:sintetis --skala 1                # + data sintetis 6 jenjang + akun multi-unit (hanya dev dan uji)
+node database/seeds/seed.mjs --demo --lingkungan uji                    # khusus unit DEMO + demo.yayasan/demo.developer/demo.pustakawan (aman untuk DB produksi)
 node database/seeds/seed.mjs --sintetis --skala 10 --jenjang smktr --lingkungan uji
 node --env-file=.env database/seeds/seed.mjs --riwayat-rapor                # tambah riwayat rapor 2 TA sebelumnya ke DB dev (tanpa reset)
 node --env-file=.env database/seeds/seed.mjs --riwayat-rapor --pdf-sampel 0 # sama, murni data DB tanpa antrean render PDF
@@ -36,10 +39,11 @@ node database/seeds/seed.mjs --sintetis --dry-run     # hanya menampilkan urutan
 | Opsi | Arti |
 |------|------|
 | `--sintetis` | Ikut menjalankan `sintetis/` dan `referensi/jenjang/20_interval_predikat` (butuh semester) |
+| `--demo` | Pintasan khusus unit `DEMO` (`--sintetis --jenjang demo`) + lapisan cerita `demo/` & akun global `demo.*` tanpa menyentuh 6 jenjang nyata |
 | `--riwayat-rapor` | Menjalankan `sintetis/80_riwayat_rapor.sql` (2 TA sebelumnya: `2024/2025` & `2025/2026`, hingga 4 semester lampau). Bila tanpa `--sintetis`, hanya menambal DB dev yang sudah berisi seed utama |
 | `--pdf-sampel N` | Jumlah siswa sampel pertama per jenjang yang disiapkan `storage_objects` `PENDING` untuk render PDF ber-QR otomatis oleh backend + `pdf-worker` (0..500, bawaan 15; `0` = murni data rapor DB saja) |
 | `--skala N` | 1 sampai 30 (bawaan 1) |
-| `--jenjang sd,smktr` | Hanya jenjang tertentu (bawaan semua) |
+| `--jenjang sd,smktr` | Hanya jenjang tertentu (bawaan: enam jenjang nyata). `demo` = sekolah fiktif untuk demo; hanya terisi bila dipilih eksplisit (`--jenjang demo` atau `--demo`) |
 | `--lingkungan dev\|uji` | Wajib eksplisit bila host bukan localhost; bawaan `dev` di laptop. Ditolak bila `NODE_ENV=production` |
 | `--dry-run` | Cetak urutan tanpa menyentuh database |
 

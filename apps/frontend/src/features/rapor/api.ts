@@ -21,9 +21,12 @@ export const raporSaya = (id_siswa?: string) => ambil<RaporSayaItem[]>('/rapor/s
 export const transkripSaya = (id_siswa?: string) => ambil<TranskripNilaiSiswa>('/rapor/transkrip-saya', { params: id_siswa ? { id_siswa } : {} });
 
 /** Mengunduh PDF Transkrip Nilai Akademik (bukan Rapor resmi) untuk satu semester disetujui atau seluruh semester disetujui. */
-export async function unduhPdfTranskrip(opsi: { idSemester?: string; namaBerkas?: string } = {}): Promise<void> {
+export async function unduhPdfTranskrip(opsi: { idSemester?: string; idSiswa?: string; namaBerkas?: string } = {}): Promise<void> {
   const res = await http.get<Blob>('/rapor/transkrip-saya/pdf', {
-    params: opsi.idSemester ? { id_semester: opsi.idSemester } : {},
+    params: {
+      ...(opsi.idSemester ? { id_semester: opsi.idSemester } : {}),
+      ...(opsi.idSiswa ? { id_siswa: opsi.idSiswa } : {}),
+    },
     responseType: 'blob',
   });
   unduhBlob(new Blob([res.data], { type: 'application/pdf' }), opsi.namaBerkas ?? 'transkrip-nilai.pdf');

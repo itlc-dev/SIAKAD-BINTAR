@@ -9,7 +9,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ok } from '../../common/api-result';
+import { MemoryCache } from '../../common/cache';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { hitungSisaSppSemester } from '../../common/spp-gate';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { QueueService, type PdfRenderJob } from '../queue/queue.service';
@@ -54,6 +56,7 @@ const ROLE_LIHAT_SEMUA = [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH
 @Injectable()
 export class RaporPdfService implements OnModuleInit {
   private readonly log = new Logger(RaporPdfService.name);
+  private readonly cacheAlamatUnit = new MemoryCache<string | null>({ ttlMs: 10 * 60_000, maxEntries: 16 });
 
   constructor(
     private readonly tenant: TenantPrisma,
@@ -61,6 +64,13 @@ export class RaporPdfService implements OnModuleInit {
     private readonly storage: StorageService,
     private readonly queue: QueueService,
   ) {}
+
+  private alamatUnit(jenjang: Jenjang): Promise<string | null> {
+    return this.cacheAlamatUnit.getOrLoad(jenjang, async () => {
+      const unit = await this.manager.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { alamat: true } });
+      return unit?.alamat?.trim() || null;
+    });
+  }
 
   /** Menjadwalkan pengiriman ulang PDF yang macet (BUG-032). Tidak berjalan di Jest atau bila `PDF_KIRIM_ULANG=off`. */
   onModuleInit() {
@@ -87,13 +97,15 @@ export class RaporPdfService implements OnModuleInit {
       if (!jenjang || !b.id_record_asal) { hasil.dilewati++; continue; }
       try {
         const db = this.manager.jenjang(jenjang);
-        const c = await db.raporCatatan.findUnique({ where: { id: b.id_record_asal }, select: { id_siswa: true, id_semester: true, status_rapor: true } });
+        const [c, [audit]] = await Promise.all([
+          db.raporCatatan.findUnique({ where: { id: b.id_record_asal }, select: { id_siswa: true, id_semester: true, status_rapor: true } }),
+          this.manager.yayasan.$queryRaw<{ id_user: string | null; created_at: Date }[]>`
+            SELECT id_user, created_at FROM audit_log
+            WHERE tabel_target = 'rapor_catatan' AND id_record_target = ${b.id_record_asal}::uuid
+              AND data_sesudah->>'status_rapor' = 'DISETUJUI'
+            ORDER BY created_at DESC LIMIT 1`,
+        ]);
         if (!c || c.status_rapor !== 'DISETUJUI') { hasil.dilewati++; continue; }
-        const [audit] = await this.manager.yayasan.$queryRaw<{ id_user: string | null; created_at: Date }[]>`
-          SELECT id_user, created_at FROM audit_log
-          WHERE tabel_target = 'rapor_catatan' AND id_record_target::text = ${b.id_record_asal}
-            AND data_sesudah->>'status_rapor' = 'DISETUJUI'
-          ORDER BY created_at DESC LIMIT 1`;
         const job = await this.rakitJob(c.id_siswa, c.id_semester, b.id, audit?.id_user ?? null, jenjang, audit?.created_at ?? new Date());
         const r = await this.queue.kirimUlangPdfRender(b.id, { ...job });
         if (r === 'dikirim') hasil.dikirim++; else hasil.masih_antre++;
@@ -130,10 +142,14 @@ export class RaporPdfService implements OnModuleInit {
       idStorageSiswa.set(idSiswa, idStorage);
     });
 
+    const penyetujuNama = idStorageSiswa.size > 0 && typeof this.manager.yayasan?.user?.findUnique === 'function'
+      ? (await this.manager.yayasan.user.findUnique({ where: { id: user.sub }, select: { nama_lengkap: true } }))?.nama_lengkap ?? null
+      : undefined;
+
     // Setelah commit. Kegagalan merakit atau mengirim job tidak membatalkan persetujuan (data sudah terkunci).
     for (const [idSiswa, idStorage] of idStorageSiswa) {
       try {
-        const job = await this.rakitJob(idSiswa, dto.id_semester, idStorage, user.sub, jenjang);
+        const job = await this.rakitJob(idSiswa, dto.id_semester, idStorage, user.sub, jenjang, new Date(), penyetujuNama);
         await this.queue.enqueuePdfRender(idStorage, { ...job });
       } catch (e) {
         this.log.error(`PDF rapor ${idSiswa} gagal diantrekan (id_storage ${idStorage}), kirim ulang oleh scheduler: ${(e as Error).message}`);
@@ -144,46 +160,55 @@ export class RaporPdfService implements OnModuleInit {
 
   /** Data rapor (setelah terkunci), QR, lalu HTML. QR = tautan verifikasi publik bertanda HMAC atas identitas rapor_catatan. */
   // Tanpa konteks request: dipakai juga oleh pengiriman ulang terjadwal (BUG-032), jadi client diambil dari PrismaManager per jenjang.
-  private async rakitJob(idSiswa: string, idSemester: string, idStorage: string, idPenyetuju: string | null, jenjang: Jenjang, waktuTtd = new Date()): Promise<PdfRenderJob> {
+  private async rakitJob(
+    idSiswa: string, idSemester: string, idStorage: string, idPenyetuju: string | null, jenjang: Jenjang,
+    waktuTtd = new Date(), penyetujuNama?: string | null,
+  ): Promise<PdfRenderJob> {
     const db = this.manager.jenjang(jenjang);
-    const catatan = await db.raporCatatan.findUnique({
-      where: { id_siswa_id_semester: { id_siswa: idSiswa, id_semester: idSemester } },
-      include: {
-        siswa: { select: { nama_lengkap: true, nisn: true, nis: true } },
-        semester: { select: { nama: true, tahun_ajaran: { select: { nama: true } } } },
-        rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } }, kelas: { select: { fase: true, tingkat: true } } } },
-      },
-    });
+    const [catatan, mapel, ekstra, alamatUnit, penyetuju] = await Promise.all([
+      db.raporCatatan.findUnique({
+        where: { id_siswa_id_semester: { id_siswa: idSiswa, id_semester: idSemester } },
+        include: {
+          siswa: { select: { nama_lengkap: true, nisn: true, nis: true } },
+          semester: { select: { nama: true, tahun_ajaran: { select: { nama: true } } } },
+          rombel: { select: { nama_rombel: true, wali_kelas: { select: { nama_lengkap: true } }, kelas: { select: { fase: true, tingkat: true } } } },
+        },
+      }),
+      db.$queryRaw<{
+        nama_mapel_rapor: string;
+        nilai_akhir_angka: unknown;
+        predikat: string | null;
+        deskripsi_capaian: string | null;
+        kelompok_mapel: string;
+        nama_induk: string | null;
+        jenis_kurikulum: string;
+        kkm?: unknown;
+        nilai_pengetahuan?: unknown;
+        predikat_pengetahuan?: string | null;
+        deskripsi_pengetahuan?: string | null;
+        nilai_keterampilan?: unknown;
+        predikat_keterampilan?: string | null;
+        deskripsi_keterampilan?: string | null;
+      }[]>`
+        SELECT v.nama_mapel_rapor, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.kelompok_mapel, v.jenis_kurikulum,
+               v.kkm, v.nilai_pengetahuan, v.predikat_pengetahuan, v.deskripsi_pengetahuan,
+               v.nilai_keterampilan, v.predikat_keterampilan, v.deskripsi_keterampilan,
+               COALESCE(ind.nama_rapor, ind.nama_mapel) AS nama_induk
+        FROM v_rapor_intrakurikuler v
+        LEFT JOIN mata_pelajaran ind ON ind.id = v.id_induk
+        WHERE v.id_siswa = ${idSiswa}::uuid AND v.id_semester = ${idSemester}::uuid AND v.jenis_rapor = 'SAS'
+        ORDER BY v.urutan_rapor NULLS LAST, v.nama_mapel_rapor`,
+      db.raporEkstra.findMany({
+        where: { id_siswa: idSiswa, id_semester: idSemester },
+        orderBy: { nama_ekstrakurikuler: 'asc' },
+        select: { nama_ekstrakurikuler: true, predikat: true, deskripsi: true },
+      }),
+      this.alamatUnit(jenjang),
+      penyetujuNama !== undefined
+        ? Promise.resolve(penyetujuNama ? { nama_lengkap: penyetujuNama } : null)
+        : (idPenyetuju ? this.manager.yayasan.user.findUnique({ where: { id: idPenyetuju }, select: { nama_lengkap: true } }) : Promise.resolve(null)),
+    ]);
     if (!catatan) throw new NotFoundException('Catatan rapor tidak ditemukan');
-    const mapel = await db.$queryRaw<{
-      nama_mapel_rapor: string;
-      nilai_akhir_angka: unknown;
-      predikat: string | null;
-      deskripsi_capaian: string | null;
-      kelompok_mapel: string;
-      nama_induk: string | null;
-      jenis_kurikulum: string;
-      kkm?: unknown;
-      nilai_pengetahuan?: unknown;
-      predikat_pengetahuan?: string | null;
-      deskripsi_pengetahuan?: string | null;
-      nilai_keterampilan?: unknown;
-      predikat_keterampilan?: string | null;
-      deskripsi_keterampilan?: string | null;
-    }[]>`
-      SELECT v.nama_mapel_rapor, v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.kelompok_mapel, v.jenis_kurikulum,
-             v.kkm, v.nilai_pengetahuan, v.predikat_pengetahuan, v.deskripsi_pengetahuan,
-             v.nilai_keterampilan, v.predikat_keterampilan, v.deskripsi_keterampilan,
-             COALESCE(ind.nama_rapor, ind.nama_mapel) AS nama_induk
-      FROM v_rapor_intrakurikuler v
-      LEFT JOIN mata_pelajaran ind ON ind.id = v.id_induk
-      WHERE v.id_siswa = ${idSiswa}::uuid AND v.id_semester = ${idSemester}::uuid AND v.jenis_rapor = 'SAS'
-      ORDER BY v.urutan_rapor NULLS LAST, v.nama_mapel_rapor`;
-    const ekstra = await db.raporEkstra.findMany({
-      where: { id_siswa: idSiswa, id_semester: idSemester },
-      orderBy: { nama_ekstrakurikuler: 'asc' },
-      select: { nama_ekstrakurikuler: true, predikat: true, deskripsi: true },
-    });
     const adalahK13 = mapel[0]?.jenis_kurikulum === 'K13';
     const sikapK13 = adalahK13
       ? await db.raporSikapK13.findUnique({
@@ -200,10 +225,6 @@ export class RaporPdfService implements OnModuleInit {
         FROM rekap_absensi_bulanan WHERE id_siswa = ${idSiswa}::uuid AND id_semester = ${idSemester}::uuid`;
       if (rekap) ({ sakit, izin, alpha } = rekap);
     }
-    const [unit, penyetuju] = await Promise.all([
-      this.manager.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: jenjang }, select: { alamat: true } }),
-      idPenyetuju ? this.manager.yayasan.user.findUnique({ where: { id: idPenyetuju }, select: { nama_lengkap: true } }) : Promise.resolve(null),
-    ]);
 
     const hmac = signTtd(jenjang, 'RAPOR', catatan.id, idStorage);
     // GAP-21: QR menunjuk ke halaman PUB-05 bila PUBLIC_WEB_URL diisi; tanpa itu tetap ke API (yang mengalihkan peramban ke halaman).
@@ -214,7 +235,7 @@ export class RaporPdfService implements OnModuleInit {
       // alamat memakai alamat sekolah pada contoh rapor sampai admin mengisinya.
       sekolah: `${jenjang} Swasta Bina Taruna Medan`,
       jenjang,
-      alamat: unit?.alamat?.trim() || 'Jl. Marelan Raya III No. 100',
+      alamat: alamatUnit || 'Jl. Marelan Raya III No. 100',
       kurikulum: adalahK13 ? '2013' : 'Merdeka',
       watermark_data_url: watermarkRapor(),
       siswa: {
@@ -478,33 +499,55 @@ export class RaporPdfService implements OnModuleInit {
     });
   }
 
-  /** Mengalirkan PDF rapor resmi dari disk setelah cek hak (USL-018). Role SISWA diblokir (diarahkan ke Transkrip Nilai). */
+  /** Mengalirkan PDF rapor resmi dari disk setelah cek hak (USL-018) dan gerbang pelunasan SPP untuk orang tua. Role SISWA murni diblokir. */
   async bukaPdf(idSiswa: string, q: RaporPdfQueryDto, user: AuthUser): Promise<StreamableFile> {
     const db = this.tenant.db;
     const jenjang = this.tenant.jenjang;
-    // Siswa murni ditolak sebelum menyentuh data, supaya tidak ada beda 404/403 yang membocorkan ada-tidaknya rapor.
-    if (!hasRole(user, [...ROLE_LIHAT_SEMUA, 'WALI_KELAS', 'ORANG_TUA'], jenjang) && hasRole(user, ['SISWA'], jenjang)) {
-      throw new ForbiddenException('Siswa tidak diizinkan mengunduh rapor resmi; gunakan halaman Transkrip Nilai');
+    const bisaSemua = hasRole(user, [...ROLE_LIHAT_SEMUA], jenjang);
+    const adalahWali = hasRole(user, ['WALI_KELAS'], jenjang);
+    const adalahOrtu = hasRole(user, ['ORANG_TUA'], jenjang);
+
+    // Tolak sebelum menyentuh data rapor supaya tidak ada beda 404/403 yang membocorkan ada-tidaknya rapor.
+    if (!bisaSemua && !adalahWali && !adalahOrtu) {
+      if (hasRole(user, ['SISWA'], jenjang)) {
+        throw new ForbiddenException('Siswa tidak diizinkan mengunduh rapor resmi; gunakan halaman Transkrip Nilai');
+      }
+      throw new ForbiddenException('Role Anda tidak diizinkan');
     }
+    if (!bisaSemua && !adalahWali && adalahOrtu) {
+      await this.siswaMilikUser(idSiswa, user);
+    }
+
     const [row] = await db.$queryRaw<{ status_rapor: StatusRapor; id_rombel: string; nis: string; id_pdf: string | null }[]>`
       SELECT c.status_rapor, c.id_rombel, s.nis,
              (SELECT r.id_storage_object_pdf FROM rapor_intrakurikuler r
               WHERE r.id_siswa = c.id_siswa AND r.id_semester = c.id_semester AND r.id_storage_object_pdf IS NOT NULL LIMIT 1) AS id_pdf
       FROM rapor_catatan c JOIN siswa s ON s.id = c.id_siswa
-      WHERE c.id_siswa = ${idSiswa}::uuid AND c.id_semester = ${q.id_semester}::uuid`;
+      WHERE c.id_siswa = ${idSiswa}::uuid AND c.id_semester = ${q.id_semester}::uuid AND s.deleted_at IS NULL`;
     if (!row) throw new NotFoundException('Rapor belum tersedia');
 
-    if (hasRole(user, [...ROLE_LIHAT_SEMUA], jenjang)) {
+    let aksesLewatOrtu = false;
+    if (bisaSemua) {
       // boleh melihat semua rombel
-    } else if (hasRole(user, ['WALI_KELAS'], jenjang)) {
+    } else if (adalahWali) {
       const rombel = await db.rombel.findUnique({ where: { id: row.id_rombel }, select: { wali_kelas: { select: { id_user: true } } } });
-      if (rombel?.wali_kelas?.id_user !== user.sub) throw new ForbiddenException('Anda bukan wali kelas rombel ini');
-    } else if (hasRole(user, ['ORANG_TUA'], jenjang)) {
-      await this.siswaMilikUser(idSiswa, user); // melempar 403 bila bukan anaknya
-    } else if (hasRole(user, ['SISWA'], jenjang)) {
-      throw new ForbiddenException('Siswa tidak diizinkan mengunduh rapor resmi; gunakan halaman Transkrip Nilai');
+      if (rombel?.wali_kelas?.id_user !== user.sub) {
+        if (adalahOrtu) {
+          await this.siswaMilikUser(idSiswa, user);
+          aksesLewatOrtu = true;
+        } else {
+          throw new ForbiddenException('Anda bukan wali kelas rombel ini');
+        }
+      }
     } else {
-      throw new ForbiddenException('Role Anda tidak diizinkan');
+      aksesLewatOrtu = true;
+    }
+
+    if (aksesLewatOrtu) {
+      const sisaSpp = await hitungSisaSppSemester(db, idSiswa, q.id_semester);
+      if (sisaSpp > 0) {
+        throw new ForbiddenException('Rapor belum dapat dibuka karena SPP semester ini belum lunas. Selesaikan pembayaran di kasir.');
+      }
     }
 
     if (!row.id_pdf) {
@@ -547,7 +590,10 @@ export class RaporPdfService implements OnModuleInit {
     }
     if (hasRole(user, ['ORANG_TUA'], jenjang)) {
       if (!idSiswa) throw new ForbiddenException('id_siswa anak wajib dikirim');
-      const anak = await db.siswaOrtu.findFirst({ where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub } }, select: { id: true } });
+      const anak = await db.siswaOrtu.findFirst({
+        where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+        select: { id: true },
+      });
       if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
       return idSiswa;
     }

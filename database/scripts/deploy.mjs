@@ -10,8 +10,9 @@ import { join } from 'node:path';
 
 const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
 
-// SMK dipecah menjadi dua sekolah: smktr (SMK lama) dan smkbm. Nama schema = `schema_<kode jenjang huruf kecil>`.
-const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm'];
+// SMK dipecah menjadi dua sekolah: smktr (SMK lama) dan smkbm. `demo` = sekolah fiktif untuk demo dan presentasi (schema ada di semua
+// lingkungan tetapi kosong kecuali diisi database/seeds/demo). Nama schema = `schema_<kode jenjang huruf kecil>`.
+const JENJANG = ['sd', 'smp', 'mts', 'sma', 'smktr', 'smkbm', 'demo'];
 // Role siakad_owner (pemilik objek) lewat DATABASE_URL_DEPLOY. Fallback ke DATABASE_URL (role siakad_app, tanpa hak
 // DDL) hanya untuk laptop yang belum menjalankan database/bootstrap/00_bootstrap.sql. String kosong dianggap belum diisi.
 const base = process.env.DATABASE_URL_DEPLOY || process.env.DATABASE_URL;

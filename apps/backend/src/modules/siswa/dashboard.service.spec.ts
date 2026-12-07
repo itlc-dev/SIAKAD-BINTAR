@@ -18,6 +18,7 @@ function buat(jenjang = 'SMKTR', mockTx: Baris = {}) {
       log.nilai.push(nilai);
       if (sql.includes('fn_dashboard_jenjang')) return [{ hasil: hasilSql }];
       if (sql.includes('v_konflik_absensi')) return mockTx.konflik ?? [];
+      if (sql.includes('FROM tagihan_spp')) return mockTx.sisaSpp !== undefined ? [{ sisa: mockTx.sisaSpp }] : [];
       return [];
     },
     ...mockTx,
@@ -152,6 +153,25 @@ describe('DashboardService.siswa & ringkas (F5-20)', () => {
     const { svc: svcOk } = buat('SD', baseSiswaTx({ raporCatatan: { findFirst: async () => ({ status_rapor: 'DISETUJUI' }) } }));
     const resOk = await svcOk.siswa({ sub: 'u-1', jenjang: ['SD'], roles: [{ role: 'SISWA', jenjang: 'SD' }] }, aktor);
     expect(resOk.data.rapor_semester_ini?.rata_rata_nilai).toBe(90);
+    expect(resOk.data.rapor_semester_ini?.spp_lunas).toBe(true);
+  });
+
+  it('BUG-03: menyembunyikan rata_rata_nilai (null) saat spp_lunas=false meski DISETUJUI, dan memfilter jenis_rapor SAS', async () => {
+    let whereIntra: unknown;
+    const { svc } = buat('SD', baseSiswaTx({
+      raporCatatan: { findFirst: async () => ({ status_rapor: 'DISETUJUI' }) },
+      raporIntrakurikuler: {
+        findMany: async (args: { where: unknown }) => {
+          whereIntra = args.where;
+          return [{ nilai_akhir_angka: 88 }, { nilai_akhir_angka: 92 }];
+        },
+      },
+      sisaSpp: '350000',
+    }));
+    const res = await svc.siswa({ sub: 'u-1', jenjang: ['SD'], roles: [{ role: 'SISWA', jenjang: 'SD' }] }, aktor);
+    expect(whereIntra).toMatchObject({ jenis_rapor: 'SAS' });
+    expect(res.data.rapor_semester_ini?.spp_lunas).toBe(false);
+    expect(res.data.rapor_semester_ini?.rata_rata_nilai).toBeNull();
   });
 
   it('ORANG_TUA wajib mengirim id_siswa (400) dan ditolak 403 bila bukan anaknya', async () => {

@@ -51,7 +51,7 @@ SELECT rolsuper AS adalah_superuser FROM pg_roles WHERE rolname = current_user \
 -- 1. Buat role bila belum ada (kata sandi hanya dipakai saat dibuat).
 SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER CREATEROLE PASSWORD %L', 'siakad_owner', :'pw_owner')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_owner') \gexec
-SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS CONNECTION LIMIT 90 PASSWORD %L', 'siakad_app', :'pw_app')
+SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS CONNECTION LIMIT 160 PASSWORD %L', 'siakad_app', :'pw_app')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_app') \gexec
 SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER PASSWORD %L', 'siakad_laporan', :'pw_laporan')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_laporan') \gexec
@@ -62,7 +62,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'siakad_backup') \gexec
 
 -- 2. Tegaskan atribut (role yang sudah ada sebelumnya tidak boleh menyimpang dari spesifikasi).
 ALTER ROLE siakad_owner      LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-ALTER ROLE siakad_app        LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 90;
+ALTER ROLE siakad_app        LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 160;
 ALTER ROLE siakad_laporan    LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
 ALTER ROLE siakad_replikasi  LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB REPLICATION BYPASSRLS;
 ALTER ROLE siakad_backup     LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION BYPASSRLS;
@@ -99,7 +99,7 @@ BEGIN
   FOR r IN
     SELECT n.nspname
     FROM pg_namespace n
-    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_laporan')
+    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_demo', 'schema_laporan')
       AND pg_get_userbyid(n.nspowner) <> 'siakad_owner'
   LOOP
     EXECUTE format('ALTER SCHEMA %I OWNER TO siakad_owner', r.nspname);
@@ -109,7 +109,7 @@ BEGIN
     SELECT n.nspname, c.relname, c.relkind
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_laporan')
+    WHERE n.nspname IN ('ext', 'schema_yayasan', 'schema_sd', 'schema_smp', 'schema_mts', 'schema_sma', 'schema_smk', 'schema_smktr', 'schema_smkbm', 'schema_demo', 'schema_laporan')
       AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
       AND pg_get_userbyid(c.relowner) <> 'siakad_owner'
       AND (c.relkind <> 'S' OR NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i'))) -- sequence milik kolom ikut tabelnya

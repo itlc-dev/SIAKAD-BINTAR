@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { host } from '../../../app/host';
 import { ApiError } from '../../../lib/api-client';
+import { useAnakOrtu } from '../../orang-tua/AnakOrtuContext';
 import { jadwalSaya } from '../api';
 import { daftarHari, namaHari, rentangJam, sedangBerlangsung, sekarangWib } from '../grid';
 
@@ -36,10 +37,15 @@ function DaftarSatuHari({ data, hari, kini }: { data: JadwalSaya; hari: number; 
  */
 export function JadwalSiswaPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
+  const { idSiswaAktif, siap } = useAnakOrtu();
   const kini = sekarangWib();
   const [hari, setHari] = useState(kini.hari <= 6 ? kini.hari : 1);
   const [seminggu, setSeminggu] = useState(false);
-  const q = useQuery({ queryKey: [jenjang, 'jadwal', 'saya'], queryFn: () => jadwalSaya() });
+  const q = useQuery({
+    queryKey: [jenjang, 'jadwal', 'saya', idSiswaAktif ?? 'saya'],
+    queryFn: () => jadwalSaya(idSiswaAktif ? { id_siswa: idSiswaAktif } : {}),
+    enabled: siap,
+  });
   const data = q.data?.data;
   const hariSekolah = data ? [...new Set(data.slot.map((s) => s.hari))].sort((a, b) => a - b) : [];
 
@@ -47,7 +53,7 @@ export function JadwalSiswaPage() {
     <div style={{ maxWidth: 560 }}>
       <h4 className="mb-1">Jadwal Pelajaran</h4>
       {data?.rombel && <p className="text-body-secondary mb-3">{data.rombel.nama_rombel} · {data.nama_semester}</p>}
-      {q.isLoading ? <CSpinner size="sm" /> : q.isError ? <p className="text-danger">{pesanGalat(q.error)}</p> : !data ? null : data.jadwal.length === 0 ? (
+      {siap && q.isLoading ? <CSpinner size="sm" /> : q.isError ? <p className="text-danger">{pesanGalat(q.error)}</p> : !data ? null : data.jadwal.length === 0 ? (
         <CCard><CCardBody>Jadwal belum disusun. Hubungi sekolah.</CCardBody></CCard>
       ) : (
         <>

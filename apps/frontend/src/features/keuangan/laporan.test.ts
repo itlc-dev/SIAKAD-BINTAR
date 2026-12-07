@@ -4,6 +4,7 @@ import {
   barisCsvHarian,
   barisCsvRingkasan,
   hariIniWib,
+  jumlahNominalString,
   labelStatusShift,
   rentangBulanIniWib,
   tanggalKalenderSah,
@@ -89,5 +90,11 @@ describe('label shift dan CSV', () => {
     expect(baris[0]).toEqual(['Ringkasan Keuangan Unit', 'Periode 2026-11-01 s.d. 2026-11-30']);
     expect(baris).toContainEqual(['500000.00', 5, '900000.00', 1, 0]);
     expect(baris[baris.length - 1]).toEqual(['Budi', '', '', 3, '900000.00', '2026-08-10']);
+  });
+
+  it('jumlahNominalString menjumlahkan string desimal uang tanpa galat presisi', () => {
+    expect(jumlahNominalString(['150000.50', '25000.50', '100000'])).toBe('275001');
+    expect(jumlahNominalString(['100000.25', '50000.10'])).toBe('150000.35');
+    expect(jumlahNominalString([])).toBe('0');
   });
 });

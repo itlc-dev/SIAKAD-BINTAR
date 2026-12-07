@@ -15,7 +15,13 @@ export const cariSiswaKasir = (q: string) => ambil<SiswaKasir[]>('/kasir/siswa',
 
 export const daftarTagihan = (p: { id_siswa?: string; status?: StatusTagihan; q?: string; page?: number; limit?: number }) =>
   ambil<TagihanBaris[]>('/keuangan/tagihan', { params: p });
-export const tagihanSaya = (id_semester?: string) => ambil<TagihanSaya>('/keuangan/tagihan/saya', { params: id_semester ? { id_semester } : {} });
+export const tagihanSaya = (id_semester?: string, id_siswa?: string) =>
+  ambil<TagihanSaya>('/keuangan/tagihan/saya', {
+    params: {
+      ...(id_semester ? { id_semester } : {}),
+      ...(id_siswa ? { id_siswa } : {}),
+    },
+  });
 
 /** `key` dibuat sekali per percobaan bayar (`buatPenyimpanKey`): kirim ulang setelah timeout memakai key yang sama. */
 export const bayarTagihan = (body: BayarRequest, key: string) => kirim<BayarHasil>('/kasir/pembayaran', body, opsiIdempotency(key));

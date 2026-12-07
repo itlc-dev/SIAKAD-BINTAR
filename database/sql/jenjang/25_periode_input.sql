@@ -24,27 +24,22 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
   v_alasan text;
   v_kunci text;
+  v_ada bigint;
+  v_buka boolean;
 BEGIN
   IF p_id_semester IS NULL OR p_jenis IS NULL THEN RETURN; END IF;
   -- Seed sintetis (dev/uji) berjalan sebagai siakad_owner/superuser. Aplikasi (siakad_app) tidak pernah melewati penjaga ini.
   IF session_user <> 'siakad_app' AND current_setting('seed.lingkungan', true) IN ('dev', 'uji') THEN RETURN; END IF;
 
-  -- Tanpa jadwal periode untuk kombinasi ini = tetap terbuka (K-13).
-  IF NOT EXISTS (
-    SELECT 1 FROM periode_input_nilai p
-    WHERE p.id_semester = p_id_semester AND p.jenis = p_jenis
-      AND (p.id_rombel IS NULL OR (p_id_rombel IS NOT NULL AND p.id_rombel = p_id_rombel))
-  ) THEN
-    RETURN;
-  END IF;
+  -- Satu kali pindai periode_input_nilai untuk cek eksistensi & periode aktif sekaligus.
+  -- Tanpa jadwal periode untuk kombinasi ini (v_ada = 0) atau ada yang berlaku saat ini (v_buka) = tetap terbuka.
+  SELECT count(*), bool_or(p.berlaku @> now())
+  INTO v_ada, v_buka
+  FROM periode_input_nilai p
+  WHERE p.id_semester = p_id_semester AND p.jenis = p_jenis
+    AND (p.id_rombel IS NULL OR (p_id_rombel IS NOT NULL AND p.id_rombel = p_id_rombel));
 
-  -- Ada periode yang sedang berlaku saat ini = terbuka.
-  IF EXISTS (
-    SELECT 1 FROM periode_input_nilai p
-    WHERE p.id_semester = p_id_semester AND p.jenis = p_jenis
-      AND (p.id_rombel IS NULL OR (p_id_rombel IS NOT NULL AND p.id_rombel = p_id_rombel))
-      AND p.berlaku @> now()
-  ) THEN
+  IF v_ada = 0 OR COALESCE(v_buka, false) THEN
     RETURN;
   END IF;
 

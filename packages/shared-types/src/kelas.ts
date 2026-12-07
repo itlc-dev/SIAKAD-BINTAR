@@ -11,6 +11,7 @@ export const TINGKAT_JENJANG: Record<Jenjang, readonly string[]> = {
   SMA: ['10', '11', '12'],
   SMKTR: ['10', '11', '12'],
   SMKBM: ['10', '11', '12'],
+  DEMO: ['10', '11', '12'],
 };
 
 /**

@@ -99,7 +99,11 @@ export function LingkupTpPage() {
   const rombel = useQuery({ queryKey: [kunci, 'rombel', 'tp', idSemester], queryFn: () => daftarRombel(idSemester), enabled: idSemester !== '', retry: false });
   const pilihanRombel = (rombel.data?.data ?? []).filter((r) => !lmTerpilih?.tingkat || r.tingkat === lmTerpilih.tingkat).map((r) => ({ nilai: r.id, label: r.nama_rombel }));
 
-  const segarkan = () => qc.invalidateQueries({ queryKey: [kunci] });
+  const segarkan = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: [kunci, 'lm', idMapel] }),
+      qc.invalidateQueries({ queryKey: [kunci, 'tp', idMapel] }),
+    ]);
   const hapusLmMut = useMutation({
     mutationFn: (x: string) => hapusLm(x),
     onSuccess: async () => { await segarkan(); dialog.sukses('Lingkup materi dihapus'); },

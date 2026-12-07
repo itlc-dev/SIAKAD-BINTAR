@@ -93,6 +93,9 @@ END $$;
 CREATE OR REPLACE FUNCTION trg_tagihan_evaluasi_kartu() RETURNS trigger
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
+  IF current_setting('app.skip_kartu_trigger', true) = 'on' THEN
+    RETURN NULL;
+  END IF;
   PERFORM fn_evaluasi_kartu(NEW.id_siswa, p.id) FROM periode_ujian p WHERE p.is_active;
   RETURN NULL;
 END $$;
@@ -185,7 +188,7 @@ BEGIN
     RAISE EXCEPTION 'Alasan dispensasi wajib diisi' USING ERRCODE = 'BT422';
   END IF;
 
-  SELECT * INTO v_shift FROM shift_kasir WHERE id = p_id_shift;
+  SELECT * INTO v_shift FROM shift_kasir WHERE id = p_id_shift FOR SHARE;
   IF NOT FOUND OR v_shift.status_shift <> 'BUKA' OR v_shift.id_petugas <> p_id_petugas THEN
     RAISE EXCEPTION 'Shift kasir tidak aktif atau bukan milik petugas ini' USING ERRCODE = 'BT409';
   END IF;
@@ -240,14 +243,52 @@ LANGUAGE sql SECURITY DEFINER SET search_path FROM CURRENT AS $$
   ) SELECT count(*)::int FROM e
 $$;
 
--- Dipanggil saat periode ujian diaktifkan.
+-- Dipanggil saat periode ujian diaktifkan maupun sesudah generate tagihan massal. Set-based: satu query untuk semua siswa aktif.
 CREATE OR REPLACE FUNCTION sp_generate_hak_akses(p_id_periode uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE v_n integer;
 BEGIN
-  PERFORM fn_evaluasi_kartu(s.id, p_id_periode)
-  FROM siswa s WHERE s.status_siswa = 'AKTIF' AND s.deleted_at IS NULL ORDER BY s.id;
-  GET DIAGNOSTICS v_n = ROW_COUNT;
+  WITH sasaran AS MATERIALIZED (
+    SELECT s.id AS id_siswa
+    FROM siswa s
+    WHERE s.status_siswa = 'AKTIF' AND s.deleted_at IS NULL
+  ), tunggakan AS (
+    SELECT t.id_siswa, COALESCE(SUM(t.sisa_tagihan), 0) AS total
+    FROM tagihan_spp t
+    JOIN sasaran sa ON sa.id_siswa = t.id_siswa
+    JOIN periode_ujian p ON p.id = p_id_periode
+    WHERE t.status_tagihan IN ('BELUM_BAYAR', 'SEBAGIAN')
+      AND t.tgl_jatuh_tempo <= p.tgl_mulai
+    GROUP BY t.id_siswa
+  ), status_baru AS (
+    SELECT sa.id_siswa,
+           CASE
+             WHEN COALESCE(tu.total, 0) = 0 THEN 'REGULAR_UNLOCKED'
+             WHEN hk.status_akses = 'TEMPORARY_OVERRIDE' AND hk.batas_waktu_sementara > now() THEN 'TEMPORARY_OVERRIDE'
+             WHEN hk.status_akses IN ('TEMPORARY_OVERRIDE', 'EXPIRED_OVERRIDE') THEN 'EXPIRED_OVERRIDE'
+             ELSE 'BLOCKED'
+           END AS st
+    FROM sasaran sa
+    LEFT JOIN tunggakan tu ON tu.id_siswa = sa.id_siswa
+    LEFT JOIN hak_akses_kartu_ujian hk ON hk.id_siswa = sa.id_siswa AND hk.id_periode_ujian = p_id_periode
+  ), upsert AS (
+    INSERT INTO hak_akses_kartu_ujian (id_siswa, id_periode_ujian, status_akses, jenis_desain_kartu)
+    SELECT sb.id_siswa, p_id_periode, sb.st,
+           CASE sb.st
+             WHEN 'REGULAR_UNLOCKED' THEN 'KARTU_REGULER'
+             WHEN 'TEMPORARY_OVERRIDE' THEN 'KARTU_SEMENTARA'
+             ELSE 'NONE'
+           END
+    FROM status_baru sb
+    ORDER BY sb.id_siswa
+    ON CONFLICT (id_siswa, id_periode_ujian) DO UPDATE SET
+      status_akses = EXCLUDED.status_akses,
+      jenis_desain_kartu = EXCLUDED.jenis_desain_kartu,
+      batas_waktu_sementara = CASE WHEN EXCLUDED.status_akses = 'REGULAR_UNLOCKED' THEN NULL ELSE hak_akses_kartu_ujian.batas_waktu_sementara END,
+      updated_at = now()
+    WHERE hak_akses_kartu_ujian.status_akses IS DISTINCT FROM EXCLUDED.status_akses
+  )
+  SELECT count(*)::int INTO v_n FROM sasaran;
   RETURN v_n;
 END $$;
 
@@ -278,26 +319,38 @@ BEGIN
     RAISE EXCEPTION 'Rombel tidak ada di semester itu' USING ERRCODE = 'BT422';
   END IF;
 
-  -- Tanpa tabel TEMP (BUG-024: database ber-bootstrap mencabut TEMP dari PUBLIC).
-  WITH sasaran AS (
-    SELECT DISTINCT s.id AS id_siswa
-    FROM siswa s
-    JOIN penempatan_siswa ps ON ps.id_siswa = s.id AND ps.status = 'AKTIF'
-    JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = p_id_semester
-    WHERE s.status_siswa = 'AKTIF' AND s.deleted_at IS NULL
-      AND (p_id_rombel IS NULL OR r.id = p_id_rombel)
-  ), baru AS (
-    INSERT INTO tagihan_spp (id_siswa, id_semester, id_jenis_tagihan, bulan, nominal_tagihan, nominal_diskon, total_tagihan,
-                             total_dibayar, sisa_tagihan, tgl_jatuh_tempo, status_tagihan)
-    SELECT t.id_siswa, p_id_semester, v_jenis.id, p_bulan, v_jenis.nominal_default, 0, v_jenis.nominal_default,
-           0, v_jenis.nominal_default, p_tgl_jatuh_tempo,
-           CASE WHEN v_jenis.nominal_default = 0 THEN 'LUNAS' ELSE 'BELUM_BAYAR' END
-    FROM sasaran t
-    ORDER BY t.id_siswa
-    ON CONFLICT (id_siswa, id_jenis_tagihan, id_semester, bulan) WHERE status_tagihan <> 'BATAL' DO NOTHING
-    RETURNING 1
-  )
-  SELECT (SELECT count(*) FROM baru)::integer, (SELECT count(*) FROM sasaran)::integer INTO v_dibuat, v_sasaran;
+  -- Tunda trigger per-baris agar ribuan baris tidak memicu N x evaluasi kartu; sinkronkan set-based sekali sesudahnya.
+  PERFORM set_config('app.skip_kartu_trigger', 'on', true);
+  BEGIN
+    -- Tanpa tabel TEMP (BUG-024: database ber-bootstrap mencabut TEMP dari PUBLIC).
+    WITH sasaran AS (
+      SELECT DISTINCT s.id AS id_siswa
+      FROM siswa s
+      JOIN penempatan_siswa ps ON ps.id_siswa = s.id AND ps.status = 'AKTIF'
+      JOIN rombel r ON r.id = ps.id_rombel AND r.id_semester = p_id_semester
+      WHERE s.status_siswa = 'AKTIF' AND s.deleted_at IS NULL
+        AND (p_id_rombel IS NULL OR r.id = p_id_rombel)
+    ), baru AS (
+      INSERT INTO tagihan_spp (id_siswa, id_semester, id_jenis_tagihan, bulan, nominal_tagihan, nominal_diskon, total_tagihan,
+                               total_dibayar, sisa_tagihan, tgl_jatuh_tempo, status_tagihan)
+      SELECT t.id_siswa, p_id_semester, v_jenis.id, p_bulan, v_jenis.nominal_default, 0, v_jenis.nominal_default,
+             0, v_jenis.nominal_default, p_tgl_jatuh_tempo,
+             CASE WHEN v_jenis.nominal_default = 0 THEN 'LUNAS' ELSE 'BELUM_BAYAR' END
+      FROM sasaran t
+      ORDER BY t.id_siswa
+      ON CONFLICT (id_siswa, id_jenis_tagihan, id_semester, bulan) WHERE status_tagihan <> 'BATAL' DO NOTHING
+      RETURNING 1
+    )
+    SELECT (SELECT count(*) FROM baru)::integer, (SELECT count(*) FROM sasaran)::integer INTO v_dibuat, v_sasaran;
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('app.skip_kartu_trigger', '', true);
+    RAISE;
+  END;
+  PERFORM set_config('app.skip_kartu_trigger', '', true);
+
+  IF v_dibuat > 0 THEN
+    PERFORM sp_generate_hak_akses(p.id) FROM periode_ujian p WHERE p.is_active;
+  END IF;
 
   RETURN QUERY SELECT v_dibuat, v_sasaran - v_dibuat;
 END $$;

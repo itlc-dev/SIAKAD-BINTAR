@@ -1,6 +1,7 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
+import { MemoryCache } from '../../common/cache';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { Public, Roles } from '../../common/guards/access';
 import { ApiEnvelope, SKEMA_BEARER } from '../../common/swagger';
@@ -20,6 +21,8 @@ export interface LockTungguItem {
 @ApiTags('health')
 @Controller('health')
 export class HealthController {
+  private readonly cache = new MemoryCache<{ status: string }>({ ttlMs: 2_000, maxEntries: 1 });
+
   constructor(
     private readonly manager: PrismaManager,
     private readonly tenant: TenantPrisma,
@@ -33,8 +36,14 @@ export class HealthController {
   @Public()
   @Get()
   async check() {
-    await this.manager.yayasan.$queryRaw`SELECT 1`;
-    return { status: 'up' };
+    return this.cache.getOrLoad('db', async () => {
+      try {
+        await this.manager.yayasan.$queryRaw`SELECT 1`;
+        return { status: 'up' };
+      } catch {
+        throw new ServiceUnavailableException('Database tidak terjangkau');
+      }
+    });
   }
 
   @ApiOperation({

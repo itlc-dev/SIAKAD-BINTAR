@@ -57,7 +57,7 @@ export class ImportService {
       tx.importBatch.create({ data: { jenis, nama_berkas: namaBerkas || 'tanpa-nama.csv', id_pengunggah: user.sub } }));
     try {
       const { diabaikan } = await this.baca(aliran, batch.id, semua, wajib, aktor);
-      await this.tenant.transaksi(aktor, (tx) => tx.$queryRaw`SELECT sp_validasi_import(${batch.id}::uuid) AS hasil`);
+      await this.tenant.transaksi(aktor, (tx) => tx.$queryRaw`SELECT sp_validasi_import(${batch.id}::uuid) AS hasil`, { timeout: 120_000 });
       const akhir = await this.tenant.db.importBatch.findFirstOrThrow({ where: { id: batch.id } });
       const hasil: UnggahImporResult = { batch: keBatch(akhir), kolom_diabaikan: diabaikan };
       return ok(hasil, 'Berkas diunggah dan divalidasi');
@@ -83,7 +83,7 @@ export class ImportService {
         const potong: BarisDapodik[] = baris.slice(i, i + UKURAN_POTONG);
         await this.tenant.transaksi(aktor, (tx) => tx.importBaris.createMany({ data: potong.map((p) => ({ id_batch: batch.id, ...p })) }));
       }
-      await this.tenant.transaksi(aktor, (tx) => tx.$queryRaw`SELECT sp_validasi_import(${batch.id}::uuid) AS hasil`);
+      await this.tenant.transaksi(aktor, (tx) => tx.$queryRaw`SELECT sp_validasi_import(${batch.id}::uuid) AS hasil`, { timeout: 120_000 });
       const akhir = await this.tenant.db.importBatch.findFirstOrThrow({ where: { id: batch.id } });
       const hasil: UnggahImporResult = { batch: keBatch(akhir), kolom_diabaikan };
       return ok(hasil, 'Berkas diunggah dan divalidasi');

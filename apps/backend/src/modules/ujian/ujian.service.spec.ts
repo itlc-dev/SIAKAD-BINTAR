@@ -90,31 +90,39 @@ describe('UjianService.cetakMassal (PRM-05)', () => {
   });
 
   it('memisahkan siswa yang bisa dicetak dan melaporkan siswa terblokir/tanpa peserta per siswa, sekaligus deduplikasi', async () => {
+    const map: Record<string, { id: string; nama_lengkap: string; nis: string; nisn: string }> = {
+      's-ok': { id: 's-ok', nama_lengkap: 'Ani', nis: '101', nisn: '001' },
+      's-tunggak': { id: 's-tunggak', nama_lengkap: 'Budi', nis: '102', nisn: '002' },
+      's-tanpa-no': { id: 's-tanpa-no', nama_lengkap: 'Citra', nis: '103', nisn: '003' },
+    };
     const tx = {
       periodeUjian: { findFirst: async () => periode('DIUMUMKAN') },
       siswa: {
-        findUnique: async ({ where }: { where: { id: string } }) => {
-          const map: Record<string, { id: string; nama_lengkap: string; nis: string; nisn: string }> = {
-            's-ok': { id: 's-ok', nama_lengkap: 'Ani', nis: '101', nisn: '001' },
-            's-tunggak': { id: 's-tunggak', nama_lengkap: 'Budi', nis: '102', nisn: '002' },
-            's-tanpa-no': { id: 's-tanpa-no', nama_lengkap: 'Citra', nis: '103', nisn: '003' },
-          };
-          return map[where.id] ?? null;
-        },
+        findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => map[id]).filter(Boolean),
       },
       $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => {
         const q = s.join('?');
         if (q.includes('fn_evaluasi_kartu')) {
-          const id = String(v[0]);
-          if (id === 's-tunggak') return [{ status_akses: 'BLOCKED', jenis_desain_kartu: 'NONE', batas_waktu_sementara: null, kali_pengajuan_override: 0 }];
-          return [{ status_akses: 'REGULAR_UNLOCKED', jenis_desain_kartu: 'KARTU_REGULER', batas_waktu_sementara: null, kali_pengajuan_override: 0 }];
+          const ids = (v[0] as string[]) ?? [];
+          return ids.map((id) =>
+            id === 's-tunggak'
+              ? { id_siswa: id, status_akses: 'BLOCKED', jenis_desain_kartu: 'NONE', batas_waktu_sementara: null, kali_pengajuan_override: 0 }
+              : { id_siswa: id, status_akses: 'REGULAR_UNLOCKED', jenis_desain_kartu: 'KARTU_REGULER', batas_waktu_sementara: null, kali_pengajuan_override: 0 },
+          );
         }
-        if (q.includes('fn_tunggakan_spp')) return [{ tunggakan: 200000 }];
+        if (q.includes('fn_tunggakan_spp')) {
+          const ids = (v[1] as string[]) ?? [];
+          return ids.map((id) => ({ id_siswa: id, tunggakan: 200000 }));
+        }
         if (q.includes('peserta_ujian')) {
-          const id = String(v[1]);
-          return id === 's-ok' ? [{ no_peserta: 'SD-2026-1-PTS-0001', no_kursi: 1, kode_ruangan: 'R01', nama_ruangan: 'Ruang 1', lantai: '1' }] : [];
+          const ids = (v[1] as string[]) ?? [];
+          return ids.includes('s-ok')
+            ? [{ id_siswa: 's-ok', no_peserta: 'SD-2026-1-PTS-0001', no_kursi: 1, kode_ruangan: 'R01', nama_ruangan: 'Ruang 1', lantai: '1' }]
+            : [];
         }
-        if (q.includes('penempatan_siswa')) return [{ nama_rombel: '1-A', tingkat: '1', program_keahlian: null }];
+        if (q.includes('penempatan_siswa')) {
+          return [{ id_siswa: 's-ok', nama_rombel: '1-A', tingkat: '1', program_keahlian: null }];
+        }
         if (q.includes('jadwal_ujian')) return [];
         return [];
       },

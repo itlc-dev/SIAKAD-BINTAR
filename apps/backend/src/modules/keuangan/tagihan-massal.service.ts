@@ -135,7 +135,7 @@ export class TagihanMassalService {
     const { jenis, bulan, jatuhTempo } = await this.periksa(db, dto);
     const [hasil] = await this.tenant.transaksi(aktor, (tx) => tx.$queryRaw<{ dibuat: number; dilewati: number }[]>`
       SELECT * FROM sp_generate_tagihan(${jenis.id}::uuid, ${dto.id_semester}::uuid, ${bulan}::varchar, ${dto.tgl_jatuh_tempo}::date,
-                                        ${dto.id_rombel ?? null}::uuid)`);
+                                        ${dto.id_rombel ?? null}::uuid)`, { timeout: 60_000 });
     const data: GenerateTagihanHasil = {
       dibuat: hasil?.dibuat ?? 0,
       dilewati: hasil?.dilewati ?? 0,

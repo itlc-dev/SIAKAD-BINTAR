@@ -209,8 +209,9 @@ export class KurikulumService {
       const ada = await tx.pengampuMapel.findUnique({ where: { id }, select: { id: true, id_semester: true } });
       if (!ada) throw new NotFoundException('Pengampu tidak ditemukan');
       if (ada.id_semester) await pastikanSemesterBelumLampau(tx, ada.id_semester);
-      const jadwal = await tx.jadwalPelajaran.count({ where: { id_pengampu: id } });
-      const nilai = await tx.penilaianSumatif.count({ where: { id_pengampu: id } });
+      const filterSem = ada.id_semester ? { id_semester: ada.id_semester } : {};
+      const jadwal = await tx.jadwalPelajaran.count({ where: { id_pengampu: id, ...filterSem } });
+      const nilai = await tx.penilaianSumatif.count({ where: { id_pengampu: id, ...filterSem } });
       if (jadwal || nilai) throw new ConflictException(`Pengampu masih dipakai ${jadwal} jadwal dan ${nilai} nilai sumatif`);
       await tx.pengampuMapel.delete({ where: { id } });
     });

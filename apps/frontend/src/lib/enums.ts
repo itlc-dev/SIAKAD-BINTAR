@@ -27,5 +27,6 @@ export const NAMA_UNIT: Record<string, string> = {
   SMA: 'SMA',
   SMKTR: 'SMK TR',
   SMKBM: 'SMK BM',
+  DEMO: 'Demo',
   YAYASAN: 'Yayasan',
 };

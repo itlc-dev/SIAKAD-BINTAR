@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
@@ -626,6 +627,11 @@ export class PerpustakaanService {
 
   /** `GET /perpustakaan/peminjaman/saya` (SO-07): riwayat dan pinjaman aktif milik pengguna yang sedang login. */
   async peminjamanSaya(q: ListPeminjamanSayaQueryDto, user: AuthUser) {
+    // Fail-closed: tanpa @Roles() karena rute tanpa X-Jenjang; PUSTAKAWAN murni dan DEVELOPER tidak mengakses Pinjaman Saya.
+    const boleh = user.roles.some((r) => r.role !== 'PUSTAKAWAN' && r.role !== 'DEVELOPER');
+    if (!boleh) {
+      throw new ForbiddenException('Halaman Pinjaman Saya tidak tersedia untuk peran Anda');
+    }
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
     const hariIni = hariIniWib();

@@ -14,6 +14,7 @@ import { PanelCard } from '../../../components/ui/PanelCard';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
 import { angkaIndonesia } from '../../../lib/format';
+import { tanggalMundurWib } from '../../sistem/audit';
 import { dashboardYayasan } from '../api';
 import { formatPersenKehadiran, formatPukulWib, LABEL_SINGKAT_JENJANG, rupiahString } from '../yayasan';
 
@@ -45,6 +46,9 @@ export function DashboardYayasanPage() {
         <div className="d-flex flex-wrap gap-2">
           <Link to="/yayasan/keuangan" className="btn btn-sm btn-outline-primary">
             Laporan Keuangan
+          </Link>
+          <Link to="/yayasan/pengaduan" className="btn btn-sm btn-outline-primary">
+            Pengaduan
           </Link>
           <Link to="/yayasan/audit-log" className="btn btn-sm btn-outline-secondary">
             Audit Log
@@ -132,7 +136,7 @@ export function DashboardYayasanPage() {
                 satuan="Peristiwa"
                 warna="success"
                 ikon={cilNotes}
-                tautan="/yayasan/audit-log"
+                tautan={`/yayasan/audit-log?dari=${tanggalMundurWib(1)}`}
               />
             </CCol>
           </CRow>

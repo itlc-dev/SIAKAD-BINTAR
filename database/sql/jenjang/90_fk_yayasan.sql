@@ -9,6 +9,7 @@
 DO $$
 DECLARE
   r text[];
+  nama text;
 BEGIN
   -- {tabel jenjang, kolom, tabel yayasan, kolom yang dirujuk}
   FOREACH r SLICE 1 IN ARRAY ARRAY[
@@ -40,9 +41,17 @@ BEGIN
     ['rapor_kokurikuler',      'id_subdimensi_tertinggi', 'subdimensi_profil', 'id'],
     ['rapor_kokurikuler',      'id_subdimensi_terendah',  'subdimensi_profil', 'id']
   ] LOOP
-    EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I', r[1], 'fk_y_' || r[1] || '_' || r[2]);
-    EXECUTE format(
-      'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES schema_yayasan.%I(%I) ON DELETE RESTRICT',
-      r[1], 'fk_y_' || r[1] || '_' || r[2], r[2], r[3], r[4]);
+    nama := 'fk_y_' || r[1] || '_' || r[2];
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+      WHERE n.nspname = current_schema()
+        AND c.conrelid = to_regclass(format('%I.%I', current_schema(), r[1]))
+        AND c.conname = nama
+    ) THEN
+      EXECUTE format(
+        'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES schema_yayasan.%I(%I) ON DELETE RESTRICT',
+        r[1], nama, r[2], r[3], r[4]);
+    END IF;
   END LOOP;
 END $$;
