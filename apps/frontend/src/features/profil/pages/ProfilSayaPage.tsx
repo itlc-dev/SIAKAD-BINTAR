@@ -6,11 +6,13 @@ import { host } from '../../../app/host';
 import { AvatarPengguna } from '../../../components/ui/AvatarPengguna';
 import { InputSandi } from '../../../components/ui/InputSandi';
 import { ApiError } from '../../../lib/api-client';
+import { hasRole } from '../../../lib/access';
 import { NAMA_ROLE, NAMA_UNIT } from '../../../lib/enums';
 import { tanggalIndonesia } from '../../../lib/format';
 import { periksaFormSandi, type FieldSandi } from '../../auth/sandi';
 import { useSesi } from '../../auth/sesi';
 import { jadwalSaya } from '../../jadwal/api';
+import { useAnakOrtu } from '../../orang-tua/AnakOrtuContext';
 import { guruSaya, siswaSaya, unggahFoto } from '../api';
 import { lengkapiTipeFoto, periksaBerkasFoto, TIPE_FOTO } from '../foto';
 
@@ -159,15 +161,50 @@ function Memuat({ q, children }: { q: { isLoading: boolean; isError: boolean; er
   return <>{children}</>;
 }
 
-/** Profil Saya, portal siswa (`GET /siswa/me`). Kelas dari jadwal (rombel penempatan aktif); gagal memuatnya tidak menggagalkan halaman. */
+/** Profil Saya, portal siswa & orang tua. Siswa memuat `/siswa/me`; orang tua murni menampilkan ringkasan akun, anak, dan keamanan sandi. */
 export function ProfilSiswaPage() {
   const me = useSesi((s) => s.me);
   const jenjang = host.jenjang ?? 'YAYASAN';
-  const q = useQuery({ queryKey: [jenjang, 'profil', 'siswa'], queryFn: () => siswaSaya() });
-  const kelas = useQuery({ queryKey: [jenjang, 'jadwal', 'saya'], queryFn: () => jadwalSaya(), retry: false });
+  const isSiswa = Boolean(me && hasRole(me, ['SISWA'], host.jenjang));
+  const { anakList } = useAnakOrtu();
+  const q = useQuery({ queryKey: [jenjang, 'profil', 'siswa'], queryFn: () => siswaSaya(), enabled: isSiswa });
+  const kelas = useQuery({ queryKey: [jenjang, 'jadwal', 'saya'], queryFn: () => jadwalSaya(), enabled: isSiswa, retry: false });
   const s: SiswaDetail | undefined = q.data?.data;
   const rombel = kelas.data?.data.rombel?.nama_rombel;
   const nama = s?.nama_lengkap ?? me?.nama_lengkap ?? '';
+
+  if (!isSiswa) {
+    return (
+      <>
+        <h4 className="mb-3">Profil Saya</h4>
+        <CRow>
+          <CCol lg={4}>
+            <KartuFoto nama={me?.nama_lengkap ?? ''} peran="Orang Tua / Wali" keterangan={NAMA_UNIT[jenjang]} />
+          </CCol>
+          <CCol lg={8}>
+            <CCard className="mb-4">
+              <CCardHeader><strong>Data Akun Orang Tua / Wali</strong></CCardHeader>
+              <CCardBody>
+                <Baris label="Nama lengkap" nilai={kosong(me?.nama_lengkap)} />
+                <Baris label="Username" nilai={me?.username ?? '-'} />
+                <Baris label="Email" nilai={kosong(me?.email)} />
+                <Baris label="Unit" nilai={NAMA_UNIT[jenjang]} />
+                <Baris
+                  label="Daftar Anak"
+                  nilai={
+                    anakList.length > 0
+                      ? anakList.map((a) => `${a.nama_lengkap} (${a.nama_rombel ?? 'Belum ada rombel'} · NIS ${a.nis})`).join(', ')
+                      : '-'
+                  }
+                />
+              </CCardBody>
+            </CCard>
+            <KartuKeamanan />
+          </CCol>
+        </CRow>
+      </>
+    );
+  }
 
   return (
     <>

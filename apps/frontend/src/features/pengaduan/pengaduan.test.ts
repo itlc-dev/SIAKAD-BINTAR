@@ -95,6 +95,12 @@ describe('bolehKelolaPengaduan', () => {
     expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'YAYASAN' }), ['ADMIN_JENJANG'])).toBe(false);
   });
 
+  it('SUPER_ADMIN boleh mengelola BK, ADMIN, dan YAYASAN', () => {
+    expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'BK' }), ['SUPER_ADMIN'])).toBe(true);
+    expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'ADMIN' }), ['SUPER_ADMIN'])).toBe(true);
+    expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'YAYASAN' }), ['SUPER_ADMIN'])).toBe(true);
+  });
+
   it('guru BK hanya tujuan BK', () => {
     expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'BK' }), ['GURU_BK'])).toBe(true);
     expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'ADMIN' }), ['GURU_BK'])).toBe(false);
@@ -107,11 +113,15 @@ describe('bolehKelolaPengaduan', () => {
 });
 
 describe('bolehEskalasi', () => {
-  it('hanya selama belum dieskalasi dan masih boleh dikelola', () => {
+  it('hanya selama belum dieskalasi, belum bertujuan YAYASAN, dan masih boleh dikelola', () => {
     expect(bolehEskalasi(item(), ['GURU_BK'])).toBe(true);
     expect(bolehEskalasi(item({ sudah_dieskalasi: true }), ['GURU_BK'])).toBe(false);
     // Setelah eskalasi, server mengubah tujuan menjadi YAYASAN.
     expect(bolehEskalasi(item({ tujuan_pengaduan: 'YAYASAN', sudah_dieskalasi: true }), ['ADMIN_JENJANG'])).toBe(false);
+    expect(bolehEskalasi(item({ tujuan_pengaduan: 'BK' }), ['SUPER_ADMIN'])).toBe(true);
+    expect(bolehEskalasi(item({ tujuan_pengaduan: 'ADMIN' }), ['SUPER_ADMIN'])).toBe(true);
+    expect(bolehEskalasi(item({ tujuan_pengaduan: 'YAYASAN', sudah_dieskalasi: false }), ['SUPER_ADMIN'])).toBe(false);
+    expect(bolehEskalasi(item({ tujuan_pengaduan: 'YAYASAN', sudah_dieskalasi: true }), ['SUPER_ADMIN'])).toBe(false);
     expect(bolehEskalasi(item(), ['KEPALA_SEKOLAH'])).toBe(false);
   });
 });

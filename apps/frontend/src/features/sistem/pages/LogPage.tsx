@@ -1,30 +1,55 @@
 import {
-  CAlert, CBadge, CButton, CCard, CCardBody, CCol, CFormInput, CFormLabel, CFormSelect, CModal, CModalBody, CModalFooter,
-  CModalHeader, CModalTitle, CRow, CSpinner, CTable,
+  CAlert, CBadge, CButton, CCard, CCardBody, CCol, CFormInput, CFormLabel, CFormSelect, CRow, CSpinner, CTable,
 } from '@coreui/react';
 import type { AuditLogBaris } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ambil, ApiError } from '../../../lib/api-client';
-import { AKSI_AUDIT_PILIHAN, formatJsonAudit, MODUL_AUDIT_PILIHAN, paramAuditLog, waktuAuditWib, warnaAksiAudit } from '../audit';
+import { NAMA_ROLE, NAMA_UNIT } from '../../../lib/enums';
+import { hariIniWib } from '../../keuangan/laporan';
+import {
+  AKSI_AUDIT_PILIHAN,
+  MODUL_AUDIT_PILIHAN,
+  paramAuditLog,
+  rentang30HariWib,
+  tanggalMundurWib,
+  UNIT_AUDIT_PILIHAN,
+  waktuAuditWib,
+  warnaAksiAudit,
+} from '../audit';
+import { AuditDetailModal } from '../components/AuditDetailModal';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 const BATAS = 20;
 
 /**
- * YAY-06 (`/yayasan/audit-log`) & ADM-56 (`/admin/audit-log`) — PRM-01 / K-02.
- * Layar baca saja atas seluruh `schema_yayasan.audit_log` lintas jenjang untuk `DEVELOPER` dan `SUPER_ADMIN`.
+ * YAY-06 (`/yayasan/audit-log`) & ADM-56 (`/admin/audit-log`) — PRM-01 / K-02, diperbarui BUG-04 & UX-05.
+ * Layar baca saja atas seluruh `schema_yayasan.audit_log` lintas jenjang dengan ringkasan manusiawi dan modal diff.
  */
 export function LogPage() {
+  const [searchParams] = useSearchParams();
+  const bawaan30 = rentang30HariWib();
+
+  const [unit, setUnit] = useState('');
   const [modul, setModul] = useState('');
   const [aksi, setAksi] = useState('');
-  const [tabelTarget, setTabelTarget] = useState('');
-  const [dari, setDari] = useState('');
-  const [sampai, setSampai] = useState('');
+  const [cari, setCari] = useState('');
+  const [cariTunda, setCariTunda] = useState('');
+  const [dari, setDari] = useState(() => searchParams.get('dari') ?? bawaan30.dari);
+  const [sampai, setSampai] = useState(() => searchParams.get('sampai') ?? bawaan30.sampai);
   const [halaman, setHalaman] = useState(1);
   const [detail, setDetail] = useState<AuditLogBaris | null>(null);
 
-  const params = paramAuditLog({ modul, aksi, tabel_target: tabelTarget, dari, sampai, page: halaman, limit: BATAS });
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setCariTunda(cari);
+      setHalaman(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [cari]);
+
+  const params = paramAuditLog({ unit, modul, aksi, q: cariTunda, dari, sampai, page: halaman, limit: BATAS });
   const q = useQuery({
     queryKey: ['YAYASAN', 'audit-log', params],
     queryFn: () => ambil<AuditLogBaris[]>('/audit-log', { jenjang: null, params }),
@@ -34,21 +59,42 @@ export function LogPage() {
   const baris = q.data?.data ?? [];
   const meta = q.data?.meta;
 
+  function setPresetTanggal(jenis: 'hari-ini' | '7' | '30' | 'semua') {
+    const kini = hariIniWib();
+    if (jenis === 'hari-ini') {
+      setDari(kini);
+      setSampai(kini);
+    } else if (jenis === '7') {
+      setDari(tanggalMundurWib(7));
+      setSampai(kini);
+    } else if (jenis === '30') {
+      setDari(tanggalMundurWib(30));
+      setSampai(kini);
+    } else {
+      setDari('');
+      setSampai('');
+    }
+    setHalaman(1);
+  }
+
   function resetFilter() {
+    const r = rentang30HariWib();
+    setUnit('');
     setModul('');
     setAksi('');
-    setTabelTarget('');
-    setDari('');
-    setSampai('');
+    setCari('');
+    setCariTunda('');
+    setDari(r.dari);
+    setSampai(r.sampai);
     setHalaman(1);
   }
 
   return (
     <>
-      <div className="d-flex justify-content-between align-items-center mb-3">
+      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
         <div>
           <h4 className="mb-0">Audit Log Sistem</h4>
-          <div className="small text-body-secondary">Catatan aktivitas lintas jenjang (baca saja, nilai sensitif disembunyikan).</div>
+          <div className="small text-body-secondary">Catatan aktivitas lintas jenjang dengan ringkasan perubahan (nilai sensitif disembunyikan).</div>
         </div>
         <CButton size="sm" color="secondary" variant="outline" onClick={() => void q.refetch()} disabled={q.isFetching}>
           {q.isFetching && <CSpinner size="sm" className="me-1" />}Muat Ulang
@@ -57,24 +103,47 @@ export function LogPage() {
 
       <CCard className="mb-3">
         <CCardBody>
+          <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <span className="small text-body-secondary">Rentang cepat:</span>
+            <CButton size="sm" color="secondary" variant={dari === hariIniWib() && sampai === hariIniWib() ? undefined : 'outline'} onClick={() => setPresetTanggal('hari-ini')}>
+              Hari Ini
+            </CButton>
+            <CButton size="sm" color="secondary" variant={dari === tanggalMundurWib(7) ? undefined : 'outline'} onClick={() => setPresetTanggal('7')}>
+              7 Hari
+            </CButton>
+            <CButton size="sm" color="secondary" variant={dari === tanggalMundurWib(30) ? undefined : 'outline'} onClick={() => setPresetTanggal('30')}>
+              30 Hari
+            </CButton>
+            <CButton size="sm" color="secondary" variant={dari === '' && sampai === '' ? undefined : 'outline'} onClick={() => setPresetTanggal('semua')}>
+              Semua Waktu
+            </CButton>
+          </div>
+
           <CRow className="g-2 align-items-end">
+            <CCol sm={6} md={2}>
+              <CFormLabel htmlFor="log-unit" className="small mb-1">Unit</CFormLabel>
+              <CFormSelect id="log-unit" size="sm" value={unit} onChange={(e) => { setUnit(e.target.value); setHalaman(1); }}>
+                <option value="">Semua unit</option>
+                {UNIT_AUDIT_PILIHAN.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
+              </CFormSelect>
+            </CCol>
             <CCol sm={6} md={2}>
               <CFormLabel htmlFor="log-modul" className="small mb-1">Modul</CFormLabel>
               <CFormSelect id="log-modul" size="sm" value={modul} onChange={(e) => { setModul(e.target.value); setHalaman(1); }}>
                 <option value="">Semua modul</option>
-                {MODUL_AUDIT_PILIHAN.map((m) => <option key={m} value={m}>{m}</option>)}
+                {MODUL_AUDIT_PILIHAN.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
               </CFormSelect>
             </CCol>
             <CCol sm={6} md={2}>
-              <CFormLabel htmlFor="log-aksi" className="small mb-1">Aksi</CFormLabel>
+              <CFormLabel htmlFor="log-aksi" className="small mb-1">Jenis Aksi</CFormLabel>
               <CFormSelect id="log-aksi" size="sm" value={aksi} onChange={(e) => { setAksi(e.target.value); setHalaman(1); }}>
                 <option value="">Semua aksi</option>
-                {AKSI_AUDIT_PILIHAN.map((a) => <option key={a} value={a}>{a}</option>)}
+                {AKSI_AUDIT_PILIHAN.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
               </CFormSelect>
             </CCol>
             <CCol sm={6} md={2}>
-              <CFormLabel htmlFor="log-tabel" className="small mb-1">Tabel Target</CFormLabel>
-              <CFormInput id="log-tabel" size="sm" placeholder="mis. users, staf" value={tabelTarget} onChange={(e) => { setTabelTarget(e.target.value); setHalaman(1); }} />
+              <CFormLabel htmlFor="log-cari" className="small mb-1">Pelaku / Entitas</CFormLabel>
+              <CFormInput id="log-cari" size="sm" placeholder="Nama, username, tabel" value={cari} onChange={(e) => setCari(e.target.value)} />
             </CCol>
             <CCol sm={6} md={2}>
               <CFormLabel htmlFor="log-dari" className="small mb-1">Dari Tanggal</CFormLabel>
@@ -84,7 +153,7 @@ export function LogPage() {
               <CFormLabel htmlFor="log-sampai" className="small mb-1">Sampai Tanggal</CFormLabel>
               <CFormInput id="log-sampai" size="sm" type="date" value={sampai} onChange={(e) => { setSampai(e.target.value); setHalaman(1); }} />
             </CCol>
-            <CCol sm={12} md={2} className="d-grid">
+            <CCol xs={12} className="d-flex justify-content-end mt-2">
               <CButton size="sm" color="secondary" variant="outline" onClick={resetFilter}>Reset Filter</CButton>
             </CCol>
           </CRow>
@@ -96,41 +165,52 @@ export function LogPage() {
       <CCard>
         <CCardBody>
           {q.isLoading ? <CSpinner size="sm" /> : (
-            <CTable small responsive hover className="mb-2">
+            <CTable small responsive hover className="mb-2 align-middle">
               <thead>
                 <tr>
-                  <th>Waktu</th>
+                  <th>Waktu (WIB)</th>
                   <th>Pelaku</th>
-                  <th>Aksi</th>
-                  <th>Modul</th>
-                  <th>Tabel Target</th>
-                  <th>IP</th>
+                  <th>Unit</th>
+                  <th>Aktivitas</th>
+                  <th>Modul &amp; Entitas</th>
                   <th className="text-center">Detail</th>
                 </tr>
               </thead>
               <tbody>
                 {baris.length === 0 && (
-                  <tr><td colSpan={7} className="text-center text-body-secondary py-4">Tidak ada catatan audit log yang cocok.</td></tr>
+                  <tr><td colSpan={6} className="text-center text-body-secondary py-4">Tidak ada catatan audit log yang cocok pada rentang ini.</td></tr>
                 )}
-                {baris.map((b) => (
-                  <tr key={b.id}>
-                    <td className="text-nowrap small">{waktuAuditWib(b.created_at)}</td>
-                    <td>
-                      <div className="fw-semibold">{b.nama_lengkap ?? 'SYSTEM / Tidak dikenal'}</div>
-                      {b.username && <div className="small text-body-secondary">@{b.username}</div>}
-                    </td>
-                    <td><CBadge color={warnaAksiAudit(b.aksi)}>{b.aksi}</CBadge></td>
-                    <td><code>{b.modul ?? '-'}</code></td>
-                    <td>
-                      <code>{b.tabel_target ?? '-'}</code>
-                      {b.id_record_target && <div className="small text-body-secondary text-truncate" style={{ maxWidth: 160 }} title={b.id_record_target}>{b.id_record_target}</div>}
-                    </td>
-                    <td className="small">{b.ip_address ?? '-'}</td>
-                    <td className="text-center">
-                      <CButton size="sm" color="info" variant="outline" onClick={() => setDetail(b)}>Lihat</CButton>
-                    </td>
-                  </tr>
-                ))}
+                {baris.map((b) => {
+                  const unitTampil = b.unit_jenjang === 'YAYASAN' ? 'Yayasan' : (NAMA_UNIT[b.unit_jenjang] ?? b.unit_jenjang);
+                  return (
+                    <tr key={b.id}>
+                      <td className="text-nowrap small">{waktuAuditWib(b.created_at)}</td>
+                      <td>
+                        <div className="fw-semibold">{b.nama_lengkap ?? 'Sistem Otomatis'}</div>
+                        <div className="small text-body-secondary">
+                          {b.username ? `@${b.username}` : b.ip_address ?? '-'}
+                          {b.role_pelaku.length > 0 ? ` · ${NAMA_ROLE[b.role_pelaku[0] as keyof typeof NAMA_ROLE] ?? b.role_pelaku[0]}` : ''}
+                        </div>
+                      </td>
+                      <td>
+                        <CBadge color="secondary">{unitTampil}</CBadge>
+                      </td>
+                      <td>
+                        <div className="d-flex align-items-center gap-2 flex-wrap mb-1">
+                          <CBadge color={warnaAksiAudit(b.aksi)}>{b.label_aksi}</CBadge>
+                        </div>
+                        <div className="small">{b.ringkasan}</div>
+                      </td>
+                      <td className="small">
+                        <div className="fw-medium">{b.label_modul}</div>
+                        <div className="text-body-secondary">{b.label_tabel}</div>
+                      </td>
+                      <td className="text-center">
+                        <CButton size="sm" color="info" variant="outline" onClick={() => setDetail(b)}>Lihat</CButton>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </CTable>
           )}
@@ -146,37 +226,7 @@ export function LogPage() {
         </CCardBody>
       </CCard>
 
-      {detail && (
-        <CModal visible size="lg" scrollable onClose={() => setDetail(null)}>
-          <CModalHeader><CModalTitle>Detail Audit Log · {detail.aksi}</CModalTitle></CModalHeader>
-          <CModalBody>
-            <dl className="row small mb-3">
-              <dt className="col-sm-3">Waktu</dt><dd className="col-sm-9">{waktuAuditWib(detail.created_at)}</dd>
-              <dt className="col-sm-3">Pelaku</dt><dd className="col-sm-9">{detail.nama_lengkap ?? '-'} {detail.username ? `(@${detail.username})` : ''}</dd>
-              <dt className="col-sm-3">Modul / Tabel</dt><dd className="col-sm-9"><code>{detail.modul ?? '-'}</code> / <code>{detail.tabel_target ?? '-'}</code></dd>
-              <dt className="col-sm-3">ID Record</dt><dd className="col-sm-9"><code>{detail.id_record_target ?? '-'}</code></dd>
-              <dt className="col-sm-3">IP / User-Agent</dt><dd className="col-sm-9">{detail.ip_address ?? '-'} · {detail.user_agent ?? '-'}</dd>
-            </dl>
-            <CRow className="g-3">
-              <CCol md={6}>
-                <div className="fw-semibold small mb-1">Data Sebelum</div>
-                <pre className="bg-body-tertiary border rounded p-2 small mb-0" style={{ maxHeight: 320, overflow: 'auto' }}>
-                  {formatJsonAudit(detail.data_sebelum)}
-                </pre>
-              </CCol>
-              <CCol md={6}>
-                <div className="fw-semibold small mb-1">Data Sesudah</div>
-                <pre className="bg-body-tertiary border rounded p-2 small mb-0" style={{ maxHeight: 320, overflow: 'auto' }}>
-                  {formatJsonAudit(detail.data_sesudah)}
-                </pre>
-              </CCol>
-            </CRow>
-          </CModalBody>
-          <CModalFooter>
-            <CButton color="secondary" variant="outline" onClick={() => setDetail(null)}>Tutup</CButton>
-          </CModalFooter>
-        </CModal>
-      )}
+      {detail && <AuditDetailModal detail={detail} onClose={() => setDetail(null)} />}
     </>
   );
 }

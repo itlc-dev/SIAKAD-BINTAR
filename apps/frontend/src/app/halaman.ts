@@ -33,6 +33,7 @@ export const HALAMAN: Record<string, Halaman> = {
   'ADM-06B': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaBaruPage })),
   'ADM-06U': () => import('../features/siswa/pages/SiswaFormDetailPage').then((m) => ({ default: m.SiswaUbahPage })),
   'ADM-01': () => import('../features/dashboard/pages/DashboardJenjangPage').then((m) => ({ default: m.DashboardJenjangPage })),
+  'SO-01': () => import('../features/dashboard/pages/DashboardSiswaOrtuPage').then((m) => ({ default: m.DashboardSiswaOrtuPage })),
   'ADM-40': () => import('../features/jadwal/pages/JamPelajaranPage').then((m) => ({ default: m.JamPelajaranPage })),
   'ADM-41': () => import('../features/jadwal/pages/JadwalPelajaranPage').then((m) => ({ default: m.JadwalPelajaranPage })),
   'ADM-44': () => import('../features/jadwal/pages/JadwalSayaGuruPage').then((m) => ({ default: m.JadwalSayaGuruPage })),
@@ -87,9 +88,10 @@ export const HALAMAN: Record<string, Halaman> = {
   // Gelombang 2 · N11 Direktori Tendik (R8): satu halaman untuk portal admin/guru dan siswa.
   'ADM-60': () => import('../features/direktori/pages/DirektoriTendikPage').then((m) => ({ default: m.DirektoriTendikPage })),
   'SO-14': () => import('../features/direktori/pages/DirektoriTendikPage').then((m) => ({ default: m.DirektoriTendikPage })),
-  // Gelombang 2 · N8 Pengaduan (R12): ADM-39 untuk penangan, SO-06 untuk pelapor.
+  // Gelombang 2 · N8 Pengaduan (R12): ADM-39 untuk penangan, SO-06 untuk pelapor, YAY-10 untuk Super Admin Yayasan.
   'ADM-39': () => import('../features/pengaduan/pages/PengaduanAdminPage').then((m) => ({ default: m.PengaduanAdminPage })),
   'SO-06': () => import('../features/pengaduan/pages/PengaduanSayaPage').then((m) => ({ default: m.PengaduanSayaPage })),
+  'YAY-10': () => import('../features/pengaduan/pages/PengaduanYayasanPage').then((m) => ({ default: m.PengaduanYayasanPage })),
   // Gelombang 2 · N7 Surat Digital (R6): ADM-28 untuk staf dan kepala sekolah, SO-08 untuk siswa.
   'ADM-28': () => import('../features/surat/pages/SuratAdminPage').then((m) => ({ default: m.SuratAdminPage })),
   'SO-08': () => import('../features/surat/pages/SuratSayaPage').then((m) => ({ default: m.SuratSayaPage })),

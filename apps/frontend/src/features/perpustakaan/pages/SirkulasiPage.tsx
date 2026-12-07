@@ -1,12 +1,13 @@
 import { CAlert, CBadge, CButton, CCard, CCardBody, CFormCheck, CFormFeedback, CFormInput, CFormSelect, CFormTextarea, CListGroup, CListGroupItem, CSpinner } from '@coreui/react';
-import type { ApiFieldError, EksemplarScanDetail, KondisiEksemplar, PeminjamanItem, Siswa, StatusPeminjaman } from '@siakad/shared-types';
+import type { ApiFieldError, EksemplarScanDetail, KondisiEksemplar, PeminjamPerpustakaanItem, PeminjamanItem, StatusPeminjaman } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { host } from '../../../app/host';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DataTable, type Kolom } from '../../../components/ui/DataTable';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
+import { NAMA_ROLE } from '../../../lib/enums';
 import { hariIni, tanggalIndonesia } from '../../../lib/format';
 import { rupiah } from '../../keuangan/keuangan';
 import { bebasPustaka, cariEksemplar, cariPeminjam, daftarPeminjaman, kembalikanBuku, pinjamBuku } from '../api';
@@ -32,9 +33,13 @@ const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.mess
  * server); bila tersedia, dipinjamkan kepada peminjam yang dipilih. Di bawahnya daftar peminjaman dengan filter.
  */
 export function SirkulasiPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const scanInputRef = useRef<HTMLInputElement>(null);
   const [kode, setKode] = useState('');
   const [terpilih, setTerpilih] = useState<EksemplarScanDetail | null>(null);
   const [pesanScan, setPesanScan] = useState<string | null>(null);
+  const [peminjamTetap, setPeminjamTetap] = useState<PeminjamPerpustakaanItem | null>(null);
+  const [pertahankanPeminjam, setPertahankanPeminjam] = useState(false);
 
   const scan = useMutation({
     mutationFn: (k: string) => cariEksemplar(k),
@@ -64,6 +69,7 @@ export function SirkulasiPage() {
           }}
         >
           <CFormInput
+            ref={scanInputRef}
             aria-label="Kode eksemplar"
             placeholder="Pindai atau ketik kode eksemplar, lalu Enter"
             autoFocus
@@ -82,20 +88,50 @@ export function SirkulasiPage() {
           <KartuEksemplar
             key={terpilih.id}
             e={terpilih}
+            peminjamAwal={pertahankanPeminjam ? peminjamTetap : null}
+            pertahankanPeminjam={pertahankanPeminjam}
+            onPertahankanPeminjam={setPertahankanPeminjam}
+            onPilihPeminjam={setPeminjamTetap}
             onSelesai={() => {
               setTerpilih(null);
               setKode('');
+              if (!pertahankanPeminjam) setPeminjamTetap(null);
+              setTimeout(() => scanInputRef.current?.focus(), 0);
             }}
             onSegarkan={() => scan.mutate(terpilih.kode_eksemplar)}
           />
         )}
       </PanelCard>
-      <DaftarPeminjaman onKembalikan={(k) => { setKode(k); cari(k); }} />
+      <DaftarPeminjaman
+        searchParams={searchParams}
+        setSearchParams={setSearchParams}
+        onKembalikan={(k) => {
+          setKode(k);
+          cari(k);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
     </>
   );
 }
 
-function KartuEksemplar({ e, onSelesai, onSegarkan }: { e: EksemplarScanDetail; onSelesai: () => void; onSegarkan: () => void }) {
+function KartuEksemplar({
+  e,
+  peminjamAwal,
+  pertahankanPeminjam,
+  onPertahankanPeminjam,
+  onPilihPeminjam,
+  onSelesai,
+  onSegarkan,
+}: {
+  e: EksemplarScanDetail;
+  peminjamAwal: PeminjamPerpustakaanItem | null;
+  pertahankanPeminjam: boolean;
+  onPertahankanPeminjam: (v: boolean) => void;
+  onPilihPeminjam: (p: PeminjamPerpustakaanItem | null) => void;
+  onSelesai: () => void;
+  onSegarkan: () => void;
+}) {
   const aktif = e.peminjaman_aktif;
   return (
     <CCard className="mb-0">
@@ -114,7 +150,15 @@ function KartuEksemplar({ e, onSelesai, onSegarkan }: { e: EksemplarScanDetail; 
         {aktif ? (
           <FormKembali p={aktif} onSelesai={onSelesai} />
         ) : e.status === 'TERSEDIA' ? (
-          <FormPinjam e={e} onSelesai={onSelesai} onSegarkan={onSegarkan} />
+          <FormPinjam
+            e={e}
+            peminjamAwal={peminjamAwal}
+            pertahankanPeminjam={pertahankanPeminjam}
+            onPertahankanPeminjam={onPertahankanPeminjam}
+            onPilihPeminjam={onPilihPeminjam}
+            onSelesai={onSelesai}
+            onSegarkan={onSegarkan}
+          />
         ) : (
           <CAlert color="secondary" className="mb-0">
             Eksemplar berstatus {LABEL_STATUS_EKSEMPLAR[e.status].toLowerCase()} dan tidak dapat dipinjamkan. Ubah statusnya di Koleksi bila sudah ditemukan atau diperbaiki.
@@ -125,24 +169,37 @@ function KartuEksemplar({ e, onSelesai, onSegarkan }: { e: EksemplarScanDetail; 
   );
 }
 
-function FormPinjam({ e, onSelesai }: { e: EksemplarScanDetail; onSelesai: () => void; onSegarkan: () => void }) {
+function FormPinjam({
+  e,
+  peminjamAwal,
+  pertahankanPeminjam,
+  onPertahankanPeminjam,
+  onPilihPeminjam,
+  onSelesai,
+}: {
+  e: EksemplarScanDetail;
+  peminjamAwal: PeminjamPerpustakaanItem | null;
+  pertahankanPeminjam: boolean;
+  onPertahankanPeminjam: (v: boolean) => void;
+  onPilihPeminjam: (p: PeminjamPerpustakaanItem | null) => void;
+  onSelesai: () => void;
+  onSegarkan: () => void;
+}) {
   const dialog = useDialog();
   const qc = useQueryClient();
   const [kata, setKata] = useState('');
   const [tunda, setTunda] = useState('');
-  const [peminjam, setPeminjam] = useState<Pick<Siswa, 'id_user' | 'nama_lengkap' | 'nis'> | null>(null);
+  const [peminjam, setPeminjam] = useState<PeminjamPerpustakaanItem | null>(peminjamAwal);
   const [batas, setBatas] = useState('');
   const [catatan, setCatatan] = useState('');
   const [galat, setGalat] = useState<ApiFieldError[]>([]);
-  // Pencarian peminjam memakai /siswa yang butuh X-Jenjang: hanya tersedia di subdomain unit (lihat api.ts).
-  const bisaCari = host.jenjang !== null;
 
   useEffect(() => {
     const t = setTimeout(() => setTunda(kata.trim()), 300);
     return () => clearTimeout(t);
   }, [kata]);
 
-  const hasil = useQuery({ queryKey: [...kunciPustaka(), 'cari-peminjam', tunda], queryFn: () => cariPeminjam(tunda), enabled: bisaCari && peminjam === null && tunda.length >= 2 });
+  const hasil = useQuery({ queryKey: [...kunciPustaka(), 'cari-peminjam', tunda], queryFn: () => cariPeminjam(tunda), enabled: peminjam === null && tunda.length >= 2 });
   const status = useQuery({
     queryKey: [...kunciPustaka(), 'bebas-pustaka', peminjam?.id_user],
     queryFn: () => bebasPustaka(peminjam?.id_user ?? ''),
@@ -165,44 +222,68 @@ function FormPinjam({ e, onSelesai }: { e: EksemplarScanDetail; onSelesai: () =>
 
   const pesan = (f: string) => galat.find((x) => x.field === f)?.message;
   const s = status.data?.data;
+  const labelPeminjam = (sw: PeminjamPerpustakaanItem) =>
+    `${sw.nama_lengkap} (${sw.username}${sw.kode_jenjang ? ` · ${sw.kode_jenjang}` : ''})`;
 
   return (
     <div className="d-flex flex-column gap-2" style={{ maxWidth: '32rem' }}>
       <h4 className="h6 mb-0">Pinjamkan</h4>
-      {!bisaCari && (
-        <CAlert color="info" className="py-2 small mb-0">
-          Pencarian peminjam memakai data siswa unit, jadi hanya tersedia di subdomain unit (mis. SMA atau SMP). Buka meja ini dari
-          subdomain unit untuk meminjamkan buku.
-        </CAlert>
-      )}
       {peminjam ? (
         <div className="d-flex align-items-center gap-2">
-          <CFormInput aria-label="Peminjam" value={`${peminjam.nama_lengkap} (${peminjam.nis})`} disabled readOnly />
-          <CButton size="sm" color="secondary" variant="outline" onClick={() => setPeminjam(null)}>
+          <CFormInput aria-label="Peminjam" value={labelPeminjam(peminjam)} disabled readOnly />
+          <CButton
+            size="sm"
+            color="secondary"
+            variant="outline"
+            onClick={() => {
+              setPeminjam(null);
+              onPilihPeminjam(null);
+            }}
+          >
             Ganti
           </CButton>
         </div>
       ) : (
         <>
-          <CFormInput aria-label="Cari peminjam" placeholder="Cari nama, NIS, atau NISN peminjam" disabled={!bisaCari} value={kata} invalid={pesan('id_peminjam') !== undefined} onChange={(ev) => setKata(ev.target.value)} />
+          <CFormInput aria-label="Cari peminjam" placeholder="Cari nama atau username/NISN peminjam" value={kata} invalid={pesan('id_peminjam') !== undefined} onChange={(ev) => setKata(ev.target.value)} />
           {pesan('id_peminjam') && <CFormFeedback invalid className="d-block">{pesan('id_peminjam')}</CFormFeedback>}
-          {bisaCari && tunda.length >= 2 && (
+          {tunda.length >= 2 && (
             <CListGroup>
               {hasil.isFetching && (
                 <CListGroupItem>
                   <CSpinner size="sm" />
                 </CListGroupItem>
               )}
-              {!hasil.isFetching && (hasil.data?.data ?? []).length === 0 && <CListGroupItem className="text-body-secondary">Siswa tidak ditemukan.</CListGroupItem>}
+              {!hasil.isFetching && (hasil.data?.data ?? []).length === 0 && <CListGroupItem className="text-body-secondary">Peminjam tidak ditemukan.</CListGroupItem>}
               {(hasil.data?.data ?? []).map((sw) => (
-                <button key={sw.id} type="button" className="list-group-item list-group-item-action" onClick={() => { setPeminjam({ id_user: sw.id_user, nama_lengkap: sw.nama_lengkap, nis: sw.nis }); setKata(''); }}>
-                  {sw.nama_lengkap} <small className="text-body-secondary">{sw.nis}</small>
+                <button
+                  key={sw.id_user}
+                  type="button"
+                  className="list-group-item list-group-item-action"
+                  onClick={() => {
+                    setPeminjam(sw);
+                    onPilihPeminjam(sw);
+                    setKata('');
+                  }}
+                >
+                  <div>{sw.nama_lengkap}</div>
+                  <small className="text-body-secondary">
+                    @{sw.username}
+                    {sw.kode_jenjang ? ` · ${sw.kode_jenjang}` : ''}
+                    {sw.roles.length > 0 ? ` · ${sw.roles.map((r) => NAMA_ROLE[r] ?? r).join(', ')}` : ''}
+                  </small>
                 </button>
               ))}
             </CListGroup>
           )}
         </>
       )}
+      <CFormCheck
+        id="pus-pertahankan-peminjam"
+        label="Pertahankan peminjam untuk buku berikutnya"
+        checked={pertahankanPeminjam}
+        onChange={(ev) => onPertahankanPeminjam(ev.target.checked)}
+      />
       {s && !s.bebas_pustaka && (
         <CAlert color="warning" className="py-2 small mb-0">
           Peminjam masih punya {s.pinjaman_aktif} pinjaman aktif{s.pinjaman_terlambat > 0 ? `, ${s.pinjaman_terlambat} terlambat` : ''}
@@ -217,7 +298,7 @@ function FormPinjam({ e, onSelesai }: { e: EksemplarScanDetail; onSelesai: () =>
       <div>
         <CButton
           color="primary"
-          disabled={pinjam.isPending || !bisaCari}
+          disabled={pinjam.isPending}
           onClick={() => {
             const g = validasiPinjam({ id_peminjam: peminjam?.id_user ?? '', kode_eksemplar: e.kode_eksemplar, tgl_wajib_kembali: batas, catatan }, hariIni());
             setGalat(g);
@@ -268,7 +349,20 @@ function FormKembali({ p, onSelesai }: { p: PeminjamanItem; onSelesai: () => voi
       <CFormCheck id="pus-hilang" label="Buku hilang (tidak dikembalikan)" checked={hilang} onChange={(e) => setHilang(e.target.checked)} />
       <CFormTextarea aria-label="Catatan pengembalian" rows={2} maxLength={500} placeholder="Catatan (opsional)" value={catatan} onChange={(e) => setCatatan(e.target.value)} />
       <div>
-        <CButton color={hilang ? 'danger' : 'success'} disabled={kembali.isPending} onClick={() => kembali.mutate()}>
+        <CButton
+          color={hilang ? 'danger' : 'success'}
+          disabled={kembali.isPending}
+          onClick={async () => {
+            if (hilang) {
+              const okKonf = await dialog.konfirmasi({
+                pesan: `Eksemplar ${p.kode_eksemplar} akan dicatat HILANG dan tidak dapat dipinjam lagi. Lanjutkan?`,
+                tombol: 'Ya, Catat Hilang',
+              });
+              if (!okKonf) return;
+            }
+            kembali.mutate();
+          }}
+        >
           {kembali.isPending ? <CSpinner size="sm" /> : hilang ? 'Catat Hilang' : 'Kembalikan'}
         </CButton>
       </div>
@@ -276,13 +370,23 @@ function FormKembali({ p, onSelesai }: { p: PeminjamanItem; onSelesai: () => voi
   );
 }
 
-function DaftarPeminjaman({ onKembalikan }: { onKembalikan: (kode: string) => void }) {
+function DaftarPeminjaman({
+  searchParams,
+  setSearchParams,
+  onKembalikan,
+}: {
+  searchParams: URLSearchParams;
+  setSearchParams: (next: Record<string, string>, opts?: { replace?: boolean }) => void;
+  onKembalikan: (kode: string) => void;
+}) {
   const [halaman, setHalaman] = useState(1);
   const [batas, setBatas] = useState(10);
   const [cari, setCari] = useState('');
   const [cariTunda, setCariTunda] = useState('');
-  const [status, setStatus] = useState<StatusPeminjaman | ''>('');
-  const [terlambat, setTerlambat] = useState(false);
+  const statusUrl = (searchParams.get('status') ?? '') as StatusPeminjaman | '';
+  const terlambatUrl = searchParams.get('terlambat') === 'true';
+  const [status, setStatus] = useState<StatusPeminjaman | ''>(PILIHAN_STATUS_PINJAM.some((o) => o.value === statusUrl) ? statusUrl : '');
+  const [terlambat, setTerlambat] = useState(terlambatUrl);
   const hari = hariIni();
 
   useEffect(() => {
@@ -354,7 +458,22 @@ function DaftarPeminjaman({ onKembalikan }: { onKembalikan: (kode: string) => vo
           <label htmlFor="pus-p-status" className="form-label small mb-1">
             Status
           </label>
-          <CFormSelect id="pus-p-status" size="sm" value={status} onChange={(e) => saring(() => setStatus(e.target.value as StatusPeminjaman | ''))} style={{ width: '12rem' }}>
+          <CFormSelect
+            id="pus-p-status"
+            size="sm"
+            value={status}
+            onChange={(e) => {
+              const val = e.target.value as StatusPeminjaman | '';
+              saring(() => {
+                setStatus(val);
+                const next: Record<string, string> = {};
+                if (val) next.status = val;
+                if (terlambat) next.terlambat = 'true';
+                setSearchParams(next, { replace: true });
+              });
+            }}
+            style={{ width: '12rem' }}
+          >
             <option value="">Semua status</option>
             {PILIHAN_STATUS_PINJAM.map((o) => (
               <option key={o.value} value={o.value}>
@@ -363,7 +482,21 @@ function DaftarPeminjaman({ onKembalikan }: { onKembalikan: (kode: string) => vo
             ))}
           </CFormSelect>
         </div>
-        <CFormCheck id="pus-p-terlambat" label="Hanya yang terlambat" checked={terlambat} onChange={(e) => saring(() => setTerlambat(e.target.checked))} />
+        <CFormCheck
+          id="pus-p-terlambat"
+          label="Hanya yang terlambat"
+          checked={terlambat}
+          onChange={(e) => {
+            const checked = e.target.checked;
+            saring(() => {
+              setTerlambat(checked);
+              const next: Record<string, string> = {};
+              if (status) next.status = status;
+              if (checked) next.terlambat = 'true';
+              setSearchParams(next, { replace: true });
+            });
+          }}
+        />
       </div>
       {query.isError ? (
         <div className="text-center py-4">

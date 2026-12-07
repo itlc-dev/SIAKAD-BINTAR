@@ -113,8 +113,9 @@ export function keBodyUbahSurat(n: FormSuratNilai, field: string[]): UpdateSurat
 
 type PerananSurat = Pick<SuratDigitalItem, 'status_surat' | 'is_locked'>;
 
-/** Peran staf surat (`ROLE_STAF_SURAT` backend): menyusun, mengubah, mengajukan. */
-export const adalahStafSurat = (roles: Role[]): boolean => roles.some((r) => r === 'ADMIN_JENJANG' || r === 'STAF_TU');
+/** Peran staf surat (`ROLE_STAF_SURAT` backend + `SUPER_ADMIN`): menyusun, mengubah, mengajukan. */
+export const adalahStafSurat = (roles: Role[]): boolean =>
+  roles.some((r) => r === 'SUPER_ADMIN' || r === 'ADMIN_JENJANG' || r === 'STAF_TU');
 
 /** Surat yang masih bisa diubah: hanya `DRAFT` dan belum terkunci. */
 export const bolehUbahSurat = (s: PerananSurat, roles: Role[]): boolean =>
@@ -123,9 +124,9 @@ export const bolehUbahSurat = (s: PerananSurat, roles: Role[]): boolean =>
 /** Pengajuan menerbitkan nomor surat; hanya dari `DRAFT`. */
 export const bolehAjukanSurat = bolehUbahSurat;
 
-/** Tanda tangan digital: khusus kepala sekolah, hanya untuk surat `DIAJUKAN`. */
+/** Tanda tangan digital: kepala sekolah (atau SUPER_ADMIN), hanya untuk surat `DIAJUKAN`. */
 export const bolehTandatangani = (s: Pick<SuratDigitalItem, 'status_surat'>, roles: Role[]): boolean =>
-  roles.includes('KEPALA_SEKOLAH') && s.status_surat === 'DIAJUKAN';
+  roles.some((r) => r === 'SUPER_ADMIN' || r === 'KEPALA_SEKOLAH') && s.status_surat === 'DIAJUKAN';
 
 /** PDF dapat dibuka setelah selesai dibuat; sebelum itu server menjawab 409 (sedang diproses) atau 404. */
 export const pdfSiap = (s: Pick<SuratDigitalItem, 'status_pdf'>): boolean => s.status_pdf === 'SIAP';

@@ -123,8 +123,12 @@ describe('konfigurasi route', () => {
     const portal = ROUTES.filter((x) => x.portal === 'perpustakaan');
     expect(portal.map((x) => x.kode)).toEqual(['PERP-01', 'PERP-02', 'PERP-03', 'PERP-04', 'PERP-05']);
     for (const x of portal) expect(HALAMAN[x.kode], `${x.kode} tanpa halaman`).toBeDefined();
-    // Katalog dan pinjaman saya terbuka bagi siswa; koleksi dan sirkulasi hanya petugas.
+    // Katalog terbuka bagi semua peran sekolah; pinjaman saya tanpa PUSTAKAWAN; koleksi dan sirkulasi hanya petugas.
     expect(ROUTES.find((x) => x.kode === 'PERP-02')!.roles).toContain('SISWA');
+    const perp03 = ROUTES.find((x) => x.kode === 'PERP-03')!;
+    expect(perp03.roles).not.toContain('PUSTAKAWAN');
+    expect(perp03.roles).toContain('SISWA');
+    expect(perp03.roles).toContain('GURU');
     for (const kode of ['PERP-04', 'PERP-05']) {
       expect(ROUTES.find((x) => x.kode === kode)!.roles).toEqual(['PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG']);
     }
@@ -158,11 +162,23 @@ describe('konfigurasi route', () => {
     }
   });
 
-  it('SO-02 portal siswa menggunakan rute /transkrip-nilai dengan label Transkrip Nilai', () => {
+  it('SO-01 beranda portal siswa-ortu ada paling depan dan ORANG_TUA dapat mengakses menu utama portal', () => {
+    const so = ROUTES.filter((r) => r.portal === 'siswa-ortu');
+    expect(so[0]?.kode).toBe('SO-01');
+    expect(so[0]?.path).toBe('/beranda');
+    expect(HALAMAN['SO-01']).toBeDefined();
+    for (const kode of ['SO-01', 'SO-02', 'SO-03', 'SO-04', 'SO-05', 'SO-06', 'SO-08', 'SO-10', 'SO-11', 'SO-12', 'SO-13']) {
+      const r = ROUTES.find((x) => x.kode === kode)!;
+      expect(r.roles).toContain('ORANG_TUA');
+      expect(r.roles).toContain('SISWA');
+    }
+  });
+
+  it('SO-02 portal siswa & orang tua menggunakan rute /transkrip-nilai dengan label Transkrip Nilai', () => {
     const so02 = ROUTES.find((r) => r.kode === 'SO-02')!;
     expect(so02.path).toBe('/transkrip-nilai');
     expect(so02.menu?.label).toBe('Transkrip Nilai');
-    expect(so02.roles).toEqual(['SISWA']);
+    expect(so02.roles).toEqual(['SISWA', 'ORANG_TUA']);
     expect(HALAMAN['SO-02']).toBeDefined();
   });
 
@@ -235,5 +251,17 @@ describe('konfigurasi route', () => {
     expect(routeDikunci('/admin/bobot-nilai')).toBeUndefined();
     expect(r.roles).toEqual(['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH']);
     expect(HALAMAN['ADM-17']).toBeDefined();
+  });
+
+  it('Pengaduan Yayasan (N8): YAY-10 /yayasan/pengaduan aktif di portal yayasan khusus SUPER_ADMIN', () => {
+    const r = ROUTES.find((x) => x.kode === 'YAY-10')!;
+    expect(r).toBeDefined();
+    expect(r.path).toBe('/yayasan/pengaduan');
+    expect(r.portal).toBe('yayasan');
+    expect(r.roles).toEqual(['SUPER_ADMIN']);
+    expect(r.dikunci).toBeUndefined();
+    expect(routeDikunci('/yayasan/pengaduan')).toBeUndefined();
+    expect(HALAMAN['YAY-10']).toBeDefined();
+    expect(jejakRoute(r)).toEqual(['Beranda', 'Yayasan', 'Pengaduan']);
   });
 });

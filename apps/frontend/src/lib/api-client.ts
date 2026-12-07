@@ -31,7 +31,7 @@ export function onSandiHarusDiganti(fn: () => void) {
 
 const TANPA_REFRESH = ['/auth/login', '/auth/refresh'];
 
-export const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL, withCredentials: true });
+export const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL, withCredentials: true, timeout: 30_000 });
 
 http.interceptors.request.use((config) => {
   const jenjang = config.jenjang !== undefined ? config.jenjang : host.jenjang;
@@ -62,7 +62,8 @@ http.interceptors.response.use(undefined, async (err: AxiosError<ApiResponse<nul
   }
   const body = await bodyError(err.response?.data);
   if (body?.kode === 'SANDI_HARUS_DIGANTI') saatSandiHarusDiganti?.();
-  throw new ApiError(err.response?.status ?? 0, body?.message ?? 'Tidak dapat terhubung ke server', body?.errors ?? null, body?.kode ?? null);
+  const pesanBawaan = err.code === 'ECONNABORTED' ? 'Waktu permintaan habis, coba lagi' : 'Tidak dapat terhubung ke server';
+  throw new ApiError(err.response?.status ?? 0, body?.message ?? pesanBawaan, body?.errors ?? null, body?.kode ?? null);
 });
 
 export interface Hasil<T> {

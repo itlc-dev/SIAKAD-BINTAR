@@ -191,15 +191,24 @@ export function barisCsvKeuanganYayasan(data: LaporanKeuanganYayasanResponse): (
   return baris;
 }
 
-/** CSS cetak A4 landscape untuk YAY-05 (menyembunyikan chrome sidebar/header dan kontrol filter). */
+/** CSS cetak A4 landscape untuk YAY-05: `@page` top-level, cegah flex-clipping, pulihkan padding kartu, dan dukung tabel multi-halaman. */
 export const CSS_CETAK_KEUANGAN_YAYASAN = `
+@page { size: A4 landscape; margin: 10mm; }
 @media print {
-  @page { size: A4 landscape; margin: 10mm; }
   .sidebar, .sidebar-backdrop, .header-jenjang, .breadcrumb, .wrapper > div:has(> nav > .breadcrumb),
   .footer, footer, .d-print-none { display: none !important; }
-  .wrapper { padding-inline: 0 !important; min-height: 0 !important; }
+  .wrapper, .body { display: block !important; overflow: visible !important; padding-inline: 0 !important; min-height: 0 !important; }
   main { padding: 0 !important; }
-  body { background: #fff !important; font-size: 9pt; }
-  .card { border: 1px solid #ccc !important; box-shadow: none !important; break-inside: avoid; }
+  body { background: #fff !important; color: #000 !important; font-size: 8.5pt; }
+  .laporan-keuangan-cetak .card { border: 1px solid #bbb !important; box-shadow: none !important; break-inside: auto !important; page-break-inside: auto !important; margin-bottom: 10px !important; }
+  .laporan-keuangan-cetak .card-header { padding: 5px 8px !important; background: #f3f4f6 !important; border-bottom: 1px solid #bbb !important; font-weight: 700; }
+  .laporan-keuangan-cetak .card-body { padding: 8px !important; }
+  .laporan-keuangan-cetak .cetak-blok-utuh,
+  .laporan-keuangan-cetak .kop-laporan-cetak,
+  .laporan-keuangan-cetak .tanda-tangan-cetak { break-inside: avoid !important; page-break-inside: avoid !important; }
+  .laporan-keuangan-cetak table { width: 100% !important; font-size: 8pt !important; border-collapse: collapse !important; }
+  .laporan-keuangan-cetak th, .laporan-keuangan-cetak td { padding: 3px 5px !important; border-color: #999 !important; }
+  .laporan-keuangan-cetak thead { display: table-header-group; }
+  .laporan-keuangan-cetak tfoot { display: table-footer-group; }
 }
 `;

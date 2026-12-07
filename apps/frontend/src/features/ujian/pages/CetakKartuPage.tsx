@@ -1,10 +1,11 @@
 import {
-  CAlert, CBadge, CButton, CCard, CCardBody, CCardHeader, CCol, CFormCheck, CFormInput, CFormLabel, CFormSelect, CListGroup,
-  CListGroupItem, CRow, CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
+  CAlert, CBadge, CButton, CCard, CCardBody, CCardFooter, CCardHeader, CCol, CFormCheck, CFormInput, CFormLabel, CFormSelect,
+  CListGroup, CListGroupItem, CRow, CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
 } from '@coreui/react';
 import type { CetakKartuMassalHasil, KartuUjian } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
@@ -23,12 +24,14 @@ const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi
  */
 export function CetakKartuPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
+  const [searchParams, setSearchParams] = useSearchParams();
   const [pilihPeriode, setPilihPeriode] = useState('');
   const [filterRombel, setFilterRombel] = useState('');
   const [filterRuang, setFilterRuang] = useState('');
   const [filterTeks, setFilterTeks] = useState('');
   const [tercentang, setTercentang] = useState<Set<string>>(new Set());
   const [keranjang, setKeranjang] = useState<ItemKeranjangKartu[]>([]);
+  const [tersalinBlokir, setTersalinBlokir] = useState(false);
 
   const [kata, setKata] = useState('');
   const [tunda, setTunda] = useState('');
@@ -40,7 +43,9 @@ export function CetakKartuPage() {
 
   const periodeQ = useQuery({ queryKey: [jenjang, 'ujian', 'periode'], queryFn: daftarPeriodeUjian, retry: false });
   const daftarPeriode = useMemo(() => periodeQ.data?.data ?? [], [periodeQ.data]);
-  const idPeriode = pilihPeriode || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
+  const paramPeriode = searchParams.get('id_periode') ?? '';
+  const periodeDariUrl = daftarPeriode.some((p) => p.id === paramPeriode) ? paramPeriode : '';
+  const idPeriode = pilihPeriode || periodeDariUrl || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
   const periodeAktif = daftarPeriode.find((p) => p.id === idPeriode);
 
   const penempatanQ = useQuery({
@@ -92,7 +97,9 @@ export function CetakKartuPage() {
     setFilterRuang('');
     setTercentang(new Set());
     setHasilJamak(null);
+    setTersalinBlokir(false);
     setGalat(null);
+    setSearchParams(baru ? { id_periode: baru } : {}, { replace: true });
     if (siswaTunggal) void muatKartuTunggal(siswaTunggal, baru);
   };
 
@@ -118,6 +125,26 @@ export function CetakKartuPage() {
       .filter((p) => p.id_rombel === filterRombel)
       .map((p) => ({ id_siswa: p.id_siswa, nama_lengkap: p.nama_lengkap, nis: p.nis, nama_rombel: p.nama_rombel }));
     setKeranjang((prev) => tambahKeKeranjang(prev, anggota));
+  };
+
+  const tambahSatuRuang = () => {
+    if (!filterRuang) return;
+    const anggota: ItemKeranjangKartu[] = semuaPeserta
+      .filter((p) => p.id_ruang_ujian === filterRuang)
+      .map((p) => ({ id_siswa: p.id_siswa, nama_lengkap: p.nama_lengkap, nis: p.nis, nama_rombel: p.nama_rombel }));
+    setKeranjang((prev) => tambahKeKeranjang(prev, anggota));
+  };
+
+  const salinDaftarTerblokir = async () => {
+    if (!hasilJamak || hasilJamak.gagal.length === 0) return;
+    const teks = hasilJamak.gagal.map((g) => `${g.nama_lengkap} (${g.nis ?? '-'}): ${g.alasan}`).join('\n');
+    try {
+      await navigator.clipboard?.writeText(teks);
+      setTersalinBlokir(true);
+      setTimeout(() => setTersalinBlokir(false), 2500);
+    } catch {
+      // Clipboard tidak tersedia di konteks non-HTTPS
+    }
   };
 
   const prosesKeranjang = async () => {
@@ -168,6 +195,7 @@ export function CetakKartuPage() {
           {periodeAktif && periodeAktif.status_penempatan !== 'DIUMUMKAN' && (
             <CAlert color="warning" className="mt-2 mb-0 py-2 small">
               Penempatan peserta periode ini masih berstatus <strong>{periodeAktif.status_penempatan}</strong>. Umumkan penempatan dulu sebelum mencetak kartu.
+              <Link to={`/admin/ujian/penempatan?id_periode=${idPeriode}`} className="ms-1">Buka Jadwal & Penempatan →</Link>
             </CAlert>
           )}
         </CCardBody>
@@ -202,15 +230,6 @@ export function CetakKartuPage() {
                 </CCol>
               </CRow>
 
-              <div className="d-flex flex-wrap gap-2 mb-2">
-                <CButton size="sm" color="primary" variant="outline" disabled={tercentang.size === 0} onClick={tambahTercentang}>
-                  + Tambah dicentang ke keranjang{tercentang.size > 0 ? ` (${tercentang.size})` : ''}
-                </CButton>
-                <CButton size="sm" color="secondary" variant="outline" disabled={!filterRombel} onClick={tambahSatuRombel}>
-                  + Masukkan 1 rombel ke keranjang
-                </CButton>
-              </div>
-
               {penempatanQ.isLoading && <CSpinner size="sm" />}
               {penempatanQ.isSuccess && semuaPeserta.length === 0 && (
                 <p className="small text-body-secondary mb-0">Belum ada penempatan peserta pada periode ini.</p>
@@ -238,8 +257,12 @@ export function CetakKartuPage() {
                       {pesertaTampil.map((p) => {
                         const sudah = idDiKeranjang.has(p.id_siswa);
                         return (
-                          <CTableRow key={p.id}>
-                            <CTableDataCell>
+                          <CTableRow
+                            key={p.id}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => toggleCentang(p.id_siswa, !tercentang.has(p.id_siswa))}
+                          >
+                            <CTableDataCell onClick={(e) => e.stopPropagation()}>
                               <CFormCheck
                                 aria-label={`Centang ${p.nama_lengkap}`}
                                 checked={tercentang.has(p.id_siswa)}
@@ -250,7 +273,7 @@ export function CetakKartuPage() {
                             <CTableDataCell>{p.nama_lengkap} <span className="small text-body-secondary">({p.nis ?? '-'})</span></CTableDataCell>
                             <CTableDataCell>{p.nama_rombel ?? '-'}</CTableDataCell>
                             <CTableDataCell>{p.nama_ruangan} · #{p.no_kursi}</CTableDataCell>
-                            <CTableDataCell className="text-end text-nowrap">
+                            <CTableDataCell className="text-end text-nowrap" onClick={(e) => e.stopPropagation()}>
                               {sudah ? (
                                 <CBadge color="success">Di keranjang</CBadge>
                               ) : (
@@ -272,6 +295,23 @@ export function CetakKartuPage() {
                 </div>
               )}
             </CCardBody>
+            <CCardFooter className="d-flex flex-wrap gap-2 align-items-center">
+              <span title={tercentang.size === 0 ? 'Centang peserta di tabel terlebih dahulu' : undefined}>
+                <CButton size="sm" color="primary" variant="outline" disabled={tercentang.size === 0} onClick={tambahTercentang}>
+                  + Tambah dicentang ke keranjang{tercentang.size > 0 ? ` (${tercentang.size})` : ''}
+                </CButton>
+              </span>
+              <span title={!filterRombel ? 'Pilih 1 rombel pada filter di atas' : undefined}>
+                <CButton size="sm" color="secondary" variant="outline" disabled={!filterRombel} onClick={tambahSatuRombel}>
+                  + Masukkan 1 rombel ke keranjang
+                </CButton>
+              </span>
+              <span title={!filterRuang ? 'Pilih 1 ruang ujian pada filter di atas' : undefined}>
+                <CButton size="sm" color="secondary" variant="outline" disabled={!filterRuang} onClick={tambahSatuRuang}>
+                  + Masukkan 1 ruang ke keranjang
+                </CButton>
+              </span>
+            </CCardFooter>
           </CCard>
 
           <CCard>
@@ -355,7 +395,12 @@ export function CetakKartuPage() {
         <>
           {hasilJamak.gagal.length > 0 && (
             <CAlert color="warning" className="d-print-none">
-              <div className="fw-semibold mb-1">{hasilJamak.gagal.length} siswa tidak dapat dicetak (terblokir / belum memenuhi syarat):</div>
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                <div className="fw-semibold">{hasilJamak.gagal.length} siswa tidak dapat dicetak (terblokir / belum memenuhi syarat):</div>
+                <CButton size="sm" color="warning" variant="outline" onClick={() => void salinDaftarTerblokir()}>
+                  {tersalinBlokir ? 'Tersalin ✓' : 'Salin Daftar Terblokir'}
+                </CButton>
+              </div>
               <ul className="mb-0 small">
                 {hasilJamak.gagal.map((g) => (
                   <li key={g.id_siswa}><strong>{g.nama_lengkap}</strong>{g.nis ? ` (${g.nis})` : ''}: {g.alasan}</li>

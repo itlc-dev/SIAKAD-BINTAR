@@ -82,7 +82,11 @@ export function RombelAnggotaPage() {
     mutationFn: (daftar: Entri[]) => taruh<HasilPenempatan>(`/rombel/${id}/siswa`, bodyPenempatan(daftar)),
     onSuccess: async () => {
       setEdit(null);
-      await qc.invalidateQueries({ queryKey: [jenjang] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: [jenjang, 'rombel'] }),
+        qc.invalidateQueries({ queryKey: [jenjang, 'rombel-anggota', id] }),
+        qc.invalidateQueries({ queryKey: [jenjang, 'siswa'] }),
+      ]);
       dialog.sukses('Data berhasil disimpan');
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),

@@ -90,15 +90,43 @@ export function barisCsvRingkasan(d: LaporanRingkasanKeuanganResponse): (string 
   ];
 }
 
-/** CSS cetak A4 potret untuk KSR-07A: menyembunyikan chrome aplikasi, tab, dan kontrol filter. */
+/** Penjumlahan eksak array string desimal uang (skala sen BigInt) untuk total footer tabel laporan. */
+export function jumlahNominalString(daftar: readonly string[]): string {
+  let totalSen = 0n;
+  for (const s of daftar) {
+    const m = /^(-)?(\d+)(?:\.(\d+))?$/.exec(s.trim());
+    if (!m) continue;
+    const neg = m[1] ? -1n : 1n;
+    const bulat = BigInt(m[2] ?? '0') * 100n;
+    const desimal = BigInt((m[3] ?? '').padEnd(2, '0').slice(0, 2));
+    totalSen += neg * (bulat + desimal);
+  }
+  const neg = totalSen < 0n;
+  const abs = neg ? -totalSen : totalSen;
+  const bulat = (abs / 100n).toString();
+  const sisa = (abs % 100n).toString().padStart(2, '0');
+  return `${neg ? '-' : ''}${bulat}${sisa === '00' ? '' : `.${sisa}`}`;
+}
+
+/** CSS cetak A4 potret untuk KSR-07A: `@page` top-level, cegah flex-clipping, pulihkan padding kartu, dan rapikan tabel multi-halaman. */
 export const CSS_CETAK_LAPORAN_KEUANGAN = `
+@page { size: A4 portrait; margin: 12mm 10mm; }
 @media print {
-  @page { size: A4 portrait; margin: 12mm; }
   .sidebar, .sidebar-backdrop, .header-jenjang, .breadcrumb, .wrapper > div:has(> nav > .breadcrumb),
   .footer, footer, .d-print-none { display: none !important; }
-  .wrapper { padding-inline: 0 !important; min-height: 0 !important; }
+  .wrapper, .body { display: block !important; overflow: visible !important; padding-inline: 0 !important; min-height: 0 !important; }
   main { padding: 0 !important; }
-  body { background: #fff !important; font-size: 9.5pt; }
-  .card { border: 1px solid #ccc !important; box-shadow: none !important; break-inside: avoid; }
+  body { background: #fff !important; color: #000 !important; font-size: 9pt; }
+  .laporan-keuangan-cetak .card { border: 1px solid #bbb !important; box-shadow: none !important; break-inside: auto !important; page-break-inside: auto !important; margin-bottom: 10px !important; }
+  .laporan-keuangan-cetak .card-header { padding: 5px 8px !important; background: #f3f4f6 !important; border-bottom: 1px solid #bbb !important; font-weight: 700; }
+  .laporan-keuangan-cetak .card-body { padding: 8px !important; }
+  .laporan-keuangan-cetak .cetak-blok-utuh,
+  .laporan-keuangan-cetak .kop-laporan-cetak,
+  .laporan-keuangan-cetak .tanda-tangan-cetak { break-inside: avoid !important; page-break-inside: avoid !important; }
+  .laporan-keuangan-cetak table { width: 100% !important; font-size: 8pt !important; border-collapse: collapse !important; }
+  .laporan-keuangan-cetak th, .laporan-keuangan-cetak td { padding: 3px 4px !important; border-color: #999 !important; }
+  .laporan-keuangan-cetak thead { display: table-header-group; }
+  .laporan-keuangan-cetak tfoot { display: table-footer-group; }
+  .laporan-keuangan-cetak .kolom-cetak-wrap { white-space: normal !important; }
 }
 `;

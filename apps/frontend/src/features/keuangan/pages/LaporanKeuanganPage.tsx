@@ -4,6 +4,7 @@ import type { LaporanHarianResponse, LaporanRingkasanKeuanganResponse } from '@s
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { host } from '../../../app/host';
+import { KopLaporanCetak, TandaTanganLaporanCetak } from '../../../components/ui/KopLaporanCetak';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
@@ -16,6 +17,7 @@ import {
   barisCsvRingkasan,
   CSS_CETAK_LAPORAN_KEUANGAN,
   hariIniWib,
+  jumlahNominalString,
   labelStatusShift,
   rentangBulanIniWib,
   tanggalKalenderSah,
@@ -33,9 +35,9 @@ const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.mess
 export function LaporanKeuanganPage() {
   const [tab, setTab] = useState<'harian' | 'ringkasan'>('harian');
   return (
-    <>
+    <div className="laporan-keuangan-cetak">
       <style>{CSS_CETAK_LAPORAN_KEUANGAN}</style>
-      <h4 className="mb-3">Laporan Keuangan</h4>
+      <h4 className="mb-3 d-print-none">Laporan Keuangan</h4>
       <CNav variant="tabs" className="mb-3 d-print-none">
         <CNavItem>
           <CNavLink href="#" active={tab === 'harian'} onClick={(e) => { e.preventDefault(); setTab('harian'); }}>Harian</CNavLink>
@@ -45,7 +47,7 @@ export function LaporanKeuanganPage() {
         </CNavItem>
       </CNav>
       {tab === 'harian' ? <TabHarian /> : <TabRingkasan />}
-    </>
+    </div>
   );
 }
 
@@ -69,6 +71,8 @@ function BlokGalat(p: { galat: unknown; onUlang: () => void }) {
 
 function TabelPerJenis(p: { data: { jenis_tagihan: string; total: string; jumlah_transaksi: number }[]; kosong: string }) {
   if (p.data.length === 0) return <p className="text-body-secondary mb-0">{p.kosong}</p>;
+  const totalNominal = jumlahNominalString(p.data.map((j) => j.total));
+  const totalTransaksi = p.data.reduce((a, j) => a + j.jumlah_transaksi, 0);
   return (
     <div className="table-responsive">
       <CTable small bordered striped hover className="align-middle mb-0">
@@ -88,6 +92,13 @@ function TabelPerJenis(p: { data: { jenis_tagihan: string; total: string; jumlah
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr className="table-light fw-semibold">
+            <td>Total Penerimaan</td>
+            <td className="text-end">{rupiahString(totalNominal)}</td>
+            <td className="text-end">{angkaIndonesia(totalTransaksi)}</td>
+          </tr>
+        </tfoot>
       </CTable>
     </div>
   );
@@ -104,36 +115,41 @@ function TabHarian() {
     enabled: sah,
   });
   const d: LaporanHarianResponse | undefined = sah ? q.data?.data : undefined;
+  const shiftBerjalan = d ? d.per_shift.filter((s) => !s.masuk_laporan) : [];
 
   return (
     <>
-      <PanelCard judul="Pilih Tanggal">
-        <div className="d-flex flex-wrap align-items-end justify-content-between gap-3">
-          <div className="d-print-none">
-            <label htmlFor="lap-harian-tanggal" className="form-label small mb-1">Tanggal</label>
-            <CFormInput
-              id="lap-harian-tanggal"
-              size="sm"
-              type="date"
-              value={tanggal}
-              invalid={!sah}
-              onChange={(e) => setTanggal(e.target.value)}
-              style={{ width: '10.5rem' }}
-            />
+      <div className="d-print-none">
+        <PanelCard judul="Pilih Tanggal">
+          <div className="d-flex flex-wrap align-items-end justify-content-between gap-3">
+            <div>
+              <label htmlFor="lap-harian-tanggal" className="form-label small mb-1">Tanggal</label>
+              <CFormInput
+                id="lap-harian-tanggal"
+                size="sm"
+                type="date"
+                value={tanggal}
+                invalid={!sah}
+                onChange={(e) => setTanggal(e.target.value)}
+                style={{ width: '10.5rem' }}
+              />
+            </div>
+            <AksiLaporan adaData={d !== undefined} onCsv={() => d && unduhCsv(`laporan-harian-${d.tanggal}.csv`, barisCsvHarian(d))} />
           </div>
-          <AksiLaporan adaData={d !== undefined} onCsv={() => d && unduhCsv(`laporan-harian-${d.tanggal}.csv`, barisCsvHarian(d))} />
-        </div>
-        {!sah && <CAlert color="warning" className="mt-2 mb-0 py-2 small">Pilih tanggal yang valid.</CAlert>}
-        {d && <p className="small text-body-secondary mt-2 mb-0">Laporan penerimaan tanggal {tanggalIndonesia(d.tanggal)} (WIB).</p>}
-      </PanelCard>
+          {!sah && <CAlert color="warning" className="mt-2 mb-0 py-2 small">Pilih tanggal yang valid.</CAlert>}
+          {d && <p className="small text-body-secondary mt-2 mb-0">Laporan penerimaan tanggal {tanggalIndonesia(d.tanggal)} (WIB).</p>}
+        </PanelCard>
+      </div>
 
       {sah && q.isLoading && <CSpinner size="sm" className="mb-3" />}
       {sah && q.isError && <BlokGalat galat={q.error} onUlang={() => void q.refetch()} />}
 
       {d && (
         <>
-          {d.catatan_shift_terbuka && <CAlert color="warning" className="py-2">{d.catatan_shift_terbuka}</CAlert>}
-          <CRow className="mb-1">
+          <KopLaporanCetak judul="LAPORAN PENERIMAAN KEUANGAN HARIAN" periode={`${tanggalIndonesia(d.tanggal)} (WIB)`} />
+
+          {d.catatan_shift_terbuka && <CAlert color="warning" className="py-2 d-print-none">{d.catatan_shift_terbuka}</CAlert>}
+          <CRow className="mb-1 d-print-none">
             <CCol sm={6} lg={3} className="mb-3">
               <StatCard label="Total Penerimaan" nilai={rupiahString(d.ringkasan.total_penerimaan)} warna="success" ikon={cilMoney} />
             </CCol>
@@ -147,6 +163,27 @@ function TabHarian() {
               <StatCard label="Shift Berjalan" nilai={angkaIndonesia(d.ringkasan.jumlah_shift_buka)} satuan="Shift" warna="warning" ikon={cilWallet} />
             </CCol>
           </CRow>
+
+          <div className="d-none d-print-block cetak-blok-utuh mb-3">
+            <CTable small bordered className="mb-0">
+              <thead>
+                <tr className="table-light">
+                  <th>Total Penerimaan (Shift Ditutup)</th>
+                  <th className="text-end">Jumlah Transaksi</th>
+                  <th className="text-end">Shift Ditutup</th>
+                  <th className="text-end">Shift Berjalan</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="fw-semibold">
+                  <td>{rupiahString(d.ringkasan.total_penerimaan)}</td>
+                  <td className="text-end">{angkaIndonesia(d.ringkasan.jumlah_transaksi)}</td>
+                  <td className="text-end">{angkaIndonesia(d.ringkasan.jumlah_shift_tutup)}</td>
+                  <td className="text-end">{angkaIndonesia(d.ringkasan.jumlah_shift_buka)}</td>
+                </tr>
+              </tbody>
+            </CTable>
+          </div>
 
           <PanelCard judul="Rekap Per Shift">
             {d.per_shift.length === 0 ? (
@@ -171,12 +208,12 @@ function TabHarian() {
                       const st = labelStatusShift(s.status_shift);
                       return (
                         <tr key={s.id_shift}>
-                          <td>
+                          <td className="kolom-cetak-wrap">
                             <div className="fw-medium">{s.nama_petugas}</div>
                             {s.catatan_penutupan && <small className="text-body-secondary">{s.catatan_penutupan}</small>}
                           </td>
-                          <td className="text-nowrap">{formatPukulWib(s.waktu_buka)}</td>
-                          <td className="text-nowrap">{s.waktu_tutup ? formatPukulWib(s.waktu_tutup) : '-'}</td>
+                          <td className="text-nowrap kolom-cetak-wrap">{formatPukulWib(s.waktu_buka)}</td>
+                          <td className="text-nowrap kolom-cetak-wrap">{s.waktu_tutup ? formatPukulWib(s.waktu_tutup) : '-'}</td>
                           <td className="text-end text-nowrap">{rupiahString(s.saldo_awal)}</td>
                           <td className="text-end text-nowrap">{s.saldo_akhir === null ? '-' : rupiahString(s.saldo_akhir)}</td>
                           <td className="text-end text-nowrap">{rupiahString(s.total_penerimaan)}</td>
@@ -189,6 +226,22 @@ function TabHarian() {
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr className="table-light fw-semibold">
+                      <td colSpan={5}>Total Masuk Laporan (Shift Ditutup)</td>
+                      <td className="text-end text-nowrap">{rupiahString(d.ringkasan.total_penerimaan)}</td>
+                      <td className="text-end">{angkaIndonesia(d.ringkasan.jumlah_transaksi)}</td>
+                      <td />
+                    </tr>
+                    {shiftBerjalan.length > 0 && (
+                      <tr className="fst-italic text-body-secondary">
+                        <td colSpan={5}>Shift Berjalan (Belum Masuk Total)</td>
+                        <td className="text-end text-nowrap">{rupiahString(jumlahNominalString(shiftBerjalan.map((s) => s.total_penerimaan)))}</td>
+                        <td className="text-end">{angkaIndonesia(shiftBerjalan.reduce((a, s) => a + s.jumlah_transaksi, 0))}</td>
+                        <td />
+                      </tr>
+                    )}
+                  </tfoot>
                 </CTable>
               </div>
             )}
@@ -198,6 +251,8 @@ function TabHarian() {
           <PanelCard judul="Penerimaan Per Jenis Tagihan">
             <TabelPerJenis data={d.per_jenis} kosong="Belum ada penerimaan dari shift yang ditutup pada tanggal ini." />
           </PanelCard>
+
+          <TandaTanganLaporanCetak />
         </>
       )}
     </>
@@ -232,34 +287,38 @@ function TabRingkasan() {
 
   return (
     <>
-      <PanelCard judul="Filter Periode Penerimaan">
-        <div className="d-flex flex-wrap align-items-end justify-content-between gap-3">
-          <div className="d-flex flex-wrap align-items-end gap-3 d-print-none">
-            <div>
-              <label htmlFor="lap-ring-dari" className="form-label small mb-1">Dari Tanggal</label>
-              <CFormInput id="lap-ring-dari" size="sm" type="date" value={isian.dari} onChange={(e) => setIsian((s) => ({ ...s, dari: e.target.value }))} style={{ width: '10.5rem' }} />
+      <div className="d-print-none">
+        <PanelCard judul="Filter Periode Penerimaan">
+          <div className="d-flex flex-wrap align-items-end justify-content-between gap-3">
+            <div className="d-flex flex-wrap align-items-end gap-3">
+              <div>
+                <label htmlFor="lap-ring-dari" className="form-label small mb-1">Dari Tanggal</label>
+                <CFormInput id="lap-ring-dari" size="sm" type="date" value={isian.dari} onChange={(e) => setIsian((s) => ({ ...s, dari: e.target.value }))} style={{ width: '10.5rem' }} />
+              </div>
+              <div>
+                <label htmlFor="lap-ring-sampai" className="form-label small mb-1">Sampai Tanggal</label>
+                <CFormInput id="lap-ring-sampai" size="sm" type="date" value={isian.sampai} onChange={(e) => setIsian((s) => ({ ...s, sampai: e.target.value }))} style={{ width: '10.5rem' }} />
+              </div>
+              <div className="d-flex gap-2">
+                <CButton size="sm" color="primary" disabled={q.isFetching} onClick={terapkan}>Terapkan</CButton>
+                <CButton size="sm" color="secondary" variant="outline" disabled={q.isFetching} onClick={reset}>Reset</CButton>
+              </div>
             </div>
-            <div>
-              <label htmlFor="lap-ring-sampai" className="form-label small mb-1">Sampai Tanggal</label>
-              <CFormInput id="lap-ring-sampai" size="sm" type="date" value={isian.sampai} onChange={(e) => setIsian((s) => ({ ...s, sampai: e.target.value }))} style={{ width: '10.5rem' }} />
-            </div>
-            <div className="d-flex gap-2">
-              <CButton size="sm" color="primary" disabled={q.isFetching} onClick={terapkan}>Terapkan</CButton>
-              <CButton size="sm" color="secondary" variant="outline" disabled={q.isFetching} onClick={reset}>Reset</CButton>
-            </div>
+            <AksiLaporan adaData={d !== undefined} onCsv={() => d && unduhCsv(`ringkasan-keuangan-${d.dari}-sd-${d.sampai}.csv`, barisCsvRingkasan(d))} />
           </div>
-          <AksiLaporan adaData={d !== undefined} onCsv={() => d && unduhCsv(`ringkasan-keuangan-${d.dari}-sd-${d.sampai}.csv`, barisCsvRingkasan(d))} />
-        </div>
-        {galatFilter && <CAlert color="warning" className="mt-2 mb-0 py-2 small">{galatFilter}</CAlert>}
-        {d && <p className="small text-body-secondary mt-2 mb-0">Penerimaan periode {tanggalIndonesia(d.dari)} s.d. {tanggalIndonesia(d.sampai)} (WIB).</p>}
-      </PanelCard>
+          {galatFilter && <CAlert color="warning" className="mt-2 mb-0 py-2 small">{galatFilter}</CAlert>}
+          {d && <p className="small text-body-secondary mt-2 mb-0">Penerimaan periode {tanggalIndonesia(d.dari)} s.d. {tanggalIndonesia(d.sampai)} (WIB).</p>}
+        </PanelCard>
+      </div>
 
       {q.isLoading && <CSpinner size="sm" className="mb-3" />}
       {q.isError && <BlokGalat galat={q.error} onUlang={() => void q.refetch()} />}
 
       {d && (
         <>
-          <CRow className="mb-1">
+          <KopLaporanCetak judul="LAPORAN RINGKASAN & TUNGGAKAN KEUANGAN" periode={`${tanggalIndonesia(d.dari)} s.d. ${tanggalIndonesia(d.sampai)} (WIB)`} />
+
+          <CRow className="mb-1 d-print-none">
             <CCol sm={6} lg={4} xl className="mb-3">
               <StatCard label="Total Penerimaan" nilai={rupiahString(d.total_penerimaan)} warna="success" ikon={cilMoney} />
             </CCol>
@@ -276,6 +335,29 @@ function TabRingkasan() {
               <StatCard label="Dispensasi Kartu Aktif" nilai={angkaIndonesia(d.jumlah_dispensasi_aktif)} satuan="Siswa" warna="info" ikon={cilCalendarCheck} />
             </CCol>
           </CRow>
+
+          <div className="d-none d-print-block cetak-blok-utuh mb-3">
+            <CTable small bordered className="mb-0">
+              <thead>
+                <tr className="table-light">
+                  <th>Total Penerimaan</th>
+                  <th className="text-end">Transaksi</th>
+                  <th className="text-end">Total Tunggakan</th>
+                  <th className="text-end">Siswa Menunggak</th>
+                  <th className="text-end">Dispensasi Aktif</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="fw-semibold">
+                  <td>{rupiahString(d.total_penerimaan)}</td>
+                  <td className="text-end">{angkaIndonesia(d.jumlah_transaksi)}</td>
+                  <td className="text-end">{rupiahString(d.total_tunggakan)}</td>
+                  <td className="text-end">{angkaIndonesia(d.jumlah_siswa_menunggak)}</td>
+                  <td className="text-end">{angkaIndonesia(d.jumlah_dispensasi_aktif)}</td>
+                </tr>
+              </tbody>
+            </CTable>
+          </div>
 
           <PanelCard judul="Penerimaan Per Jenis Tagihan">
             <TabelPerJenis data={d.per_jenis} kosong="Tidak ada penerimaan pada periode ini." />
@@ -300,7 +382,7 @@ function TabRingkasan() {
                   <tbody>
                     {d.tunggakan_terbesar.map((t) => (
                       <tr key={t.id_siswa}>
-                        <td className="fw-medium">{t.nama_siswa}</td>
+                        <td className="fw-medium kolom-cetak-wrap">{t.nama_siswa}</td>
                         <td>{t.nis ?? '-'}</td>
                         <td>{t.nama_rombel ?? '-'}</td>
                         <td className="text-end">{angkaIndonesia(t.jumlah_tagihan)}</td>
@@ -309,6 +391,14 @@ function TabRingkasan() {
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="table-light fw-semibold">
+                      <td colSpan={3}>Total ({d.tunggakan_terbesar.length} Siswa Teratas)</td>
+                      <td className="text-end">{angkaIndonesia(d.tunggakan_terbesar.reduce((a, t) => a + t.jumlah_tagihan, 0))}</td>
+                      <td className="text-end text-nowrap">{rupiahString(jumlahNominalString(d.tunggakan_terbesar.map((t) => t.total_tunggakan)))}</td>
+                      <td />
+                    </tr>
+                  </tfoot>
                 </CTable>
               </div>
             )}
@@ -317,6 +407,8 @@ function TabRingkasan() {
               Definisi ini mencakup semua kategori tagihan, sehingga bisa berbeda dari tunggakan SPP yang menentukan kartu ujian.
             </p>
           </PanelCard>
+
+          <TandaTanganLaporanCetak />
         </>
       )}
     </>

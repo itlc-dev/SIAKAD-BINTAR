@@ -101,23 +101,28 @@ describe('keBodyBuatSurat / keBodyUbahSurat', () => {
 });
 
 describe('izin aksi', () => {
-  it('adalahStafSurat: admin unit dan TU saja', () => {
+  it('adalahStafSurat: admin unit, TU, dan SUPER_ADMIN', () => {
     expect(adalahStafSurat(['STAF_TU'])).toBe(true);
     expect(adalahStafSurat(['ADMIN_JENJANG'])).toBe(true);
+    expect(adalahStafSurat(['SUPER_ADMIN'])).toBe(true);
     expect(adalahStafSurat(['KEPALA_SEKOLAH'])).toBe(false);
   });
 
   it('ubah dan ajukan hanya untuk DRAFT yang belum terkunci', () => {
     expect(bolehUbahSurat(surat(), ['STAF_TU'])).toBe(true);
     expect(bolehAjukanSurat(surat(), ['ADMIN_JENJANG'])).toBe(true);
+    expect(bolehUbahSurat(surat(), ['SUPER_ADMIN'])).toBe(true);
+    expect(bolehAjukanSurat(surat(), ['SUPER_ADMIN'])).toBe(true);
     expect(bolehUbahSurat(surat({ status_surat: 'DIAJUKAN' }), ['STAF_TU'])).toBe(false);
     expect(bolehUbahSurat(surat({ is_locked: true }), ['STAF_TU'])).toBe(false);
     expect(bolehUbahSurat(surat(), ['KEPALA_SEKOLAH'])).toBe(false);
   });
 
-  it('tanda tangan hanya kepala sekolah pada surat DIAJUKAN', () => {
+  it('tanda tangan hanya kepala sekolah atau SUPER_ADMIN pada surat DIAJUKAN', () => {
     expect(bolehTandatangani(surat({ status_surat: 'DIAJUKAN' }), ['KEPALA_SEKOLAH'])).toBe(true);
+    expect(bolehTandatangani(surat({ status_surat: 'DIAJUKAN' }), ['SUPER_ADMIN'])).toBe(true);
     expect(bolehTandatangani(surat({ status_surat: 'DRAFT' }), ['KEPALA_SEKOLAH'])).toBe(false);
+    expect(bolehTandatangani(surat({ status_surat: 'DRAFT' }), ['SUPER_ADMIN'])).toBe(false);
     expect(bolehTandatangani(surat({ status_surat: 'DITANDATANGANI' }), ['KEPALA_SEKOLAH'])).toBe(false);
     expect(bolehTandatangani(surat({ status_surat: 'DIAJUKAN' }), ['ADMIN_JENJANG'])).toBe(false);
   });

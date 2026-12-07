@@ -35,7 +35,7 @@ export function BulkGeneratePage() {
       const body: BulkGenerateUsersRequest = sumber === 'ORTU'
         ? { sumber: 'ORTU', jenjang, sandi_bersama: sandiBersama }
         : { sumber, jenjang };
-      return kirim<BulkGenerateUsersResult>('/users/bulk-generate', body, { jenjang: null });
+      return kirim<BulkGenerateUsersResult>('/users/bulk-generate', body, { jenjang: null, timeout: 120_000 });
     },
     onSuccess: (r) => {
       setGalat(null);

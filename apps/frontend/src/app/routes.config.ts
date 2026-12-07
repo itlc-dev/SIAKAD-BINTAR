@@ -1,6 +1,6 @@
 import {
   cilBook, cilBuilding, cilBullhorn, cilCalendar, cilCalendarCheck, cilChartLine, cilChartPie, cilClock, cilCloudDownload, cilCommentSquare, cilContact, cilDevices,
-  cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilLibrary, cilList, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
+  cilEducation, cilEnvelopeClosed, cilFingerprint, cilFolderOpen, cilHome, cilLibrary, cilList, cilLockLocked, cilMoney, cilNotes, cilPencil, cilPeople, cilSchool,
   cilPrint, cilSpeedometer, cilSpreadsheet, cilStar, cilTask, cilTransfer, cilUser, cilUserPlus, cilWallet,
 } from '@coreui/icons';
 import type { Jenjang, Role } from '@siakad/shared-types';
@@ -63,15 +63,25 @@ export function jejakRoute(def: RouteDef, semua: RouteDef[] = ROUTES): string[] 
   return jejak;
 }
 
-/** Semua peran bersekolah boleh memakai katalog dan melihat pinjamannya sendiri di portal perpustakaan (DEVELOPER tidak). */
+/** Semua peran bersekolah boleh memakai katalog di portal perpustakaan (DEVELOPER tidak). */
 const SEMUA_PERAN_PUSTAKA: Role[] = [
   'PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
   'GURU_BK', 'KASIR', 'BENDAHARA', 'SISWA', 'ORANG_TUA', 'SEKRETARIS_KELAS',
 ];
+/** Pinjaman Saya di portal perpustakaan: tanpa PUSTAKAWAN (petugas memakai menu Ringkasan/Koleksi/Sirkulasi). */
+const PERAN_PINJAMAN_SAYA: Role[] = SEMUA_PERAN_PUSTAKA.filter((r) => r !== 'PUSTAKAWAN');
 
 export const ROUTES: RouteDef[] = [
   { kode: 'PUB-01', path: '/login', portal: 'publik' },
   { kode: 'PUB-05', path: '/verifikasi/:token', portal: 'publik' }, // tanpa login (F5-07, BUG-041)
+  // SO-01: halaman awal portal siswa-ortu (urutan ROUTES menentukan `halamanAwalPortal`, jadi harus paling depan di portal itu).
+  {
+    kode: 'SO-01',
+    path: '/beranda',
+    portal: 'siswa-ortu',
+    roles: ['SISWA', 'ORANG_TUA'],
+    menu: { grup: 'Utama', label: 'Beranda', ikon: cilHome },
+  },
   // ADM-01: halaman awal portal admin bagi AJ dan KS (urutan ROUTES menentukan `halamanAwalPortal`, jadi harus paling depan di portal itu).
   {
     kode: 'ADM-01',
@@ -281,20 +291,20 @@ export const ROUTES: RouteDef[] = [
     roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WALI_KELAS', 'GURU_BK'],
     menu: { grup: 'Akademik', label: 'Rekap Absensi', ikon: cilChartPie },
   },
-  // SO-10: orang tua menyusul pemilih anak (GAP-22); backend sudah menerima ORANG_TUA dengan id_siswa.
+  // SO-10: jadwal pelajaran siswa / anak orang tua (ROLE-02).
   {
     kode: 'SO-10',
     path: '/jadwal',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Akademik', label: 'Jadwal', ikon: cilCalendar },
   },
-  // SO-05: rekap presensi bulanan siswa (BUG-092, R13).
+  // SO-05: rekap & riwayat presensi bulanan siswa / anak orang tua (BUG-092, R13, ROLE-02).
   {
     kode: 'SO-05',
     path: '/presensi',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Akademik', label: 'Presensi', ikon: cilCalendarCheck },
   },
 
@@ -341,7 +351,7 @@ export const ROUTES: RouteDef[] = [
     kode: 'SO-02',
     path: '/transkrip-nilai',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Akademik', label: 'Transkrip Nilai', ikon: cilSpreadsheet },
   },
 
@@ -475,14 +485,14 @@ export const ROUTES: RouteDef[] = [
     kode: 'SO-03',
     path: '/tagihan',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Keuangan', label: 'Tagihan', ikon: cilMoney },
   },
   {
     kode: 'SO-04',
     path: '/kartu-ujian',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Akademik', label: 'Kartu Ujian', ikon: cilPrint },
   },
 
@@ -507,7 +517,7 @@ export const ROUTES: RouteDef[] = [
     kode: 'SO-12',
     path: '/pengumuman',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Layanan', label: 'Pengumuman', ikon: cilBullhorn },
   },
 
@@ -523,7 +533,7 @@ export const ROUTES: RouteDef[] = [
     kode: 'SO-13',
     path: '/kalender',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Layanan', label: 'Kalender Akademik', ikon: cilCalendar },
   },
 
@@ -549,7 +559,7 @@ export const ROUTES: RouteDef[] = [
     kode: 'SO-11',
     path: '/profil',
     portal: 'siswa-ortu',
-    roles: ['SISWA'],
+    roles: ['SISWA', 'ORANG_TUA'],
     menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
   },
   {
@@ -574,6 +584,13 @@ export const ROUTES: RouteDef[] = [
     portal: 'yayasan',
     roles: ['SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney },
+  },
+  {
+    kode: 'YAY-10',
+    path: '/yayasan/pengaduan',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Yayasan', label: 'Pengaduan', ikon: cilCommentSquare },
   },
   {
     kode: 'YAY-08',
@@ -684,7 +701,7 @@ export const ROUTES: RouteDef[] = [
     kode: 'PERP-03',
     path: '/pinjaman-saya',
     portal: 'perpustakaan',
-    roles: SEMUA_PERAN_PUSTAKA,
+    roles: PERAN_PINJAMAN_SAYA,
     menu: { grup: 'Perpustakaan', label: 'Pinjaman Saya', ikon: cilList },
   },
   {

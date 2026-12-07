@@ -12,12 +12,13 @@ import {
   CModalTitle,
   CSpinner,
 } from '@coreui/react';
-import type { PengaduanDetail, PrioritasPengaduan, Role, StatusPengaduan, TipeResponInput } from '@siakad/shared-types';
+import type { Jenjang, PengaduanDetail, PrioritasPengaduan, Role, StatusPengaduan, TipeResponInput } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
+import { NAMA_UNIT } from '../../../lib/enums';
 import { tanggalIndonesia } from '../../../lib/format';
 import { detailPengaduan, eskalasiPengaduan, tambahRespon, ubahStatusPengaduan } from '../api';
 import {
@@ -50,10 +51,13 @@ export const kunciPengaduan = () => [host.jenjang ?? 'YAYASAN', 'pengaduan'] as 
  * Detail pengaduan beserta linimasa respon. `roles` = peran user di unit ini: tanpa hak kelola (siswa, orang tua, kepala
  * sekolah) modal hanya membaca. Catatan internal disaring server untuk pelapor.
  */
-export function DetailPengaduanModal(p: { id: string; roles: Role[]; onTutup: () => void }) {
+export function DetailPengaduanModal(p: { id: string; jenjang?: Jenjang; roles: Role[]; onTutup: () => void }) {
   const dialog = useDialog();
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: [...kunciPengaduan(), 'detail', p.id], queryFn: () => detailPengaduan(p.id) });
+  const query = useQuery({
+    queryKey: [...kunciPengaduan(), 'detail', p.jenjang ?? host.jenjang ?? 'YAYASAN', p.id],
+    queryFn: () => detailPengaduan(p.id, p.jenjang),
+  });
   const detail = query.data?.data;
 
   const segarkan = () => qc.invalidateQueries({ queryKey: kunciPengaduan() });
@@ -74,7 +78,7 @@ export function DetailPengaduanModal(p: { id: string; roles: Role[]; onTutup: ()
             {pesanGalat(query.error)}
           </CAlert>
         )}
-        {detail && <IsiDetail detail={detail} roles={p.roles} segarkan={segarkan} dialog={dialog} />}
+        {detail && <IsiDetail detail={detail} {...(p.jenjang ? { jenjang: p.jenjang } : {})} roles={p.roles} segarkan={segarkan} dialog={dialog} />}
       </CModalBody>
       <CModalFooter>
         <CButton color="secondary" variant="outline" onClick={p.onTutup}>
@@ -87,6 +91,7 @@ export function DetailPengaduanModal(p: { id: string; roles: Role[]; onTutup: ()
 
 function IsiDetail(p: {
   detail: PengaduanDetail;
+  jenjang?: Jenjang;
   roles: Role[];
   segarkan: () => Promise<unknown>;
   dialog: ReturnType<typeof useDialog>;
@@ -98,6 +103,7 @@ function IsiDetail(p: {
   return (
     <>
       <div className="d-flex flex-wrap gap-2 mb-2">
+        {p.jenjang && <CBadge color="secondary">{NAMA_UNIT[detail.jenjang] ?? detail.jenjang}</CBadge>}
         <CBadge color={WARNA_STATUS[detail.status]}>{LABEL_STATUS[detail.status]}</CBadge>
         <CBadge color={WARNA_PRIORITAS[detail.prioritas]}>Prioritas {LABEL_PRIORITAS[detail.prioritas].toLowerCase()}</CBadge>
         <CBadge color="light" className="text-dark">
@@ -137,7 +143,7 @@ function IsiDetail(p: {
       )}
 
       {kelola ? (
-        <PanelPenangan detail={detail} roles={roles} segarkan={p.segarkan} dialog={dialog} />
+        <PanelPenangan detail={detail} {...(p.jenjang ? { jenjang: p.jenjang } : {})} roles={roles} segarkan={p.segarkan} dialog={dialog} />
       ) : (
         detail.tujuan_pengaduan === 'YAYASAN' &&
         roles.some((r) => r === 'ADMIN_JENJANG' || r === 'GURU_BK') && (
@@ -152,6 +158,7 @@ function IsiDetail(p: {
 
 function PanelPenangan(p: {
   detail: PengaduanDetail;
+  jenjang?: Jenjang;
   roles: Role[];
   segarkan: () => Promise<unknown>;
   dialog: ReturnType<typeof useDialog>;
@@ -166,8 +173,13 @@ function PanelPenangan(p: {
   const [alasan, setAlasan] = useState('');
   const [galatAlasan, setGalatAlasan] = useState<string | null>(null);
 
+  useEffect(() => {
+    setStatus(detail.status);
+    setPrioritas(detail.prioritas);
+  }, [detail.status, detail.prioritas]);
+
   const responMut = useMutation({
-    mutationFn: () => tambahRespon(detail.id, { isi_respon: isi.trim(), tipe_respon: tipe }),
+    mutationFn: () => tambahRespon(detail.id, { isi_respon: isi.trim(), tipe_respon: tipe }, p.jenjang),
     onSuccess: async (res) => {
       await p.segarkan();
       setIsi('');
@@ -177,7 +189,7 @@ function PanelPenangan(p: {
   });
 
   const statusMut = useMutation({
-    mutationFn: () => ubahStatusPengaduan(detail.id, { status, prioritas }),
+    mutationFn: () => ubahStatusPengaduan(detail.id, { status, prioritas }, p.jenjang),
     onSuccess: async (res) => {
       await p.segarkan();
       dialog.sukses(res.message || 'Status pengaduan diperbarui');
@@ -186,7 +198,7 @@ function PanelPenangan(p: {
   });
 
   const eskalasiMut = useMutation({
-    mutationFn: () => eskalasiPengaduan(detail.id, { alasan: alasan.trim() }),
+    mutationFn: () => eskalasiPengaduan(detail.id, { alasan: alasan.trim() }, p.jenjang),
     onSuccess: async (res) => {
       await p.segarkan();
       setEskalasiTerbuka(false);

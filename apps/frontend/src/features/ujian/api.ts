@@ -13,7 +13,7 @@ export const statusKartu = (id_siswa?: string, id_periode_ujian?: string) =>
   ambil<StatusKartu>('/ujian/kartu/status', { params: { ...(id_siswa ? { id_siswa } : {}), ...(id_periode_ujian ? { id_periode_ujian } : {}) } });
 export const cetakKartu = (id_siswa?: string, id_periode_ujian?: string) =>
   ambil<KartuUjian>('/ujian/kartu/cetak', { params: { ...(id_siswa ? { id_siswa } : {}), ...(id_periode_ujian ? { id_periode_ujian } : {}) } });
-export const cetakKartuMassal = (body: CetakKartuMassalRequest) => kirim<CetakKartuMassalHasil>('/ujian/kartu/cetak-massal', body);
+export const cetakKartuMassal = (body: CetakKartuMassalRequest) => kirim<CetakKartuMassalHasil>('/ujian/kartu/cetak-massal', body, { timeout: 120_000 });
 export const semuaPenempatanUjian = (id_periode_ujian: string) => ambilSemua<PesertaUjianBaris>('/ujian/penempatan', { id_periode_ujian });
 
 /** ADM-38: TU mencari siswa lewat `GET /siswa?q=` (sudah terbuka untuk STAF_TU dan ADMIN_JENJANG). */
@@ -54,7 +54,7 @@ export const hapusJadwalUjian = (id: string) => hapus<null>(`/ujian/jadwal/${id}
 
 export const daftarPenempatanUjian = (params: { id_periode_ujian: string; id_ruang_ujian?: string; id_rombel?: string; search?: string; page?: number; limit?: number }) =>
   ambil<PesertaUjianBaris[]>('/ujian/penempatan', { params });
-export const generatePenempatanUjian = (body: GeneratePenempatanRequest) => kirim<GeneratePenempatanHasil>('/ujian/penempatan/generate', body);
+export const generatePenempatanUjian = (body: GeneratePenempatanRequest) => kirim<GeneratePenempatanHasil>('/ujian/penempatan/generate', body, { timeout: 120_000 });
 export const pindahPesertaUjian = (body: PindahPesertaRequest) => taruh<PesertaUjianBaris>('/ujian/penempatan/pindah', body);
 export const umumkanPenempatanUjian = (id_periode_ujian: string) => kirim<PeriodeUjianRingkas>('/ujian/penempatan/umumkan', { id_periode_ujian });
 

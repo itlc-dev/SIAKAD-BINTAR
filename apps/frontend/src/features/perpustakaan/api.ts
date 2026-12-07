@@ -13,9 +13,9 @@ import type {
   KondisiEksemplar,
   ListBukuQuery,
   ListPeminjamanQuery,
+  PeminjamPerpustakaanItem,
   PeminjamanItem,
   RingkasanPerpustakaan,
-  Siswa,
   StatusEksemplar,
   StatusPeminjaman,
   UpdateBukuRequest,
@@ -52,8 +52,6 @@ export const kembalikanBuku = (id: string, b: { kondisi?: KondisiEksemplar; cata
   kirim<HasilKembaliPeminjaman>(`/perpustakaan/peminjaman/${id}/kembali`, b);
 
 /**
- * Pencarian peminjam untuk meja sirkulasi. Backend belum punya endpoint pencarian pengguna yang terbuka bagi petugas
- * perpustakaan, jadi pencarian memakai `GET /siswa?q=` (TU dan admin unit, butuh `X-Jenjang`), sehingga hanya bekerja di
- * subdomain unit. Hasilnya memuat `id_user`, yang dipakai sebagai `id_peminjam`.
+ * Pencarian peminjam lintas jenjang (siswa, guru, tendik) untuk meja sirkulasi di portal `perpustakaan.` maupun subdomain unit.
  */
-export const cariPeminjam = (q: string) => ambil<Siswa[]>('/siswa', { params: { q, limit: 10 } });
+export const cariPeminjam = (q: string) => ambil<PeminjamPerpustakaanItem[]>('/perpustakaan/peminjam', { params: { q, limit: 10 } });

@@ -7,7 +7,7 @@ import {
   type RuangUjianBaris, type SesiUjianBaris, type StrategiPenempatan,
 } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
@@ -44,39 +44,45 @@ export function PenempatanUjianPage() {
   const idPeriode = params.get('id_periode') || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
   const periodeAktif = daftarPeriode.find((p) => p.id === idPeriode);
 
-  const sesiQ = useQuery({ queryKey: [jenjang, 'ujian', 'sesi', idPeriode], queryFn: () => daftarSesiUjian(idPeriode), enabled: !!idPeriode });
+  const sesiQ = useQuery({ queryKey: [jenjang, 'ujian', 'sesi', idPeriode], queryFn: () => daftarSesiUjian(idPeriode), enabled: !!idPeriode && (tab === 'sesi' || tab === 'jadwal' || tab === 'pengawas') });
   const ruangQ = useQuery({ queryKey: [jenjang, 'ujian', 'ruang', idPeriode], queryFn: () => daftarRuangUjian(idPeriode), enabled: !!idPeriode });
-  const jadwalQ = useQuery({ queryKey: [jenjang, 'ujian', 'jadwal', idPeriode], queryFn: () => daftarJadwalUjian({ id_periode_ujian: idPeriode }), enabled: !!idPeriode });
-  const pengawasQ = useQuery({ queryKey: [jenjang, 'ujian', 'pengawas', idPeriode], queryFn: () => daftarPengawasUjian({ id_periode_ujian: idPeriode }), enabled: !!idPeriode });
+  const jadwalQ = useQuery({ queryKey: [jenjang, 'ujian', 'jadwal', idPeriode], queryFn: () => daftarJadwalUjian({ id_periode_ujian: idPeriode }), enabled: !!idPeriode && tab === 'jadwal' });
+  const pengawasQ = useQuery({ queryKey: [jenjang, 'ujian', 'pengawas', idPeriode], queryFn: () => daftarPengawasUjian({ id_periode_ujian: idPeriode }), enabled: !!idPeriode && tab === 'pengawas' });
 
   // Filter penempatan peserta
   const [filterRuang, setFilterRuang] = useState('');
   const [filterRombel, setFilterRombel] = useState('');
   const [cariPeserta, setCariPeserta] = useState('');
+  const [cariPesertaTunda, setCariPesertaTunda] = useState('');
   const [pagePeserta, setPagePeserta] = useState(1);
   const [strategi, setStrategi] = useState<StrategiPenempatan>('CAMPUR');
 
+  useEffect(() => {
+    const t = setTimeout(() => setCariPesertaTunda(cariPeserta.trim()), 300);
+    return () => clearTimeout(t);
+  }, [cariPeserta]);
+
   const penempatanQ = useQuery({
-    queryKey: [jenjang, 'ujian', 'penempatan', idPeriode, filterRuang, filterRombel, cariPeserta, pagePeserta],
+    queryKey: [jenjang, 'ujian', 'penempatan', idPeriode, filterRuang, filterRombel, cariPesertaTunda, pagePeserta],
     queryFn: () => daftarPenempatanUjian({
       id_periode_ujian: idPeriode,
       ...(filterRuang ? { id_ruang_ujian: filterRuang } : {}),
       ...(filterRombel ? { id_rombel: filterRombel } : {}),
-      ...(cariPeserta.trim() ? { search: cariPeserta.trim() } : {}),
+      ...(cariPesertaTunda ? { search: cariPesertaTunda } : {}),
       page: pagePeserta,
       limit: 20,
     }),
     enabled: !!idPeriode && tab === 'penempatan',
   });
 
-  // Data referensi (dropdown)
-  const ruanganMasterQ = useQuery({ queryKey: [jenjang, 'ruangan', 'semua'], queryFn: () => ambilSemua<Ruangan>('/inventaris/ruangan'), retry: false });
-  const mapelQ = useQuery({ queryKey: [jenjang, 'mapel', 'semua'], queryFn: () => ambilSemua<MataPelajaran>('/mapel'), retry: false });
-  const guruQ = useQuery({ queryKey: [jenjang, 'guru', 'semua'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
+  // Data referensi (dropdown, dimuat malas sesuai tab aktif)
+  const ruanganMasterQ = useQuery({ queryKey: [jenjang, 'ruangan', 'semua'], queryFn: () => ambilSemua<Ruangan>('/inventaris/ruangan'), enabled: tab === 'ruang', retry: false });
+  const mapelQ = useQuery({ queryKey: [jenjang, 'mapel', 'semua'], queryFn: () => ambilSemua<MataPelajaran>('/mapel'), enabled: tab === 'jadwal', retry: false });
+  const guruQ = useQuery({ queryKey: [jenjang, 'guru', 'semua'], queryFn: () => ambilSemua<Guru>('/guru'), enabled: tab === 'pengawas', retry: false });
   const rombelQ = useQuery({
     queryKey: [jenjang, 'rombel', 'semua', periodeAktif?.id_semester],
     queryFn: () => ambilSemua<Rombel>('/rombel', { id_semester: periodeAktif!.id_semester }),
-    enabled: !!periodeAktif?.id_semester,
+    enabled: !!periodeAktif?.id_semester && tab === 'penempatan',
     retry: false,
   });
 

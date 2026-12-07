@@ -1,6 +1,7 @@
 import type {
-  AbsensiHarian, AbsensiMapel, BuktiAbsensiHasil, KonflikAbsensi, RekapAbsensi, RekapAbsensiQuery, RombelAbsensiSaya, SesiAbsensiMapel,
-  SimpanAbsensiHasil, SimpanAbsensiItem, SimpanAbsensiMapelHasil, SimpanAbsensiMapelItem,
+  AbsensiHarian, AbsensiMapel, BuktiAbsensiHasil, KonflikAbsensi, RekapAbsensi, RekapAbsensiQuery, RiwayatAbsensiItem,
+  RiwayatAbsensiQuery, RombelAbsensiSaya, SesiAbsensiMapel, SimpanAbsensiHasil, SimpanAbsensiItem, SimpanAbsensiMapelHasil,
+  SimpanAbsensiMapelItem,
 } from '@siakad/shared-types';
 import { ambil, http, kirim, taruh } from '../../lib/api-client';
 
@@ -11,6 +12,7 @@ export const absensiHarian = (id_rombel: string, tanggal: string) => ambil<Absen
 export const simpanAbsensi = (id_rombel: string, tanggal: string, items: SimpanAbsensiItem[]) =>
   taruh<SimpanAbsensiHasil>('/absensi/harian', { items }, { params: { id_rombel, tanggal } });
 export const rekapAbsensi = (q: RekapAbsensiQuery) => ambil<RekapAbsensi[]>('/absensi/rekap', { params: q });
+export const riwayatAbsensi = (q: RiwayatAbsensiQuery) => ambil<RiwayatAbsensiItem[]>('/absensi/riwayat', { params: q });
 
 /** POST /absensi/:id/bukti (multipart). `id` = `AbsensiHarianBaris.id`; hanya catatan SAKIT atau IZIN. Unggahan baru menggantikan yang lama. */
 export const unggahBukti = (id: string, berkas: File) => {

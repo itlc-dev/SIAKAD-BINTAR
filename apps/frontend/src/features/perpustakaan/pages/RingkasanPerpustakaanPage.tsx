@@ -13,14 +13,14 @@ const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.mess
 export function RingkasanPerpustakaanPage() {
   const query = useQuery({ queryKey: [...kunciPustaka(), 'ringkasan'], queryFn: ringkasanPerpustakaan });
   const r = query.data?.data;
-  const kartu: [string, number, string?][] = r
+  const kartu: { label: string; nilai: number; warna?: string; tautan?: string }[] = r
     ? [
-        ['Kategori', r.total_kategori],
-        ['Judul buku', r.total_judul],
-        ['Eksemplar', r.total_eksemplar],
-        ['Tersedia', r.total_tersedia, 'success'],
-        ['Sedang dipinjam', r.sedang_dipinjam, 'warning'],
-        ['Terlambat', r.terlambat, r.terlambat > 0 ? 'danger' : undefined],
+        { label: 'Kategori', nilai: r.total_kategori },
+        { label: 'Judul buku', nilai: r.total_judul },
+        { label: 'Eksemplar', nilai: r.total_eksemplar },
+        { label: 'Tersedia', nilai: r.total_tersedia, warna: 'success' },
+        { label: 'Sedang dipinjam', nilai: r.sedang_dipinjam, warna: 'warning', tautan: '/sirkulasi?status=DIPINJAM' },
+        { label: 'Terlambat', nilai: r.terlambat, warna: r.terlambat > 0 ? 'danger' : undefined, tautan: '/sirkulasi?terlambat=true' },
       ]
     : [];
 
@@ -32,14 +32,25 @@ export function RingkasanPerpustakaanPage() {
       {r && (
         <>
           <CRow className="g-3 mb-4">
-            {kartu.map(([label, nilai, warna]) => (
+            {kartu.map(({ label, nilai, warna, tautan }) => (
               <CCol key={label} xs={6} md={4} lg={2}>
-                <CCard className={warna ? `border-${warna}` : undefined}>
-                  <CCardBody>
-                    <div className="small text-body-secondary">{label}</div>
-                    <div className={`fs-3 fw-semibold ${warna ? `text-${warna}` : ''}`}>{angkaIndonesia(nilai)}</div>
-                  </CCardBody>
-                </CCard>
+                {tautan ? (
+                  <Link to={tautan} className="text-decoration-none">
+                    <CCard className={warna ? `border-${warna}` : undefined}>
+                      <CCardBody>
+                        <div className="small text-body-secondary">{label}</div>
+                        <div className={`fs-3 fw-semibold ${warna ? `text-${warna}` : ''}`}>{angkaIndonesia(nilai)}</div>
+                      </CCardBody>
+                    </CCard>
+                  </Link>
+                ) : (
+                  <CCard className={warna ? `border-${warna}` : undefined}>
+                    <CCardBody>
+                      <div className="small text-body-secondary">{label}</div>
+                      <div className={`fs-3 fw-semibold ${warna ? `text-${warna}` : ''}`}>{angkaIndonesia(nilai)}</div>
+                    </CCardBody>
+                  </CCard>
+                )}
               </CCol>
             ))}
           </CRow>

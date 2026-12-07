@@ -107,6 +107,7 @@ describe('label SO-02', () => {
 
   it('Transkrip Nilai hanya menghitung semester DISETUJUI dan memberi label status yang jelas', () => {
     expect(labelStatusTranskrip('DISETUJUI')).toEqual({ teks: 'Disetujui · Nilai tersedia', warna: 'success' });
+    expect(labelStatusTranskrip('DISETUJUI', false)).toEqual({ teks: 'Disetujui · Tertahan SPP belum lunas', warna: 'warning' });
     expect(labelStatusTranskrip('DRAFT').warna).toBe('secondary');
     const mp = (n: number) => ({
       id_mata_pelajaran: String(n), nama_mapel: `Mapel ${n}`, kelompok_mapel: 'UMUM', urutan_rapor: n,

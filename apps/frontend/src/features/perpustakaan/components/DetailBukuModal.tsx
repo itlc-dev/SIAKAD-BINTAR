@@ -1,7 +1,7 @@
 import { CAlert, CBadge, CButton, CFormInput, CFormSelect, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CProgress, CSpinner, CTable } from '@coreui/react';
 import type { EksemplarBukuItem, KondisiEksemplar, StatusEksemplar } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
 import { detailBuku, tambahEksemplar, ubahEksemplar } from '../api';
@@ -17,6 +17,7 @@ const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.mess
 export function DetailBukuModal(p: { id: string; petugas: boolean; onTutup: () => void; onUbah?: () => void }) {
   const dialog = useDialog();
   const qc = useQueryClient();
+  const kodeInputRef = useRef<HTMLInputElement>(null);
   const query = useQuery({ queryKey: [...kunciPustaka(), 'buku', p.id], queryFn: () => detailBuku(p.id) });
   const b = query.data?.data;
   const [kode, setKode] = useState('');
@@ -30,6 +31,7 @@ export function DetailBukuModal(p: { id: string; petugas: boolean; onTutup: () =
       await segarkan();
       setKode('');
       dialog.sukses(res.message || 'Eksemplar ditambahkan');
+      setTimeout(() => kodeInputRef.current?.focus(), 0);
     },
     onError: (err) => dialog.gagal(pesanGalat(err)),
   });
@@ -133,9 +135,27 @@ export function DetailBukuModal(p: { id: string; petugas: boolean; onTutup: () =
                     ))}
                   </tbody>
                 </CTable>
-                <div className="d-flex flex-wrap align-items-start gap-2">
+                <form
+                  className="d-flex flex-wrap align-items-start gap-2"
+                  onSubmit={(ev) => {
+                    ev.preventDefault();
+                    const g = validasiKodeEksemplar(kode);
+                    setGalatKode(g);
+                    if (!g && !tambah.isPending) tambah.mutate();
+                  }}
+                >
                   <div>
-                    <CFormInput size="sm" aria-label="Kode eksemplar baru" placeholder="Kode barcode, mis. BK-001/1" maxLength={50} style={{ width: '16rem' }} value={kode} invalid={galatKode !== null} onChange={(e) => setKode(e.target.value.toUpperCase())} />
+                    <CFormInput
+                      ref={kodeInputRef}
+                      size="sm"
+                      aria-label="Kode eksemplar baru"
+                      placeholder="Kode barcode, mis. BK-001/1"
+                      maxLength={50}
+                      style={{ width: '16rem' }}
+                      value={kode}
+                      invalid={galatKode !== null}
+                      onChange={(e) => setKode(e.target.value.toUpperCase())}
+                    />
                     {galatKode && <div className="text-danger small">{galatKode}</div>}
                   </div>
                   <CFormSelect size="sm" aria-label="Kondisi eksemplar baru" style={{ width: '10rem' }} value={kondisi} onChange={(e) => setKondisi(e.target.value as KondisiEksemplar)}>
@@ -145,19 +165,10 @@ export function DetailBukuModal(p: { id: string; petugas: boolean; onTutup: () =
                       </option>
                     ))}
                   </CFormSelect>
-                  <CButton
-                    size="sm"
-                    color="primary"
-                    disabled={tambah.isPending}
-                    onClick={() => {
-                      const g = validasiKodeEksemplar(kode);
-                      setGalatKode(g);
-                      if (!g) tambah.mutate();
-                    }}
-                  >
+                  <CButton type="submit" size="sm" color="primary" disabled={tambah.isPending}>
                     + Tambah eksemplar
                   </CButton>
-                </div>
+                </form>
               </>
             )}
           </>
