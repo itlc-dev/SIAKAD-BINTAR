@@ -1,4 +1,4 @@
-import { bacaUkuranPool, normalisasiHostLokal } from './db-url';
+import { bacaUkuranPool, normalisasiHostLokal, urlUntukSchema } from './db-url';
 
 describe('normalisasiHostLokal (BUG-048)', () => {
   it('mengganti localhost menjadi 127.0.0.1 dan mempertahankan kredensial, port, database, dan parameter', () => {
@@ -38,5 +38,32 @@ describe('bacaUkuranPool', () => {
   it('menerima bilangan bulat valid dan membatasinya sampai maks', () => {
     expect(bacaUkuranPool(' 5 ', 3, 20)).toBe(5);
     expect(bacaUkuranPool('50', 3, 20)).toBe(20);
+  });
+});
+
+describe('urlUntukSchema (PgBouncer multi-schema)', () => {
+  it('tanpa pgbouncer=true mempertahankan nama database dan menambahkan schema, connection_limit, serta pool_timeout', () => {
+    const u = new URL(urlUntukSchema('postgresql://siakad_app:rahasia%23@localhost:5432/siakad_dev', 'schema_sd', 5));
+    expect(u.hostname).toBe('127.0.0.1');
+    expect(u.pathname).toBe('/siakad_dev');
+    expect(u.password).toBe('rahasia%23');
+    expect(u.searchParams.get('schema')).toBe('schema_sd');
+    expect(u.searchParams.get('connection_limit')).toBe('5');
+    expect(u.searchParams.get('pool_timeout')).toBe('15');
+  });
+
+  it('dengan pgbouncer=true memetakan pathname ke alias per-schema termasuk yayasan dan demo secara idempoten', () => {
+    const yay = new URL(urlUntukSchema('postgresql://siakad_app:p@10.10.0.2:6432/siakad?pgbouncer=true', 'schema_yayasan', 15));
+    expect(yay.pathname).toBe('/siakad_yayasan');
+    expect(yay.searchParams.get('pgbouncer')).toBe('true');
+    expect(yay.searchParams.get('schema')).toBe('schema_yayasan');
+    expect(yay.searchParams.get('connection_limit')).toBe('15');
+
+    const demo = new URL(urlUntukSchema('postgresql://siakad_app:p@10.10.0.2:6432/siakad?pgbouncer=true', 'schema_demo', 15));
+    expect(demo.pathname).toBe('/siakad_demo');
+    expect(demo.searchParams.get('schema')).toBe('schema_demo');
+
+    const ulang = new URL(urlUntukSchema('postgresql://siakad_app:p@10.10.0.2:6432/siakad_sd?pgbouncer=true', 'schema_sd', 15));
+    expect(ulang.pathname).toBe('/siakad_sd');
   });
 });

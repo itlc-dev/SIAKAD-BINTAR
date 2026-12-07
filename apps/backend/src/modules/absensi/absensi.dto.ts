@@ -63,3 +63,9 @@ export class RekapAbsensiQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(12) bulan?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(2000) @Max(2100) tahun?: number;
 }
+
+export class RiwayatAbsensiQueryDto {
+  @IsOptional() @IsUUID() id_siswa?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(12) bulan?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(2000) @Max(2100) tahun?: number;
+}

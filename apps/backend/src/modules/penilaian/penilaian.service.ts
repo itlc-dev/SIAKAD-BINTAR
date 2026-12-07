@@ -101,20 +101,22 @@ export class PenilaianService {
     this.bolehBaca(pm, user);
     if (pm.info.jenis_kurikulum !== 'MERDEKA') return { pengampu: pm.info, kolom: [], baris: [] };
 
-    const kolom = await this.kolomSumatif(db, pm.info);
-    const anggota = await this.anggota(db, pm);
-    const nilai = await db.penilaianSumatif.findMany({
-      where: { id_pengampu: pm.info.id, id_semester: pm.info.id_semester },
-      select: { id_siswa: true, jenis_sumatif: true, id_tujuan_pembelajaran: true, nilai: true, versi: true },
-      // TES lebih dulu: bila satu TP punya nilai TES dan NON_TES, sel menampilkan (dan menyimpan ke) baris TES.
-      orderBy: [{ teknik: 'desc' }, { id: 'asc' }],
-    });
+    const [kolom, anggota, nilai, terkunci] = await Promise.all([
+      this.kolomSumatif(db, pm.info),
+      this.anggota(db, pm),
+      db.penilaianSumatif.findMany({
+        where: { id_pengampu: pm.info.id, id_semester: pm.info.id_semester },
+        select: { id_siswa: true, jenis_sumatif: true, id_tujuan_pembelajaran: true, nilai: true, versi: true },
+        // TES lebih dulu: bila satu TP punya nilai TES dan NON_TES, sel menampilkan (dan menyimpan ke) baris TES.
+        orderBy: [{ teknik: 'desc' }, { id: 'asc' }],
+      }),
+      this.siswaTerkunci(db, pm.info),
+    ]);
     const sel = new Map<string, SelNilai>();
     for (const n of nilai) {
       const k = `${n.id_siswa}|${kunciSumatif(n.jenis_sumatif, n.id_tujuan_pembelajaran)}`;
       if (!sel.has(k)) sel.set(k, { nilai: angka(n.nilai), versi: n.versi });
     }
-    const terkunci = await this.siswaTerkunci(db, pm.info);
     const kosong: SelNilai = { nilai: null, versi: null };
     return {
       pengampu: pm.info,
@@ -204,15 +206,17 @@ export class PenilaianService {
     if (!idTp) return { pengampu: pm.info, tujuan_pembelajaran: tp, id_tp: '', baris: [] };
     if (!tp.some((t) => t.id === idTp)) throw new UnprocessableEntityException('TP bukan TP mapel dan tingkat ini');
 
-    const anggota = await this.anggota(db, pm);
-    const nilai = await db.penilaianFormatif.findMany({
-      where: { id_pengampu: pm.info.id, id_semester: pm.info.id_semester, id_tujuan_pembelajaran: idTp },
-      select: { id_siswa: true, nilai: true, versi: true, teknik_penilaian: true },
-      orderBy: [{ teknik_penilaian: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
-    });
+    const [anggota, nilai, terkunci] = await Promise.all([
+      this.anggota(db, pm),
+      db.penilaianFormatif.findMany({
+        where: { id_pengampu: pm.info.id, id_semester: pm.info.id_semester, id_tujuan_pembelajaran: idTp },
+        select: { id_siswa: true, nilai: true, versi: true, teknik_penilaian: true },
+        orderBy: [{ teknik_penilaian: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+      }),
+      this.siswaTerkunci(db, pm.info),
+    ]);
     const per = new Map<string, SelNilai & { teknik_penilaian: string | null }>();
     for (const n of nilai) if (!per.has(n.id_siswa)) per.set(n.id_siswa, { nilai: angka(n.nilai), versi: n.versi, teknik_penilaian: n.teknik_penilaian });
-    const terkunci = await this.siswaTerkunci(db, pm.info);
     return {
       pengampu: pm.info, tujuan_pembelajaran: tp, id_tp: idTp,
       baris: anggota.map((a) => ({

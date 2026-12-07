@@ -6,8 +6,8 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, RombelSayaQueryDto, SesiAbsensiMapelQueryDto,
-  SimpanAbsensiDto, SimpanAbsensiMapelDto,
+  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, RiwayatAbsensiQueryDto, RombelSayaQueryDto,
+  SesiAbsensiMapelQueryDto, SimpanAbsensiDto, SimpanAbsensiMapelDto,
 } from './absensi.dto';
 import { AbsensiService } from './absensi.service';
 
@@ -91,6 +91,15 @@ export class AbsensiController {
   @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WALI_KELAS', 'GURU', 'GURU_BK', 'SISWA', 'ORANG_TUA') @Get('rekap')
   rekap(@Query() q: RekapAbsensiQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.rekap(q, user);
+  }
+
+  @ApiOperation({
+    summary: 'GET /absensi/riwayat',
+    description: 'SQL: absensi_harian, siswa, siswa_ortu. Riwayat presensi harian satu bulan (bawaan bulan ini WIB) milik siswa atau anak orang tua (ROLE-02).',
+  })
+  @Roles('SISWA', 'ORANG_TUA') @Get('riwayat')
+  riwayat(@Query() q: RiwayatAbsensiQueryDto, @CurrentUser() user: AuthUser) {
+    return this.svc.riwayat(q, user);
   }
 
   @ApiOperation({

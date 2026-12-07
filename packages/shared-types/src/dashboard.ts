@@ -161,8 +161,10 @@ export interface DashboardSiswaRapor {
   status_rapor: string | null;
   total_mapel: number;
   mapel_ternilai: number;
-  /** Diisi hanya bila status_rapor === 'DISETUJUI'; selain itu `null`. */
+  /** Diisi hanya bila status_rapor === 'DISETUJUI' dan SPP semester ini lunas; selain itu `null`. */
   rata_rata_nilai: number | null;
+  /** `false` bila status_rapor === 'DISETUJUI' namun tagihan SPP semester ini belum lunas. */
+  spp_lunas?: boolean;
 }
 
 export interface DashboardSiswaTagihan {

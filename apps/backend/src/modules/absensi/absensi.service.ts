@@ -1,16 +1,19 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, StreamableFile, UnprocessableEntityException } from '@nestjs/common';
 import {
   HARI_NAMA, type AbsensiHarian, type AbsensiMapel, type BuktiAbsensiHasil, type Hari, type HitungRekapHasil, type Jenjang, type KonflikAbsensi,
-  type RekapAbsensi, type RombelAbsensiSaya, type SesiAbsensiMapel, type SimpanAbsensiHasil, type SimpanAbsensiMapelHasil, type StatusKehadiran,
+  type RekapAbsensi, type RiwayatAbsensiItem, type RombelAbsensiSaya, type SesiAbsensiMapel, type SimpanAbsensiHasil,
+  type SimpanAbsensiMapelHasil, type StatusKehadiran,
 } from '@siakad/shared-types';
 import type { Request } from 'express';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { siswaMilikUser } from '../../common/siswa-milik';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { StorageService } from '../storage/storage.service';
 import type {
-  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, SesiAbsensiMapelQueryDto, SimpanAbsensiDto, SimpanAbsensiMapelDto,
+  AbsensiHarianQueryDto, AbsensiMapelQueryDto, HitungRekapDto, RekapAbsensiQueryDto, RiwayatAbsensiQueryDto,
+  SesiAbsensiMapelQueryDto, SimpanAbsensiDto, SimpanAbsensiMapelDto,
 } from './absensi.dto';
 
 type Db = Prisma.TransactionClient;
@@ -93,8 +96,10 @@ export class AbsensiService {
   async harian(q: AbsensiHarianQueryDto, user: AuthUser): Promise<AbsensiHarian> {
     const db = this.tenant.db;
     const rombel = await this.rombelBoleh(db, q.id_rombel, user, { baca: true, sekretaris: true });
-    await this.periksaTanggal(db, rombel.id_semester, q.tanggal, false);
-    const anggota = await this.anggotaAktif(db, q.id_rombel);
+    const [, anggota] = await Promise.all([
+      this.periksaTanggal(db, rombel.id_semester, q.tanggal, false),
+      this.anggotaAktif(db, q.id_rombel),
+    ]);
     const isian = await db.absensiHarian.findMany({
       where: { tanggal: dariTanggal(q.tanggal), id_siswa: { in: anggota.map((a) => a.id_siswa) } },
       select: { id: true, id_siswa: true, status_kehadiran: true, keterangan: true, id_storage_object_bukti: true },
@@ -163,17 +168,35 @@ export class AbsensiService {
       if (q.id_rombel) where.id_rombel = q.id_rombel;
       if (q.id_siswa) where.id_siswa = q.id_siswa;
     } else if (hasRole(user, ['WALI_KELAS', 'GURU'], jenjang)) {
-      if (!q.id_rombel) throw new BadRequestException('Isi id_rombel');
-      await this.rombelBoleh(db, q.id_rombel, user, { baca: true, sekretaris: false });
-      where.id_rombel = q.id_rombel;
-      if (q.id_siswa) where.id_siswa = q.id_siswa;
+      if (q.id_rombel) {
+        await this.rombelBoleh(db, q.id_rombel, user, { baca: true, sekretaris: false });
+        where.id_rombel = q.id_rombel;
+        if (q.id_siswa) where.id_siswa = q.id_siswa;
+      } else if (hasRole(user, ['SISWA'], jenjang)) {
+        const siswa = await db.siswa.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
+        if (!siswa) throw new ForbiddenException('Akun ini belum terhubung ke data siswa');
+        where.id_siswa = siswa.id;
+      } else if (hasRole(user, ['ORANG_TUA'], jenjang)) {
+        if (!q.id_siswa) throw new BadRequestException('id_siswa wajib untuk orang tua');
+        const anak = await db.siswaOrtu.findFirst({
+          where: { id_siswa: q.id_siswa, orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+          select: { id: true },
+        });
+        if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
+        where.id_siswa = q.id_siswa;
+      } else {
+        throw new BadRequestException('Isi id_rombel');
+      }
     } else if (hasRole(user, ['SISWA'], jenjang)) {
       const siswa = await db.siswa.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
       if (!siswa) throw new ForbiddenException('Akun ini belum terhubung ke data siswa');
       where.id_siswa = siswa.id;
     } else if (hasRole(user, ['ORANG_TUA'], jenjang)) {
       if (!q.id_siswa) throw new BadRequestException('id_siswa wajib untuk orang tua');
-      const anak = await db.siswaOrtu.findFirst({ where: { id_siswa: q.id_siswa, orang_tua: { id_user: user.sub } }, select: { id: true } });
+      const anak = await db.siswaOrtu.findFirst({
+        where: { id_siswa: q.id_siswa, orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+        select: { id: true },
+      });
       if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
       where.id_siswa = q.id_siswa;
     } else {
@@ -189,6 +212,42 @@ export class AbsensiService {
       id_siswa: r.id_siswa, nama_lengkap: r.siswa.nama_lengkap, nis: r.siswa.nis, id_rombel: r.id_rombel, nama_rombel: r.rombel.nama_rombel,
       bulan: r.bulan, tahun: r.tahun, total_hadir: r.total_hadir, total_sakit: r.total_sakit, total_izin: r.total_izin,
       total_alpha: r.total_alpha, total_hari_efektif: r.total_hari_efektif, persentase_kehadiran: Number(r.persentase_kehadiran),
+    }));
+  }
+
+  /** Riwayat presensi harian satu bulan untuk SISWA atau ORANG_TUA (ROLE-02). */
+  async riwayat(q: RiwayatAbsensiQueryDto, user: AuthUser): Promise<RiwayatAbsensiItem[]> {
+    const db = this.tenant.db;
+    const jenjang = this.tenant.jenjang;
+    const idSiswa = await siswaMilikUser(db, q.id_siswa, user, jenjang);
+    const sekarang = hariIniWib();
+    const bulan = q.bulan ?? Number(sekarang.slice(5, 7));
+    const tahun = q.tahun ?? Number(sekarang.slice(0, 4));
+    const awal = new Date(Date.UTC(tahun, bulan - 1, 1));
+    const akhir = new Date(Date.UTC(tahun, bulan, 0));
+
+    const rows = await db.absensiHarian.findMany({
+      where: { id_siswa: idSiswa, tanggal: { gte: awal, lte: akhir } },
+      select: {
+        id: true,
+        tanggal: true,
+        status_kehadiran: true,
+        jam_masuk: true,
+        jam_pulang: true,
+        keterangan: true,
+        id_storage_object_bukti: true,
+      },
+      orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      tanggal: keTanggal(r.tanggal),
+      status_kehadiran: r.status_kehadiran as StatusKehadiran,
+      jam_masuk: r.jam_masuk,
+      jam_pulang: r.jam_pulang,
+      keterangan: r.keterangan,
+      ada_bukti: Boolean(r.id_storage_object_bukti),
     }));
   }
 
@@ -245,18 +304,34 @@ export class AbsensiService {
     const rec = await db.absensiHarian.findUnique({ where: { id }, select: { id_siswa: true, id_rombel: true, id_storage_object_bukti: true } });
     if (!rec?.id_storage_object_bukti) throw new NotFoundException('Bukti absensi tidak ditemukan');
 
+    let izinBuka = false;
     if (hasRole(user, [...ROLE_LIHAT_SEMUA], jenjang)) {
-      // boleh melihat semua rombel
+      izinBuka = true;
     } else if (hasRole(user, ['WALI_KELAS', 'GURU'], jenjang)) {
-      await this.rombelBoleh(db, rec.id_rombel, user, { baca: true, sekretaris: false }, jenjang);
-    } else if (hasRole(user, ['SISWA'], jenjang)) {
-      const siswa = await db.siswa.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
-      if (siswa?.id !== rec.id_siswa) throw new ForbiddenException('Bukan bukti absensi Anda');
-    } else if (hasRole(user, ['ORANG_TUA'], jenjang)) {
-      const anak = await db.siswaOrtu.findFirst({ where: { id_siswa: rec.id_siswa, orang_tua: { id_user: user.sub } }, select: { id: true } });
-      if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
-    } else {
-      throw new ForbiddenException('Role Anda tidak diizinkan');
+      try {
+        await this.rombelBoleh(db, rec.id_rombel, user, { baca: true, sekretaris: false }, jenjang);
+        izinBuka = true;
+      } catch (e) {
+        if (!(e instanceof ForbiddenException) || (!hasRole(user, ['SISWA'], jenjang) && !hasRole(user, ['ORANG_TUA'], jenjang))) {
+          throw e;
+        }
+      }
+    }
+    if (!izinBuka) {
+      if (hasRole(user, ['SISWA'], jenjang)) {
+        const siswa = await db.siswa.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
+        if (siswa?.id === rec.id_siswa) izinBuka = true;
+        else if (!hasRole(user, ['ORANG_TUA'], jenjang)) throw new ForbiddenException('Bukan bukti absensi Anda');
+      }
+      if (!izinBuka && hasRole(user, ['ORANG_TUA'], jenjang)) {
+        const anak = await db.siswaOrtu.findFirst({
+          where: { id_siswa: rec.id_siswa, orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+          select: { id: true },
+        });
+        if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
+        izinBuka = true;
+      }
+      if (!izinBuka) throw new ForbiddenException('Role Anda tidak diizinkan');
     }
 
     const b = await this.storage.buka(rec.id_storage_object_bukti);
@@ -329,18 +404,23 @@ export class AbsensiService {
   async mapel(q: AbsensiMapelQueryDto, user: AuthUser): Promise<AbsensiMapel> {
     const db = this.tenant.db;
     const j = await this.jadwalBoleh(db, q, user, true);
-    await this.periksaTanggalMapel(db, j, q.tanggal, false);
-    const peserta = await this.pesertaMapel(db, j);
-    const isian = await db.absensiMapel.findMany({
-      where: { tanggal: dariTanggal(q.tanggal), id_slot_jam: j.id_slot_jam, id_siswa: { in: peserta.map((p) => p.id_siswa) } },
-      select: { id: true, id_siswa: true, status_kehadiran: true, alasan: true },
-    });
-    // Status buku harian (hanya status, tanpa keterangan dan bukti) supaya guru bisa melihat dan menyalinnya ke isian mapel. Hanya baca:
-    // guru pengampu tetap tidak punya GET /absensi/harian, dan buku mapel tidak pernah menulis buku harian.
-    const harian = await db.absensiHarian.findMany({
-      where: { tanggal: dariTanggal(q.tanggal), id_siswa: { in: peserta.map((p) => p.id_siswa) } },
-      select: { id_siswa: true, status_kehadiran: true },
-    });
+    const [, peserta] = await Promise.all([
+      this.periksaTanggalMapel(db, j, q.tanggal, false),
+      this.pesertaMapel(db, j),
+    ]);
+    const idSiswa = peserta.map((p) => p.id_siswa);
+    const [isian, harian] = await Promise.all([
+      db.absensiMapel.findMany({
+        where: { tanggal: dariTanggal(q.tanggal), id_slot_jam: j.id_slot_jam, id_siswa: { in: idSiswa } },
+        select: { id: true, id_siswa: true, status_kehadiran: true, alasan: true },
+      }),
+      // Status buku harian (hanya status, tanpa keterangan dan bukti) supaya guru bisa melihat dan menyalinnya ke isian mapel. Hanya baca:
+      // guru pengampu tetap tidak punya GET /absensi/harian, dan buku mapel tidak pernah menulis buku harian.
+      db.absensiHarian.findMany({
+        where: { tanggal: dariTanggal(q.tanggal), id_siswa: { in: idSiswa } },
+        select: { id_siswa: true, status_kehadiran: true },
+      }),
+    ]);
     const per = new Map(isian.map((a) => [a.id_siswa, a]));
     const perHarian = new Map(harian.map((h) => [h.id_siswa, h.status_kehadiran as StatusKehadiran]));
     const terisi = peserta.filter((p) => per.has(p.id_siswa)).length;
@@ -513,7 +593,7 @@ export class AbsensiService {
     if (tanggal > hariIniWib()) throw new UnprocessableEntityException('Absensi tidak bisa diisi untuk tanggal yang akan datang');
     const hari = hariIso(tanggal);
     if (hari === 7) throw new UnprocessableEntityException('Presensi tidak bisa diisi pada hari Minggu');
-    const adaJam = await db.slotJam.count({ where: { hari, jenis: 'PELAJARAN' } });
+    const adaJam = await db.slotJam.count({ where: { id_semester: idSemester, hari, jenis: 'PELAJARAN' } });
     if (adaJam === 0) {
       throw new UnprocessableEntityException(`Presensi tidak bisa diisi pada hari ${HARI_NAMA[hari as Hari] ?? tanggal}: tidak ada jam pelajaran`);
     }

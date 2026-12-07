@@ -216,7 +216,13 @@ export class RaporEksporService {
              ro.id AS id_rombel, kl.nama_kelas, kl.tingkat, ro.nama_rombel, ps.nomor_urut,
              COALESCE(rc.status_rapor, 'DRAFT') AS status_rapor,
              COALESCE(rc.is_locked, false) AS is_locked,
-             rc.id_storage_object_pdf
+             (SELECT ri.id_storage_object_pdf
+              FROM rapor_intrakurikuler ri
+              WHERE ri.id_siswa = ps.id_siswa
+                AND ri.id_semester = ro.id_semester
+                AND ri.id_storage_object_pdf IS NOT NULL
+              ORDER BY ri.updated_at DESC
+              LIMIT 1) AS id_storage_object_pdf
       FROM penempatan_siswa ps
       JOIN siswa sw ON sw.id = ps.id_siswa AND sw.deleted_at IS NULL
       JOIN rombel ro ON ro.id = ps.id_rombel

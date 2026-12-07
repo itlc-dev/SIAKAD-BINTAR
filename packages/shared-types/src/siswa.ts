@@ -95,6 +95,19 @@ export interface OrangTuaAnak {
   nis: string;
 }
 
+/** Profil ringkas anak milik akun `ORANG_TUA` yang sedang login (`GET /orang-tua/anak`, ROLE-02). */
+export interface AnakOrangTua {
+  id_siswa: string;
+  nis: string;
+  nisn: string | null;
+  nama_lengkap: string;
+  status_siswa: string;
+  nama_rombel: string | null;
+  tingkat: number | null;
+  hubungan: string | null;
+  is_wali_utama: boolean;
+}
+
 export interface OrangTua {
   id: string;
   /** NULL = belum punya akun (akun orang tua dibuat lewat `bulk-generate`, USL-012). */

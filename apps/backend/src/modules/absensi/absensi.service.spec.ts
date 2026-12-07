@@ -144,4 +144,68 @@ describe('AbsensiService.rekap', () => {
     await expect(svc.rekap({ id_rombel: 'r-1' }, user('WALI_KELAS'))).resolves.toEqual([]);
     await expect(svc.rekap({ id_siswa: 's-1' }, user('ORANG_TUA'))).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('AUD-04 multi-role GURU+ORANG_TUA tanpa id_rombel jatuh ke hak orang tua anak', async () => {
+    let where: Baris = {};
+    const multi = {
+      sub: 'u-multi',
+      jenjang: ['SD'] as Jenjang[],
+      roles: [{ role: 'GURU' as Role, jenjang: 'SD' as Jenjang }, { role: 'ORANG_TUA' as Role, jenjang: 'SD' as Jenjang }],
+    };
+    const svc = new AbsensiService(tenant({
+      siswaOrtu: { findFirst: async () => ({ id: 'so-1' }) },
+      rekapAbsensiBulanan: { findMany: async (a: Baris) => { where = a.where; return [baris]; } },
+    }) as never, penyimpanan() as never);
+
+    await expect(svc.rekap({ bulan: 11, tahun: 2026 }, multi)).rejects.toBeInstanceOf(BadRequestException);
+    const res = await svc.rekap({ id_siswa: 's-1', bulan: 11, tahun: 2026 }, multi);
+    expect(where).toEqual({ bulan: 11, tahun: 2026, id_siswa: 's-1' });
+    expect(res).toHaveLength(1);
+  });
+});
+
+describe('AbsensiService.riwayat (ROLE-02)', () => {
+  it('SISWA melihat riwayat bulan terpilih; ORANG_TUA wajib id_siswa anak (400/403)', async () => {
+    const svcSiswa = new AbsensiService(tenant({
+      siswa: { findFirst: async () => ({ id: 's-1' }) },
+      absensiHarian: {
+        findMany: async () => [
+          {
+            id: 'a-1',
+            tanggal: new Date('2026-11-10T00:00:00.000Z'),
+            status_kehadiran: 'SAKIT',
+            jam_masuk: '07:15',
+            jam_pulang: '12:00',
+            keterangan: 'Demam',
+            id_storage_object_bukti: 'obj-1',
+          },
+        ],
+      },
+    }) as never, penyimpanan() as never);
+
+    const resSiswa = await svcSiswa.riwayat({ bulan: 11, tahun: 2026 }, user('SISWA', 'u-s'));
+    expect(resSiswa).toEqual([
+      {
+        id: 'a-1',
+        tanggal: '2026-11-10',
+        status_kehadiran: 'SAKIT',
+        jam_masuk: '07:15',
+        jam_pulang: '12:00',
+        keterangan: 'Demam',
+        ada_bukti: true,
+      },
+    ]);
+
+    const svcOrtuMissing = new AbsensiService(tenant({}) as never, penyimpanan() as never);
+    await expect(svcOrtuMissing.riwayat({ bulan: 11, tahun: 2026 }, user('ORANG_TUA', 'u-o'))).rejects.toBeInstanceOf(BadRequestException);
+
+    const svcOrtuForeign = new AbsensiService(tenant({ siswaOrtu: { findFirst: async () => null } }) as never, penyimpanan() as never);
+    await expect(svcOrtuForeign.riwayat({ id_siswa: 's-9', bulan: 11, tahun: 2026 }, user('ORANG_TUA', 'u-o'))).rejects.toBeInstanceOf(ForbiddenException);
+
+    const svcOrtuOk = new AbsensiService(tenant({
+      siswaOrtu: { findFirst: async () => ({ id: 'so-1' }) },
+      absensiHarian: { findMany: async () => [] },
+    }) as never, penyimpanan() as never);
+    await expect(svcOrtuOk.riwayat({ id_siswa: 's-1', bulan: 11, tahun: 2026 }, user('ORANG_TUA', 'u-o'))).resolves.toEqual([]);
+  });
 });

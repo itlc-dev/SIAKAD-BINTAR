@@ -18,12 +18,15 @@ export class LoginRateLimiter {
   /** true jika percobaan ini masih diizinkan. Setiap panggilan dihitung sebagai satu percobaan. */
   izinkan(kunci: string): boolean {
     const t = this.sekarang();
-    const aktif = (this.percobaan.get(kunci) ?? []).filter((x) => t - x < this.jendelaMs);
+    const lama = this.percobaan.get(kunci);
+    const aktif = lama ? lama.filter((x) => t - x < this.jendelaMs) : [];
     if (aktif.length >= this.maks) {
+      this.percobaan.delete(kunci);
       this.percobaan.set(kunci, aktif);
       return false;
     }
     aktif.push(t);
+    this.percobaan.delete(kunci);
     this.percobaan.set(kunci, aktif);
     if (this.percobaan.size > 10_000) this.bersihkan(t);
     return true;
@@ -31,5 +34,11 @@ export class LoginRateLimiter {
 
   private bersihkan(t: number) {
     for (const [k, v] of this.percobaan) if (v.every((x) => t - x >= this.jendelaMs)) this.percobaan.delete(k);
+    // Eviksi LRU agar memori tetap O(1) walau ada >10.000 IP aktif bersamaan dalam satu jendela.
+    while (this.percobaan.size > 10_000) {
+      const tertua = this.percobaan.keys().next().value;
+      if (tertua === undefined) break;
+      this.percobaan.delete(tertua);
+    }
   }
 }

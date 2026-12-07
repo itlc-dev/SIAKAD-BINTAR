@@ -18,3 +18,24 @@ export function bacaUkuranPool(nilai: string | undefined, bawaan: number, maks: 
   if (!Number.isInteger(n) || n < 1) return bawaan;
   return Math.min(n, maks);
 }
+
+/**
+ * Menyusun URL Prisma untuk satu schema (`schema_yayasan`, `schema_sd`, ..., `schema_demo`).
+ * Jika `?pgbouncer=true` aktif, pathname database dipetakan ke alias per-schema di PgBouncer
+ * (mis. `/siakad` -> `/siakad_sd`, `/siakad_demo`, `/siakad_yayasan`) agar setiap pool koneksi mengunci
+ * `search_path` masing-masing tanpa risiko kebocoran lintas jenjang pada PostgreSQL 16 transaction pooling.
+ */
+export function urlUntukSchema(urlDb: string, schema: string, limit: number): string {
+  const url = new URL(normalisasiHostLokal(urlDb));
+  if (url.searchParams.get('pgbouncer') === 'true') {
+    const dbDasar = url.pathname.replace(/^\/+/, '');
+    const akhiran = schema.replace(/^schema_/, '');
+    if (dbDasar && !dbDasar.endsWith(`_${akhiran}`)) {
+      url.pathname = `/${dbDasar}_${akhiran}`;
+    }
+  }
+  url.searchParams.set('schema', schema);
+  url.searchParams.set('connection_limit', String(limit));
+  url.searchParams.set('pool_timeout', '15');
+  return url.toString();
+}

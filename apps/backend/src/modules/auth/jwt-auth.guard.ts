@@ -36,11 +36,13 @@ export class JwtAuthGuard implements CanActivate {
     }
     // Saklar khusus uji e2e (token palsu tanpa database): hanya berlaku saat NODE_ENV=test.
     if (!this.status || (process.env.NODE_ENV === 'test' && process.env.STATUS_AKUN_CEK === 'off')) return true;
-    return this.status.status(user.sub).then((s) => {
+    const adalahOrtu = user.roles.some((r) => r.role === 'ORANG_TUA');
+    const cek = adalahOrtu ? this.status.status(user.sub, undefined, true) : this.status.status(user.sub);
+    return cek.then((s) => {
       if (!s.aktif) throw new UnauthorizedException('Akun tidak aktif atau sudah dihapus. Silakan hubungi admin');
       // Akun kembali belum aktif (sandi baru direset) tetapi tokennya masih token penuh: token lama sebelum reset, tolak.
       // Akun orang tua tidak memakai aktivasi (USL-012 butir 10), jadi dilewati.
-      if (s.belumAktif && !user.must_change_password && !user.roles.some((r) => r.role === 'ORANG_TUA')) {
+      if (s.belumAktif && !user.must_change_password && !adalahOrtu) {
         throw new UnauthorizedException('Sandi akun ini baru direset. Silakan masuk lagi');
       }
       return true;

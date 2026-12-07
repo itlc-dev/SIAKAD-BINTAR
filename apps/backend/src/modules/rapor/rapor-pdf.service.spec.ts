@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException, StreamableFile, UnauthorizedException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
+import type { AuthUser } from '../../common/guards/access';
 import { Readable } from 'node:stream';
 import { PdfInternalController, tokenInternalSah } from './pdf-internal.controller';
 import { RaporPdfService } from './rapor-pdf.service';
@@ -34,6 +35,7 @@ interface Opsi {
   anak?: { id: string } | null;
   waliRombel?: string;
   semesterKe?: number;
+  sisaSpp?: string | number;
 }
 
 function buat(o: Opsi = {}) {
@@ -51,6 +53,7 @@ function buat(o: Opsi = {}) {
       }
       if (teks.includes('FROM v_rapor_intrakurikuler')) return [{ nama_mapel_rapor: 'Matematika', nilai_akhir_angka: '91.23', predikat: 'A', deskripsi_capaian: 'Baik', kelompok_mapel: 'UMUM', nama_induk: null, jenis_kurikulum: 'MERDEKA' }];
       if (teks.includes('FROM rapor_catatan c JOIN siswa')) return o.rowPdf === undefined ? [] : [o.rowPdf];
+      if (teks.includes('FROM tagihan_spp')) return [{ sisa: o.sisaSpp ?? 0 }];
       if (teks.includes('SELECT DISTINCT')) return [{ id_semester: SEM, semester_ke: o.semesterKe ?? 1, nama_tahun_ajaran: '2026/2027', status_rapor: 'DISETUJUI', pdf_siap: true }];
       return [];
     },
@@ -191,6 +194,26 @@ describe('RaporPdfService.saya dan bukaPdf', () => {
     await expect(buat({ rowPdf: null }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(NotFoundException);
     await expect(buat({ rowPdf: { ...row, id_pdf: null } }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(ConflictException);
     await expect(buat({ rowPdf: { ...row, id_pdf: null, status_rapor: 'DRAFT' } }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('BUG-03 / AUD-04: ORANG_TUA ditolak 403 saat SPP belum lunas; KS & wali kelas tetap bisa membuka', async () => {
+    await expect(buat({ rowPdf: row, sisaSpp: '350000' }).svc.bukaPdf(S1, { id_semester: SEM }, user('ORANG_TUA', 'u-o'))).rejects.toThrow(/SPP/);
+    await expect(buat({ rowPdf: row, sisaSpp: '350000' }).svc.bukaPdf(S1, { id_semester: SEM }, user('KEPALA_SEKOLAH', 'u-ks'))).resolves.toBeInstanceOf(StreamableFile);
+    await expect(buat({ rowPdf: row, sisaSpp: '350000' }).svc.bukaPdf(S1, { id_semester: SEM }, user('WALI_KELAS', 'u-wali'))).resolves.toBeInstanceOf(StreamableFile);
+  });
+
+  it('AUD-04 anti-oracle: ORANG_TUA mengakses non-anak saat rapor tidak ada tetap 403 (bukan 404)', async () => {
+    await expect(buat({ rowPdf: undefined, anak: null }).svc.bukaPdf(S1, { id_semester: SEM }, user('ORANG_TUA', 'u-o'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('AUD-04 multi-role WALI_KELAS+ORANG_TUA mengakses anak di rombel lain fallback ke kepemilikan ortu dan gerbang SPP', async () => {
+    const multi: AuthUser = {
+      sub: 'u-multi',
+      jenjang: ['SMP'],
+      roles: [{ role: 'WALI_KELAS', jenjang: 'SMP' }, { role: 'ORANG_TUA', jenjang: 'SMP' }],
+    };
+    await expect(buat({ rowPdf: row, waliRombel: 'u-lain', sisaSpp: 0 }).svc.bukaPdf(S1, { id_semester: SEM }, multi)).resolves.toBeInstanceOf(StreamableFile);
+    await expect(buat({ rowPdf: row, waliRombel: 'u-lain', sisaSpp: '250000' }).svc.bukaPdf(S1, { id_semester: SEM }, multi)).rejects.toThrow(/SPP/);
   });
 });
 

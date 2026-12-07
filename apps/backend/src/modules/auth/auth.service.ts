@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, Optional, StreamableFile, UnauthorizedException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleInit, Optional, StreamableFile, UnauthorizedException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   JENJANG_LIST, SANDI_MIN_PANJANG, type ApiFieldError, type AuthMe, type GantiSandiResponse, type Jenjang, type LoginResponse,
@@ -7,9 +7,11 @@ import {
 import { PrismaManager } from '../../prisma/prisma-manager.service';
 import { TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { AuditService, type AuditCatatEntry } from '../audit/audit.service';
+import { QueueService } from '../queue/queue.service';
 import { StorageService } from '../storage/storage.service';
 import { LoginRateLimiter } from './login-rate-limiter';
 import { PasswordService } from './password.service';
+import { StatusAkunService } from './status-akun.service';
 import { TokenService } from './token.service';
 
 const GAGAL_LOGIN = 'Username atau kata sandi salah';
@@ -77,7 +79,7 @@ const INCLUDE_PROFIL = {
 } as const;
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   private readonly log = new Logger(AuthService.name);
   private readonly rotasiBaru = new Map<string, number>();
 
@@ -92,7 +94,27 @@ export class AuthService {
     private readonly limiter: LoginRateLimiter,
     private readonly storage: StorageService,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly statusAkun?: StatusAkunService,
+    @Optional() private readonly queue?: QueueService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!this.queue) return;
+    try {
+      await this.queue.jadwalkan('auth-bersihkan-refresh', 6 * 60 * 60 * 1000, () =>
+        this.tenant.yayasan.$executeRaw`
+          DELETE FROM schema_yayasan.refresh_tokens
+          WHERE id IN (
+            SELECT id FROM schema_yayasan.refresh_tokens
+            WHERE expires_at < now() - interval '1 day'
+               OR (is_revoked AND created_at < now() - interval '7 days')
+            LIMIT 5000
+          )`,
+      );
+    } catch (e) {
+      this.log.warn(`Gagal menjadwalkan auth-bersihkan-refresh: ${(e as Error).message}`);
+    }
+  }
 
   async login(username: string, password: string, ip: string | undefined, device: string | undefined): Promise<LoginResponse> {
     const uname = username.trim().toLowerCase();
@@ -297,18 +319,26 @@ export class AuthService {
       db.user.update({ where: { id: user.id }, data: { password_hash: hash, activated_at: user.activated_at ?? new Date() } }),
       db.refreshToken.updateMany({ where: { id_user: user.id, is_revoked: false }, data: { is_revoked: true } }),
     ]);
+    this.statusAkun?.lupakan(user.id);
     const profil = susunProfil({ ...user, activated_at: user.activated_at ?? new Date() });
     return { ...(await this.terbitkan(profil, device)), user: profil };
   }
 
   /** NISN dan tanggal lahir milik user di setiap jenjang aksesnya (siswa, guru). Staf tidak menyimpan tanggal lahir. */
   private async dataTerlarang(idUser: string, jenjang: Jenjang[]): Promise<{ nisn: string[]; tanggal: string[] }> {
+    const hasil = await Promise.all(
+      jenjang.map(async (j) => {
+        const db = this.manager.jenjang(j);
+        const [siswa, guru] = await Promise.all([
+          db.siswa.findFirst({ where: { id_user: idUser, deleted_at: null }, select: { nisn: true, tanggal_lahir: true } }),
+          db.guru.findFirst({ where: { id_user: idUser, deleted_at: null }, select: { tanggal_lahir: true } }),
+        ]);
+        return { siswa, guru };
+      }),
+    );
     const nisn: string[] = [];
     const tanggal: string[] = [];
-    for (const j of jenjang) {
-      const db = this.manager.jenjang(j);
-      const siswa = await db.siswa.findFirst({ where: { id_user: idUser, deleted_at: null }, select: { nisn: true, tanggal_lahir: true } });
-      const guru = await db.guru.findFirst({ where: { id_user: idUser, deleted_at: null }, select: { tanggal_lahir: true } });
+    for (const { siswa, guru } of hasil) {
       if (siswa?.nisn) nisn.push(siswa.nisn);
       for (const t of [siswa?.tanggal_lahir, guru?.tanggal_lahir]) if (t) tanggal.push(formatTanggalSandi(t));
     }

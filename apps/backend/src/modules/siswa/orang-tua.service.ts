@@ -1,13 +1,29 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { BacaNikOrangTuaResult, OrangTua, OrangTuaAnak, SimpanNikOrangTuaResult } from '@siakad/shared-types';
+import type { AnakOrangTua, BacaNikOrangTuaResult, OrangTua, OrangTuaAnak, SimpanNikOrangTuaResult } from '@siakad/shared-types';
 import { ok, paged } from '../../common/api-result';
+import type { AuthUser } from '../../common/guards/access';
 import { kunciNik, samarkanNik } from '../../common/nik';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type { CreateOrangTuaDto, ListOrangTuaQueryDto, SetOrtuSiswaDto, SimpanNikOrangTuaDto, UpdateOrangTuaDto } from './siswa.dto';
 import { emailUbah } from './ubah-nilai';
 
-type Baris = Prisma.OrangTuaGetPayload<object>;
+const PILIH_ORTU = {
+  id: true,
+  id_user: true,
+  nama_lengkap: true,
+  hubungan: true,
+  pekerjaan: true,
+  pendidikan_terakhir: true,
+  no_hp: true,
+  email: true,
+  alamat: true,
+  penghasilan_bulanan: true,
+  nik_hash: true,
+  created_at: true,
+  updated_at: true,
+} as const;
+type Baris = Prisma.OrangTuaGetPayload<{ select: typeof PILIH_ORTU }>;
 
 /** Hubungan yang hanya boleh satu per siswa (BUG-034). WALI boleh lebih dari satu. */
 const HUBUNGAN_TUNGGAL = ['AYAH', 'IBU'];
@@ -32,7 +48,7 @@ const keOrangTua = (o: Baris): OrangTua => ({
   email: o.email,
   alamat: o.alamat,
   penghasilan_bulanan: o.penghasilan_bulanan === null ? null : Number(o.penghasilan_bulanan),
-  ada_nik: o.nik_enc != null,
+  ada_nik: o.nik_hash != null || (o as { nik_enc?: unknown }).nik_enc != null,
   created_at: o.created_at.toISOString(),
   updated_at: o.updated_at.toISOString(),
 });
@@ -41,13 +57,83 @@ const keOrangTua = (o: Baris): OrangTua => ({
 export class OrangTuaService {
   constructor(private readonly tenant: TenantPrisma) {}
 
+  /** Daftar anak milik akun `ORANG_TUA` yang sedang login (ROLE-02), mengecualikan siswa yang sudah dihapus. */
+  async anakSaya(user: AuthUser) {
+    const rows = await this.tenant.db.siswaOrtu.findMany({
+      where: { orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+      select: {
+        hubungan: true,
+        is_wali_utama: true,
+        siswa: {
+          select: {
+            id: true,
+            nis: true,
+            nisn: true,
+            nama_lengkap: true,
+            status_siswa: true,
+            penempatan_siswa: {
+              orderBy: { created_at: 'desc' },
+              select: {
+                status: true,
+                rombel: {
+                  select: {
+                    nama_rombel: true,
+                    semester: { select: { is_active: true } },
+                    kelas: { select: { tingkat: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const perSiswa = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) {
+      const ada = perSiswa.get(r.siswa.id);
+      if (!ada || (r.is_wali_utama && !ada.is_wali_utama)) {
+        perSiswa.set(r.siswa.id, r);
+      }
+    }
+
+    const data: AnakOrangTua[] = [...perSiswa.values()].map((r) => {
+      const pen = r.siswa.penempatan_siswa;
+      const aktif = pen.find((p) => p.status === 'AKTIF' && p.rombel.semester.is_active)
+        ?? pen.find((p) => p.status === 'AKTIF')
+        ?? pen[0]
+        ?? null;
+      const rawTingkat = aktif?.rombel.kelas.tingkat;
+      const parsedTingkat = rawTingkat !== undefined && rawTingkat !== null && rawTingkat !== '' ? Number(rawTingkat) : NaN;
+      return {
+        id_siswa: r.siswa.id,
+        nis: r.siswa.nis,
+        nisn: r.siswa.nisn,
+        nama_lengkap: r.siswa.nama_lengkap,
+        status_siswa: r.siswa.status_siswa,
+        nama_rombel: aktif?.rombel.nama_rombel ?? null,
+        tingkat: Number.isFinite(parsedTingkat) ? parsedTingkat : null,
+        hubungan: r.hubungan,
+        is_wali_utama: r.is_wali_utama,
+      };
+    });
+
+    data.sort((a, b) => {
+      const aktifA = a.status_siswa === 'AKTIF' ? 0 : 1;
+      const aktifB = b.status_siswa === 'AKTIF' ? 0 : 1;
+      return aktifA - aktifB || a.nama_lengkap.localeCompare(b.nama_lengkap, 'id');
+    });
+
+    return ok(data);
+  }
+
   async list(q: ListOrangTuaQueryDto) {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
     const where: Prisma.OrangTuaWhereInput = q.q ? { nama_lengkap: { contains: q.q, mode: 'insensitive' } } : {};
     const db = this.tenant.db;
     const [rows, total] = await Promise.all([
-      db.orangTua.findMany({ where, include: sertakanAnak, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
+      db.orangTua.findMany({ where, select: { ...PILIH_ORTU, ...sertakanAnak }, orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit }),
       db.orangTua.count({ where }),
     ]);
     return paged(rows.map((o) => ({
@@ -70,6 +156,7 @@ export class OrangTuaService {
           alamat: dto.alamat ?? null,
           penghasilan_bulanan: dto.penghasilan_bulanan ?? null,
         },
+        select: PILIH_ORTU,
       }));
     return ok(keOrangTua(row), 'Orang tua dibuat');
   }
@@ -112,6 +199,7 @@ export class OrangTuaService {
           alamat: dto.alamat,
           penghasilan_bulanan: dto.penghasilan_bulanan,
         },
+        select: PILIH_ORTU,
       });
     });
     return ok(keOrangTua(row), 'Orang tua diperbarui');

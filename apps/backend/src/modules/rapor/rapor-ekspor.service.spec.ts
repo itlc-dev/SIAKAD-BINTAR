@@ -25,6 +25,7 @@ function buat(o: {
 } = {}) {
   const auditCatat: Baris[] = [];
   const bukaDipanggil: string[] = [];
+  const queryRawSql: string[] = [];
   const kandidatBawaan: Baris[] = [
     {
       id_siswa: 's-1', nisn: '9910000001', nis: '202610001', nama_lengkap: 'Citra Pratama',
@@ -56,7 +57,10 @@ function buat(o: {
       rombel: {
         findUnique: async () => (o.rombel === undefined ? { id: ROMBEL_ID, id_semester: SEM_ID, nama_rombel: '7-A' } : o.rombel),
       },
-      $queryRaw: async () => o.kandidat ?? kandidatBawaan,
+      $queryRaw: async (strings: TemplateStringsArray) => {
+        queryRawSql.push(strings.join('?'));
+        return o.kandidat ?? kandidatBawaan;
+      },
     },
     yayasan: {
       storageObject: { findMany: async () => o.storageObjs ?? storageObjsBawaan },
@@ -73,7 +77,7 @@ function buat(o: {
   const audit = {
     catat: async (e: Baris) => { auditCatat.push(e); },
   };
-  return { svc: new RaporEksporService(tenant as never, storage as never, audit as never), auditCatat, bukaDipanggil };
+  return { svc: new RaporEksporService(tenant as never, storage as never, audit as never), auditCatat, bukaDipanggil, queryRawSql };
 }
 
 describe('sanitasiSegmenNama & selCsv', () => {
@@ -91,8 +95,10 @@ describe('sanitasiSegmenNama & selCsv', () => {
 
 describe('RaporEksporService.ringkasan (USL-020)', () => {
   it('menghitung jumlah rapor SIAP, DIPROSES, BELUM_FINAL, estimasi ukuran, dan perincian rombel', async () => {
-    const { svc } = buat();
+    const { svc, queryRawSql } = buat();
     const r = await svc.ringkasan({ id_semester: SEM_ID });
+    expect(queryRawSql[0]).toContain('FROM rapor_intrakurikuler ri');
+    expect(queryRawSql[0]).not.toContain('rc.id_storage_object_pdf');
     expect(r.data).toMatchObject({
       jenjang: 'SMP',
       kode_tahun_ajaran: '2026/2027',

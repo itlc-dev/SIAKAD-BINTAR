@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleInit, Optional, PayloadTooLargeException, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import busboy from 'busboy';
 import type { Request } from 'express';
@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import type { Prisma as JenjangPrisma } from '../../generated/jenjang';
 import type { Prisma as YayasanPrisma } from '../../generated/yayasan';
 import { PrismaManager } from '../../prisma/prisma-manager.service';
+import { QueueService } from '../queue/queue.service';
 import { BERKAS_STORE, BerkasHilangError, type BerkasStore } from './berkas-store';
 
 export const MIME_DIIZINKAN: ReadonlySet<string> = new Set(['application/pdf', 'image/jpeg', 'image/png']);
@@ -46,10 +47,23 @@ export interface OpsiUnggah {
 }
 
 @Injectable()
-export class StorageService {
+export class StorageService implements OnModuleInit {
   private readonly log = new Logger(StorageService.name);
 
-  constructor(private readonly prisma: PrismaManager, @Inject(BERKAS_STORE) private readonly store: BerkasStore | null) {}
+  constructor(
+    private readonly prisma: PrismaManager,
+    @Inject(BERKAS_STORE) private readonly store: BerkasStore | null,
+    @Optional() private readonly queue?: QueueService,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (!this.queue) return;
+    try {
+      await this.queue.jadwalkan('storage-gc', 6 * 60 * 60 * 1000, () => this.garbageCollect());
+    } catch (e) {
+      this.log.warn(`Gagal menjadwalkan storage-gc: ${(e as Error).message}`);
+    }
+  }
 
   private butuhStore(): BerkasStore {
     if (!this.store) throw new ServiceUnavailableException('Penyimpanan berkas belum dikonfigurasi (isi BERKAS_DIR, atau R2_* untuk R2)');

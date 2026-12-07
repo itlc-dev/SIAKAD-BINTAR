@@ -40,4 +40,14 @@ describe('StatusAkunService (BUG-043)', () => {
     await svc.status('u', 1);
     expect(ref.kueri).toBe(2);
   });
+
+  it('akun ORANG_TUA dengan bolehBelumAktif=true ikut di-cache tanpa membocori pemanggil standar', async () => {
+    const { svc, ref } = siapkan({ ...aktif, activated_at: null });
+    expect((await svc.status('ortu', 0, true)).belumAktif).toBe(true);
+    expect((await svc.status('ortu', 1000, true)).belumAktif).toBe(true);
+    expect(ref.kueri).toBe(1);
+    // Pemanggil non-ortu (bolehBelumAktif=false) tidak memakai entri belumAktif=true dan memeriksa ulang.
+    await svc.status('ortu', 1001, false);
+    expect(ref.kueri).toBe(2);
+  });
 });

@@ -7,13 +7,25 @@
 CREATE SEQUENCE IF NOT EXISTS seq_ppdb_pendaftaran;
 
 -- Bentuk data yang dijaga database, bukan hanya DTO: baris yang masuk lewat jalur lain (seed, impor, psql) ikut tertolak.
-ALTER TABLE ppdb_periode DROP CONSTRAINT IF EXISTS ck_ppdb_periode_tahun;
-ALTER TABLE ppdb_periode ADD  CONSTRAINT ck_ppdb_periode_tahun CHECK (tahun_ajaran ~ '^[0-9]{4}/[0-9]{4}$');
-ALTER TABLE ppdb_periode DROP CONSTRAINT IF EXISTS ck_ppdb_periode_persyaratan;
-ALTER TABLE ppdb_periode ADD  CONSTRAINT ck_ppdb_periode_persyaratan CHECK (jsonb_typeof(persyaratan) = 'array');
--- jenis_berkas menjadi bagian kunci objek dan nilai pencocokan persyaratan: huruf besar, angka, garis bawah.
-ALTER TABLE ppdb_berkas DROP CONSTRAINT IF EXISTS ck_ppdb_berkas_jenis;
-ALTER TABLE ppdb_berkas ADD  CONSTRAINT ck_ppdb_berkas_jenis CHECK (jenis_berkas ~ '^[A-Z0-9_]{1,30}$');
+DO $$
+DECLARE r text[];
+BEGIN
+  FOREACH r SLICE 1 IN ARRAY ARRAY[
+    ['ppdb_periode', 'ck_ppdb_periode_tahun',       $c$tahun_ajaran ~ '^[0-9]{4}/[0-9]{4}$'$c$],
+    ['ppdb_periode', 'ck_ppdb_periode_persyaratan', $c$jsonb_typeof(persyaratan) = 'array'$c$],
+    ['ppdb_berkas',  'ck_ppdb_berkas_jenis',        $c$jenis_berkas ~ '^[A-Z0-9_]{1,30}$'$c$]
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+      WHERE n.nspname = current_schema()
+        AND c.conrelid = to_regclass(format('%I.%I', current_schema(), r[1]))
+        AND c.conname = r[2]
+    ) THEN
+      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s)', r[1], r[2], r[3]);
+    END IF;
+  END LOOP;
+END $$;
 
 -- Daftar pendaftar per periode dan status dipakai ADM-36 (sudah ada: ix pada id_ppdb_periode + status). Pencarian nama.
 CREATE INDEX IF NOT EXISTS ix_ppdb_pendaftar_nama_trgm ON ppdb_pendaftar USING gin (nama_lengkap ext.gin_trgm_ops);

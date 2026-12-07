@@ -141,6 +141,15 @@ export class SiswaController {
 export class OrangTuaController {
   constructor(private readonly ortu: OrangTuaService) {}
 
+  @ApiOperation({
+    summary: 'GET /orang-tua/anak (anakSaya)',
+    description: 'SQL: siswa_ortu, siswa, penempatan_siswa, rombel, kelas. Daftar anak milik akun ORANG_TUA yang sedang login (ROLE-02).',
+  })
+  @Roles('ORANG_TUA') @Get('anak')
+  anakSaya(@CurrentUser() user: AuthUser) {
+    return this.ortu.anakSaya(user);
+  }
+
   @ApiOperation({ summary: 'GET /orang-tua (list)', description: 'SQL: orangTua.' })
   @Roles('ADMIN_JENJANG', 'STAF_TU') @Get()
   list(@Query() q: ListOrangTuaQueryDto) {

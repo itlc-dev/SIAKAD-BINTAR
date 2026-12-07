@@ -3,7 +3,9 @@ import type {
   DashboardGuru, DashboardGuruPengampu, DashboardGuruRombelWali, DashboardJadwalItem, DashboardJenjang, DashboardRingkas, DashboardSiswa,
 } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
+import { MemoryCache } from '../../common/cache';
 import { type AuthUser, hasRole } from '../../common/guards/access';
+import { hitungSisaSppSemester } from '../../common/spp-gate';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { keTanggal } from './tanggal';
@@ -52,6 +54,8 @@ function jumlahRupiahString(daftar: { toString(): string }[]): string {
 
 @Injectable()
 export class DashboardService {
+  private readonly cacheJenjang = new MemoryCache<DashboardJenjang>({ ttlMs: 15_000, maxEntries: 64 });
+
   constructor(private readonly tenant: TenantPrisma) {}
 
   /** Dispatcher sesuai role utama: SISWA/ORANG_TUA -> siswa, AJ/KS/SA -> jenjang, lainnya (GM/WLK/WK/BK) -> guru. */
@@ -90,9 +94,13 @@ export class DashboardService {
   private async bangunJenjang(user: AuthUser, aktor: Aktor): Promise<DashboardJenjang> {
     const jenjang = this.tenant.jenjang;
     const eksekutif = hasRole(user, ['SUPER_ADMIN', 'KEPALA_SEKOLAH'], jenjang);
-    const [baris] = await this.tenant.transaksi(aktor, (tx) =>
-      tx.$queryRaw<{ hasil: HasilSql }[]>`SELECT fn_dashboard_jenjang(NULL::date, ${eksekutif}::boolean) AS hasil`);
-    return { jenjang, ...baris!.hasil };
+    const tglWib = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+    const kunci = `${jenjang}|${tglWib}|${eksekutif ? '1' : '0'}`;
+    return this.cacheJenjang.getOrLoad(kunci, async () => {
+      const [baris] = await this.tenant.transaksi(aktor, (tx) =>
+        tx.$queryRaw<{ hasil: HasilSql }[]>`SELECT fn_dashboard_jenjang(NULL::date, ${eksekutif}::boolean) AS hasil`);
+      return { jenjang, ...baris!.hasil };
+    });
   }
 
   private async bangunGuru(user: AuthUser, aktor: Aktor, sekarang: number = Date.now()): Promise<DashboardGuru> {
@@ -341,7 +349,7 @@ export class DashboardService {
           : Promise.resolve(null),
         semester
           ? tx.raporIntrakurikuler.findMany({
-              where: { id_siswa: siswaRow.id, id_semester: semester.id },
+              where: { id_siswa: siswaRow.id, id_semester: semester.id, jenis_rapor: 'SAS' },
               select: { nilai_akhir_angka: true },
             })
           : Promise.resolve([]),
@@ -360,10 +368,13 @@ export class DashboardService {
       const alpha = countAbs('ALPHA');
       const totalTercatat = hadir + sakit + izin + alpha;
 
+      const sisaSpp = semester ? await hitungSisaSppSemester(tx, siswaRow.id, semester.id) : 0;
+      const sppLunas = sisaSpp <= 0;
+
       const terisi = raporIntraRows.filter((r) => r.nilai_akhir_angka !== null).map((r) => Number(r.nilai_akhir_angka));
       const raporDisetujui = catatanRapor?.status_rapor === 'DISETUJUI';
       const rataNilai =
-        raporDisetujui && terisi.length ? Math.round((terisi.reduce((a, b) => a + b, 0) / terisi.length) * 100) / 100 : null;
+        raporDisetujui && sppLunas && terisi.length ? Math.round((terisi.reduce((a, b) => a + b, 0) / terisi.length) * 100) / 100 : null;
 
       return {
         jenjang,
@@ -407,6 +418,7 @@ export class DashboardService {
               nama_semester: semester.nama,
               kode_tahun_ajaran: semester.tahun_ajaran.kode,
               status_rapor: catatanRapor?.status_rapor ?? null,
+              spp_lunas: sppLunas,
               total_mapel: raporIntraRows.length,
               mapel_ternilai: terisi.length,
               rata_rata_nilai: rataNilai,
@@ -435,7 +447,10 @@ export class DashboardService {
     }
     if (hasRole(user, ['ORANG_TUA'], jenjang)) {
       if (!idSiswa) throw new BadRequestException('id_siswa wajib untuk orang tua');
-      const anak = await tx.siswaOrtu.findFirst({ where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub } }, select: { id: true } });
+      const anak = await tx.siswaOrtu.findFirst({
+        where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+        select: { id: true },
+      });
       if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
       return idSiswa;
     }

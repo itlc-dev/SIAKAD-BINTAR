@@ -3,6 +3,7 @@ import type {
   CetakKartuMassalGagal, CetakKartuMassalHasil, DesainKartu, JadwalUjianKartu, KartuUjian, PeriodeUjianRingkas, StatusAksesKartu, StatusKartu,
 } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
+import { MemoryCache } from '../../common/cache';
 import type { AuthUser } from '../../common/guards/access';
 import { siswaMilikUser } from '../../common/siswa-milik';
 import type { Prisma } from '../../generated/jenjang';
@@ -33,27 +34,32 @@ interface HakAksesDb {
  */
 @Injectable()
 export class UjianService {
+  private readonly cacheMaksHari = new MemoryCache<number | null>({ ttlMs: 60_000, maxEntries: 16 });
+
   constructor(private readonly tenant: TenantPrisma) {}
 
   async status(q: KartuQueryDto, user: AuthUser, aktor: Aktor) {
     const idSiswa = await siswaMilikUser(this.tenant.db, q.id_siswa, user, this.tenant.jenjang, STAF_STATUS);
-    const data = await this.tenant.transaksi(aktor, async (tx) => {
-      const periode = await this.periode(tx, q.id_periode_ujian);
-      const kartu = await this.evaluasi(tx, idSiswa, periode.id);
-      const tunggakan = await this.tunggakan(tx, idSiswa, periode.id);
-      const hasil: StatusKartu = {
-        id_siswa: idSiswa,
-        periode,
-        status_akses: kartu.status_akses as StatusAksesKartu,
-        jenis_desain_kartu: kartu.jenis_desain_kartu as DesainKartu,
-        batas_waktu_sementara: kartu.batas_waktu_sementara?.toISOString() ?? null,
-        tunggakan,
-        kali_pengajuan_override: kartu.kali_pengajuan_override,
-        maks_hari_dispensasi: await this.maksHariDispensasi(),
-      };
-      return hasil;
-    });
-    return ok(data);
+    const [maksHari, data] = await Promise.all([
+      this.maksHariDispensasi(),
+      this.tenant.transaksi(aktor, async (tx) => {
+        const periode = await this.periode(tx, q.id_periode_ujian);
+        const kartu = await this.evaluasi(tx, idSiswa, periode.id);
+        const tunggakan = await this.tunggakan(tx, idSiswa, periode.id);
+        return { periode, kartu, tunggakan };
+      }),
+    ]);
+    const hasil: StatusKartu = {
+      id_siswa: idSiswa,
+      periode: data.periode,
+      status_akses: data.kartu.status_akses as StatusAksesKartu,
+      jenis_desain_kartu: data.kartu.jenis_desain_kartu as DesainKartu,
+      batas_waktu_sementara: data.kartu.batas_waktu_sementara?.toISOString() ?? null,
+      tunggakan: data.tunggakan,
+      kali_pengajuan_override: data.kartu.kali_pengajuan_override,
+      maks_hari_dispensasi: maksHari,
+    };
+    return ok(hasil);
   }
 
   /** Urutan kontrak: desain NONE = 403 lebih dulu (tunggakan), lalu penempatan belum DIUMUMKAN = 409. */
@@ -87,27 +93,120 @@ export class UjianService {
       }
       const berhasil: KartuUjian[] = [];
       const gagal: CetakKartuMassalGagal[] = [];
+      if (!unik.length) return { periode, berhasil, gagal } satisfies CetakKartuMassalHasil;
+
+      const siswaRows = await tx.siswa.findMany({ where: { id: { in: unik } }, select: { id: true, nama_lengkap: true, nis: true, nisn: true } });
+      const siswaMap = new Map(siswaRows.map((s) => [s.id, s]));
+      const urutIds = unik.filter((id) => siswaMap.has(id)).sort();
+
+      type KartuBatch = HakAksesDb & { id_siswa: string };
+      type PesertaBatch = { id_siswa: string; no_peserta: string; no_kursi: number | null; kode_ruangan: string | null; nama_ruangan: string | null; lantai: string | null };
+      type KelompokBatch = { id_siswa: string; nama_rombel: string; tingkat: string; program_keahlian: string | null };
+      const kartuRows = urutIds.length
+        ? await tx.$queryRaw<KartuBatch[]>`
+            SELECT u.id_siswa, k.status_akses, k.jenis_desain_kartu, k.batas_waktu_sementara, k.kali_pengajuan_override
+            FROM unnest(${urutIds}::uuid[]) AS u(id_siswa)
+            CROSS JOIN LATERAL fn_evaluasi_kartu(u.id_siswa, ${periode.id}::uuid) k`
+        : [];
+      const kartuMap = new Map(kartuRows.map((k) => [k.id_siswa, k]));
+
+      const blokirIds = urutIds.filter((id) => kartuMap.get(id)?.jenis_desain_kartu === 'NONE');
+      const lolosIds = urutIds.filter((id) => {
+        const k = kartuMap.get(id);
+        return k && k.jenis_desain_kartu !== 'NONE';
+      });
+
+      const tunggakanRows = blokirIds.length
+        ? await tx.$queryRaw<{ id_siswa: string; tunggakan: unknown }[]>`
+            SELECT u.id_siswa, fn_tunggakan_spp(u.id_siswa, ${periode.id}::uuid) AS tunggakan
+            FROM unnest(${blokirIds}::uuid[]) AS u(id_siswa)`
+        : [];
+      const tunggakanMap = new Map(tunggakanRows.map((t) => [t.id_siswa, Number(t.tunggakan ?? 0)]));
+
+      const pesertaRows = lolosIds.length
+        ? await tx.$queryRaw<PesertaBatch[]>`
+            SELECT pu.id_siswa, pu.no_peserta, pu.no_kursi, r.kode_ruangan, r.nama_ruangan, r.lantai
+            FROM peserta_ujian pu
+            LEFT JOIN ruang_ujian ru ON ru.id = pu.id_ruang_ujian
+            LEFT JOIN ruangan r ON r.id = ru.id_ruangan
+            WHERE pu.id_periode_ujian = ${periode.id}::uuid AND pu.id_siswa = ANY(${lolosIds}::uuid[])`
+        : [];
+      const pesertaMap = new Map(pesertaRows.map((p) => [p.id_siswa, p]));
+
+      const siapIds = lolosIds.filter((id) => pesertaMap.has(id));
+      const kelompokRows = siapIds.length
+        ? await tx.$queryRaw<KelompokBatch[]>`
+            SELECT DISTINCT ON (ps.id_siswa) ps.id_siswa, r.nama_rombel, k.tingkat, k.program_keahlian
+            FROM penempatan_siswa ps
+            JOIN rombel r ON r.id = ps.id_rombel
+            JOIN kelas k ON k.id = r.id_kelas
+            JOIN periode_ujian p ON p.id = ${periode.id}::uuid AND p.id_semester = r.id_semester
+            WHERE ps.id_siswa = ANY(${siapIds}::uuid[])
+            ORDER BY ps.id_siswa, (ps.status = 'AKTIF') DESC, ps.created_at DESC`
+        : [];
+      const kelompokMap = new Map(kelompokRows.map((k) => [k.id_siswa, k]));
+
       const cacheJadwal = new Map<string, JadwalUjianKartu[]>();
+      if (kelompokRows.length) {
+        const semuaJadwal = await tx.$queryRaw<{
+          tingkat: string; program_keahlian: string | null; tanggal: Date; no_sesi: number; jam_mulai: Date; jam_selesai: Date; mata_pelajaran: string;
+        }[]>`
+          SELECT j.tingkat, j.program_keahlian, j.tanggal, su.no_sesi, su.jam_mulai, su.jam_selesai, mp.nama_mapel AS mata_pelajaran
+          FROM jadwal_ujian j
+          JOIN sesi_ujian su ON su.id = j.id_sesi_ujian
+          JOIN mata_pelajaran mp ON mp.id = j.id_mata_pelajaran
+          WHERE j.id_periode_ujian = ${periode.id}::uuid
+          ORDER BY j.tanggal, su.no_sesi`;
+        for (const j of semuaJadwal) {
+          const k = `${j.tingkat}|${j.program_keahlian ?? ''}`;
+          const arr = cacheJadwal.get(k) ?? [];
+          arr.push({
+            tanggal: tanggal(j.tanggal), no_sesi: j.no_sesi, jam_mulai: jam(j.jam_mulai), jam_selesai: jam(j.jam_selesai),
+            mata_pelajaran: j.mata_pelajaran,
+          });
+          cacheJadwal.set(k, arr);
+        }
+      }
+
       for (const idSiswa of unik) {
-        const siswa = await tx.siswa.findUnique({ where: { id: idSiswa }, select: { id: true, nama_lengkap: true, nis: true, nisn: true } });
+        const siswa = siswaMap.get(idSiswa);
         if (!siswa) {
           gagal.push({ id_siswa: idSiswa, nama_lengkap: idSiswa, nis: null, alasan: 'Siswa tidak ditemukan', status: 404 });
           continue;
         }
-        const kartu = await this.evaluasi(tx, idSiswa, periode.id);
+        const kartu = kartuMap.get(idSiswa)!;
         if (kartu.jenis_desain_kartu === 'NONE') {
-          gagal.push({ id_siswa: siswa.id, nama_lengkap: siswa.nama_lengkap, nis: siswa.nis, alasan: await this.alasanBlokir(tx, idSiswa, periode.id), status: 403 });
+          const tunggak = tunggakanMap.get(idSiswa) ?? 0;
+          const alasan = tunggak > 0
+            ? `Kartu ujian belum bisa dicetak: masih ada tunggakan SPP ${rupiah(tunggak)}. Selesaikan di kasir`
+            : 'Kartu ujian belum bisa dicetak: dispensasi sudah berakhir';
+          gagal.push({ id_siswa: siswa.id, nama_lengkap: siswa.nama_lengkap, nis: siswa.nis, alasan, status: 403 });
           continue;
         }
-        try {
-          berhasil.push(await this.rakitKartuSiswa(tx, periode, idSiswa, kartu, cacheJadwal, siswa));
-        } catch (e) {
-          if (e instanceof ConflictException || e instanceof NotFoundException) {
-            gagal.push({ id_siswa: siswa.id, nama_lengkap: siswa.nama_lengkap, nis: siswa.nis, alasan: e.message, status: e.getStatus() });
-          } else {
-            throw e;
-          }
+        const peserta = pesertaMap.get(idSiswa);
+        if (!peserta) {
+          gagal.push({ id_siswa: siswa.id, nama_lengkap: siswa.nama_lengkap, nis: siswa.nis, alasan: 'Siswa belum punya nomor peserta pada periode ini', status: 409 });
+          continue;
         }
+        const kelompok = kelompokMap.get(idSiswa);
+        const jadwal = kelompok ? (cacheJadwal.get(`${kelompok.tingkat}|${kelompok.program_keahlian ?? ''}`) ?? []) : [];
+        berhasil.push({
+          kartu: {
+            status_akses: kartu.status_akses as StatusAksesKartu,
+            jenis_desain_kartu: kartu.jenis_desain_kartu as Exclude<DesainKartu, 'NONE'>,
+            batas_waktu_sementara: kartu.batas_waktu_sementara?.toISOString() ?? null,
+          },
+          periode,
+          siswa: { ...siswa, nama_rombel: kelompok?.nama_rombel ?? null },
+          peserta: {
+            no_peserta: peserta.no_peserta,
+            ruang: peserta.kode_ruangan
+              ? { kode_ruangan: peserta.kode_ruangan, nama_ruangan: peserta.nama_ruangan ?? peserta.kode_ruangan, lantai: peserta.lantai }
+              : null,
+            no_kursi: peserta.no_kursi,
+          },
+          jadwal,
+        });
       }
       const hasil: CetakKartuMassalHasil = { periode, berhasil, gagal };
       return hasil;
@@ -205,10 +304,12 @@ export class UjianService {
   }
 
   /** `unit_jenjang.atribut_spesifik.maks_hari_dispensasi` jenjang aktif (GAP-04: kasir perlu tahu batasnya); null bila belum dikonfigurasi. */
-  private async maksHariDispensasi(): Promise<number | null> {
-    const u = await this.tenant.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: this.tenant.jenjang }, select: { atribut_spesifik: true } });
-    const n = Number((u?.atribut_spesifik as { maks_hari_dispensasi?: unknown } | null)?.maks_hari_dispensasi);
-    return Number.isInteger(n) && n > 0 ? n : null;
+  private maksHariDispensasi(): Promise<number | null> {
+    return this.cacheMaksHari.getOrLoad(this.tenant.jenjang, async () => {
+      const u = await this.tenant.yayasan.unitJenjang.findUnique({ where: { kode_jenjang: this.tenant.jenjang }, select: { atribut_spesifik: true } });
+      const n = Number((u?.atribut_spesifik as { maks_hari_dispensasi?: unknown } | null)?.maks_hari_dispensasi);
+      return Number.isInteger(n) && n > 0 ? n : null;
+    });
   }
 
   private async tunggakan(db: Db, idSiswa: string, idPeriode: string): Promise<number> {

@@ -1,6 +1,7 @@
-import { ConflictException, Injectable, InternalServerErrorException } from '@nestjs/common';
+import { ConflictException, Injectable, InternalServerErrorException, Optional } from '@nestjs/common';
 import type { Jenjang } from '@siakad/shared-types';
 import type { Prisma } from '../../generated/jenjang';
+import { StatusAkunService } from '../auth/status-akun.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -11,6 +12,7 @@ type Tx = Prisma.TransactionClient;
  */
 @Injectable()
 export class AkunSiswaService {
+  constructor(@Optional() private readonly statusAkun?: StatusAkunService) {}
   /** Username = NISN (USL-010). Akun jenjang lain dengan NISN sama menolak sementara: pakai ulang akun menunggu USL-012. */
   async buat(tx: Tx, p: { jenjang: Jenjang; nisn: string; nama_lengkap: string; no_hp?: string; email?: string }): Promise<string> {
     const email = p.email?.trim().toLowerCase() || null;
@@ -85,5 +87,6 @@ export class AkunSiswaService {
       WHERE id = ${idUser}::uuid AND deleted_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM schema_yayasan.user_jenjang_access WHERE id_user = ${idUser}::uuid)
         AND NOT EXISTS (SELECT 1 FROM schema_yayasan.user_roles WHERE id_user = ${idUser}::uuid)`;
+    this.statusAkun?.lupakan(idUser);
   }
 }
