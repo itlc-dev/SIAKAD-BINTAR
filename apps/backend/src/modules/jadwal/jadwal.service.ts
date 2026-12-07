@@ -301,32 +301,37 @@ export class JadwalService {
     const mulai = keJam(slot.jam_mulai);
     const selesai = keJam(slot.jam_selesai);
     const sekarang = this.tenant.jenjang;
-    for (const j of JENJANG_LIST) {
-      if (j === sekarang) continue;
-      let bentrok: { nama_mapel: string; nama_rombel: string; jam_ke: number; jam_mulai: Date; jam_selesai: Date }[] = [];
-      try {
-        bentrok = await this.manager.jenjang(j).$queryRaw`
-          SELECT mp.nama_mapel, r.nama_rombel, s.jam_ke, s.jam_mulai, s.jam_selesai
-          FROM jadwal_pelajaran jp
-          JOIN guru g ON g.id = jp.id_guru AND g.deleted_at IS NULL
-          JOIN semester sm ON sm.id = jp.id_semester
-          JOIN slot_jam s ON s.id = jp.id_slot_jam
-          JOIN pengampu_mapel pm ON pm.id = jp.id_pengampu
-          JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
-          JOIN rombel r ON r.id = jp.id_rombel
-          WHERE g.id_user = ${guru.id_user}::uuid AND s.hari = ${slot.hari}::int
-            AND s.jam_mulai < ${selesai}::time AND s.jam_selesai > ${mulai}::time
-            AND sm.tgl_mulai <= ${sem.tgl_selesai}::date AND sm.tgl_selesai >= ${sem.tgl_mulai}::date
-          LIMIT 1`;
-      } catch {
-        continue;
-      }
-      const x = bentrok[0];
-      if (x) {
-        throw new ConflictException(
-          `Guru ini sudah mengajar di ${j} pada jam yang beririsan: ${x.nama_mapel} · ${x.nama_rombel} (${HARI_NAMA[slot.hari as Hari]} jam ke-${x.jam_ke}, ${keJam(x.jam_mulai)}-${keJam(x.jam_selesai)})`,
-        );
-      }
+    const lain = JENJANG_LIST.filter((j) => j !== sekarang);
+    const hasil = await Promise.all(
+      lain.map(async (j) => {
+        try {
+          const bentrok = await this.manager!.jenjang(j).$queryRaw<{
+            nama_mapel: string; nama_rombel: string; jam_ke: number; jam_mulai: Date; jam_selesai: Date;
+          }[]>`
+            SELECT mp.nama_mapel, r.nama_rombel, s.jam_ke, s.jam_mulai, s.jam_selesai
+            FROM jadwal_pelajaran jp
+            JOIN guru g ON g.id = jp.id_guru AND g.deleted_at IS NULL
+            JOIN semester sm ON sm.id = jp.id_semester
+            JOIN slot_jam s ON s.id = jp.id_slot_jam
+            JOIN pengampu_mapel pm ON pm.id = jp.id_pengampu
+            JOIN mata_pelajaran mp ON mp.id = pm.id_mata_pelajaran
+            JOIN rombel r ON r.id = jp.id_rombel
+            WHERE g.id_user = ${guru.id_user}::uuid AND s.hari = ${slot.hari}::int
+              AND s.jam_mulai < ${selesai}::time AND s.jam_selesai > ${mulai}::time
+              AND sm.tgl_mulai <= ${sem.tgl_selesai}::date AND sm.tgl_selesai >= ${sem.tgl_mulai}::date
+            LIMIT 1`;
+          return bentrok[0] ? { jenjang: j, x: bentrok[0] } : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const ditemukan = hasil.find((h) => h !== null);
+    if (ditemukan) {
+      const { jenjang: j, x } = ditemukan;
+      throw new ConflictException(
+        `Guru ini sudah mengajar di ${j} pada jam yang beririsan: ${x.nama_mapel} · ${x.nama_rombel} (${HARI_NAMA[slot.hari as Hari]} jam ke-${x.jam_ke}, ${keJam(x.jam_mulai)}-${keJam(x.jam_selesai)})`,
+      );
     }
   }
 
@@ -369,12 +374,14 @@ export class JadwalService {
     }
     if (where && q.hari) where = { ...where, slot_jam: { hari: q.hari } };
 
-    const slot = await db.slotJam.findMany({
-      where: q.hari ? { hari: q.hari } : {},
-      include: { _count: { select: { jadwal_pelajaran: true } } },
-      orderBy: [{ hari: 'asc' }, { jam_ke: 'asc' }],
-    });
-    const jadwal = where ? await db.jadwalPelajaran.findMany({ where, include: sertakanJadwal, orderBy: [...urutJadwal] }) : [];
+    const [slot, jadwal] = await Promise.all([
+      db.slotJam.findMany({
+        where: { id_semester: semester.id, ...(q.hari ? { hari: q.hari } : {}) },
+        include: { _count: { select: { jadwal_pelajaran: true } } },
+        orderBy: [{ hari: 'asc' }, { jam_ke: 'asc' }],
+      }),
+      where ? db.jadwalPelajaran.findMany({ where, include: sertakanJadwal, orderBy: [...urutJadwal] }) : Promise.resolve([]),
+    ]);
     const hasil: JadwalSaya = {
       id_semester: semester.id, nama_semester: semester.nama, rombel, id_guru: idGuru, rombel_wali: rombelWali,
       slot: slot.map(keSlot), jadwal: jadwal.map(keJadwal), info_ujian: null,
@@ -392,7 +399,10 @@ export class JadwalService {
     }
     if (hasRole(user, ['ORANG_TUA'], jenjang)) {
       if (!idSiswa) throw new BadRequestException('id_siswa wajib untuk orang tua');
-      const anak = await db.siswaOrtu.findFirst({ where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub } }, select: { id: true } });
+      const anak = await db.siswaOrtu.findFirst({
+        where: { id_siswa: idSiswa, orang_tua: { id_user: user.sub }, siswa: { deleted_at: null } },
+        select: { id: true },
+      });
       if (!anak) throw new ForbiddenException('Siswa ini bukan anak Anda');
       return idSiswa;
     }

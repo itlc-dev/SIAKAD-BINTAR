@@ -123,6 +123,12 @@ describe('/pengaduan: gerbang akses & routing (tanpa database)', () => {
     await kirim('get', `/${ID}`, guru).expect(403);
   });
 
+  it('SUPER_ADMIN lolos detail, respon, dan ubah status di unit mana pun dengan X-Jenjang', async () => {
+    await kirim('get', `/${ID}`, sa, 'SMP').expect(200);
+    await kirim('post', `/${ID}/respon`, sa, 'SMP').send({ isi_respon: 'Tanggapan pengurus yayasan' }).expect(201);
+    await kirim('patch', `/${ID}/status`, sa, 'SMP').send({ status: 'SELESAI', prioritas: 'TINGGI' }).expect(200);
+  });
+
   it('validasi DTO dan UUID: input tidak valid ditolak 400 dengan envelope errors', async () => {
     await kirim('get', '/bukan-uuid', aj).expect(400);
     await kirim('get', '/yayasan?jenjang=PAUD', sa, null).expect(400);

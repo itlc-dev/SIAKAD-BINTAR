@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { AuthUser } from '../../common/guards/access';
 import type { Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { hariIniWib, hitungHariTerlambat, PerpustakaanService } from './perpustakaan.service';
@@ -258,5 +258,22 @@ describe('PerpustakaanService (S2 / F3-04)', () => {
     });
     const list = await m.service.daftarPeminjaman({});
     expect(list.data[0]).toMatchObject({ status_peminjaman: 'DIKEMBALIKAN', terlambat: false, denda: 3000, estimasi_denda: 3000 });
+  });
+
+  it('peminjamanSaya (ROLE-01 / AUD-13): menolak PUSTAKAWAN murni, DEVELOPER, dan roles kosong dengan 403; mengizinkan SISWA dan PUSTAKAWAN+GURU', async () => {
+    const svc = buatMock().service;
+    await expect(svc.peminjamanSaya({}, uPustakawan)).rejects.toThrow(ForbiddenException);
+    await expect(svc.peminjamanSaya({}, { sub: 'u-dev', jenjang: [], roles: [{ role: 'DEVELOPER', jenjang: null }] })).rejects.toThrow(ForbiddenException);
+    await expect(svc.peminjamanSaya({}, { sub: 'u-empty', jenjang: [], roles: [] })).rejects.toThrow(ForbiddenException);
+
+    const siswaOk = await svc.peminjamanSaya({}, { sub: 'u-sis', jenjang: ['SMP'], roles: [{ role: 'SISWA', jenjang: 'SMP' }] });
+    expect(siswaOk.data).toEqual([]);
+
+    const multiRoleOk = await svc.peminjamanSaya({}, {
+      sub: 'u-multi',
+      jenjang: ['SMP'],
+      roles: [{ role: 'PUSTAKAWAN', jenjang: null }, { role: 'GURU', jenjang: 'SMP' }],
+    });
+    expect(multiRoleOk.data).toEqual([]);
   });
 });

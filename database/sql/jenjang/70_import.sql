@@ -84,9 +84,9 @@ BEGIN
       CASE WHEN btrim(COALESCE(b.data ->> 'nama_lengkap', '')) = '' THEN 'nama_lengkap: wajib diisi'
            WHEN length(btrim(b.data ->> 'nama_lengkap')) > 150 THEN 'nama_lengkap: maksimal 150 karakter' END,
       CASE WHEN upper(btrim(COALESCE(b.data ->> 'jenis_kelamin', ''))) NOT IN ('L', 'P') THEN 'jenis_kelamin: isi L atau P' END,
-      CASE WHEN fn_coba_tanggal(b.data ->> 'tanggal_lahir') IS NULL THEN 'tanggal_lahir: format tidak dikenali'
-           WHEN fn_coba_tanggal(b.data ->> 'tanggal_lahir') > current_date THEN 'tanggal_lahir: tidak boleh di masa depan'
-           ELSE fn_validasi_usia_siswa(fn_coba_tanggal(b.data ->> 'tanggal_lahir'), b.data ->> 'tahun_masuk') END,
+      CASE WHEN d.tgl_lahir IS NULL THEN 'tanggal_lahir: format tidak dikenali'
+           WHEN d.tgl_lahir > current_date THEN 'tanggal_lahir: tidak boleh di masa depan'
+           ELSE fn_validasi_usia_siswa(d.tgl_lahir, b.data ->> 'tahun_masuk') END,
       CASE WHEN length(btrim(COALESCE(b.data ->> 'nama_panggilan', ''))) > 30 THEN 'nama_panggilan: maksimal 30 karakter' END,
       CASE WHEN length(btrim(COALESCE(b.data ->> 'tempat_lahir', ''))) > 100 THEN 'tempat_lahir: maksimal 100 karakter' END,
       CASE WHEN length(btrim(COALESCE(b.data ->> 'agama', ''))) > 20 THEN 'agama: maksimal 20 karakter' END,
@@ -113,6 +113,7 @@ BEGIN
            THEN 'nisn: sudah dipakai sebagai username akun lain' END
     ], NULL)
   FROM (SELECT id,
+               fn_coba_tanggal(data ->> 'tanggal_lahir') AS tgl_lahir,
                COUNT(*) OVER (PARTITION BY btrim(data ->> 'nisn')) AS kembar_nisn,
                CASE WHEN btrim(COALESCE(data ->> 'nis', '')) = '' THEN 0
                     ELSE COUNT(*) OVER (PARTITION BY btrim(data ->> 'nis')) END AS kembar_nis
@@ -151,25 +152,28 @@ CREATE OR REPLACE FUNCTION sp_terapkan_import_siswa(p_id_batch uuid) RETURNS jso
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 DECLARE v_baru int; v_total int; v_lewati int; v_jenjang text := upper(replace(current_schema(), 'schema_', ''));
 BEGIN
-  SELECT COUNT(*) INTO v_baru FROM fn_import_siswa_sumber(p_id_batch) s
-  WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
   SELECT COUNT(*) INTO v_lewati FROM import_baris WHERE id_batch = p_id_batch AND cardinality(galat) > 0;
 
   -- Akun untuk siswa baru: users (tanpa kata sandi), role SISWA di jenjang ini, akses jenjang utama.
   INSERT INTO schema_yayasan.users (id, username, nama_lengkap, auth_provider, is_active)
   SELECT s.id_user_baru, s.nisn, s.nama_lengkap, 'LOCAL', true FROM fn_import_siswa_sumber(p_id_batch) s
   WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
-  INSERT INTO schema_yayasan.user_roles (id_user, id_role, id_unit_jenjang)
-  SELECT s.id_user_baru, r.id, un.id
-  FROM fn_import_siswa_sumber(p_id_batch) s
-  JOIN schema_yayasan.roles r ON r.nama_role = 'SISWA'
-  JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang
-  WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
+  GET DIAGNOSTICS v_baru = ROW_COUNT;
+
+  WITH baru AS MATERIALIZED (
+    SELECT s.id_user_baru FROM fn_import_siswa_sumber(p_id_batch) s
+    WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL)
+  ), ins_roles AS (
+    INSERT INTO schema_yayasan.user_roles (id_user, id_role, id_unit_jenjang)
+    SELECT b.id_user_baru, r.id, un.id
+    FROM baru b
+    JOIN schema_yayasan.roles r ON r.nama_role = 'SISWA'
+    JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang
+  )
   INSERT INTO schema_yayasan.user_jenjang_access (id_user, id_unit_jenjang, is_primary)
-  SELECT s.id_user_baru, un.id, true
-  FROM fn_import_siswa_sumber(p_id_batch) s
-  JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang
-  WHERE NOT EXISTS (SELECT 1 FROM siswa t WHERE t.nisn = s.nisn AND t.deleted_at IS NULL);
+  SELECT b.id_user_baru, un.id, true
+  FROM baru b
+  JOIN schema_yayasan.unit_jenjang un ON un.kode_jenjang = v_jenjang;
 
   -- BUG-021: koreksi nama siswa yang sudah ada ikut ke akunnya, sama seperti PATCH /siswa/:id (akun-siswa.service.ts
   -- ubahProfil). Dijalankan sebelum MERGE, jadi hanya mengenai siswa lama; akun siswa baru sudah dibuat dengan nama dari berkas.

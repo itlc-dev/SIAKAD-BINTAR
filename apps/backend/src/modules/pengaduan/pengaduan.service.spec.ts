@@ -409,5 +409,52 @@ describe('PengaduanService (F4-03 / N8)', () => {
     expect(res.data.tujuan_pengaduan).toBe('YAYASAN');
     expect(res.data.sudah_dieskalasi).toBe(true);
     expect(res.data.id_pelapor).toBeNull();
+
+    // SUPER_ADMIN pada pengaduan yang sudah YAYASAN juga ditolak 409 saat mencoba eskalasi lagi.
+    await expect(
+      buatMock({ findUnique: { id: ID_PENGADUAN, tujuan_pengaduan: 'YAYASAN', status: 'BARU' } }).service.eskalasi(
+        ID_PENGADUAN,
+        { alasan: 'Eskalasi ganda' },
+        uSa,
+        aktorDari(uSa),
+      ),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('SUPER_ADMIN dapat membalas dan mengubah status pengaduan tujuan YAYASAN (langsung maupun hasil eskalasi)', async () => {
+    const mRespon = buatMock({
+      findUnique: { id: ID_PENGADUAN, tujuan_pengaduan: 'YAYASAN', status: 'BARU', id_penanganan: null },
+      guru: null,
+    });
+    const respon = await mRespon.service.tambahRespon(
+      ID_PENGADUAN,
+      { isi_respon: 'Ditindaklanjuti pengurus yayasan' },
+      uSa,
+      aktorDari(uSa),
+    );
+    expect(respon.data.tipe_respon).toBe('BALASAN');
+    expect(mRespon.panggilan.update[0]).toEqual({
+      where: { id: ID_PENGADUAN },
+      data: { status: 'DIPROSES' },
+    });
+
+    const mStatus = buatMock({
+      findUnique: { id: ID_PENGADUAN, tujuan_pengaduan: 'YAYASAN' },
+      update: buatBaris({
+        tujuan_pengaduan: 'YAYASAN',
+        status: 'SELESAI',
+        prioritas: 'TINGGI',
+        pengaduan_respon: [{ tipe_respon: 'ESKALASI' }, { tipe_respon: 'BALASAN' }],
+      }),
+    });
+    const status = await mStatus.service.ubahStatus(
+      ID_PENGADUAN,
+      { status: 'SELESAI', prioritas: 'TINGGI' },
+      uSa,
+      aktorDari(uSa),
+    );
+    expect(status.data.tujuan_pengaduan).toBe('YAYASAN');
+    expect(status.data.status).toBe('SELESAI');
+    expect(status.data.sudah_dieskalasi).toBe(true);
   });
 });

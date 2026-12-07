@@ -22,6 +22,13 @@ export class PegawaiService {
     const db = this.tenant.yayasan;
     const kelompok = await db.userJenjangAccess.groupBy({
       by: ['id_user'],
+      where: {
+        user: {
+          deleted_at: null,
+          id: { not: SYSTEM_USER_ID },
+          user_roles: { some: { role: { nama_role: { in: ROLE_PEGAWAI } } } },
+        },
+      },
       _count: { _all: true },
       having: { id_user: { _count: { gt: 1 } } },
     });
@@ -34,7 +41,14 @@ export class PegawaiService {
     const [rows, total] = await Promise.all([
       db.user.findMany({
         where,
-        include: { user_jenjang_access: { include: { unit_jenjang: true } }, user_roles: { include: { role: true, unit_jenjang: true } } },
+        select: {
+          id: true,
+          username: true,
+          nama_lengkap: true,
+          email: true,
+          user_jenjang_access: { select: { unit_jenjang: { select: { kode_jenjang: true } } } },
+          user_roles: { select: { role: { select: { nama_role: true } }, unit_jenjang: { select: { kode_jenjang: true } } } },
+        },
         orderBy: [{ nama_lengkap: 'asc' }, { id: 'asc' }],
         skip: (page - 1) * limit,
         take: limit,

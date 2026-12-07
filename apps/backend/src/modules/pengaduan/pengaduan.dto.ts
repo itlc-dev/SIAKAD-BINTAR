@@ -29,7 +29,7 @@ export class ListPengaduanQueryDto {
   @IsOptional() @Transform(trim) @IsIn(STATUS_PENGADUAN_LIST) status?: StatusPengaduan;
   @IsOptional() @Transform(trim) @IsIn(TUJUAN_PENGADUAN_LIST) tujuan?: TujuanPengaduan;
   @IsOptional() @Transform(trim) @IsIn(PRIORITAS_PENGADUAN_LIST) prioritas?: PrioritasPengaduan;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 
@@ -38,7 +38,7 @@ export class ListPengaduanYayasanQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(100) q?: string;
   @IsOptional() @Transform(trim) @IsIn(STATUS_PENGADUAN_LIST) status?: StatusPengaduan;
   @IsOptional() @Transform(trim) @IsIn(PRIORITAS_PENGADUAN_LIST) prioritas?: PrioritasPengaduan;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 

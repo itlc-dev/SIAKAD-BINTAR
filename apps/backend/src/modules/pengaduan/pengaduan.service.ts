@@ -301,18 +301,16 @@ export class PengaduanService {
     const hasilPerJenjang = await Promise.all(
       daftarJenjang.map(async (jenjang) => {
         const db = this.manager.jenjang(jenjang);
-        const [rows, count] = await Promise.all([
-          db.pengaduan.findMany({
-            where,
-            include: {
-              penanganan: { select: { nama_lengkap: true } },
-              pengaduan_respon: { select: { tipe_respon: true } },
-            },
-            orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-            take: ambilPerJenjang,
-          }),
-          db.pengaduan.count({ where }),
-        ]);
+        const rows = await db.pengaduan.findMany({
+          where,
+          include: {
+            penanganan: { select: { nama_lengkap: true } },
+            pengaduan_respon: { select: { tipe_respon: true } },
+          },
+          orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+          take: ambilPerJenjang,
+        });
+        const count = await db.pengaduan.count({ where });
         return { jenjang, rows, count };
       }),
     );
