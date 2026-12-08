@@ -347,7 +347,7 @@ describe('PenilaianService K13 (gridK13 & simpanK13)', () => {
   });
 });
 
-describe('Paket 2 — FITUR-02 ubahPeriode & FITUR-03 hapusKolom (AUD-03/08/14)', () => {
+describe('Paket 2 - FITUR-02 ubahPeriode & FITUR-03 hapusKolom (AUD-03/08/14)', () => {
   it('AUD-08: bangunKolomK13 mendukung urutan non-contiguous (PH5 tanpa PH4 tidak memunculkan PH4)', () => {
     const kolom = bangunKolomK13([{ aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 5 }]);
     const ph = kolom.filter((k) => k.aspek === 'PENGETAHUAN' && k.jenis === 'HARIAN').map((k) => k.urutan);

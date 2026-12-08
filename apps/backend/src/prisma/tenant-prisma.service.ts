@@ -38,6 +38,21 @@ export class TenantPrisma {
     }, { maxWait: 10_000, ...opsi });
   }
 
+  /** Transaksi eksplisit ke skema jenjang tertentu (khusus route yayasan non-@JenjangScope seperti PengaduanYayasan). */
+  transaksiUntuk<T>(
+    jenjang: Jenjang,
+    aktor: Aktor,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    opsi?: { isolationLevel?: Prisma.TransactionIsolationLevel; timeout?: number },
+  ) {
+    return this.manager.jenjang(jenjang).$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.actor_id', ${aktor.id}, true),
+                                  set_config('app.actor_roles', ${aktor.roles.join(',')}, true),
+                                  set_config('app.actor_ip', ${aktor.ip ?? ''}, true)`;
+      return fn(tx);
+    }, { maxWait: 10_000, ...opsi });
+  }
+
   /** Transaksi pada `schema_yayasan` dengan konteks aktor lokal agar trigger audit (`yayasan/35_audit.sql`) mencatat pelaku. */
   transaksiYayasan<T>(aktor: Aktor, fn: (tx: YayasanPrisma.TransactionClient) => Promise<T>,
                       opsi?: { isolationLevel?: YayasanPrisma.TransactionIsolationLevel; timeout?: number }) {

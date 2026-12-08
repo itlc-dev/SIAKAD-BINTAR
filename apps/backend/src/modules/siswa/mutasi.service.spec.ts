@@ -211,7 +211,7 @@ describe('MutasiService.list & detail', () => {
   });
 });
 
-describe('MutasiService.buat — KELUAR', () => {
+describe('MutasiService.buat - KELUAR', () => {
   it('sukses mutasi keluar: ubah status siswa, tutup penempatan AKTIF, hitung ulang jumlah_siswa rombel, dan insert mutasi', async () => {
     const log: { statusSiswa?: string; statusPenempatan?: string; rombelJumlah: Record<string, number>; mutasiData?: Obj } = {
       rombelJumlah: {},
@@ -347,7 +347,7 @@ describe('MutasiService.buat — KELUAR', () => {
   });
 });
 
-describe('MutasiService.buat — MASUK', () => {
+describe('MutasiService.buat - MASUK', () => {
   it('siswa sudah terdaftar dan AKTIF: mencatat mutasi masuk tanpa update status berlebih', async () => {
     let siswaDiupdate = false;
     const svc = buatSvc({

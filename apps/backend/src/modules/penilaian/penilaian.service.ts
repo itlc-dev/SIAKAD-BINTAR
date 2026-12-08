@@ -229,7 +229,7 @@ export class PenilaianService {
         throw new UnprocessableEntityException('Rombel ini memakai kurikulum K13; gunakan hapus kolom K13');
       }
 
-      // Kunci baris penilaian_sumatif (keduanya: TES & NON_TES — AUD-03)
+      // Kunci baris penilaian_sumatif (keduanya: TES & NON_TES - AUD-03)
       const rows = dto.jenis_sumatif === 'SLM'
         ? await tx.$queryRaw<{ id: string; id_siswa: string }[]>`
             SELECT id, id_siswa FROM penilaian_sumatif

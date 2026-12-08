@@ -19,7 +19,7 @@ const GAGAL_LOGIN = 'Username atau kata sandi salah';
 /**
  * Jendela toleransi (ms) untuk rotasi cookie paralel antar-tab di subdomain berbeda (`admin.` dan `sma.`
  * memuat bersamaan membawa cookie lama yang sama). Hanya berlaku untuk refresh berbasis cookie; tidak pernah
- * menerbitkan token baru untuk token yang sudah dicabut — hanya mencegah pencabutan massal dan meminta klien
+ * menerbitkan token baru untuk token yang sudah dicabut; hanya mencegah pencabutan massal dan meminta klien
  * mengulang dengan cookie baru yang sudah ditulis tab pertama.
  */
 export const GRACE_ROTASI_MS = 5_000;
@@ -166,7 +166,7 @@ export class AuthService implements OnModuleInit {
 
   /**
    * Rotasi: token lama dicabut, token baru terbit secara atomik. Token yang sudah dicabut dipakai lagi = kemungkinan dicuri,
-   * jadi SEMUA sesi user itu dicabut — kecuali bila permintaan datang dari cookie SSO dalam jendela singkat `GRACE_ROTASI_MS`
+   * jadi SEMUA sesi user itu dicabut, kecuali bila permintaan datang dari cookie SSO dalam jendela singkat `GRACE_ROTASI_MS`
    * setelah rotasi normal oleh perangkat yang sama (tab subdomain berbeda yang memuat bersamaan).
    */
   async refresh(refreshToken: string, device: string | undefined, opsi: { dariCookie?: boolean } = {}): Promise<TokenPair> {

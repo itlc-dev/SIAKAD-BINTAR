@@ -6,7 +6,7 @@ import { LaporanKeuanganYayasanQueryDto } from './yayasan.dto';
 import { YayasanService } from './yayasan.service';
 
 /**
- * Route Portal Yayasan (tanpa @JenjangScope, khusus SUPER_ADMIN):
+ * Route Portal Yayasan (tanpa @JenjangScope, khusus YAYASAN dan SUPER_ADMIN):
  * - `GET /dashboard/yayasan` (YAY-01)
  * - `GET /keuangan/laporan/yayasan` (YAY-05)
  *
@@ -23,7 +23,7 @@ export class YayasanController {
     summary: 'GET /dashboard/yayasan (YAY-01)',
     description: 'SQL: unit_jenjang, users, audit_log, ppdb_periode, ppdb_pendaftar (schema_yayasan) serta siswa, guru, staf, pembayaran, tagihan_spp, absensi_harian (6 schema jenjang). Agregat lintas jenjang untuk Super Admin, di-cache 5 menit.',
   })
-  @Roles('SUPER_ADMIN')
+  @Roles('YAYASAN', 'SUPER_ADMIN')
   @Get('dashboard/yayasan')
   dashboard() {
     return this.yayasan.dashboard();
@@ -33,7 +33,7 @@ export class YayasanController {
     summary: 'GET /keuangan/laporan/yayasan (YAY-05)',
     description: 'SQL: unit_jenjang (schema_yayasan) serta pembayaran, tagihan_spp, siswa (6 schema jenjang). Rekap pendapatan, tunggakan, siswa menunggak, dan tren bulanan lintas jenjang. Angka uang berbentuk string.',
   })
-  @Roles('SUPER_ADMIN')
+  @Roles('YAYASAN', 'SUPER_ADMIN')
   @Get('keuangan/laporan/yayasan')
   laporanKeuangan(@Query() q: LaporanKeuanganYayasanQueryDto) {
     return this.yayasan.laporanKeuangan(q);

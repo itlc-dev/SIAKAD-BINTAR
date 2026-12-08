@@ -1,8 +1,9 @@
 import 'reflect-metadata';
 import { ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 import { ROLES, type AuthUser } from '../../common/guards/access';
+import { tenantStorage } from '../../prisma/tenant.context';
 import { UserController } from './user.controller';
-import { UserService, jenjangKelola, kondisiCariUser, miripNomorSiswa } from './user.service';
+import { ROLE_BOLEH_ADMIN_JENJANG, UserService, jenjangKelola, kondisiCariUser, miripNomorSiswa } from './user.service';
 
 const user = (roles: AuthUser['roles']): AuthUser => ({ sub: 'u', jenjang: [], roles });
 
@@ -60,6 +61,178 @@ describe('referensi untuk "Kelola role" (USL-025, BUG-006)', () => {
     const r = await svc({ unitJenjang: { findMany: async () => ['SMKTR', 'XYZ', 'SD', 'SMA', 'MTS', 'SMP'].map(unit) } }).daftarUnitJenjang();
     expect(r.data.map((u) => u.kode_jenjang)).toEqual(['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'XYZ']);
     expect(r.data[0]).toEqual({ id: 'u-SD', kode_jenjang: 'SD', nama_jenjang: 'SD', is_active: true });
+  });
+
+  it('ADMIN_JENJANG: GET /roles tersaring ke role operasional; GET /unit-jenjang tersaring ke jenjang wewenang', async () => {
+    const ajSd: AuthUser = { sub: 'aj-sd', jenjang: ['SD'], roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] };
+    const semuaRole = ['DEVELOPER', 'SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'GURU', 'KASIR', 'BENDAHARA', 'PUSTAKAWAN', 'SISWA']
+      .map((nama_role, i) => ({ id: `r-${i}`, nama_role, deskripsi: nama_role, level_hierarki: 100 - i }));
+    const s = svc({
+      role: { findMany: async () => semuaRole },
+      unitJenjang: {
+        findMany: async () => [
+          { id: 'u-sd', kode_jenjang: 'SD', nama_jenjang: 'SD', is_active: true },
+          { id: 'u-smp', kode_jenjang: 'SMP', nama_jenjang: 'SMP', is_active: true },
+        ],
+      },
+    });
+    const roles = await s.daftarRole(ajSd);
+    expect(roles.data.map((r) => r.nama_role)).toEqual(['KEPALA_SEKOLAH', 'GURU', 'SISWA']);
+    const units = await s.daftarUnitJenjang(ajSd);
+    expect(units.data.map((u) => u.kode_jenjang)).toEqual(['SD']);
+  });
+});
+
+describe('UserService create & setRoles dengan RBAC ADMIN_JENJANG & konteks X-Jenjang', () => {
+  const sa: AuthUser = { sub: 'sa-1', jenjang: ['SD', 'SMP'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
+  const ajSd: AuthUser = { sub: 'aj-sd', jenjang: ['SD'], roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] };
+  const roleMap: Record<string, { id: string; nama_role: string }> = {
+    'r-guru': { id: 'r-guru', nama_role: 'GURU' },
+    'r-tu': { id: 'r-tu', nama_role: 'STAF_TU' },
+    'r-kasir': { id: 'r-kasir', nama_role: 'KASIR' },
+    'r-bend': { id: 'r-bend', nama_role: 'BENDAHARA' },
+    'r-pus': { id: 'r-pus', nama_role: 'PUSTAKAWAN' },
+    'r-aj': { id: 'r-aj', nama_role: 'ADMIN_JENJANG' },
+    'r-yay': { id: 'r-yay', nama_role: 'YAYASAN' },
+    'r-sa': { id: 'r-sa', nama_role: 'SUPER_ADMIN' },
+    'r-dev': { id: 'r-dev', nama_role: 'DEVELOPER' },
+  };
+  const unitMap: Record<string, { id: string; kode_jenjang: string }> = {
+    'u-sd': { id: 'u-sd', kode_jenjang: 'SD' },
+    'u-smp': { id: 'u-smp', kode_jenjang: 'SMP' },
+  };
+
+  function buatHarness(targetOverride?: Record<string, unknown>) {
+    const log: { create?: unknown; deleteMany?: unknown; createManyRoles?: unknown; createManyAccess?: unknown; lupakan: string[] } = { lupakan: [] };
+    const target = {
+      id: 'u-target', username: 'guru.baru', nama_lengkap: 'Guru Baru', email: null, no_hp: null,
+      auth_provider: 'LOCAL', is_active: true, last_login_at: null, deleted_at: null,
+      user_roles: [{ role: { nama_role: 'GURU' }, unit_jenjang: { kode_jenjang: 'SD' } }],
+      user_jenjang_access: [{ unit_jenjang: { kode_jenjang: 'SD' } }],
+      ...targetOverride,
+    };
+    const yayasan = {
+      user: {
+        findFirst: async (q: { where?: { id?: string } }) => (q.where?.id ? target : null),
+        create: async (args: { data: Record<string, unknown> }) => {
+          log.create = args.data;
+          return { ...target, id: 'u-baru', username: args.data.username, nama_lengkap: args.data.nama_lengkap, user_roles: [] };
+        },
+      },
+      role: {
+        findMany: async (q: { where: { id: { in: string[] } } }) =>
+          q.where.id.in.map((id) => roleMap[id]).filter(Boolean),
+      },
+      unitJenjang: {
+        findMany: async (q: { where: { id?: { in: string[] }; kode_jenjang?: { in: string[] } } }) => {
+          if (q.where.id?.in) return q.where.id.in.map((id) => unitMap[id]).filter(Boolean);
+          if (q.where.kode_jenjang?.in) {
+            return Object.values(unitMap).filter((u) => q.where.kode_jenjang!.in.includes(u.kode_jenjang));
+          }
+          return [];
+        },
+      },
+      userRole: {
+        deleteMany: async (args: unknown) => { log.deleteMany = args; return { count: 1 }; },
+        createMany: async (args: unknown) => { log.createManyRoles = args; return { count: 1 }; },
+      },
+      userJenjangAccess: {
+        createMany: async (args: unknown) => { log.createManyAccess = args; return { count: 1 }; },
+      },
+    };
+    const statusAkun = { lupakan: (id: string) => { log.lupakan.push(id); } };
+    const svc = new UserService({ yayasan } as never, { hash: async (p: string) => `h(${p})` } as never, {} as never, statusAkun as never);
+    return { svc, log };
+  }
+
+  it('POST /users dengan roles atomik: ADMIN_JENJANG sukses memberi role operasional di jenjangnya, ditolak untuk role global/keuangan/lain', async () => {
+    const h = buatHarness();
+    await h.svc.create(
+      { username: 'guru.sd1', nama_lengkap: 'Guru SD', password: 'Password#1', roles: [{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }] },
+      ajSd,
+    );
+    expect(h.log.create).toMatchObject({
+      user_roles: { create: [{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }] },
+      user_jenjang_access: { create: [{ id_unit_jenjang: 'u-sd', is_primary: true }] },
+    });
+
+    for (const idRole of ['r-kasir', 'r-bend', 'r-pus', 'r-aj', 'r-yay', 'r-sa', 'r-dev']) {
+      await expect(
+        buatHarness().svc.create(
+          { username: 'uji.tolak', nama_lengkap: 'Uji', password: 'Password#1', roles: [{ id_role: idRole, id_unit_jenjang: 'u-sd' }] },
+          ajSd,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    await expect(
+      buatHarness().svc.create(
+        { username: 'uji.global', nama_lengkap: 'Uji', password: 'Password#1', roles: [{ id_role: 'r-guru', id_unit_jenjang: null }] },
+        ajSd,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      buatHarness().svc.create(
+        { username: 'uji.smp', nama_lengkap: 'Uji', password: 'Password#1', roles: [{ id_role: 'r-guru', id_unit_jenjang: 'u-smp' }] },
+        ajSd,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('POST /users oleh SUPER_ADMIN: memakai X-Jenjang bila tanpa roles agar user tidak hilang, dan tidak membocorkan unit pada role global YAYASAN', async () => {
+    const hTanpaRole = buatHarness();
+    await tenantStorage.run({ jenjang: 'SD', verified: false }, () =>
+      hTanpaRole.svc.create({ username: 'baru.sa', nama_lengkap: 'Baru SA', password: 'Password#1' }, sa),
+    );
+    expect(hTanpaRole.log.create).toMatchObject({
+      user_jenjang_access: { create: [{ id_unit_jenjang: 'u-sd', is_primary: true }] },
+    });
+
+    const hGlobal = buatHarness();
+    await tenantStorage.run({ jenjang: 'SD', verified: false }, () =>
+      hGlobal.svc.create(
+        { username: 'pengurus.y', nama_lengkap: 'Pengurus', password: 'Password#1', roles: [{ id_role: 'r-yay', id_unit_jenjang: null }] },
+        sa,
+      ),
+    );
+    expect(hGlobal.log.create).toMatchObject({
+      user_roles: { create: [{ id_role: 'r-yay', id_unit_jenjang: null }] },
+      user_jenjang_access: { create: [] },
+    });
+  });
+
+  it('PUT /users/:id/roles oleh ADMIN_JENJANG: hanya menghapus role operasional di jenjangnya (mempertahankan KASIR/lintas unit), tolak diri sendiri & admin/yayasan', async () => {
+    const h = buatHarness();
+    await h.svc.setRoles('u-target', { roles: [{ id_role: 'r-tu', id_unit_jenjang: 'u-sd' }] }, ajSd);
+    expect(h.log.deleteMany).toEqual({
+      where: {
+        id_user: 'u-target',
+        unit_jenjang: { kode_jenjang: { in: ['SD'] } },
+        role: { nama_role: { in: [...ROLE_BOLEH_ADMIN_JENJANG] } },
+      },
+    });
+    expect(h.log.createManyRoles).toEqual({
+      data: [{ id_user: 'u-target', id_role: 'r-tu', id_unit_jenjang: 'u-sd' }],
+      skipDuplicates: true,
+    });
+    expect(h.log.lupakan).toEqual(['u-target']);
+
+    await expect(
+      buatHarness({ id: 'aj-sd' }).svc.setRoles('aj-sd', { roles: [{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }] }, ajSd),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      buatHarness({ user_roles: [{ role: { nama_role: 'ADMIN_JENJANG' }, unit_jenjang: { kode_jenjang: 'SD' } }] }).svc.setRoles(
+        'u-target',
+        { roles: [{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }] },
+        ajSd,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      buatHarness({ user_roles: [{ role: { nama_role: 'YAYASAN' }, unit_jenjang: null }] }).svc.setRoles(
+        'u-target',
+        { roles: [{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }] },
+        ajSd,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
 

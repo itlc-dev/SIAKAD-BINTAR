@@ -14,6 +14,7 @@ const refl = (meta: Record<string, unknown>) => ({ getAllAndOverride: (k: string
 const guru: AuthUser = { sub: 'u', jenjang: ['SD'], roles: [{ role: 'GURU', jenjang: 'SD' }] };
 const sa: AuthUser = { sub: 'a', jenjang: ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
 const dev: AuthUser = { sub: 'd', jenjang: [], roles: [{ role: 'DEVELOPER', jenjang: null }] };
+const yayasan: AuthUser = { sub: 'y', jenjang: [], roles: [{ role: 'YAYASAN', jenjang: null }] };
 const di = <T>(jenjang: Jenjang, fn: () => T) => tenantStorage.run({ jenjang, verified: false }, fn);
 
 describe('JenjangScopeGuard', () => {
@@ -79,5 +80,14 @@ describe('RolesGuard (fail-closed)', () => {
     // Route khusus DEVELOPER (bulk-generate) hanya lolos DEVELOPER, menolak SUPER_ADMIN
     expect(new RolesGuard(refl({ roles: ['DEVELOPER'] })).canActivate(ctx(dev))).toBe(true);
     expect(() => new RolesGuard(refl({ roles: ['DEVELOPER'] })).canActivate(ctx(sa))).toThrow(ForbiddenException);
+  });
+
+  it('YAYASAN bersifat non-bypass: ditolak pada route unit & manajemen user, hanya lolos pada @Roles yang menyebut YAYASAN', () => {
+    expect(() => di('SD', () => new JenjangScopeGuard(refl({ jenjang_scope: [] })).canActivate(ctx(yayasan)))).toThrow(ForbiddenException);
+    expect(() => new RolesGuard(refl({ roles: ['ADMIN_JENJANG'] })).canActivate(ctx(yayasan))).toThrow(ForbiddenException);
+    expect(() => new RolesGuard(refl({ roles: ['KASIR'] })).canActivate(ctx(yayasan))).toThrow(ForbiddenException);
+    expect(() => new RolesGuard(refl({ roles: ['DEVELOPER'] })).canActivate(ctx(yayasan))).toThrow(ForbiddenException);
+    expect(new RolesGuard(refl({ roles: ['YAYASAN', 'SUPER_ADMIN'] })).canActivate(ctx(yayasan))).toBe(true);
+    expect(new RolesGuard(refl({ roles: ['DEVELOPER', 'SUPER_ADMIN', 'YAYASAN'] })).canActivate(ctx(yayasan))).toBe(true);
   });
 });
