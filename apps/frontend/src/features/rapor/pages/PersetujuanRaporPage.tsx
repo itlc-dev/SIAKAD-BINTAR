@@ -2,20 +2,23 @@ import {
   CAlert, CBadge, CButton, CFormCheck, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner,
   CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow,
 } from '@coreui/react';
-import { LABEL_PREDIKAT_SIKAP_K13, labelSemester, type RaporCatatanSiswa } from '@siakad/shared-types';
+import { LABEL_PREDIKAT_SIKAP_K13, labelSemester, type AuthMe, type RaporCatatanSiswa } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { usePilihanRombel } from '../../absensi/pilihan-rombel';
+import { useSesi } from '../../auth/sesi';
 import { daftarSemester } from '../../kelas/api';
-import { antreanRingkasanRapor, bukaPdfRapor, catatanRapor, daftarSikapK13, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
+import { antreanRingkasanRapor, bukaPdfRapor, bukaPersetujuanRapor, catatanRapor, daftarSikapK13, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
 import {
-  adaLmKurang, adaNilaiBasi, bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang,
-  pesanHasilAksi, peringatanKeputusan, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel, WARNA_STATUS, type PesanAksi,
+  adaLmKurang, adaNilaiBasi, bisaDibukaPersetujuan, bisaDisetujui, infoAntreanPersetujuan, INTERVAL_POLLING_MS, LABEL_STATUS, modalPratinjauAktif,
+  nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanKeputusan, ringkasStatus, tampilanPdf, teksKelengkapan,
+  teksLmMapel, WARNA_STATUS, type PesanAksi,
 } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -29,10 +32,13 @@ const punyaPeringatan = (b: RaporCatatanSiswa) =>
  * Kepala Sekolah melihat strip antrean lintas rombel (badge jumlah `DIAJUKAN`, auto-pilih rombel pertama yang menunggu),
  * filter cepat (`Menunggu | Semua | Ada Peringatan | Disetujui`), dan **Rapid Review Modal** (`←`/`→`, `Kembalikan`, `Tandai Setujui & Lanjut →`).
  */
-export function PersetujuanRaporPage() {
+export function PersetujuanRaporPage(p: { pengguna?: AuthMe } = {}) {
   const jenjang = host.jenjang ?? 'YAYASAN';
   const dialog = useDialog();
   const qc = useQueryClient();
+  const meSesi = useSesi((s) => s.me);
+  const me = p.pengguna ?? meSesi;
+  const bolehBukaPersetujuan = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
   const [params, setParams] = useSearchParams();
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const daftarSem = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
@@ -61,6 +67,8 @@ export function PersetujuanRaporPage() {
   const [sudahPeriksa, setSudahPeriksa] = useState(false);
   const [kembaliIds, setKembaliIds] = useState<string[] | null>(null);
   const [catatanKembali, setCatatanKembali] = useState('');
+  const [bukaTarget, setBukaTarget] = useState<RaporCatatanSiswa | null>(null);
+  const [alasanBuka, setAlasanBuka] = useState('');
   const [pratinjau, setPratinjau] = useState<RaporCatatanSiswa | null>(null);
   const [sekarang, setSekarang] = useState(() => Date.now());
 
@@ -110,6 +118,17 @@ export function PersetujuanRaporPage() {
     onError: (e) => { setKonfirmasiSetuju(false); dialog.gagal(pesanGalat(e)); },
   });
 
+  const bukaModalKembalikan = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setCatatanKembali('');
+    setKembaliIds(ids);
+  };
+
+  const bukaModalBukaPersetujuan = (b: RaporCatatanSiswa) => {
+    setAlasanBuka('');
+    setBukaTarget(b);
+  };
+
   const kembalikan = useMutation({
     mutationFn: (daftar: string[]) => kembalikanRapor({ id_siswa: daftar, id_semester: idSemester, catatan: catatanKembali.trim() }),
     onSuccess: async (r, vars) => {
@@ -123,6 +142,18 @@ export function PersetujuanRaporPage() {
       if (pratinjau && vars.includes(pratinjau.id_siswa)) setPratinjau(null);
       await segarkan();
       setPesan(pesanHasilAksi(r.data, 'dikembalikan', namaSiswa));
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+
+  const bukaPersetujuan = useMutation({
+    mutationFn: (b: RaporCatatanSiswa) => bukaPersetujuanRapor({ id_siswa: [b.id_siswa], id_semester: idSemester, alasan: alasanBuka.trim() }),
+    onSuccess: async (r, b) => {
+      setBukaTarget(null);
+      setAlasanBuka('');
+      if (pratinjau && pratinjau.id_siswa === b.id_siswa) setPratinjau(null);
+      await segarkan();
+      setPesan(pesanHasilAksi(r.data, 'dibuka kembali ke Draft', namaSiswa));
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
@@ -147,7 +178,7 @@ export function PersetujuanRaporPage() {
   // Navigasi keyboard ArrowLeft / ArrowRight saat Rapid Review Modal terbuka (UX-WF-A12).
   const indeksPratinjau = pratinjau ? barisTampil.findIndex((b) => b.id_siswa === pratinjau.id_siswa) : -1;
   useEffect(() => {
-    if (!pratinjau || kembaliIds !== null) return;
+    if (!pratinjau || kembaliIds !== null || bukaTarget !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft' && indeksPratinjau > 0) {
         e.preventDefault();
@@ -206,6 +237,7 @@ export function PersetujuanRaporPage() {
   };
   const belumSiap = pdfBelumSiapSetelahBatas(baris, mulaiPolling, sekarang);
   const totalMenungguSemuaRombel = daftarAntreanRombel.reduce((s, r) => s + r.diajukan, 0);
+  const infoAntrean = infoAntreanPersetujuan(antrean.length, ringkas.DISETUJUI, bolehBukaPersetujuan);
 
   return (
     <>
@@ -273,8 +305,8 @@ export function PersetujuanRaporPage() {
               <CButton
                 size="sm" color="secondary" variant="outline"
                 disabled={terpilih.size === 0 || kembalikan.isPending}
-                title={terpilih.size === 0 ? 'Centang siswa yang menunggu persetujuan terlebih dulu' : undefined}
-                onClick={() => setKembaliIds(idsTerpilih())}
+                title={terpilih.size === 0 ? (antrean.length === 0 ? 'Tidak ada rapor berstatus Diajukan untuk dikembalikan' : 'Centang siswa yang menunggu persetujuan terlebih dulu') : undefined}
+                onClick={() => bukaModalKembalikan(idsTerpilih())}
               >
                 Kembalikan
               </CButton>
@@ -307,6 +339,8 @@ export function PersetujuanRaporPage() {
               </CButton>
             ))}
           </div>
+
+          {infoAntrean && <CAlert color="info" className="py-2 small mb-3">{infoAntrean}</CAlert>}
 
           <CTable small hover responsive>
             <CTableHead>
@@ -356,7 +390,12 @@ export function PersetujuanRaporPage() {
                     <CTableDataCell>
                       {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">-</span>}
                     </CTableDataCell>
-                    <CTableDataCell className="text-end">
+                    <CTableDataCell className="text-end text-nowrap">
+                      {bolehBukaPersetujuan && bisaDibukaPersetujuan(b) && (
+                        <CButton size="sm" color="warning" variant="outline" className="me-1" onClick={() => bukaModalBukaPersetujuan(b)}>
+                          Buka ke Draft
+                        </CButton>
+                      )}
                       <CButton size="sm" color="secondary" onClick={() => setPratinjau(b)}>Pratinjau</CButton>
                     </CTableDataCell>
                   </CTableRow>
@@ -382,21 +421,7 @@ export function PersetujuanRaporPage() {
         </CModalFooter>
       </CModal>
 
-      <CModal visible={kembaliIds !== null} onClose={() => setKembaliIds(null)} alignment="center">
-        <CModalHeader><CModalTitle>Kembalikan {kembaliIds?.length ?? 0} rapor</CModalTitle></CModalHeader>
-        <CModalBody>
-          <label className="form-label" htmlFor="catatan-kembali">Catatan untuk wali kelas (wajib, min. 3 karakter)</label>
-          <CFormTextarea id="catatan-kembali" rows={3} maxLength={500} value={catatanKembali} onChange={(e) => setCatatanKembali(e.target.value)} />
-        </CModalBody>
-        <CModalFooter>
-          <CButton color="secondary" variant="outline" onClick={() => setKembaliIds(null)}>Batal</CButton>
-          <CButton color="primary" disabled={catatanKembali.trim().length < 3 || kembalikan.isPending || !kembaliIds?.length} onClick={() => kembaliIds && kembalikan.mutate(kembaliIds)}>
-            Kembalikan
-          </CButton>
-        </CModalFooter>
-      </CModal>
-
-      <CModal visible={pratinjau !== null} onClose={() => setPratinjau(null)} size="xl" scrollable>
+      <CModal visible={modalPratinjauAktif(pratinjau !== null, kembaliIds !== null, bukaTarget !== null)} onClose={() => setPratinjau(null)} size="xl" scrollable>
         <CModalHeader>
           <CModalTitle className="d-flex align-items-center flex-wrap gap-2">
             <span>Pratinjau · {pratinjau?.nama_lengkap}</span>
@@ -533,7 +558,7 @@ export function PersetujuanRaporPage() {
                   size="sm"
                   color="warning"
                   variant="outline"
-                  onClick={() => setKembaliIds([pratinjau.id_siswa])}
+                  onClick={() => bukaModalKembalikan([pratinjau.id_siswa])}
                 >
                   Kembalikan
                 </CButton>
@@ -546,8 +571,50 @@ export function PersetujuanRaporPage() {
                 </CButton>
               </>
             )}
+            {pratinjau && bolehBukaPersetujuan && bisaDibukaPersetujuan(pratinjau) && (
+              <CButton
+                size="sm"
+                color="warning"
+                variant="outline"
+                onClick={() => bukaModalBukaPersetujuan(pratinjau)}
+              >
+                Buka ke Draft
+              </CButton>
+            )}
             <CButton size="sm" color="secondary" variant="outline" onClick={() => setPratinjau(null)}>Tutup</CButton>
           </div>
+        </CModalFooter>
+      </CModal>
+
+      <CModal visible={kembaliIds !== null} onClose={() => setKembaliIds(null)} alignment="center">
+        <CModalHeader><CModalTitle>Kembalikan {kembaliIds?.length ?? 0} rapor</CModalTitle></CModalHeader>
+        <CModalBody>
+          <label className="form-label" htmlFor="catatan-kembali">Catatan untuk wali kelas (wajib, min. 3 karakter)</label>
+          <CFormTextarea id="catatan-kembali" rows={3} maxLength={500} value={catatanKembali} onChange={(e) => setCatatanKembali(e.target.value)} />
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" onClick={() => setKembaliIds(null)}>Batal</CButton>
+          <CButton color="primary" disabled={catatanKembali.trim().length < 3 || kembalikan.isPending || !kembaliIds?.length} onClick={() => kembaliIds && kembalikan.mutate(kembaliIds)}>
+            Kembalikan
+          </CButton>
+        </CModalFooter>
+      </CModal>
+
+      <CModal visible={bukaTarget !== null} onClose={() => setBukaTarget(null)} alignment="center">
+        <CModalHeader><CModalTitle>Buka persetujuan · {bukaTarget?.nama_lengkap}</CModalTitle></CModalHeader>
+        <CModalBody>
+          <p className="small">
+            Rapor kembali ke status <strong>Draft</strong> agar nilai atau keputusan dapat dikoreksi, dan PDF lama dilepas.
+            Pembukaan ditolak bila semester ini sudah selesai (terkunci setelah naik semester).
+          </p>
+          <label className="form-label" htmlFor="alasan-buka-persetujuan">Alasan membuka persetujuan (wajib, min. 3 karakter)</label>
+          <CFormTextarea id="alasan-buka-persetujuan" rows={3} maxLength={500} value={alasanBuka} onChange={(e) => setAlasanBuka(e.target.value)} />
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" onClick={() => setBukaTarget(null)}>Batal</CButton>
+          <CButton color="warning" disabled={alasanBuka.trim().length < 3 || bukaPersetujuan.isPending || bukaTarget === null} onClick={() => bukaTarget && bukaPersetujuan.mutate(bukaTarget)}>
+            Ya, Buka ke Draft
+          </CButton>
         </CModalFooter>
       </CModal>
     </>
