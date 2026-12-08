@@ -87,12 +87,12 @@ export function AuditDetailModal({ detail, onClose }: { detail: AuditLogBaris; o
                 </CButton>
               </div>
             ) : (
-              <div>—</div>
+              <div>-</div>
             )}
           </CCol>
           <CCol sm={6}>
             <div className="text-body-secondary">Alamat IP</div>
-            <div>{detail.ip_address ?? '—'}</div>
+            <div>{detail.ip_address ?? '-'}</div>
           </CCol>
           <CCol sm={6}>
             <div className="text-body-secondary">Perangkat / Sumber</div>

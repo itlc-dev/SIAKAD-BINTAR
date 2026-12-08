@@ -7,12 +7,15 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
+import { bolehBuka } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
+import { useSesi } from '../../auth/sesi';
 import { cariSiswa, cetakKartu, cetakKartuMassal, daftarPeriodeUjian, semuaPenempatanUjian, type SiswaCari } from '../api';
+import { AlurKesiapanUjian } from '../components/AlurKesiapanUjian';
 import { KartuUjianCetak, KartuUjianLembarJamak } from '../KartuUjianCetak';
 import {
-  bagiLembarKartu, ekstrakRombelPeserta, ekstrakRuangPeserta, hapusDariKeranjang, tambahKeKeranjang, type ItemKeranjangKartu,
+  bagiLembarKartu, ekstrakRombelPeserta, ekstrakRuangPeserta, hapusDariKeranjang, labelStatusPenempatan, tambahKeKeranjang, type ItemKeranjangKartu,
 } from '../ujian';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -23,6 +26,8 @@ const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi
  * per halaman A4. Server selalu mengevaluasi ulang status kartu: siswa menunggak dilaporkan per siswa.
  */
 export function CetakKartuPage() {
+  const me = useSesi((s) => s.me);
+  const bolehPenempatan = me !== null && bolehBuka(me, ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'], host.jenjang);
   const jenjang = host.jenjang ?? 'YAYASAN';
   const [searchParams, setSearchParams] = useSearchParams();
   const [pilihPeriode, setPilihPeriode] = useState('');
@@ -180,6 +185,8 @@ export function CetakKartuPage() {
     <>
       <h4 className="mb-3 d-print-none">Cetak Kartu Ujian</h4>
 
+      <AlurKesiapanUjian periode={periodeAktif ?? null} tahapAktif="cetak" />
+
       <CCard className="mb-3 d-print-none">
         <CCardBody>
           <CFormLabel htmlFor="cetak-periode">Periode ujian</CFormLabel>
@@ -188,14 +195,18 @@ export function CetakKartuPage() {
             {daftarPeriode.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.nama_semester} · {p.jenis_ujian} ({tanggalIndonesia(p.tgl_mulai)} - {tanggalIndonesia(p.tgl_selesai)})
-                {p.is_active ? ' · Aktif' : ''} · {p.status_penempatan}
+                {p.is_active ? ' · Aktif' : ''} · {labelStatusPenempatan(p.status_penempatan)}
               </option>
             ))}
           </CFormSelect>
           {periodeAktif && periodeAktif.status_penempatan !== 'DIUMUMKAN' && (
             <CAlert color="warning" className="mt-2 mb-0 py-2 small">
-              Penempatan peserta periode ini masih berstatus <strong>{periodeAktif.status_penempatan}</strong>. Umumkan penempatan dulu sebelum mencetak kartu.
-              <Link to={`/admin/ujian/penempatan?id_periode=${idPeriode}`} className="ms-1">Buka Jadwal & Penempatan →</Link>
+              Penempatan peserta periode ini masih berstatus <strong>{labelStatusPenempatan(periodeAktif.status_penempatan)}</strong>. Umumkan penempatan dulu sebelum mencetak kartu.
+              {bolehPenempatan && (
+                <Link to={`/admin/ujian/penempatan?id_periode=${encodeURIComponent(idPeriode)}&tab=penempatan`} className="ms-1">
+                  Buka Jadwal &amp; Penempatan →
+                </Link>
+              )}
             </CAlert>
           )}
         </CCardBody>

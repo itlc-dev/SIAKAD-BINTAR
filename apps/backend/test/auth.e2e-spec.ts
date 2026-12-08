@@ -33,6 +33,7 @@ describe('Auth + guard: gerbang akses (tanpa database)', () => {
   const server = () => app.getHttpServer();
   const guru = token({ roles: [{ role: 'GURU', jenjang: 'SD' }] });
   const adminSd = token({ roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] });
+  const yayasan = token({ jenjang: [], roles: [{ role: 'YAYASAN', jenjang: null }] });
 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -125,10 +126,24 @@ describe('Auth + guard: gerbang akses (tanpa database)', () => {
       await request(server()).post('/api/v1/users').set('Authorization', `Bearer ${t}`).set('X-Jenjang', 'SD').send({}).expect(403);
     });
 
-    it('GRD-08: ADMIN_JENJANG ditolak 403 di PUT /users/:id/roles (hanya SUPER_ADMIN)', async () => {
-      const res = await request(server()).put('/api/v1/users/7f0b8f64-5f0e-4f6a-9b0e-3b8a7a3d2c11/roles')
-        .set('Authorization', `Bearer ${adminSd}`).set('X-Jenjang', 'SD').send({ roles: [] }).expect(403);
-      expect(res.body.message).toBe('Role Anda tidak diizinkan');
+    it('GRD-08: GURU, YAYASAN, dan ADMIN_JENJANG lintas jenjang ditolak 403 di PUT /users/:id/roles; ADMIN_JENJANG di jenjangnya lolos guard', async () => {
+      const idUji = '7f0b8f64-5f0e-4f6a-9b0e-3b8a7a3d2c11';
+      await request(server()).put(`/api/v1/users/${idUji}/roles`)
+        .set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').send({ roles: [] }).expect(403);
+      await request(server()).put(`/api/v1/users/${idUji}/roles`)
+        .set('Authorization', `Bearer ${yayasan}`).send({ roles: [] }).expect(403);
+      await request(server()).put(`/api/v1/users/${idUji}/roles`)
+        .set('Authorization', `Bearer ${adminSd}`).set('X-Jenjang', 'SMP').send({ roles: [] }).expect(403);
+      // ADMIN_JENJANG dengan X-Jenjang miliknya lolos RolesGuard dan mencapai ValidationPipe (400 bila body tak sah)
+      await request(server()).put(`/api/v1/users/${idUji}/roles`)
+        .set('Authorization', `Bearer ${adminSd}`).set('X-Jenjang', 'SD').send({ roles: 'bukan-array' }).expect(400);
+    });
+
+    it('YAYASAN ditolak 403 pada manajemen user, bulk-generate, dan route unit jenjang', async () => {
+      await request(server()).get('/api/v1/users').set('Authorization', `Bearer ${yayasan}`).expect(403);
+      await request(server()).post('/api/v1/users').set('Authorization', `Bearer ${yayasan}`).send({}).expect(403);
+      await request(server()).post('/api/v1/users/bulk-generate').set('Authorization', `Bearer ${yayasan}`).send({}).expect(403);
+      await request(server()).get('/api/v1/siswa').set('Authorization', `Bearer ${yayasan}`).set('X-Jenjang', 'SD').expect(403);
     });
 
     it('role berjenjang tidak berlaku di jenjang lain: ADMIN_JENJANG SD dengan X-Jenjang SMP = 403', async () => {

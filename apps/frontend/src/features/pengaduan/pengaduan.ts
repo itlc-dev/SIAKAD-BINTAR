@@ -99,14 +99,14 @@ export const sudahTuntas = (p: Pick<PengaduanItem, 'status'>): boolean => p.stat
 
 /**
  * Boleh membalas, mengubah status, dan mengeskalasi? Meniru `cekBolehKelola` di backend:
- * - pengaduan bertujuan YAYASAN (langsung atau hasil eskalasi) hanya ditangani Super Admin Yayasan, bukan unit;
+ * - pengaduan bertujuan YAYASAN (langsung atau hasil eskalasi) ditangani Pengurus Yayasan atau Super Admin, bukan unit;
  * - ADMIN_JENJANG menangani tujuan BK dan ADMIN; GURU_BK hanya tujuan BK;
  * - KEPALA_SEKOLAH hanya membaca.
  * `roles` = peran user di unit ini. UI hanya menyembunyikan tombol; penolakan sebenarnya di server.
  */
 export function bolehKelolaPengaduan(p: Pick<PengaduanItem, 'tujuan_pengaduan'>, roles: Role[]): boolean {
   if (roles.includes('SUPER_ADMIN')) return true;
-  if (p.tujuan_pengaduan === 'YAYASAN') return false;
+  if (p.tujuan_pengaduan === 'YAYASAN') return roles.includes('YAYASAN');
   if (roles.includes('ADMIN_JENJANG')) return true;
   return roles.includes('GURU_BK') && p.tujuan_pengaduan === 'BK';
 }

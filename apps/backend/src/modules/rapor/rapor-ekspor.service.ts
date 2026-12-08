@@ -348,7 +348,7 @@ export class RaporEksporService {
       .map((r) => `${r.nama_kelas} / ${r.nama_rombel} (${r.siap}/${r.total_siswa} siap)`);
 
     const baris = [
-      'EKSPOR RAPOR PDF — SIAKAD YAYASAN PENDIDIKAN BINA TARUNA JAYA',
+      'EKSPOR RAPOR PDF - SIAKAD YAYASAN PENDIDIKAN BINA TARUNA JAYA',
       '==============================================================',
       `Unit Jenjang      : ${data.jenjang}`,
       `Tahun Ajaran      : ${data.nama_tahun_ajaran} (${data.kode_tahun_ajaran})`,

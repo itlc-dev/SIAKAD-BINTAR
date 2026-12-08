@@ -36,9 +36,9 @@ export class KalenderController {
 
   @ApiOperation({
     summary: 'POST /kalender',
-    description: 'SQL: schema_yayasan.agenda_kalender, schema_yayasan.audit_log. SUPER_ADMIN mengelola agenda yayasan maupun jenjang; ADMIN_JENJANG dan WAKIL_KEPALA_SEKOLAH hanya agenda unitnya.',
+    description: 'SQL: schema_yayasan.agenda_kalender, schema_yayasan.audit_log. SUPER_ADMIN mengelola agenda yayasan maupun jenjang; YAYASAN mengelola agenda tingkat yayasan; ADMIN_JENJANG dan WAKIL_KEPALA_SEKOLAH hanya agenda unitnya.',
   })
-  @Roles('SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH')
+  @Roles('SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH')
   @Post()
   buat(@Body() dto: CreateAgendaKalenderDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.buat(dto, user, aktor);
@@ -48,7 +48,7 @@ export class KalenderController {
     summary: 'PATCH /kalender/:id',
     description: 'SQL: schema_yayasan.agenda_kalender, schema_yayasan.audit_log. Memperbarui agenda kalender sesuai wewenang jenjang.',
   })
-  @Roles('SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH')
+  @Roles('SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH')
   @Patch(':id')
   ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAgendaKalenderDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.ubah(id, dto, user, aktor);
@@ -58,7 +58,7 @@ export class KalenderController {
     summary: 'DELETE /kalender/:id',
     description: 'SQL: schema_yayasan.agenda_kalender, schema_yayasan.audit_log. Menghapus agenda kalender sesuai wewenang jenjang.',
   })
-  @Roles('SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH')
+  @Roles('SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH')
   @Delete(':id')
   @HttpCode(200)
   hapus(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {

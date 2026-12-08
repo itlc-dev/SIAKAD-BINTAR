@@ -4,6 +4,8 @@ import { adaGlobalBukanSuperAdmin, barisAwal, bodyBuatUser, bodyRoles, bodyUbahU
 
 const ROLE: RoleRef[] = [
   { id: 'r-sa', nama_role: 'SUPER_ADMIN', deskripsi: null, level_hierarki: 100 },
+  { id: 'r-yay', nama_role: 'YAYASAN', deskripsi: null, level_hierarki: 95 },
+  { id: 'r-pus', nama_role: 'PUSTAKAWAN', deskripsi: null, level_hierarki: 50 },
   { id: 'r-guru', nama_role: 'GURU', deskripsi: null, level_hierarki: 10 },
 ];
 const UNIT: UnitJenjangRingkas[] = [
@@ -18,6 +20,14 @@ describe('bodyBuatUser (BUG-006)', () => {
     expect(b).toMatchObject({ username: 'budi.s', nama_lengkap: 'Budi', password: 'rahasia123' });
     expect(b.email).toBeUndefined();
     expect(Object.keys(b).every((k) => ['username', 'nama_lengkap', 'email', 'no_hp', 'password'].includes(k))).toBe(true);
+  });
+
+  it('menyertakan roles awal ketika diberikan pada bodyBuatUser', () => {
+    const b = bodyBuatUser(FORM, [{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }, { id_role: 'r-yay', id_unit_jenjang: '' }]);
+    expect(b.roles).toEqual([
+      { id_role: 'r-guru', id_unit_jenjang: 'u-sd' },
+      { id_role: 'r-yay', id_unit_jenjang: null },
+    ]);
   });
 
   it('PATCH tidak membawa username dan password', () => {
@@ -61,8 +71,10 @@ describe('Kelola role (BUG-006)', () => {
     });
   });
 
-  it('peringatan hanya untuk role global selain SUPER_ADMIN', () => {
+  it('peringatan hanya untuk role global selain SUPER_ADMIN, YAYASAN, dan PUSTAKAWAN', () => {
     expect(adaGlobalBukanSuperAdmin([{ id_role: 'r-sa', id_unit_jenjang: '' }], ROLE)).toBe(false);
+    expect(adaGlobalBukanSuperAdmin([{ id_role: 'r-yay', id_unit_jenjang: '' }], ROLE)).toBe(false);
+    expect(adaGlobalBukanSuperAdmin([{ id_role: 'r-pus', id_unit_jenjang: '' }], ROLE)).toBe(false);
     expect(adaGlobalBukanSuperAdmin([{ id_role: 'r-guru', id_unit_jenjang: '' }], ROLE)).toBe(true);
     expect(adaGlobalBukanSuperAdmin([{ id_role: 'r-guru', id_unit_jenjang: 'u-sd' }], ROLE)).toBe(false);
   });

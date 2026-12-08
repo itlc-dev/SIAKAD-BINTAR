@@ -24,7 +24,7 @@ const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi
 const BATAS = 20;
 
 /**
- * YAY-06 (`/yayasan/audit-log`) & ADM-56 (`/admin/audit-log`) — PRM-01 / K-02, diperbarui BUG-04 & UX-05.
+ * YAY-06 (`/yayasan/audit-log`) & ADM-56 (`/admin/audit-log`) - PRM-01 / K-02, diperbarui BUG-04 & UX-05.
  * Layar baca saja atas seluruh `schema_yayasan.audit_log` lintas jenjang dengan ringkasan manusiawi dan modal diff.
  */
 export function LogPage() {

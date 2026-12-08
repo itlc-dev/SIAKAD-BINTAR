@@ -140,7 +140,7 @@ export function ModalCapaianMapel(p: {
                 <label className="form-label fw-semibold mb-1" htmlFor="modal-merdeka-desk">Deskripsi Capaian Kompetensi</label>
                 <CFormTextarea id="modal-merdeka-desk" rows={4} maxLength={2000} value={deskUmum} onChange={(e) => setDeskUmum(e.target.value)} />
                 <p className="small text-body-secondary mt-1 mb-0">
-                  Panduan cetak PDF Merdeka: gunakan 2 baris dipisah Enter — baris 1 capaian tertinggi, baris 2 capaian yang perlu pendampingan.
+                  Panduan cetak PDF Merdeka: gunakan 2 baris dipisah Enter: baris 1 capaian tertinggi, baris 2 capaian yang perlu pendampingan.
                 </p>
               </>
             )}

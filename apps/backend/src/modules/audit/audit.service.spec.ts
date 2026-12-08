@@ -166,9 +166,10 @@ describe('AuditService (BUG-075)', () => {
     await expect(svc.daftar({ dari: '2026-11-24', sampai: '2026-11-23' })).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
-  it('PRM-01 / K-02: GET /audit-log memberi akses baca ke DEVELOPER dan SUPER_ADMIN', () => {
+  it('PRM-01 / K-02: GET /audit-log memberi akses baca ke DEVELOPER, SUPER_ADMIN, dan YAYASAN', () => {
     const roles: string[] = Reflect.getMetadata(ROLES, AuditController.prototype.daftar) ?? [];
     expect(roles).toContain('DEVELOPER');
     expect(roles).toContain('SUPER_ADMIN');
+    expect(roles).toContain('YAYASAN');
   });
 });

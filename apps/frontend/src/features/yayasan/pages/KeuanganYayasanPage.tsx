@@ -1,15 +1,16 @@
 import { cilMoney, cilNotes, cilPeople, cilWallet } from '@coreui/icons';
 import { CAlert, CBadge, CButton, CCol, CFormInput, CRow, CSpinner, CTable } from '@coreui/react';
-import { JENJANG_LIST } from '@siakad/shared-types';
+import { JENJANG_LIST, type Jenjang } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { urlUnit } from '../../../app/portal';
+import { aksesSemuaJenjang, urlUnit } from '../../../app/portal';
 import { KopLaporanCetak, TandaTanganLaporanCetak } from '../../../components/ui/KopLaporanCetak';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
 import { unduhCsv } from '../../../lib/download';
 import { angkaIndonesia, tanggalIndonesia } from '../../../lib/format';
+import { useSesi } from '../../auth/sesi';
 import { presetRentangKeuanganWib, type PresetPeriodeKeuangan } from '../../keuangan/laporan';
 import { laporanKeuanganYayasan } from '../api';
 import {
@@ -30,10 +31,13 @@ const pesanGalat = (err: unknown): string =>
   err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server';
 
 /**
- * YAY-05 · Laporan Keuangan Yayasan (`/yayasan/keuangan`, Portal Yayasan `admin.`, khusus SUPER_ADMIN).
+ * YAY-05 · Laporan Keuangan Yayasan (`/yayasan/keuangan`, Portal Yayasan `admin.`, YAYASAN & SUPER_ADMIN).
  * Rekap pendapatan, tunggakan, siswa menunggak, dan tren bulanan lintas 6 jenjang (`GET /keuangan/laporan/yayasan`).
  */
 export function KeuanganYayasanPage() {
+  const me = useSesi((s) => s.me);
+  const bisaBukaUnit = (jenjang: Jenjang) => me !== null && (aksesSemuaJenjang(me) || me.jenjang.includes(jenjang));
+  const tampilKolomUnit = me !== null && (aksesSemuaJenjang(me) || me.jenjang.length > 0);
   const tahunBawaan = String(tahunSekarangWib());
   const awalFilter: FilterKeuanganYayasan = { tahun: tahunBawaan, dari: '', sampai: '' };
 
@@ -255,7 +259,7 @@ export function KeuanganYayasanPage() {
                     <th className="text-end">Tunggakan (s.d. {tanggalIndonesia(d.sampai)})</th>
                     <th className="text-end">Siswa Menunggak</th>
                     <th className="text-end">Transaksi</th>
-                    <th className="text-center d-print-none" style={{ width: '8rem' }}>Detail Unit</th>
+                    {tampilKolomUnit && <th className="text-center d-print-none" style={{ width: '8rem' }}>Detail Unit</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -269,16 +273,22 @@ export function KeuanganYayasanPage() {
                       <td className="text-end">{rupiahString(row.tunggakan)}</td>
                       <td className="text-end">{angkaIndonesia(row.siswa_menunggak)}</td>
                       <td className="text-end">{angkaIndonesia(row.jumlah_transaksi)}</td>
-                      <td className="text-center d-print-none">
-                        <a
-                          href={urlUnit(row.jenjang, '/admin/keuangan/tagihan')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-sm btn-outline-primary"
-                        >
-                          Tagihan ↗
-                        </a>
-                      </td>
+                      {tampilKolomUnit && (
+                        <td className="text-center d-print-none">
+                          {bisaBukaUnit(row.jenjang) ? (
+                            <a
+                              href={urlUnit(row.jenjang, '/admin/keuangan/tagihan')}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-sm btn-outline-primary"
+                            >
+                              Tagihan ↗
+                            </a>
+                          ) : (
+                            <span className="text-body-secondary">-</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -289,7 +299,7 @@ export function KeuanganYayasanPage() {
                     <td className="text-end">{rupiahString(d.ringkasan.total_tunggakan)}</td>
                     <td className="text-end">{angkaIndonesia(d.ringkasan.total_siswa_menunggak)}</td>
                     <td className="text-end">{angkaIndonesia(d.ringkasan.jumlah_transaksi)}</td>
-                    <td className="d-print-none" />
+                    {tampilKolomUnit && <td className="d-print-none" />}
                   </tr>
                 </tfoot>
               </CTable>

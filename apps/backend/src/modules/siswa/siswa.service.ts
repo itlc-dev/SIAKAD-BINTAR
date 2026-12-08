@@ -302,7 +302,7 @@ export class SiswaService {
   }
 
   /**
-   * Soft delete — HANYA diizinkan untuk data salah input yang belum memiliki riwayat transaksi apa pun (dijaga juga di DB oleh
+   * Soft delete: HANYA diizinkan untuk data salah input yang belum memiliki riwayat transaksi apa pun (dijaga juga di DB oleh
    * `trg_guard_hapus_siswa`). Wajib konfirmasi ganda (ketik ulang NISN atau nama lengkap siswa). Penempatan AKTIF menjadi KELUAR,
    * `jumlah_siswa` rombel dihitung ulang, akun dicabut, dan dicatat di `schema_yayasan.audit_log` (`HAPUS_SISWA`).
    */

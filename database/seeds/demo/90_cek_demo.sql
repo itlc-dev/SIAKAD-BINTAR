@@ -26,7 +26,7 @@ JOIN schema_yayasan.user_roles ur ON ur.id_user = u.id
 JOIN schema_yayasan.roles ro ON ro.id = ur.id_role
 WHERE u.deleted_at IS NULL
   AND (
-    u.username IN ('demo.yayasan', 'demo.developer', 'demo.pustakawan')
+    u.username IN ('demo.yayasan', 'demo.superadmin', 'demo.developer', 'demo.pustakawan')
     OR u.username ~ ('^' || lower(replace(current_schema(), 'schema_', '')) || '\.(admin|kepsek|wakasek|bk|tu1|tu2|kasir1|kasir2|bendahara|sekretaris1)$')
     OR u.id IN (SELECT g.id_user FROM guru g JOIN _demo d ON g.id = d.id_wali_kelas)
     OR u.id IN (SELECT g.id_user FROM pengampu_mapel pm JOIN guru g ON g.id = pm.id_guru
@@ -34,7 +34,7 @@ WHERE u.deleted_at IS NULL
                 JOIN _demo d ON d.id_rombel = pm.id_rombel AND d.peran = 'A')
   )
 GROUP BY u.id, u.username, u.nama_lengkap, u.activated_at
-ORDER BY (u.username IN ('demo.yayasan', 'demo.developer', 'demo.pustakawan')) DESC, u.username;
+ORDER BY (u.username IN ('demo.yayasan', 'demo.superadmin', 'demo.developer', 'demo.pustakawan')) DESC, u.username;
 
 \echo
 \echo '=== 1b. SELURUH AKUN GURU & ORANG TUA UNIT DEMO ==='
@@ -144,16 +144,16 @@ WITH x(no, pemeriksaan, nilai, min, maks, harapan) AS (VALUES
   (25, 'Pendaftar PPDB unit demo',    (SELECT count(*) FROM schema_yayasan.ppdb_pendaftar p JOIN schema_yayasan.ppdb_periode r ON r.id = p.id_ppdb_periode
                                          JOIN schema_yayasan.unit_jenjang u ON u.id = r.id_unit_jenjang
                                          WHERE u.kode_jenjang = upper(replace(current_schema(), 'schema_', ''))), 4, 1000, '>= 4'),
-  (26, 'Akun global demo aktif (yayasan, developer, pustakawan)',
+  (26, 'Akun global demo aktif (yayasan, superadmin, developer, pustakawan)',
         (SELECT count(*) FROM schema_yayasan.users u
-          WHERE u.username IN ('demo.yayasan', 'demo.developer', 'demo.pustakawan')
-            AND u.deleted_at IS NULL AND u.is_active AND u.activated_at IS NOT NULL), 3, 3, '3'),
+          WHERE u.username IN ('demo.yayasan', 'demo.superadmin', 'demo.developer', 'demo.pustakawan')
+            AND u.deleted_at IS NULL AND u.is_active AND u.activated_at IS NOT NULL), 4, 4, '4'),
   (27, 'Cakupan role sistem pada akun demo.*',
         (SELECT count(DISTINCT r.nama_role)
            FROM schema_yayasan.users u
            JOIN schema_yayasan.user_roles ur ON ur.id_user = u.id
            JOIN schema_yayasan.roles r ON r.id = ur.id_role
-          WHERE u.deleted_at IS NULL AND u.username LIKE 'demo.%'), 15, 15, '15 (seluruh ROLE_LIST)'),
+          WHERE u.deleted_at IS NULL AND u.username LIKE 'demo.%'), 16, 16, '16 (seluruh ROLE_LIST)'),
   (28, 'Siswa kembar nama di schema demo',
         (SELECT count(*) FROM (SELECT nama_lengkap FROM siswa WHERE deleted_at IS NULL GROUP BY nama_lengkap HAVING count(*) > 1) t), 0, 0, '0 (semua unik)'),
   (29, 'Guru kembar nama di schema demo',

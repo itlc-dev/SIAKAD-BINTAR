@@ -1,8 +1,9 @@
-import type { PesertaUjianBaris } from '@siakad/shared-types';
+import type { PeriodeUjianBaris, PesertaUjianBaris } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
   bagiLembarKartu, CSS_KARTU_UJIAN, ekstrakRombelPeserta, ekstrakRuangPeserta, hapusDariKeranjang, infoTemplateKartu,
-  KARTU_PER_HALAMAN_A4, labelStatusKartu, namaJenisUjian, semesterDariTanggal, tahunPelajaranDariTanggal, tambahKeKeranjang,
+  KARTU_PER_HALAMAN_A4, labelStatusKartu, labelStatusPenempatan, namaJenisUjian, parseTabPenempatan, semesterDariTanggal,
+  susunLangkahUjian, tahunPelajaranDariTanggal, tambahKeKeranjang,
 } from './ujian';
 
 describe('ujian', () => {
@@ -77,5 +78,32 @@ describe('ujian', () => {
       { id: 'ru1', nama: 'Ruang 1', jumlah: 2 },
       { id: 'ru2', nama: 'Ruang 2', jumlah: 1 },
     ]);
+  });
+
+  it('susunLangkahUjian & parseTabPenempatan: tautan valid tanpa /cetak-kartu, tab sinkron, dan status ramah dibaca', () => {
+    const periode = {
+      id: 'per-1',
+      jenis_ujian: 'PAS',
+      is_active: true,
+      jumlah_jadwal: 6,
+      status_penempatan: 'DRAFT',
+    } as PeriodeUjianBaris;
+
+    const langkah = susunLangkahUjian(periode, { jumlahSesi: 2, jumlahRuang: 4 });
+    expect(langkah.map((l) => l.to)).toEqual([
+      '/admin/ujian/periode',
+      '/admin/ujian/penempatan?id_periode=per-1&tab=sesi',
+      '/admin/ujian/penempatan?id_periode=per-1&tab=penempatan',
+      '/admin/ujian/kartu?id_periode=per-1',
+    ]);
+    for (const l of langkah) expect(l.to).not.toContain('cetak-kartu');
+    expect(langkah[2]?.ringkas).toBe('Draft · siap diumumkan');
+    expect(labelStatusPenempatan('BELUM')).toBe('Belum dibuat');
+    expect(labelStatusPenempatan('DIUMUMKAN')).toBe('Sudah diumumkan');
+
+    expect(parseTabPenempatan('penempatan')).toBe('penempatan');
+    expect(parseTabPenempatan('sesi')).toBe('sesi');
+    expect(parseTabPenempatan('asal')).toBe('sesi');
+    expect(parseTabPenempatan(null)).toBe('sesi');
   });
 });

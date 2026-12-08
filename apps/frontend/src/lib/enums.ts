@@ -3,7 +3,8 @@ import type { Role } from '@siakad/shared-types';
 /** Nama role untuk tampilan (PLAN frontend §5.1). Jangan menulis string role langsung di halaman. */
 export const NAMA_ROLE: Record<Role, string> = {
   DEVELOPER: 'Developer Sistem',
-  SUPER_ADMIN: 'Super Admin Yayasan',
+  SUPER_ADMIN: 'Super Admin',
+  YAYASAN: 'Pengurus Yayasan',
   ADMIN_JENJANG: 'Admin Jenjang',
   KEPALA_SEKOLAH: 'Kepala Sekolah',
   WAKIL_KEPALA_SEKOLAH: 'Wakil Kepala Sekolah',

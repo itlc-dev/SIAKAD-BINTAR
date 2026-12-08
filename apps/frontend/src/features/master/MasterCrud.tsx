@@ -70,6 +70,8 @@ export interface MasterConfig<T extends { id: string }> {
   bolehKelolaBaris?: (baris: T) => boolean;
   /** Callback tambahan setelah tambah/ubah/hapus sukses (mis. invalidasi cache terkait). */
   onSukses?: (mode: 'tambah' | 'ubah' | 'hapus') => Promise<void> | void;
+  /** Callback kustom saat tombol "+ Tambah" diklik (menggantikan modal MasterForm bawaan untuk mode tambah). */
+  onTambahKhusus?: () => void;
 }
 
 function pesanGalat(err: unknown): string {
@@ -162,7 +164,7 @@ export function MasterCrud<T extends { id: string }>({ config: c }: { config: Ma
         aksi={
           bolehUbah && (
             <>
-              <CButton size="sm" color="primary" onClick={() => setForm({ mode: 'tambah' })}>+ Tambah</CButton>
+              <CButton size="sm" color="primary" onClick={() => (c.onTambahKhusus ? c.onTambahKhusus() : setForm({ mode: 'tambah' }))}>+ Tambah</CButton>
               {c.aksiHeader}
             </>
           )

@@ -21,9 +21,10 @@ export const adalahSmk = (jenjang: string | null | undefined): jenjang is Jenjan
 /**
  * Daftar role sistem.
  * - DEVELOPER (PRM-01 / K-02): level 110 (di atas SUPER_ADMIN), baca semua audit log, bulk generate, rollback; tanpa hak tulis uang/nilai.
+ * - YAYASAN: level 95, pengurus/pimpinan yayasan lintas jenjang, non-bypass (khusus Portal Yayasan tanpa manajemen user/role dan tanpa portal unit).
  * - PUSTAKAWAN (S2): pengelola Perpustakaan Yayasan (`perpustakaan.`) lintas jenjang di `schema_yayasan`.
  * - SEKRETARIS_KELAS (KEP-25): akun khusus pengisi absensi harian satu rombel, ditautkan lewat `rombel.id_user_sekretaris`.
  */
-export const ROLE_LIST = ['DEVELOPER', 'SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
+export const ROLE_LIST = ['DEVELOPER', 'SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
   'GURU_BK', 'STAF_TU', 'PUSTAKAWAN', 'KASIR', 'BENDAHARA', 'SISWA', 'ORANG_TUA', 'SEKRETARIS_KELAS'] as const;
 export type Role = (typeof ROLE_LIST)[number];

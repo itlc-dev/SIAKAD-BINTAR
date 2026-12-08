@@ -18,7 +18,7 @@ import { GridJadwal } from './GridJadwal';
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
 /**
- * ADM-44 Jadwal Saya (GM, WLK) — disamakan dengan tata letak Jadwal Pelajaran Admin (UX-06):
+ * ADM-44 Jadwal Saya (GM, WLK) - disamakan dengan tata letak Jadwal Pelajaran Admin (UX-06):
  * toolbar semester + pintasan Wali Kelas + Cetak, lalu 9 kolom GridJadwal dan 3 kolom RingkasanBebanPanel + Hari Ini.
  */
 export function JadwalSayaGuruPage() {

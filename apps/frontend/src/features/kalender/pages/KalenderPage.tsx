@@ -53,7 +53,7 @@ import {
 const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server');
 
 /** Peran yang boleh mengelola, sama dengan `@Roles(...)` POST/PATCH/DELETE `/kalender` di backend. */
-const PERAN_KELOLA = ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'] as const;
+const PERAN_KELOLA = ['SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'] as const;
 const MAKS_CHIP_PER_SEL = 2;
 /** Backend membatasi `limit` 100; satu bulan jarang melampauinya. */
 const LIMIT_BULAN = 100;
@@ -71,6 +71,7 @@ export function KalenderPage() {
   const me = useSesi((s) => s.me);
   const bolehKelola = me !== null && hasRole(me, [...PERAN_KELOLA], host.jenjang);
   const superAdmin = me !== null && hasRole(me, ['SUPER_ADMIN'], host.jenjang);
+  const yayasan = me !== null && hasRole(me, ['YAYASAN'], null);
 
   const [bulan, setBulan] = useState(() => bulanSekarang());
   const [tanggalDipilih, setTanggalDipilih] = useState<string | null>(null);
@@ -93,8 +94,9 @@ export function KalenderPage() {
     onError: (err) => dialog.gagal(pesanGalat(err)),
   });
 
-  /** Admin unit hanya mengubah agenda unitnya; agenda tingkat yayasan khusus SUPER_ADMIN (backend menolak selain itu). */
-  const bolehUbah = (a: AgendaKalender) => bolehKelola && (superAdmin || a.kode_jenjang !== null);
+  /** Admin unit mengubah agenda unitnya; YAYASAN mengubah agenda tingkat yayasan; SUPER_ADMIN semua. */
+  const bolehUbah = (a: AgendaKalender) =>
+    bolehKelola && (superAdmin || (yayasan ? a.kode_jenjang === null : a.kode_jenjang !== null));
 
   async function konfirmasiHapus(a: AgendaKalender) {
     const ya = await dialog.konfirmasi({ pesan: `Agenda "${a.judul}" akan dihapus. Lanjutkan?`, tombol: 'Ya, Hapus!' });
@@ -298,8 +300,11 @@ const FIELD_FORM = new Set(['judul', 'deskripsi', 'jenis', 'tgl_mulai', 'tgl_sel
 function ModalFormAgenda(p: { mode: 'tambah' | 'ubah'; agenda?: AgendaKalender; tanggal?: string; onTutup: () => void }) {
   const dialog = useDialog();
   const qc = useQueryClient();
-  // Portal jenjang: cakupan terkunci ke unit itu. Portal Yayasan (host.jenjang null): SUPER_ADMIN memilih.
+  const me = useSesi((s) => s.me);
+  const superAdmin = me !== null && hasRole(me, ['SUPER_ADMIN'], null);
+  // Portal jenjang: terkunci ke unit itu. Portal Yayasan: SUPER_ADMIN boleh memilih, YAYASAN terkunci ke tingkat yayasan.
   const jenjangTerkunci = host.jenjang;
+  const kunciYayasanSaja = !jenjangTerkunci && !superAdmin;
   const [nilai, setNilai] = useState<FormAgendaNilai>(() =>
     p.agenda ? dariAgendaKeForm(p.agenda) : formAwal(jenjangTerkunci ?? '', p.tanggal ?? hariIni()),
   );
@@ -424,6 +429,8 @@ function ModalFormAgenda(p: { mode: 'tambah' | 'ubah'; agenda?: AgendaKalender; 
           <CCol sm={9}>
             {jenjangTerkunci ? (
               <CFormInput id="kal-jenjang" value={`Unit ${jenjangTerkunci}`} disabled readOnly />
+            ) : kunciYayasanSaja ? (
+              <CFormInput id="kal-jenjang" value="Seluruh yayasan" disabled readOnly />
             ) : (
               <CFormSelect
                 id="kal-jenjang"

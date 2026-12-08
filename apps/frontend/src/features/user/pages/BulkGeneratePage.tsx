@@ -21,7 +21,7 @@ const LABEL_SUMBER: Record<BulkSumber, string> = {
 };
 
 /**
- * YAY-07 (`/yayasan/bulk-generate`) & ADM-57 (`/admin/users/bulk-generate`) — PRM-09 / K-03.
+ * YAY-07 (`/yayasan/bulk-generate`) & ADM-57 (`/admin/users/bulk-generate`) - PRM-09 / K-03.
  * Hanya dapat dibuka dan dijalankan oleh role `DEVELOPER` (bahkan `SUPER_ADMIN` ditolak 403 oleh server).
  */
 export function BulkGeneratePage() {

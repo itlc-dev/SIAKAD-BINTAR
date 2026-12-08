@@ -13,6 +13,7 @@ const tgl = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const ts = new Date('2026-11-28T09:00:00.000Z');
 const aktor = { id: 'u-1', roles: ['SUPER_ADMIN'] };
 const saUser: AuthUser = { sub: 'u-sa', jenjang: ['SD', 'SMP'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
+const yayasanUser: AuthUser = { sub: 'u-yay', jenjang: [], roles: [{ role: 'YAYASAN', jenjang: null }] };
 const ajSdUser: AuthUser = { sub: 'u-aj', jenjang: ['SD'], roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }] };
 const guruSdUser: AuthUser = { sub: 'u-gm', jenjang: ['SD'], roles: [{ role: 'GURU', jenjang: 'SD' }] };
 
@@ -146,5 +147,26 @@ describe('KalenderService (F3-12)', () => {
 
     const bolehNull = await validate(plainToInstance(UpdateAgendaKalenderDto, { deskripsi: null, kode_jenjang: null, tahun_ajaran: null, warna: null }));
     expect(bolehNull).toEqual([]);
+  });
+
+  it('YAYASAN dapat membaca agenda semua jenjang dan mengelola agenda tingkat yayasan, tetapi ditolak 403 untuk agenda unit', async () => {
+    const svcSmp = buatSvc({ findUnique: async () => contohRow({ kode_jenjang: 'SMP' }) });
+    const det = await svcSmp.detail('ag-1', yayasanUser);
+    expect(det.data.kode_jenjang).toBe('SMP');
+
+    const okYayasan = await buatSvc({}).buat(
+      { judul: 'Rapat Yayasan', tgl_mulai: '2026-12-10', tgl_selesai: '2026-12-10' },
+      yayasanUser,
+      { id: 'u-yay', roles: ['YAYASAN'] },
+    );
+    expect(okYayasan.data.kode_jenjang).toBeNull();
+
+    await expect(
+      buatSvc({}).buat({ judul: 'Agenda SD', tgl_mulai: '2026-12-10', tgl_selesai: '2026-12-10', kode_jenjang: 'SD' }, yayasanUser, {
+        id: 'u-yay',
+        roles: ['YAYASAN'],
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(svcSmp.hapus('ag-1', yayasanUser, { id: 'u-yay', roles: ['YAYASAN'] })).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

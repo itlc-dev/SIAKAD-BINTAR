@@ -117,7 +117,7 @@ export function AsetDetailPage() {
     const a = asetQ.data?.data;
     if (!a) return;
     const ya = await dialog.konfirmasi({
-      pesan: `Aset "${a.kode_aset} — ${a.nama_aset}" akan dihapus dari daftar (soft delete). Riwayat pemeliharaan tetap tersimpan di database. Lanjutkan?`,
+      pesan: `Aset "${a.kode_aset} - ${a.nama_aset}" akan dihapus dari daftar (soft delete). Riwayat pemeliharaan tetap tersimpan di database. Lanjutkan?`,
       tombol: 'Ya, Hapus!',
     });
     if (ya) hapusMut.mutate();
@@ -170,7 +170,7 @@ export function AsetDetailPage() {
         </PanelCard>
       ) : (
         <>
-          <PanelCard judul={`${aset.kode_aset} — ${aset.nama_aset}`}>
+          <PanelCard judul={`${aset.kode_aset} - ${aset.nama_aset}`}>
             <CRow className="g-3">
               <CCol md={6}>
                 <dl className="row mb-0">
@@ -185,12 +185,12 @@ export function AsetDetailPage() {
 
                   <dt className="col-sm-5 text-body-secondary">Kategori</dt>
                   <dd className="col-sm-7">
-                    {aset.kategori.kode_kategori} — {aset.kategori.nama_kategori}
+                    {aset.kategori.kode_kategori} - {aset.kategori.nama_kategori}
                   </dd>
 
                   <dt className="col-sm-5 text-body-secondary">Ruangan</dt>
                   <dd className="col-sm-7">
-                    {aset.ruangan ? `${aset.ruangan.kode_ruangan} — ${aset.ruangan.nama_ruangan}` : '-'}
+                    {aset.ruangan ? `${aset.ruangan.kode_ruangan} - ${aset.ruangan.nama_ruangan}` : '-'}
                   </dd>
                 </dl>
               </CCol>
@@ -420,7 +420,7 @@ function ModalFormPemeliharaan(p: { idAset: string; staf: Staf[]; onTutup: () =>
               {p.staf.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nama_lengkap}
-                  {s.jabatan ? ` — ${s.jabatan}` : ''}
+                  {s.jabatan ? ` - ${s.jabatan}` : ''}
                 </option>
               ))}
             </CFormSelect>

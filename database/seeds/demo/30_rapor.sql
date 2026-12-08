@@ -47,7 +47,7 @@ END $$;
 -- dikosongkan lagi di akhir berkas.
 SELECT set_config('app.actor_roles', 'SUPER_ADMIN', false),
        set_config('app.actor_id', coalesce(
-         (SELECT id::text FROM schema_yayasan.users WHERE username = 'demo.yayasan' AND deleted_at IS NULL),
+         (SELECT id::text FROM schema_yayasan.users WHERE username = 'demo.superadmin' AND deleted_at IS NULL),
          (SELECT id::text FROM schema_yayasan.users WHERE username = 'superadmin' AND deleted_at IS NULL)
        ), false);
 

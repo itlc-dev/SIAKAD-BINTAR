@@ -87,7 +87,7 @@ describe('TemplateKelasService', () => {
   });
 
   it('buat otomatis mengisi urutan rapat (tanpa loncat/ganda), mendukung ATAS, BAWAH, TUKAR, dan menolak duplikat 409', async () => {
-    // Data awal sengaja memiliki celah (urutan 2 lalu 5) — harus otomatis dirapatkan menjadi 1..N!
+    // Data awal sengaja memiliki celah (urutan 2 lalu 5) - harus otomatis dirapatkan menjadi 1..N!
     const { svc, ringkas } = buatMemoriTemplate([
       { id: 't-1', nama_template: 'A', urutan: 2 },
       { id: 't-2', nama_template: 'B', urutan: 5 },

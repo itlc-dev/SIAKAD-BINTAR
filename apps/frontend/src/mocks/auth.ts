@@ -14,6 +14,7 @@ const SEMUA = ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM', 'DEMO'] as const;
 
 const AKUN: Record<string, AuthMe> = {
   superadmin: { id: '10000000-0000-4000-8000-000000000001', username: 'superadmin', nama_lengkap: 'Super Admin Dummy', email: 'superadmin@example.test', avatar_url: null, roles: [{ role: 'SUPER_ADMIN', jenjang: null }], jenjang: [...SEMUA], must_change_password: false },
+  yayasan: { id: '10000000-0000-4000-8000-000000000006', username: 'yayasan', nama_lengkap: 'Pengurus Yayasan Dummy', email: 'yayasan@example.test', avatar_url: null, roles: [{ role: 'YAYASAN', jenjang: null }], jenjang: [], must_change_password: false },
   adminsd: { id: '10000000-0000-4000-8000-000000000002', username: 'adminsd', nama_lengkap: 'Admin SD Dummy', email: 'adminsd@example.test', avatar_url: null, roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SD' }], jenjang: ['SD'], must_change_password: false },
   gurusd: { id: '10000000-0000-4000-8000-000000000003', username: 'gurusd', nama_lengkap: 'Guru SD Dummy', email: 'gurusd@example.test', avatar_url: null, roles: [{ role: 'GURU', jenjang: 'SD' }], jenjang: ['SD'], must_change_password: false },
   gurusmp: { id: '10000000-0000-4000-8000-000000000004', username: 'gurusmp', nama_lengkap: 'Guru SMP Dummy', email: 'gurusmp@example.test', avatar_url: null, roles: [{ role: 'GURU', jenjang: 'SMP' }], jenjang: ['SMP'], must_change_password: false },

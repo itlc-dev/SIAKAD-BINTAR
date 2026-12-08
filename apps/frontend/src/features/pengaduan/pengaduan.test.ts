@@ -101,6 +101,12 @@ describe('bolehKelolaPengaduan', () => {
     expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'YAYASAN' }), ['SUPER_ADMIN'])).toBe(true);
   });
 
+  it('YAYASAN hanya mengelola tujuan YAYASAN, bukan BK atau ADMIN', () => {
+    expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'YAYASAN' }), ['YAYASAN'])).toBe(true);
+    expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'BK' }), ['YAYASAN'])).toBe(false);
+    expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'ADMIN' }), ['YAYASAN'])).toBe(false);
+  });
+
   it('guru BK hanya tujuan BK', () => {
     expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'BK' }), ['GURU_BK'])).toBe(true);
     expect(bolehKelolaPengaduan(item({ tujuan_pengaduan: 'ADMIN' }), ['GURU_BK'])).toBe(false);

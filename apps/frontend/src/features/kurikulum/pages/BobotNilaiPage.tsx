@@ -448,7 +448,7 @@ export function BobotNilaiPage() {
             </>
           )}
 
-          <div className="fw-semibold mb-2">2. Kurikulum Merdeka — Rumus Nilai Akhir &amp; Deskripsi</div>
+          <div className="fw-semibold mb-2">2. Kurikulum Merdeka - Rumus Nilai Akhir &amp; Deskripsi</div>
           <CRow className="g-2 mb-3">
             <CCol md={6}>
               <CCard
@@ -554,7 +554,7 @@ export function BobotNilaiPage() {
           </CRow>
 
           <hr />
-          <div className="fw-semibold mb-2">3. Kurikulum 2013 (K13) — KKM &amp; Bobot Komponen</div>
+          <div className="fw-semibold mb-2">3. Kurikulum 2013 (K13) - KKM &amp; Bobot Komponen</div>
           <CRow className="g-2 mb-2">
             <CCol md={3}>
               <label className="form-label small mb-1">KKM (0–100)</label>

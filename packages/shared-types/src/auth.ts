@@ -129,6 +129,12 @@ export interface ListUsersQuery {
   limit?: number;
 }
 
+/** Satu penugasan role. `id_unit_jenjang: null` = global (Delta D1). */
+export interface UserRoleInput {
+  id_role: string;
+  id_unit_jenjang: string | null;
+}
+
 // POST /users
 export interface CreateUserRequest {
   username: string;
@@ -136,6 +142,8 @@ export interface CreateUserRequest {
   email?: string;
   no_hp?: string;
   password: string;
+  /** Role awal yang langsung ditetapkan secara atomik saat membuat user (opsional). */
+  roles?: UserRoleInput[];
 }
 
 // PATCH /users/:id. DELETE /users/:id = soft delete (`deleted_at`).
@@ -146,18 +154,12 @@ export interface UpdateUserRequest {
   is_active?: boolean;
 }
 
-/** Satu penugasan role. `id_unit_jenjang: null` = global (Delta D1). */
-export interface UserRoleInput {
-  id_role: string;
-  id_unit_jenjang: string | null;
-}
-
-// PUT /users/:id/roles (SA). Mengganti seluruh daftar role user.
+// PUT /users/:id/roles (SA penuh; AJ hanya role operasional pada jenjang wewenangnya).
 export interface SetUserRolesRequest {
   roles: UserRoleInput[];
 }
 
-/** Satu baris `GET /roles` (SA; USL-025): sumber `id_role` untuk `PUT /users/:id/roles`. Urut `level_hierarki` tertinggi dulu. */
+/** Satu baris `GET /roles` (SA penuh; AJ tersaring ke role operasional): sumber `id_role` untuk `PUT /users/:id/roles`. Urut `level_hierarki` tertinggi dulu. */
 export interface RoleRef {
   id: string;
   nama_role: Role;
@@ -165,7 +167,7 @@ export interface RoleRef {
   level_hierarki: number;
 }
 
-/** Satu baris `GET /unit-jenjang` (SA; USL-025): sumber `id_unit_jenjang` untuk `PUT /users/:id/roles`. Urut `JENJANG_LIST`. */
+/** Satu baris `GET /unit-jenjang` (SA penuh; AJ tersaring ke jenjang wewenangnya): sumber `id_unit_jenjang` untuk `PUT /users/:id/roles`. Urut `JENJANG_LIST`. */
 export interface UnitJenjangRingkas {
   id: string;
   kode_jenjang: Jenjang;
@@ -185,7 +187,7 @@ export const BULK_SUMBER_LIST = ['SISWA', 'GURU', 'ORTU'] as const;
 export type BulkSumber = (typeof BULK_SUMBER_LIST)[number];
 
 /**
- * POST /users/bulk-generate (khusus DEVELOPER — PRM-09 / K-03; jenjang dari body `jenjang` atau header `X-Jenjang`).
+ * POST /users/bulk-generate (khusus DEVELOPER - PRM-09 / K-03; jenjang dari body `jenjang` atau header `X-Jenjang`).
  * Hanya menginisialisasi akun/sandi untuk data yang belum punya sandi/akun:
  * - `SISWA`: sandi awal tanggal lahir `ddMMyyyy`, belum aktif; email diisi `<NISN>@students.ypbinatarunajaya.sch.id` bila kosong.
  * - `GURU` (guru dan staf): sandi awal tanggal lahir `ddMMyyyy`, belum aktif.

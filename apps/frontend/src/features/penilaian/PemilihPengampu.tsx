@@ -4,8 +4,8 @@ import { kelompokRombel, type PilihanPengampuItem } from './pilihan-pengampu';
 
 /**
  * Pemilih kelas bertingkat untuk halaman input nilai (ADM-18 Formatif & ADM-19 Sumatif/K13):
- * 1. Dropdown Tingkat — menyaring daftar rombel pada dropdown kedua.
- * 2. Dropdown Rombel (Mapel) — menampilkan rombel & mapel sesuai tingkat terpilih.
+ * 1. Dropdown Tingkat - menyaring daftar rombel pada dropdown kedua.
+ * 2. Dropdown Rombel (Mapel) - menampilkan rombel & mapel sesuai tingkat terpilih.
  */
 export function PemilihPengampu(p: {
   daftar: readonly PilihanPengampuItem[];

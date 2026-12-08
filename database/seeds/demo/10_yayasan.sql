@@ -40,7 +40,7 @@ DO $$
 DECLARE v_admin uuid; v_j text := current_setting('demo.jenjang');
 BEGIN
   SELECT coalesce(
-    (SELECT id FROM schema_yayasan.users WHERE username = 'demo.yayasan' AND deleted_at IS NULL),
+    (SELECT id FROM schema_yayasan.users WHERE username = 'demo.superadmin' AND deleted_at IS NULL),
     (SELECT id FROM schema_yayasan.users WHERE username = 'superadmin' AND deleted_at IS NULL)
   ) INTO v_admin;
 
@@ -74,7 +74,7 @@ DO $$
 DECLARE v_admin uuid; v_j text := current_setting('demo.jenjang'); v_rombel uuid;
 BEGIN
   SELECT coalesce(
-    (SELECT id FROM schema_yayasan.users WHERE username = 'demo.yayasan' AND deleted_at IS NULL),
+    (SELECT id FROM schema_yayasan.users WHERE username = 'demo.superadmin' AND deleted_at IS NULL),
     (SELECT id FROM schema_yayasan.users WHERE username = 'superadmin' AND deleted_at IS NULL)
   ) INTO v_admin;
   EXECUTE format('SELECT r.id FROM %I.rombel r JOIN %I.semester s ON s.id = r.id_semester AND s.is_active ORDER BY r.nama_rombel LIMIT 1',

@@ -30,7 +30,7 @@ import type {
   UpdateStatusPengaduanDto,
 } from './pengaduan.dto';
 
-type PeranPenangan = 'SUPER_ADMIN' | 'UNIT_ADMIN' | 'BK' | 'PELAPOR';
+type PeranPenangan = 'SUPER_ADMIN' | 'YAYASAN' | 'UNIT_ADMIN' | 'BK' | 'PELAPOR';
 
 type BarisPengaduanRingkas = Prisma.PengaduanGetPayload<{
   include: {
@@ -50,6 +50,7 @@ const PESAN_TIDAK_ADA = 'Pengaduan tidak ditemukan';
 
 function peranPenangan(user: AuthUser, jenjang: Jenjang): PeranPenangan {
   if (hasRole(user, ['SUPER_ADMIN'], jenjang)) return 'SUPER_ADMIN';
+  if (hasRole(user, ['YAYASAN'])) return 'YAYASAN';
   if (hasRole(user, ['ADMIN_JENJANG', 'KEPALA_SEKOLAH'], jenjang)) return 'UNIT_ADMIN';
   if (hasRole(user, ['GURU_BK'], jenjang)) return 'BK';
   return 'PELAPOR';
@@ -106,7 +107,7 @@ function kePengaduanItem(
  * Layanan Modul Pengaduan (F4-03 / N8 / R12; layar ADM-39, SO-06, YAY-06).
  * - Semua penulisan melewati `tenant.transaksi(aktor, ...)`.
  * - Jika `is_anonim = true`, `id_pelapor` dan `nama_pelapor` tidak pernah dikirim ke penangan (`null`).
- * - Pengaduan langsung ke `YAYASAN` hanya dapat dibaca dan ditangani oleh `SUPER_ADMIN`.
+ * - Pengaduan langsung ke `YAYASAN` hanya dapat dibaca dan ditangani oleh `YAYASAN` atau `SUPER_ADMIN`.
  */
 @Injectable()
 export class PengaduanService {
@@ -129,8 +130,14 @@ export class PengaduanService {
   /** Memastikan penangan berhak memodifikasi (balas, ubah status, eskalasi) suatu pengaduan. */
   private cekBolehKelola(row: { tujuan_pengaduan: string }, peran: PeranPenangan) {
     if (peran === 'SUPER_ADMIN') return;
+    if (peran === 'YAYASAN') {
+      if (row.tujuan_pengaduan !== 'YAYASAN') {
+        throw new ForbiddenException('Pengurus Yayasan hanya dapat menangani pengaduan tujuan Yayasan');
+      }
+      return;
+    }
     if (row.tujuan_pengaduan === 'YAYASAN') {
-      throw new ForbiddenException('Pengaduan tujuan Yayasan hanya dapat ditangani oleh Super Admin Yayasan');
+      throw new ForbiddenException('Pengaduan tujuan Yayasan hanya dapat ditangani oleh Pengurus Yayasan atau Super Admin');
     }
     if (peran === 'BK' && row.tujuan_pengaduan !== 'BK') {
       throw new ForbiddenException('Guru BK hanya dapat menangani pengaduan tujuan BK');
@@ -335,19 +342,8 @@ export class PengaduanService {
     return paged(data, page, limit, total);
   }
 
-  /** `GET /pengaduan/:id` (SISWA, ORANG_TUA, GURU_BK, ADMIN_JENJANG, KEPALA_SEKOLAH, SUPER_ADMIN): detail + linimasa respon. */
-  async detail(id: string, user: AuthUser) {
-    const jenjang = this.tenant.jenjang;
-    const row = (await this.tenant.db.pengaduan.findUnique({
-      where: { id },
-      include: {
-        penanganan: { select: { nama_lengkap: true } },
-        pengaduan_respon: { orderBy: [{ created_at: 'asc' }, { id: 'asc' }] },
-      },
-    })) as BarisPengaduanDetail | null;
-    if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
-
-    const peran = peranPenangan(user, jenjang);
+  /** Menyusun respons detail pengaduan dari baris DB + pemeriksaan hak akses sesuai peran. */
+  private async susunDetail(row: BarisPengaduanDetail, jenjang: Jenjang, user: AuthUser, peran: PeranPenangan) {
     const sudahDieskalasi = row.pengaduan_respon.some((r) => r.tipe_respon === 'ESKALASI');
     const untukPelaporSendiri = peran === 'PELAPOR';
 
@@ -355,9 +351,13 @@ export class PengaduanService {
       if (row.id_pelapor !== user.sub) {
         throw new ForbiddenException('Anda tidak berhak melihat pengaduan ini');
       }
+    } else if (peran === 'YAYASAN') {
+      if (row.tujuan_pengaduan !== 'YAYASAN') {
+        throw new ForbiddenException('Pengurus Yayasan hanya dapat mengakses pengaduan tujuan Yayasan');
+      }
     } else if (peran === 'UNIT_ADMIN') {
       if (row.tujuan_pengaduan === 'YAYASAN' && !sudahDieskalasi) {
-        throw new ForbiddenException('Pengaduan langsung ke Yayasan hanya dapat dilihat oleh Super Admin Yayasan');
+        throw new ForbiddenException('Pengaduan langsung ke Yayasan hanya dapat dilihat oleh Pengurus Yayasan atau Super Admin');
       }
     } else if (peran === 'BK') {
       const dieskalasiSendiri = row.pengaduan_respon.some((r) => r.tipe_respon === 'ESKALASI' && r.id_responder === user.sub);
@@ -394,41 +394,75 @@ export class PengaduanService {
     return ok(hasil);
   }
 
+  /** `GET /pengaduan/:id` (SISWA, ORANG_TUA, GURU_BK, ADMIN_JENJANG, KEPALA_SEKOLAH, SUPER_ADMIN): detail + linimasa respon. */
+  async detail(id: string, user: AuthUser) {
+    const jenjang = this.tenant.jenjang;
+    const row = (await this.tenant.db.pengaduan.findUnique({
+      where: { id },
+      include: {
+        penanganan: { select: { nama_lengkap: true } },
+        pengaduan_respon: { orderBy: [{ created_at: 'asc' }, { id: 'asc' }] },
+      },
+    })) as BarisPengaduanDetail | null;
+    if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
+    return this.susunDetail(row, jenjang, user, peranPenangan(user, jenjang));
+  }
+
+  /** `GET /pengaduan/yayasan/:jenjang/:id` [Y] (YAYASAN, SUPER_ADMIN): detail pengaduan tujuan Yayasan lintas jenjang. */
+  async detailYayasan(jenjang: Jenjang, id: string, user: AuthUser) {
+    const row = (await this.manager.jenjang(jenjang).pengaduan.findUnique({
+      where: { id },
+      include: {
+        penanganan: { select: { nama_lengkap: true } },
+        pengaduan_respon: { orderBy: [{ created_at: 'asc' }, { id: 'asc' }] },
+      },
+    })) as BarisPengaduanDetail | null;
+    if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
+    const peran: PeranPenangan = hasRole(user, ['SUPER_ADMIN']) ? 'SUPER_ADMIN' : 'YAYASAN';
+    return this.susunDetail(row, jenjang, user, peran);
+  }
+
+  private async jalankanTambahRespon(
+    tx: Prisma.TransactionClient,
+    id: string,
+    dto: CreateResponPengaduanDto,
+    user: AuthUser,
+    peran: PeranPenangan,
+  ) {
+    const tipeRespon = dto.tipe_respon ?? 'BALASAN';
+    const row = await tx.pengaduan.findUnique({
+      where: { id },
+      select: { id: true, tujuan_pengaduan: true, status: true, id_penanganan: true },
+    });
+    if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
+    this.cekBolehKelola(row, peran);
+
+    const dibuat = await tx.pengaduanRespon.create({
+      data: {
+        id_pengaduan: id,
+        id_responder: user.sub,
+        isi_respon: dto.isi_respon,
+        tipe_respon: tipeRespon,
+      },
+    });
+
+    const ubahan: Prisma.PengaduanUncheckedUpdateInput = {};
+    if (row.status === 'BARU' && tipeRespon === 'BALASAN') ubahan.status = 'DIPROSES';
+    if (row.id_penanganan === null) {
+      const guru = await tx.guru.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
+      if (guru) ubahan.id_penanganan = guru.id;
+    }
+    if (Object.keys(ubahan).length) {
+      await tx.pengaduan.update({ where: { id }, data: ubahan });
+    }
+    return dibuat;
+  }
+
   /** `POST /pengaduan/:id/respon` (GURU_BK, ADMIN_JENJANG, SUPER_ADMIN): tambah balasan atau catatan internal. */
   async tambahRespon(id: string, dto: CreateResponPengaduanDto, user: AuthUser, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     const peran = peranPenangan(user, jenjang);
-    const tipeRespon = dto.tipe_respon ?? 'BALASAN';
-
-    const responBaru = await this.tenant.transaksi(aktor, async (tx) => {
-      const row = await tx.pengaduan.findUnique({
-        where: { id },
-        select: { id: true, tujuan_pengaduan: true, status: true, id_penanganan: true },
-      });
-      if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
-      this.cekBolehKelola(row, peran);
-
-      const dibuat = await tx.pengaduanRespon.create({
-        data: {
-          id_pengaduan: id,
-          id_responder: user.sub,
-          isi_respon: dto.isi_respon,
-          tipe_respon: tipeRespon,
-        },
-      });
-
-      const ubahan: Prisma.PengaduanUncheckedUpdateInput = {};
-      if (row.status === 'BARU' && tipeRespon === 'BALASAN') ubahan.status = 'DIPROSES';
-      if (row.id_penanganan === null) {
-        const guru = await tx.guru.findFirst({ where: { id_user: user.sub, deleted_at: null }, select: { id: true } });
-        if (guru) ubahan.id_penanganan = guru.id;
-      }
-      if (Object.keys(ubahan).length) {
-        await tx.pengaduan.update({ where: { id }, data: ubahan });
-      }
-      return dibuat;
-    });
-
+    const responBaru = await this.tenant.transaksi(aktor, (tx) => this.jalankanTambahRespon(tx, id, dto, user, peran));
     const peta = await this.petaNamaUser([user.sub]);
     const data: PengaduanResponItem = {
       id: responBaru.id,
@@ -442,34 +476,74 @@ export class PengaduanService {
     return ok(data, 'Respon pengaduan berhasil dikirim');
   }
 
+  /** `POST /pengaduan/yayasan/:jenjang/:id/respon` [Y] (YAYASAN, SUPER_ADMIN): balas pengaduan tujuan Yayasan. */
+  async tambahResponYayasan(jenjang: Jenjang, id: string, dto: CreateResponPengaduanDto, user: AuthUser, aktor: Aktor) {
+    const peran: PeranPenangan = hasRole(user, ['SUPER_ADMIN']) ? 'SUPER_ADMIN' : 'YAYASAN';
+    const responBaru = await this.tenant.transaksiUntuk(jenjang, aktor, (tx) => this.jalankanTambahRespon(tx, id, dto, user, peran));
+    const peta = await this.petaNamaUser([user.sub]);
+    const data: PengaduanResponItem = {
+      id: responBaru.id,
+      id_pengaduan: responBaru.id_pengaduan,
+      id_responder: responBaru.id_responder,
+      nama_responder: peta.get(user.sub) ?? null,
+      isi_respon: responBaru.isi_respon,
+      tipe_respon: responBaru.tipe_respon as TipeResponPengaduan,
+      created_at: responBaru.created_at.toISOString(),
+    };
+    return ok(data, 'Respon pengaduan berhasil dikirim');
+  }
+
+  private async jalankanUbahStatus(
+    tx: Prisma.TransactionClient,
+    id: string,
+    dto: UpdateStatusPengaduanDto,
+    peran: PeranPenangan,
+  ) {
+    const row = await tx.pengaduan.findUnique({ where: { id }, select: { id: true, tujuan_pengaduan: true } });
+    if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
+    this.cekBolehKelola(row, peran);
+
+    if (typeof dto.id_penanganan === 'string') {
+      const guru = await tx.guru.findFirst({ where: { id: dto.id_penanganan, deleted_at: null }, select: { id: true } });
+      if (!guru) throw new UnprocessableEntityException('Guru penangan tidak ditemukan');
+    }
+
+    return tx.pengaduan.update({
+      where: { id },
+      data: {
+        status: dto.status,
+        ...(dto.prioritas !== undefined ? { prioritas: dto.prioritas } : {}),
+        ...(dto.id_penanganan !== undefined ? { id_penanganan: dto.id_penanganan } : {}),
+      },
+      include: {
+        penanganan: { select: { nama_lengkap: true } },
+        pengaduan_respon: { select: { tipe_respon: true } },
+      },
+    });
+  }
+
   /** `PATCH /pengaduan/:id/status` (GURU_BK, ADMIN_JENJANG, SUPER_ADMIN): perbarui status, prioritas, atau guru penangan. */
   async ubahStatus(id: string, dto: UpdateStatusPengaduanDto, user: AuthUser, aktor: Aktor) {
     const jenjang = this.tenant.jenjang;
     const peran = peranPenangan(user, jenjang);
+    const diperbarui = await this.tenant.transaksi(aktor, (tx) => this.jalankanUbahStatus(tx, id, dto, peran));
 
-    const diperbarui = await this.tenant.transaksi(aktor, async (tx) => {
-      const row = await tx.pengaduan.findUnique({ where: { id }, select: { id: true, tujuan_pengaduan: true } });
-      if (!row) throw new NotFoundException(PESAN_TIDAK_ADA);
-      this.cekBolehKelola(row, peran);
+    const peta = diperbarui.is_anonim ? new Map<string, string>() : await this.petaNamaUser([diperbarui.id_pelapor]);
+    return ok(
+      kePengaduanItem(diperbarui, jenjang, {
+        namaPelapor: diperbarui.is_anonim ? null : (peta.get(diperbarui.id_pelapor) ?? null),
+        jumlahRespon: diperbarui.pengaduan_respon.length,
+        sudahDieskalasi: diperbarui.pengaduan_respon.some((r) => r.tipe_respon === 'ESKALASI'),
+        untukPelaporSendiri: false,
+      }),
+      'Status pengaduan diperbarui',
+    );
+  }
 
-      if (typeof dto.id_penanganan === 'string') {
-        const guru = await tx.guru.findFirst({ where: { id: dto.id_penanganan, deleted_at: null }, select: { id: true } });
-        if (!guru) throw new UnprocessableEntityException('Guru penangan tidak ditemukan');
-      }
-
-      return tx.pengaduan.update({
-        where: { id },
-        data: {
-          status: dto.status,
-          ...(dto.prioritas !== undefined ? { prioritas: dto.prioritas } : {}),
-          ...(dto.id_penanganan !== undefined ? { id_penanganan: dto.id_penanganan } : {}),
-        },
-        include: {
-          penanganan: { select: { nama_lengkap: true } },
-          pengaduan_respon: { select: { tipe_respon: true } },
-        },
-      });
-    });
+  /** `PATCH /pengaduan/yayasan/:jenjang/:id/status` [Y] (YAYASAN, SUPER_ADMIN): perbarui status pengaduan tujuan Yayasan. */
+  async ubahStatusYayasan(jenjang: Jenjang, id: string, dto: UpdateStatusPengaduanDto, user: AuthUser, aktor: Aktor) {
+    const peran: PeranPenangan = hasRole(user, ['SUPER_ADMIN']) ? 'SUPER_ADMIN' : 'YAYASAN';
+    const diperbarui = await this.tenant.transaksiUntuk(jenjang, aktor, (tx) => this.jalankanUbahStatus(tx, id, dto, peran));
 
     const peta = diperbarui.is_anonim ? new Map<string, string>() : await this.petaNamaUser([diperbarui.id_pelapor]);
     return ok(

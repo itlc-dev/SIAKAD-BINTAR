@@ -18,7 +18,7 @@ WHERE u.deleted_at IS NULL
   AND u.activated_at IS NULL
   AND (
     u.username ~ '^(sd|smp|mts|sma|smktr|smkbm|demo)\.'
-    OR u.username IN ('superadmin', 'pustakawan', 'guru.lintas', 'admin.smk', 'staf.lintas')
+    OR u.username IN ('superadmin', 'yayasan', 'pustakawan', 'guru.lintas', 'admin.smk', 'staf.lintas')
   )
   AND u.username !~ '^(sd|smp|mts|sma|smktr|smkbm|demo)\.s000[1-3]$';
 

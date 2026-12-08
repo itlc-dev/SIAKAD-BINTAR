@@ -19,6 +19,12 @@ export class ListUsersQueryDto {
   @ApiPropertyOptional({ maxLength: 100 }) @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value)) @IsString() @MaxLength(100) q?: string;
 }
 
+export class UserRoleInputDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() id_role!: string;
+  /** null = role global (Delta D1). */
+  @ApiPropertyOptional({ format: 'uuid', nullable: true, description: 'null = role global (Delta D1)' }) @IsOptional() @IsUUID() id_unit_jenjang!: string | null;
+}
+
 export class CreateUserDto {
   @ApiProperty({ example: 'budi.santoso', description: '3-50 karakter: huruf kecil, angka, titik, garis bawah, atau strip' })
   @IsString() @Matches(POLA_USERNAME, { message: 'username 3-50 karakter: huruf kecil, angka, titik, garis bawah, atau strip' })
@@ -27,6 +33,9 @@ export class CreateUserDto {
   @ApiPropertyOptional() @IsOptional() @IsEmail() @MaxLength(255) email?: string;
   @ApiPropertyOptional() @IsOptional() @Matches(POLA_NO_HP, { message: PESAN_NO_HP }) no_hp?: string;
   @ApiProperty({ minLength: 8, maxLength: 72, format: 'password' }) @IsString() @MinLength(8) @MaxLength(72) password!: string;
+  @ApiPropertyOptional({ type: () => [UserRoleInputDto], description: 'Daftar role awal yang langsung diberikan saat membuat user' })
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => UserRoleInputDto)
+  roles?: UserRoleInputDto[];
 }
 
 export class UpdateUserDto {
@@ -42,19 +51,13 @@ export class ResetSandiDto {
   @ApiPropertyOptional({ maxLength: 500 }) @IsOptional() @IsString() @MaxLength(500) catatan?: string;
 }
 
-export class UserRoleInputDto {
-  @ApiProperty({ format: 'uuid' }) @IsUUID() id_role!: string;
-  /** null = role global (Delta D1). */
-  @ApiPropertyOptional({ format: 'uuid', nullable: true, description: 'null = role global (Delta D1)' }) @IsOptional() @IsUUID() id_unit_jenjang!: string | null;
-}
-
 export class SetUserRolesDto {
   @ApiProperty({ type: () => [UserRoleInputDto], description: 'Mengganti seluruh daftar role user' })
   @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => UserRoleInputDto)
   roles!: UserRoleInputDto[];
 }
 
-/** POST /users/bulk-generate (khusus DEVELOPER — PRM-09 / K-03). */
+/** POST /users/bulk-generate (khusus DEVELOPER - PRM-09 / K-03). */
 export class BulkGenerateUsersDto {
   @ApiProperty({ enum: BULK_SUMBER_LIST }) @IsIn(BULK_SUMBER_LIST) sumber!: BulkSumber;
   @ApiPropertyOptional({ enum: JENJANG_LIST, description: 'Opsional bila header X-Jenjang sudah dikirim' })

@@ -150,7 +150,7 @@ export function TranskripNilaiPage() {
                   >
                     {semuaSemester.map((s) => (
                       <option key={s.id_semester} value={s.id_semester}>
-                        {s.kode_tahun_ajaran} · {s.nama_semester} ({s.nama_rombel}) — {labelTabTranskrip(s).teks}
+                        {s.kode_tahun_ajaran} · {s.nama_semester} ({s.nama_rombel}) · {labelTabTranskrip(s).teks}
                       </option>
                     ))}
                   </CFormSelect>
@@ -234,14 +234,14 @@ export function TranskripNilaiPage() {
                                   {semAktif.sikap_k13.predikat_spiritual
                                     ? `${semAktif.sikap_k13.predikat_spiritual} (${LABEL_PREDIKAT_SIKAP_K13[semAktif.sikap_k13.predikat_spiritual]})`
                                     : '-'}
-                                  {semAktif.sikap_k13.deskripsi_spiritual ? ` — ${semAktif.sikap_k13.deskripsi_spiritual}` : ''}
+                                  {semAktif.sikap_k13.deskripsi_spiritual ? ` - ${semAktif.sikap_k13.deskripsi_spiritual}` : ''}
                                 </div>
                                 <div className="mt-1">
                                   <strong>Sosial:</strong>{' '}
                                   {semAktif.sikap_k13.predikat_sosial
                                     ? `${semAktif.sikap_k13.predikat_sosial} (${LABEL_PREDIKAT_SIKAP_K13[semAktif.sikap_k13.predikat_sosial]})`
                                     : '-'}
-                                  {semAktif.sikap_k13.deskripsi_sosial ? ` — ${semAktif.sikap_k13.deskripsi_sosial}` : ''}
+                                  {semAktif.sikap_k13.deskripsi_sosial ? ` - ${semAktif.sikap_k13.deskripsi_sosial}` : ''}
                                 </div>
                               </div>
                             )}

@@ -8,22 +8,30 @@ const KUNCI_PORTAL = 'portal.terakhir';
 
 export type TargetUnit = Jenjang | 'admin';
 
-/** Role global (SUPER_ADMIN atau DEVELOPER): `jenjang` role bernilai null (PLAN §4.4, PRM-01). */
-export const aksesGlobal = (me: AuthMe) => me.roles.some((r) => (r.role === 'SUPER_ADMIN' || r.role === 'DEVELOPER') && r.jenjang === null);
+/** Boleh mengakses Portal Yayasan (`admin.<domain>`): SUPER_ADMIN, YAYASAN, atau DEVELOPER global. */
+export const bolehPortalYayasan = (me: AuthMe) =>
+  me.roles.some((r) => (r.role === 'SUPER_ADMIN' || r.role === 'YAYASAN' || r.role === 'DEVELOPER') && r.jenjang === null);
+
+/** Akses sistem lintas seluruh jenjang (subdomain unit mana pun): SUPER_ADMIN atau DEVELOPER global (bukan YAYASAN). */
+export const aksesSemuaJenjang = (me: AuthMe) =>
+  me.roles.some((r) => (r.role === 'SUPER_ADMIN' || r.role === 'DEVELOPER') && r.jenjang === null);
+
+/** Alias kompatibilitas untuk akses lintas semua jenjang (`SUPER_ADMIN` / `DEVELOPER`). */
+export const aksesGlobal = aksesSemuaJenjang;
 
 /** Pemeriksaan setelah login (PLAN §4.4). Header X-Jenjang bukan bukti akses: ini hanya untuk tampilan, backend tetap memeriksa. */
 export function bolehMasukHost(me: AuthMe): boolean {
   // Perpustakaan Yayasan melayani semua peran (katalog dan pinjaman saya); menu per peran disaring routeBoleh.
   if (host.mode === 'sso' || host.mode === 'siakad' || host.mode === 'perpustakaan') return true;
-  if (host.mode === 'yayasan') return aksesGlobal(me);
-  if (host.mode === 'jenjang') return aksesGlobal(me) || (host.jenjang !== null && me.jenjang.includes(host.jenjang));
+  if (host.mode === 'yayasan') return bolehPortalYayasan(me);
+  if (host.mode === 'jenjang') return aksesSemuaJenjang(me) || (host.jenjang !== null && me.jenjang.includes(host.jenjang));
   return false;
 }
 
 /** Daftar unit (Portal Yayasan + jenjang) yang boleh dibuka user untuk auto-redirect atau pemilih unit SSO. */
 export function tujuanUnitTersedia(me: AuthMe): TargetUnit[] {
   const daftar: TargetUnit[] = [];
-  if (aksesGlobal(me)) daftar.push('admin');
+  if (bolehPortalYayasan(me)) daftar.push('admin');
   for (const j of JENJANG_LIST) {
     if (me.jenjang.includes(j)) daftar.push(j);
   }
@@ -223,9 +231,9 @@ export function returnToSah(
     const info = resolveHost(u.hostname, true, pilihan);
     if (info.mode === 'siakad') return izinkanSiakad ? u.toString() : null;
     if (info.mode === 'perpustakaan') return u.toString();
-    if (info.mode === 'yayasan') return aksesGlobal(me) ? u.toString() : null;
+    if (info.mode === 'yayasan') return bolehPortalYayasan(me) ? u.toString() : null;
     if (info.mode === 'jenjang' && info.jenjang) {
-      return aksesGlobal(me) || me.jenjang.includes(info.jenjang) ? u.toString() : null;
+      return aksesSemuaJenjang(me) || me.jenjang.includes(info.jenjang) ? u.toString() : null;
     }
     return null;
   }
@@ -237,9 +245,9 @@ export function returnToSah(
   const info = resolveHost(u.hostname, false, null);
   if (info.mode === 'siakad') return izinkanSiakad ? u.toString() : null;
   if (info.mode === 'perpustakaan') return u.toString();
-  if (info.mode === 'yayasan') return aksesGlobal(me) ? u.toString() : null;
+  if (info.mode === 'yayasan') return bolehPortalYayasan(me) ? u.toString() : null;
   if (info.mode === 'jenjang' && info.jenjang) {
-    return aksesGlobal(me) || me.jenjang.includes(info.jenjang) ? u.toString() : null;
+    return aksesSemuaJenjang(me) || me.jenjang.includes(info.jenjang) ? u.toString() : null;
   }
   return null;
 }

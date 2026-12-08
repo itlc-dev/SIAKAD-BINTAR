@@ -47,5 +47,6 @@ describe('audit log helpers (PRM-01, BUG-04, UX-05)', () => {
     const baru = susunDiffAudit({ data_sebelum: null, data_sesudah: { username: 'budi' } });
     expect(baru.mode).toBe('BARU_SAJA');
     expect(baru.baris).toHaveLength(1);
+    expect(baru.baris[0]?.sebelum).toBe('-');
   });
 });

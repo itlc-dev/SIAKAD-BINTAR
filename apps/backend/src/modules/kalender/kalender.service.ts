@@ -51,10 +51,15 @@ export class KalenderService {
     return hasRole(user, ['SUPER_ADMIN']);
   }
 
+  private adalahYayasan(user: AuthUser): boolean {
+    return hasRole(user, ['YAYASAN']);
+  }
+
   private pastikanBolehTulisJenjang(user: AuthUser, kodeJenjang: Jenjang | null): void {
     if (this.adalahSuperAdmin(user)) return;
     if (!kodeJenjang) {
-      throw new ForbiddenException('Hanya Super Admin Yayasan yang dapat mengelola agenda tingkat yayasan');
+      if (this.adalahYayasan(user)) return;
+      throw new ForbiddenException('Hanya Pengurus Yayasan atau Super Admin yang dapat mengelola agenda tingkat yayasan');
     }
     const bolehUnit = user.roles.some(
       (r) => (r.role === 'ADMIN_JENJANG' || r.role === 'WAKIL_KEPALA_SEKOLAH') && (r.jenjang === null || r.jenjang === kodeJenjang),
@@ -93,15 +98,15 @@ export class KalenderService {
       if (sampai) dan.push({ tgl_mulai: { lte: sampai } });
     }
 
-    const sa = this.adalahSuperAdmin(user);
+    const bolehBacaSemua = this.adalahSuperAdmin(user) || this.adalahYayasan(user);
     if (q.jenjang === 'YAYASAN') {
       dan.push({ kode_jenjang: null });
     } else if (q.jenjang) {
-      if (!sa && !user.jenjang.includes(q.jenjang)) {
+      if (!bolehBacaSemua && !user.jenjang.includes(q.jenjang)) {
         throw new ForbiddenException('Anda tidak memiliki akses ke jenjang ini');
       }
       dan.push(q.khusus_jenjang ? { kode_jenjang: q.jenjang } : { OR: [{ kode_jenjang: null }, { kode_jenjang: q.jenjang }] });
-    } else if (!sa) {
+    } else if (!bolehBacaSemua) {
       dan.push(user.jenjang.length ? { OR: [{ kode_jenjang: null }, { kode_jenjang: { in: user.jenjang } }] } : { kode_jenjang: null });
     }
 
@@ -123,7 +128,7 @@ export class KalenderService {
   async detail(id: string, user: AuthUser) {
     const row = await this.tenant.yayasan.agendaKalender.findUnique({ where: { id }, include: INCLUDE_PEMBUAT });
     if (!row) throw new NotFoundException('Agenda kalender tidak ditemukan');
-    if (!this.adalahSuperAdmin(user) && row.kode_jenjang !== null && !user.jenjang.includes(row.kode_jenjang as Jenjang)) {
+    if (!this.adalahSuperAdmin(user) && !this.adalahYayasan(user) && row.kode_jenjang !== null && !user.jenjang.includes(row.kode_jenjang as Jenjang)) {
       throw new ForbiddenException('Anda tidak memiliki akses ke agenda jenjang ini');
     }
     return ok(keAgenda(row));

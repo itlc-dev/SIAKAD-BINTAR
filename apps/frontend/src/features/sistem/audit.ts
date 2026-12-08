@@ -205,7 +205,7 @@ export function labelKolomAudit(key: string): string {
 }
 
 export function formatNilaiAudit(key: string, nilai: unknown): string {
-  if (nilai === null || nilai === undefined || nilai === '') return '—';
+  if (nilai === null || nilai === undefined || nilai === '') return '-';
   if (typeof nilai === 'boolean') return nilai ? 'Ya' : 'Tidak';
   if (typeof nilai === 'number' && /nominal|tagihan|saldo|denda|total/i.test(key)) {
     return `Rp ${nilai.toLocaleString('id-ID')}`;
@@ -266,7 +266,7 @@ export function susunDiffAudit(detail: Pick<AuditLogBaris, 'data_sebelum' | 'dat
     const baris = kunci.map((k) => ({
       kolom: k,
       label: labelKolomAudit(k),
-      sebelum: '—',
+      sebelum: '-',
       sesudah: formatNilaiAudit(k, sesudah[k]),
       berubah: true,
     }));
@@ -279,7 +279,7 @@ export function susunDiffAudit(detail: Pick<AuditLogBaris, 'data_sebelum' | 'dat
       kolom: k,
       label: labelKolomAudit(k),
       sebelum: formatNilaiAudit(k, sebelum[k]),
-      sesudah: '—',
+      sesudah: '-',
       berubah: true,
     }));
     return { mode: baris.length > 0 ? 'HAPUS_SAJA' : 'KOSONG', alasan, baris };

@@ -82,28 +82,28 @@ export class UserController {
   }
 
   @ApiOperation({
-    summary: 'Ganti seluruh role user',
-    description: 'SQL: user_roles, user_jenjang_access. Hanya SUPER_ADMIN. id_unit_jenjang null = role global.',
+    summary: 'Atur role user',
+    description: 'SQL: user_roles, user_jenjang_access. SUPER_ADMIN mengatur seluruh role (id_unit_jenjang null = role global); ADMIN_JENJANG hanya role operasional pada jenjang wewenangnya (non-global, non-keuangan).',
   })
   @ApiEnvelope({ data: UserRingkasDoc, description: 'Role diperbarui' })
-  @Roles('SUPER_ADMIN') @Put(':id/roles')
+  @Roles('ADMIN_JENJANG') @Put(':id/roles')
   setRoles(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetUserRolesDto, @CurrentUser() actor: AuthUser) {
     return this.users.setRoles(id, dto, actor);
   }
 }
 
-/** Referensi untuk form "Kelola role" (USL-025, BUG-006). Route yayasan, hanya SUPER_ADMIN seperti `PUT /users/:id/roles`. */
+/** Referensi untuk form "Kelola role" & "Tambah user" (USL-025, BUG-006). SUPER_ADMIN melihat penuh; ADMIN_JENJANG tersaring sesuai wewenang. */
 @ApiTags('roles')
 @ApiBearerAuth(SKEMA_BEARER)
 @Controller('roles')
 export class RoleController {
   constructor(private readonly users: UserService) {}
 
-  @ApiOperation({ summary: 'Daftar role', description: 'SQL: roles. Sumber id_role untuk PUT /users/:id/roles, urut level_hierarki tertinggi dulu.' })
+  @ApiOperation({ summary: 'Daftar role', description: 'SQL: roles. Sumber id_role untuk POST /users dan PUT /users/:id/roles, urut level_hierarki tertinggi dulu.' })
   @ApiEnvelope({ data: [RoleRefDoc] })
-  @Roles('SUPER_ADMIN') @Get()
-  list() {
-    return this.users.daftarRole();
+  @Roles('ADMIN_JENJANG') @Get()
+  list(@CurrentUser() actor: AuthUser) {
+    return this.users.daftarRole(actor);
   }
 }
 
@@ -113,10 +113,10 @@ export class RoleController {
 export class UnitJenjangController {
   constructor(private readonly users: UserService) {}
 
-  @ApiOperation({ summary: 'Daftar unit jenjang', description: 'SQL: unit_jenjang. Sumber id_unit_jenjang untuk PUT /users/:id/roles, urut SD, SMP, MTS, SMA, SMKTR, SMKBM.' })
+  @ApiOperation({ summary: 'Daftar unit jenjang', description: 'SQL: unit_jenjang. Sumber id_unit_jenjang untuk POST /users dan PUT /users/:id/roles, urut SD, SMP, MTS, SMA, SMKTR, SMKBM, DEMO.' })
   @ApiEnvelope({ data: [UnitJenjangRingkasDoc] })
-  @Roles('SUPER_ADMIN') @Get()
-  list() {
-    return this.users.daftarUnitJenjang();
+  @Roles('ADMIN_JENJANG') @Get()
+  list(@CurrentUser() actor: AuthUser) {
+    return this.users.daftarUnitJenjang(actor);
   }
 }

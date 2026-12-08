@@ -419,14 +419,14 @@ export function PersetujuanRaporPage() {
                     {sikapSiswa?.predikat_spiritual
                       ? `${sikapSiswa.predikat_spiritual} (${LABEL_PREDIKAT_SIKAP_K13[sikapSiswa.predikat_spiritual]})`
                       : <span className="text-body-secondary">Belum diisi</span>}
-                    {sikapSiswa?.deskripsi_spiritual ? ` — ${sikapSiswa.deskripsi_spiritual}` : ''}
+                    {sikapSiswa?.deskripsi_spiritual ? ` - ${sikapSiswa.deskripsi_spiritual}` : ''}
                   </div>
                   <div className="mt-1">
                     <strong>Sosial:</strong>{' '}
                     {sikapSiswa?.predikat_sosial
                       ? `${sikapSiswa.predikat_sosial} (${LABEL_PREDIKAT_SIKAP_K13[sikapSiswa.predikat_sosial]})`
                       : <span className="text-body-secondary">Belum diisi</span>}
-                    {sikapSiswa?.deskripsi_sosial ? ` — ${sikapSiswa.deskripsi_sosial}` : ''}
+                    {sikapSiswa?.deskripsi_sosial ? ` - ${sikapSiswa.deskripsi_sosial}` : ''}
                   </div>
                 </>
               )}

@@ -14,7 +14,7 @@ import { tenantStorage } from '../../prisma/tenant.context';
 import { TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { PasswordService } from '../auth/password.service';
 import { StatusAkunService } from '../auth/status-akun.service';
-import type { BulkGenerateUsersDto, CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto } from './user.dto';
+import type { BulkGenerateUsersDto, CreateUserDto, ListUsersQueryDto, ResetSandiDto, SetUserRolesDto, UpdateUserDto, UserRoleInputDto } from './user.dto';
 
 /** Kondisi pencarian GET /users: nama lengkap, username, atau email. `contains` Prisma meloloskan karakter khusus LIKE (% dan _). */
 export const kondisiCariUser = (q?: string): Prisma.UserWhereInput | null => {
@@ -96,7 +96,12 @@ export function sandiAwal(lahir: Date): string {
   return `${d}${m}${lahir.getUTCFullYear()}`;
 }
 
-const ROLE_ADMIN: Role[] = ['DEVELOPER', 'SUPER_ADMIN', 'ADMIN_JENJANG'];
+const ROLE_ADMIN: Role[] = ['DEVELOPER', 'SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG'];
+/** Role operasional yang boleh ditetapkan oleh ADMIN_JENJANG di jenjang wewenangnya (blokir global & keuangan K-05). */
+export const ROLE_BOLEH_ADMIN_JENJANG: readonly Role[] = [
+  'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU', 'GURU_BK',
+  'WALI_KELAS', 'GURU', 'SEKRETARIS_KELAS', 'SISWA', 'ORANG_TUA',
+];
 
 @Injectable()
 export class UserService {
@@ -115,7 +120,7 @@ export class UserService {
     const limit = q.limit ?? 20;
     const scope = jenjangKelola(actor);
     const and: Prisma.UserWhereInput[] = [];
-    if (scope) and.push(terkait(scope), { user_roles: { none: { role: { nama_role: { in: ['SUPER_ADMIN', 'DEVELOPER'] } } } } });
+    if (scope) and.push(terkait(scope), { user_roles: { none: { role: { nama_role: { in: ['SUPER_ADMIN', 'DEVELOPER', 'YAYASAN'] } } } } });
     if (q.jenjang) and.push(terkait([q.jenjang]));
     if (q.role) and.push({ user_roles: { some: { role: { nama_role: q.role } } } });
     if (q.is_active !== undefined) and.push({ is_active: q.is_active });
@@ -145,6 +150,43 @@ export class UserService {
     return [...new Set(baris.flat().map((s) => s.id_user))];
   }
 
+  /** Validasi & deduplikasi daftar role untuk POST /users dan PUT /users/:id/roles, dengan enforce allowlist + scope bagi ADMIN_JENJANG. */
+  private async validasiRoleInput(rolesInput: UserRoleInputDto[], scope: Jenjang[] | null) {
+    const db = this.tenant.yayasan;
+    const unik = [...new Map(rolesInput.map((r) => [`${r.id_role}|${r.id_unit_jenjang ?? ''}`, r])).values()];
+    if (!unik.length) return { unik, idUnit: [] as string[] };
+
+    if (scope && unik.some((r) => !r.id_unit_jenjang)) {
+      throw new ForbiddenException('Admin Jenjang tidak dapat menetapkan role global');
+    }
+
+    const idRole = [...new Set(unik.map((r) => r.id_role))];
+    const idUnit = [...new Set(unik.flatMap((r) => (r.id_unit_jenjang ? [r.id_unit_jenjang] : [])))];
+    const [roles, units] = await Promise.all([
+      db.role.findMany({ where: { id: { in: idRole } }, select: { id: true, nama_role: true } }),
+      idUnit.length
+        ? db.unitJenjang.findMany({ where: { id: { in: idUnit } }, select: { id: true, kode_jenjang: true } })
+        : Promise.resolve([]),
+    ]);
+    if (roles.length !== idRole.length) throw new BadRequestException('id_role tidak dikenal');
+    if (roles.some((r) => r.nama_role === 'DEVELOPER')) {
+      throw new ForbiddenException('Role DEVELOPER hanya dapat ditetapkan lewat bootstrap sistem');
+    }
+    if (units.length !== idUnit.length) throw new BadRequestException('id_unit_jenjang tidak dikenal');
+
+    if (scope) {
+      const roleDitolak = roles.find((r) => !ROLE_BOLEH_ADMIN_JENJANG.includes(r.nama_role as Role));
+      if (roleDitolak) {
+        throw new ForbiddenException(`Role ${roleDitolak.nama_role} hanya dapat ditetapkan oleh Super Admin`);
+      }
+      const unitDitolak = units.find((u) => !scope.includes(u.kode_jenjang as Jenjang));
+      if (unitDitolak) {
+        throw new ForbiddenException(`Unit jenjang ${unitDitolak.kode_jenjang} di luar wewenang Anda`);
+      }
+    }
+    return { unik, idUnit };
+  }
+
   async create(dto: CreateUserDto, actor: AuthUser) {
     const db = this.tenant.yayasan;
     const scope = jenjangKelola(actor);
@@ -156,15 +198,34 @@ export class UserService {
     if (email && await db.user.findFirst({ where: { email, deleted_at: null }, select: { id: true } })) {
       throw new ConflictException('Email sudah dipakai');
     }
+    const { unik, idUnit } = await this.validasiRoleInput(dto.roles ?? [], scope);
     const password_hash = await this.password.hash(dto.password);
-    // ADMIN_JENJANG yang membuat user otomatis memberi akses ke jenjangnya, kalau tidak user baru tidak terlihat olehnya.
-    const unit = scope ? await db.unitJenjang.findMany({ where: { kode_jenjang: { in: scope } }, select: { id: true } }) : [];
+
+    const idUnitAkses = new Set<string>(idUnit);
+    if (scope) {
+      // ADMIN_JENJANG otomatis memberi akses ke jenjang wewenangnya agar user baru selalu terlihat di daftarnya.
+      const unitScope = await db.unitJenjang.findMany({ where: { kode_jenjang: { in: scope } }, select: { id: true } });
+      unitScope.forEach((x) => idUnitAkses.add(x.id));
+    } else if (!unik.length) {
+      // SUPER_ADMIN yang membuat user tanpa role awal dari konteks subdomain jenjang (`X-Jenjang`):
+      // kaitkan ke unit aktif agar tidak hilang dari filter jenjang maupun pandangan ADMIN_JENJANG.
+      const jenjangAktif = tenantStorage.getStore()?.jenjang;
+      if (jenjangAktif) {
+        const unitAktif = await db.unitJenjang.findMany({ where: { kode_jenjang: { in: [jenjangAktif] } }, select: { id: true } });
+        unitAktif.forEach((x) => idUnitAkses.add(x.id));
+      }
+    }
+    const unitIds = [...idUnitAkses];
+
     try {
       const u = await this.txYayasan(actor, (tx) =>
         tx.user.create({
           data: {
             username: dto.username, nama_lengkap: dto.nama_lengkap, email, no_hp: dto.no_hp, password_hash,
-            user_jenjang_access: { create: unit.map((x, i) => ({ id_unit_jenjang: x.id, is_primary: i === 0 })) },
+            ...(unik.length
+              ? { user_roles: { create: unik.map((r) => ({ id_role: r.id_role, id_unit_jenjang: r.id_unit_jenjang ?? null })) } }
+              : {}),
+            user_jenjang_access: { create: unitIds.map((id_unit_jenjang, i) => ({ id_unit_jenjang, is_primary: i === 0 })) },
           },
           select: SELECT_RINGKAS,
         }));
@@ -210,30 +271,49 @@ export class UserService {
     return ok(null, 'User dihapus');
   }
 
-  /** Mengganti seluruh daftar role (SUPER_ADMIN). Akses jenjang ditambahkan untuk setiap role berjenjang. PRM-01: role DEVELOPER tidak bisa diberikan/diubah lewat API. */
+  /** Mengatur daftar role user. SUPER_ADMIN penuh; ADMIN_JENJANG hanya role operasional di jenjangnya (mempertahankan role lain/keuangan). PRM-01: DEVELOPER tidak dapat diubah lewat API. */
   async setRoles(id: string, dto: SetUserRolesDto, actor: AuthUser) {
-    const db = this.tenant.yayasan;
     const target = await this.muatDanPeriksa(id, actor);
     if (target.user_roles.some((r) => r.role.nama_role === 'DEVELOPER')) {
       throw new ForbiddenException('Role akun DEVELOPER tidak dapat diubah lewat aplikasi');
     }
-    const unik = [...new Map(dto.roles.map((r) => [`${r.id_role}|${r.id_unit_jenjang ?? ''}`, r])).values()];
-    const idRole = [...new Set(unik.map((r) => r.id_role))];
-    const idUnit = [...new Set(unik.flatMap((r) => (r.id_unit_jenjang ? [r.id_unit_jenjang] : [])))];
-    const [roles, units] = await Promise.all([
-      db.role.findMany({ where: { id: { in: idRole } }, select: { id: true, nama_role: true } }),
-      db.unitJenjang.findMany({ where: { id: { in: idUnit } }, select: { id: true } }),
-    ]);
-    if (roles.length !== idRole.length) throw new BadRequestException('id_role tidak dikenal');
-    if (roles.some((r) => r.nama_role === 'DEVELOPER')) {
-      throw new ForbiddenException('Role DEVELOPER hanya dapat ditetapkan lewat bootstrap sistem');
+    const scope = jenjangKelola(actor);
+    if (scope) {
+      if (id === actor.sub) {
+        throw new ForbiddenException('Tidak bisa mengubah role akun sendiri');
+      }
+      if (target.user_roles.some((r) => ROLE_ADMIN.includes(r.role.nama_role as Role))) {
+        throw new ForbiddenException('Role akun admin atau yayasan hanya dapat diubah oleh Super Admin');
+      }
     }
-    if (units.length !== idUnit.length) throw new BadRequestException('id_unit_jenjang tidak dikenal');
+    const { unik, idUnit } = await this.validasiRoleInput(dto.roles, scope);
     await this.txYayasan(actor, async (tx) => {
-      await tx.userRole.deleteMany({ where: { id_user: id } });
-      await tx.userRole.createMany({ data: unik.map((r) => ({ id_user: id, id_role: r.id_role, id_unit_jenjang: r.id_unit_jenjang ?? null })) });
-      await tx.userJenjangAccess.createMany({ data: idUnit.map((u) => ({ id_user: id, id_unit_jenjang: u })), skipDuplicates: true });
+      if (scope) {
+        // Hanya ganti role operasional di jenjang wewenang ADMIN_JENJANG; role lintas jenjang & role khusus (KASIR/BENDAHARA/PUSTAKAWAN) tetap utuh.
+        await tx.userRole.deleteMany({
+          where: {
+            id_user: id,
+            unit_jenjang: { kode_jenjang: { in: scope } },
+            role: { nama_role: { in: [...ROLE_BOLEH_ADMIN_JENJANG] } },
+          },
+        });
+      } else {
+        await tx.userRole.deleteMany({ where: { id_user: id } });
+      }
+      if (unik.length) {
+        await tx.userRole.createMany({
+          data: unik.map((r) => ({ id_user: id, id_role: r.id_role, id_unit_jenjang: r.id_unit_jenjang ?? null })),
+          skipDuplicates: true,
+        });
+      }
+      if (idUnit.length) {
+        await tx.userJenjangAccess.createMany({
+          data: idUnit.map((u) => ({ id_user: id, id_unit_jenjang: u })),
+          skipDuplicates: true,
+        });
+      }
     });
+    this.statusAkun?.lupakan(id);
     return ok(keRingkas(await this.muatDanPeriksa(id, actor)), 'Role diperbarui');
   }
 
@@ -379,17 +459,18 @@ export class UserService {
     return ok(hasil, `Bulk generate ${dto.sumber} (${jenjang}): ${dibuat} dibuat, ${dilewati} dilewati`);
   }
 
-  /** `GET /roles` (USL-025): referensi `id_role` untuk `PUT /users/:id/roles`. Tertinggi dulu, seri diurutkan nama. */
-  async daftarRole() {
+  /** `GET /roles` (USL-025): referensi `id_role` untuk `POST /users` dan `PUT /users/:id/roles`. ADMIN_JENJANG hanya menerima role operasional. */
+  async daftarRole(actor?: AuthUser) {
     const data = await this.cacheRole.getOrLoad('semua', async () => {
       const rows = await this.tenant.yayasan.role.findMany({ orderBy: [{ level_hierarki: 'desc' }, { nama_role: 'asc' }] });
       return rows.map((r): RoleRef => ({ id: r.id, nama_role: r.nama_role as Role, deskripsi: r.deskripsi, level_hierarki: r.level_hierarki }));
     });
-    return ok(data);
+    const scope = actor ? jenjangKelola(actor) : null;
+    return ok(scope ? data.filter((r) => ROLE_BOLEH_ADMIN_JENJANG.includes(r.nama_role)) : data);
   }
 
-  /** `GET /unit-jenjang` (USL-025): referensi `id_unit_jenjang` untuk `PUT /users/:id/roles`, urut `JENJANG_LIST`. */
-  async daftarUnitJenjang() {
+  /** `GET /unit-jenjang` (USL-025): referensi `id_unit_jenjang` untuk `POST /users` dan `PUT /users/:id/roles`. ADMIN_JENJANG hanya menerima jenjang wewenangnya. */
+  async daftarUnitJenjang(actor?: AuthUser) {
     const data = await this.cacheUnit.getOrLoad('semua', async () => {
       const rows = await this.tenant.yayasan.unitJenjang.findMany({ select: { id: true, kode_jenjang: true, nama_jenjang: true, is_active: true } });
       const urutan = (k: string) => {
@@ -400,7 +481,8 @@ export class UserService {
         .sort((a, b) => urutan(a.kode_jenjang) - urutan(b.kode_jenjang) || a.kode_jenjang.localeCompare(b.kode_jenjang))
         .map((u): UnitJenjangRingkas => ({ id: u.id, kode_jenjang: u.kode_jenjang as Jenjang, nama_jenjang: u.nama_jenjang, is_active: u.is_active }));
     });
-    return ok(data);
+    const scope = actor ? jenjangKelola(actor) : null;
+    return ok(scope ? data.filter((u) => scope.includes(u.kode_jenjang)) : data);
   }
 
   /**
@@ -508,7 +590,9 @@ export class UserService {
         ...u.user_roles.flatMap((r) => (r.unit_jenjang ? [r.unit_jenjang.kode_jenjang] : [])),
       ]);
       if (!scope.some((j) => jenjangUser.has(j))) throw new NotFoundException('User tidak ditemukan');
-      if (u.user_roles.some((r) => r.role.nama_role === 'SUPER_ADMIN')) throw new ForbiddenException('Tidak boleh mengubah SUPER_ADMIN');
+      if (u.user_roles.some((r) => r.role.nama_role === 'SUPER_ADMIN' || r.role.nama_role === 'YAYASAN')) {
+        throw new ForbiddenException('Tidak boleh mengubah akun Super Admin atau Yayasan');
+      }
     }
     return u;
   }

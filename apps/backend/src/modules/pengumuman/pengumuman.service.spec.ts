@@ -16,6 +16,7 @@ const MASA_DEPAN = new Date(Date.now() + 86_400_000 * 7);
 const MASA_LALU = new Date('2020-01-01T00:00:00.000Z');
 
 const uSa: AuthUser = { sub: 'u-sa', jenjang: ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
+const uYayasan: AuthUser = { sub: 'u-yay', jenjang: [], roles: [{ role: 'YAYASAN', jenjang: null }] };
 const uAdminSmp: AuthUser = { sub: 'u-aj', jenjang: ['SMP'], roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SMP' }] };
 const uGuruSmp: AuthUser = { sub: 'u-gm', jenjang: ['SMP'], roles: [{ role: 'GURU', jenjang: 'SMP' }] };
 const uSiswaSmp: AuthUser = { sub: 'u-sis', jenjang: ['SMP'], roles: [{ role: 'SISWA', jenjang: 'SMP' }] };
@@ -185,5 +186,25 @@ describe('PengumumanService (F5-21 / N10)', () => {
 
     await m.service.hapus(ID_1, uAdminSmp, aktorDari(uAdminSmp));
     expect(m.panggilan.deleted).toHaveLength(1);
+  });
+
+  it('YAYASAN dapat membaca pengumuman lintas jenjang dan mengelola pengumuman tingkat yayasan (kode_jenjang=null), tetapi ditolak 403 untuk unit tertentu', async () => {
+    const mBaca = buatMock({ row: buatBaris({ kode_jenjang: 'SMP' }) });
+    const det = await mBaca.service.detail(ID_1, uYayasan);
+    expect(det.data.kode_jenjang).toBe('SMP');
+
+    const mKelola = buatMock();
+    await mKelola.service.list({ kelola: true }, uYayasan);
+    expect(mKelola.panggilan.findMany[0].where.AND).toContainEqual({ kode_jenjang: null });
+
+    const dibuat = await buatMock().service.buat({ judul: 'Info Yayasan', isi: 'Pengumuman resmi yayasan' }, uYayasan, aktorDari(uYayasan));
+    expect(dibuat.data.kode_jenjang).toBeNull();
+
+    await expect(
+      buatMock().service.buat({ judul: 'Info SMP', isi: 'Bukan milik yayasan', kode_jenjang: 'SMP' }, uYayasan, aktorDari(uYayasan)),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      buatMock({ row: buatBaris({ kode_jenjang: 'SMP' }) }).service.hapus(ID_1, uYayasan, aktorDari(uYayasan)),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

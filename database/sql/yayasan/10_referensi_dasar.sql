@@ -1,7 +1,9 @@
--- database/sql/yayasan/10_referensi_dasar.sql (F1-05, Yosua). IDEMPOTEN: INSERT ... ON CONFLICT DO NOTHING.
--- Data referensi yang WAJIB ada di setiap lingkungan (dev, uji, produksi): 14 role, 6 unit jenjang, dan aktor SYSTEM.
+-- database/sql/yayasan/10_referensi_dasar.sql (F1-05, Yosua). IDEMPOTEN: INSERT ... ON CONFLICT DO UPDATE/NOTHING.
+-- Data referensi yang WAJIB ada di setiap lingkungan (dev, uji, produksi): 16 role, 6 unit jenjang (+ DEMO nonaktif), dan aktor SYSTEM.
 -- DEVELOPER (PRM-01 / K-02): di atas SUPER_ADMIN (level 110), hanya dibuat lewat bootstrap/SQL; baca semua audit log, bulk generate,
 -- dan rollback, tanpa hak tulis uang maupun nilai.
+-- YAYASAN (level 95): pengurus/pimpinan yayasan lintas jenjang, non-bypass (hanya Portal Yayasan: dasbor, keuangan, pengaduan yayasan,
+-- pengumuman/kalender yayasan, dan audit log baca-saja; tanpa manajemen user/role dan tanpa akses portal unit jenjang).
 -- SEKRETARIS_KELAS (KEP-25, 2026-11-19): akun khusus yang mengisi absensi harian satu rombel. Diberikan dan dicabut otomatis saat
 -- akun ditautkan/dilepas dari rombel.id_user_sekretaris (modul kelas), seperti WALI_KELAS.
 -- Bukan data dummy. Data sintetis dan akun demo ada di database/seeds/ (F1-08, Bayu).
@@ -9,7 +11,8 @@
 
 INSERT INTO roles (nama_role, deskripsi, level_hierarki) VALUES
   ('DEVELOPER',            'Pengembang sistem: audit log lintas jenjang, bulk generate, rollback (tanpa hak tulis uang/nilai)', 110),
-  ('SUPER_ADMIN',          'Administrator yayasan, semua jenjang',         100),
+  ('SUPER_ADMIN',          'Administrator sistem penuh lintas semua jenjang dan manajemen user/role', 100),
+  ('YAYASAN',              'Pengurus atau pimpinan yayasan: pemantauan dasbor, keuangan, pengaduan, pengumuman, kalender, dan audit lintas jenjang', 95),
   ('ADMIN_JENJANG',        'Administrator satu atau beberapa jenjang',      90),
   ('KEPALA_SEKOLAH',       'Kepala sekolah',                                80),
   ('WAKIL_KEPALA_SEKOLAH', 'Wakil kepala sekolah',                          70),
@@ -23,7 +26,9 @@ INSERT INTO roles (nama_role, deskripsi, level_hierarki) VALUES
   ('SEKRETARIS_KELAS',     'Sekretaris kelas: mengisi absensi harian rombelnya', 20),
   ('SISWA',                'Siswa',                                         10),
   ('ORANG_TUA',            'Orang tua atau wali siswa',                     10)
-ON CONFLICT (nama_role) DO NOTHING;
+ON CONFLICT (nama_role) DO UPDATE
+  SET deskripsi = EXCLUDED.deskripsi,
+      level_hierarki = EXCLUDED.level_hierarki;
 
 -- SEMENTARA: nama resmi unit belum diterima dari yayasan (PREREQUISITES). Pemilik: Nabil. Ganti lewat PATCH /unit-jenjang/:id.
 INSERT INTO unit_jenjang (kode_jenjang, nama_jenjang) VALUES
