@@ -66,20 +66,31 @@ export function HalamanSistemPage({ jenis }: { jenis: JenisHalamanSistem }) {
 
   if (jenis === 'pilih-portal' && me) {
     const portal = portalTersedia(me);
+    const deskripsiPortal: Record<string, string> = {
+      admin: 'Kelola data master, akademik, jadwal, penilaian, rapor, dan laporan unit',
+      kasir: 'Loket shift kasir, pembayaran SPP, dispensasi kartu ujian, tagihan, dan laporan keuangan',
+      siswa: 'Beranda, jadwal pelajaran, presensi, tagihan SPP, dan transkrip rapor',
+      yayasan: 'Ringkasan lintas unit, laporan keuangan yayasan, pengaduan, dan audit log',
+      perpustakaan: 'Katalog koleksi, sirkulasi peminjaman, dan pengembalian buku',
+    };
     return (
       <Bingkai judul="Pilih portal">
-        <div className="d-flex flex-column gap-2">
+        <p className="small text-body-secondary mb-3">Akun Anda memiliki akses ke beberapa portal. Pilih ruang kerja yang ingin dibuka:</p>
+        <div className="d-flex flex-column gap-2 text-start">
           {portal.map((p) => (
             <CButton
               key={p}
               color="primary"
+              variant="outline"
+              className="text-start py-2 px-3"
               onClick={() => {
                 ingatPortal(p);
                 const tujuan = halamanAwalPortal(me, p);
                 if (tujuan) void navigate(tujuan);
               }}
             >
-              {NAMA_PORTAL[p]}
+              <div className="fw-semibold">{NAMA_PORTAL[p]}</div>
+              {deskripsiPortal[p] && <div className="small text-body-secondary fw-normal">{deskripsiPortal[p]}</div>}
             </CButton>
           ))}
         </div>

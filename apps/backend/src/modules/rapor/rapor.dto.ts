@@ -24,8 +24,14 @@ export class DaftarRaporQueryDto {
   @IsUUID() id_rombel!: string;
   @IsUUID() id_semester!: string;
   @IsOptional() @IsIn(JENIS_RAPOR_LIST) jenis_rapor?: JenisRapor;
+  @IsOptional() @IsUUID() id_mata_pelajaran?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) limit?: number;
+}
+
+/** `GET /rapor/antrean-ringkasan` (UX-WF-A12): ringkasan antrean persetujuan lintas rombel. */
+export class AntreanRingkasanQueryDto {
+  @IsUUID() id_semester!: string;
 }
 
 /** `GET /rapor/catatan`: satu baris per siswa rombel itu. */

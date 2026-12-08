@@ -1,11 +1,11 @@
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateBy,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateBy,
   ValidateNested,
 } from 'class-validator';
 import {
-  POLA_PEMINATAN, POSISI_TEMPLATE_KELAS_LIST, STATUS_PENEMPATAN_SISWA_LIST, validasiKodeTahunAjaran,
-  type PosisiTemplateKelas, type StatusPenempatanSiswa,
+  ENTITAS_IMPORT_TA_LIST, POLA_PEMINATAN, POSISI_TEMPLATE_KELAS_LIST, STATUS_PENEMPATAN_SISWA_LIST, validasiKodeTahunAjaran,
+  type EntitasImportTa, type PosisiTemplateKelas, type StatusPenempatanSiswa,
 } from '@siakad/shared-types';
 import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 
@@ -62,6 +62,47 @@ export class NaikSemesterDto {
   @IsUUID() id_semester_tujuan!: string;
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) konfirmasi_nama!: string;
   @IsString() @MinLength(1) @MaxLength(128) kata_sandi!: string;
+}
+
+/** Query pratinjau dampak aktivasi tahun ajaran (`GET /tahun-ajaran/:id/pratinjau-aktifkan`, BUG-01). */
+export class PratinjauAktivasiQueryDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+}
+
+/** Payload aktivasi / pergantian tahun ajaran dua arah terkontrol (`PATCH /tahun-ajaran/:id/aktifkan`, BUG-01 / AUD-02). */
+export class AktifkanTahunAjaranDto {
+  @IsOptional() @IsUUID() id_semester?: string;
+  @IsOptional() @IsString() @MaxLength(128) kata_sandi?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) alasan?: string;
+}
+
+/** Payload aktivasi / pergantian semester dua arah terkontrol (`PATCH /semester/:id/aktifkan`, BUG-01 / AUD-02). */
+export class AktifkanSemesterDto {
+  @IsOptional() @IsString() @MaxLength(128) kata_sandi?: string;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(500) alasan?: string;
+}
+
+/** Edit tahun ajaran (`PATCH /tahun-ajaran/:id`): `nama` selalu boleh; tanggal hanya untuk TA mendatang tanpa data transaksional. */
+export class UpdateTahunAjaranDto {
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(100) nama?: string;
+  @WajibBilaAda() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_mulai?: string;
+  @WajibBilaAda() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_selesai?: string;
+}
+
+/** Edit semester (`PATCH /semester/:id`): `nama` selalu boleh; tanggal hanya untuk semester mendatang tanpa data transaksional. */
+export class UpdateSemesterDto {
+  @WajibBilaAda() @Transform(trim) @IsString() @MinLength(1) @MaxLength(50) nama?: string;
+  @WajibBilaAda() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_mulai?: string;
+  @WajibBilaAda() @Matches(POLA_TANGGAL, { message: PESAN_TANGGAL }) tgl_selesai?: string;
+}
+
+/** Payload import konfigurasi & struktur akademik dari tahun ajaran sebelumnya (`POST /tahun-ajaran/:id/import`, FITUR-01 / AUD-06). */
+export class ImportTahunAjaranDto {
+  @IsUUID() id_tahun_ajaran_asal!: string;
+  @IsOptional() @IsUUID() id_semester_asal?: string;
+  @IsOptional() @IsUUID() id_semester_tujuan?: string;
+  @IsArray() @ArrayMinSize(1) @IsIn(ENTITAS_IMPORT_TA_LIST, { each: true }) entitas!: EntitasImportTa[];
+  @IsOptional() @IsBoolean() dry_run?: boolean;
 }
 
 // ─── Kelas ──────────────────────────────────────────────────────────────────────────────────────

@@ -65,7 +65,22 @@ export const NAMA_PORTAL: Record<Portal, string> = {
 };
 
 export function halamanAwalPortal(me: AuthMe, portal: Portal): string | null {
-  return routeTerbuka(me).find((r) => r.portal === portal)?.path ?? null;
+  const daftar = routeTerbuka(me).filter((r) => r.portal === portal);
+  if (daftar.length === 0) return null;
+  if (portal === 'admin') {
+    const cari = (path: string) => daftar.find((r) => r.path === path)?.path;
+    // UX-WF-A2: smart landing per role agar Guru/WKS/BK/Sekretaris tidak mendarat di daftar 600 siswa.
+    const punya = (role: string) => me.roles.some((r) => r.role === role && (r.jenjang === null || r.jenjang === host.jenjang));
+    if (punya('SUPER_ADMIN') || punya('ADMIN_JENJANG') || punya('KEPALA_SEKOLAH')) {
+      return cari('/admin') ?? daftar[0]!.path;
+    }
+    if (punya('WAKIL_KEPALA_SEKOLAH')) return cari('/admin/jadwal') ?? daftar[0]!.path;
+    if (punya('GURU') || punya('WALI_KELAS')) return cari('/admin/jadwal/saya') ?? daftar[0]!.path;
+    if (punya('GURU_BK')) return cari('/admin/pengaduan') ?? daftar[0]!.path;
+    if (punya('SEKRETARIS_KELAS')) return cari('/admin/absensi') ?? daftar[0]!.path;
+    if (punya('BENDAHARA')) return cari('/admin/keuangan/tagihan') ?? daftar[0]!.path;
+  }
+  return daftar[0]!.path;
 }
 
 export function ingatPortal(portal: Portal) {

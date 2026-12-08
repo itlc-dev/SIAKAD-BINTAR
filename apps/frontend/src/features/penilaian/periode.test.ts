@@ -1,6 +1,6 @@
 import type { PeriodeInputNilai } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
-import { jenisPeriodeK13, jenisPeriodeSumatif, keIsoWib, periodeTertutup, statusPeriode, waktuWib } from './periode';
+import { dariIsoWib, jenisPeriodeK13, jenisPeriodeSumatif, keIsoWib, periodeTertutup, statusPeriode, waktuWib } from './periode';
 
 const SEM = 'sem-1';
 const p = (o: Partial<PeriodeInputNilai>): PeriodeInputNilai => ({
@@ -81,5 +81,11 @@ describe('waktu WIB', () => {
     expect(s).toContain('WIB');
     expect(s).toMatch(/13[.:]00/);
     expect(waktuWib('bukan-tanggal')).toBe('bukan-tanggal');
+  });
+
+  it('dariIsoWib memecah ISO UTC ke tanggal dan jam WIB (termasuk ganti hari)', () => {
+    expect(dariIsoWib('2026-12-01T00:30:00Z')).toEqual({ tanggal: '2026-12-01', jam: '07:30' });
+    expect(dariIsoWib('2026-12-01T17:15:00Z')).toEqual({ tanggal: '2026-12-02', jam: '00:15' });
+    expect(dariIsoWib('bukan-tanggal')).toEqual({ tanggal: '', jam: '' });
   });
 });

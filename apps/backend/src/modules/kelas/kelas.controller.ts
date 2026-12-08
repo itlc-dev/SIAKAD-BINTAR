@@ -2,13 +2,15 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
-import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
+import { CurrentUser, Authenticated, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AnggotaRombelQueryDto, CreateKelasDto, CreateRombelDto, CreateSemesterDto, CreateTahunAjaranDto, CreateTemplateKelasDto,
-  ListKelasQueryDto, ListRombelQueryDto, ListSemesterQueryDto, ListTahunAjaranQueryDto, ListTemplateKelasQueryDto,
-  NaikSemesterDto, SetPenempatanDto, UpdateKelasDto, UpdateRombelDto, UpdateTemplateKelasDto,
+  AktifkanSemesterDto, AktifkanTahunAjaranDto, AnggotaRombelQueryDto, CreateKelasDto, CreateRombelDto, CreateSemesterDto,
+  CreateTahunAjaranDto, CreateTemplateKelasDto, ImportTahunAjaranDto, ListKelasQueryDto, ListRombelQueryDto, ListSemesterQueryDto,
+  ListTahunAjaranQueryDto, ListTemplateKelasQueryDto, NaikSemesterDto, PratinjauAktivasiQueryDto, SetPenempatanDto, UpdateKelasDto,
+  UpdateRombelDto, UpdateSemesterDto, UpdateTahunAjaranDto, UpdateTemplateKelasDto,
 } from './kelas.dto';
+import { ImportTahunAjaranService } from './import-tahun-ajaran.service';
 import { KelasService } from './kelas.service';
 import { RombelService } from './rombel.service';
 import { TahunAjaranService } from './tahun-ajaran.service';
@@ -21,7 +23,10 @@ import { TemplateKelasService } from './template-kelas.service';
 @Controller('tahun-ajaran')
 @JenjangScope()
 export class TahunAjaranController {
-  constructor(private readonly svc: TahunAjaranService) {}
+  constructor(
+    private readonly svc: TahunAjaranService,
+    private readonly importSvc: ImportTahunAjaranService,
+  ) {}
 
   @ApiOperation({ summary: 'GET /tahun-ajaran (list)', description: 'SQL: tahunAjaran.' })
   @Roles('ADMIN_JENJANG') @Get()
@@ -35,10 +40,28 @@ export class TahunAjaranController {
     return this.svc.buatTahunAjaran(dto, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /tahun-ajaran/:id/aktifkan (aktifkan)', description: 'SQL: tahunAjaran, semester.' })
+  @ApiOperation({ summary: 'GET /tahun-ajaran/:id/pratinjau-aktifkan (dampak ganti TA, BUG-01)', description: 'SQL: tahun_ajaran, semester, penempatan_siswa, rapor_catatan, periode_ujian, kurikulum_berlaku.' })
+  @Roles('ADMIN_JENJANG') @Get(':id/pratinjau-aktifkan')
+  pratinjauAktifkan(@Param('id', ParseUUIDPipe) id: string, @Query() q: PratinjauAktivasiQueryDto) {
+    return this.svc.pratinjauAktifkanTahunAjaran(id, q.id_semester);
+  }
+
+  @ApiOperation({ summary: 'PATCH /tahun-ajaran/:id (ubah nama/tanggal TA mendatang, BUG-01)', description: 'SQL: tahun_ajaran, semester.' })
+  @Roles('ADMIN_JENJANG') @Patch(':id')
+  ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTahunAjaranDto, @Aktor() aktor: AktorDb) {
+    return this.svc.ubahTahunAjaran(id, dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /tahun-ajaran/:id/aktifkan (aktifkan / ganti TA terkontrol, BUG-01)', description: 'SQL: sp_aktifkan_tahun_ajaran(uuid, uuid, text), audit_log.' })
   @Roles('ADMIN_JENJANG') @Patch(':id/aktifkan')
-  aktifkan(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
-    return this.svc.aktifkanTahunAjaran(id, aktor);
+  aktifkan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AktifkanTahunAjaranDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.aktifkanTahunAjaran(id, dto, user, aktor);
+  }
+
+  @ApiOperation({ summary: 'POST /tahun-ajaran/:id/import (import data dari TA sebelumnya, FITUR-01)', description: 'SQL: transaksi idempoten sequential + pg_advisory_xact_lock (dry_run didukung).' })
+  @Roles('ADMIN_JENJANG') @Post(':id/import') @HttpCode(200)
+  importTa(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ImportTahunAjaranDto, @Aktor() aktor: AktorDb) {
+    return this.importSvc.importDariTahunAjaran(id, dto, aktor);
   }
 }
 
@@ -50,8 +73,15 @@ export class TahunAjaranController {
 export class SemesterController {
   constructor(private readonly svc: TahunAjaranService) {}
 
-  @ApiOperation({ summary: 'GET /semester (list)', description: 'SQL: semester. Data referensi: semua staf jenjang boleh membaca (pemilih semester di halaman guru, wali kelas, kepala sekolah; BUG-027).' })
-  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK', 'STAF_TU', 'KASIR', 'BENDAHARA') @Get()
+  /** Sebelum `:id` supaya tidak tertangkap ParseUUIDPipe. Aman untuk semua role jenjang (tanpa PII, AUD-01). */
+  @ApiOperation({ summary: 'GET /semester/aktif (live badge AppShell, AUD-01)', description: 'SQL: semester, tahun_ajaran. Tanpa PII; semua role ber-akses jenjang diizinkan.' })
+  @Authenticated() @Get('aktif')
+  aktif() {
+    return this.svc.semesterAktif();
+  }
+
+  @ApiOperation({ summary: 'GET /semester (list)', description: 'SQL: semester. Data referensi: semua staf, siswa, dan orang tua jenjang boleh membaca (BUG-027, UX-06).' })
+  @Roles('ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS', 'GURU_BK', 'STAF_TU', 'KASIR', 'BENDAHARA', 'SISWA', 'ORANG_TUA') @Get()
   list(@Query() q: ListSemesterQueryDto) {
     return this.svc.listSemester(q);
   }
@@ -81,10 +111,22 @@ export class SemesterController {
     return this.svc.naikSemester(dto, user, aktor);
   }
 
-  @ApiOperation({ summary: 'PATCH /semester/:id/aktifkan (aktifkan awal; perpindahan selanjutnya lewat POST /semester/naik)', description: 'SQL: semester.' })
+  @ApiOperation({ summary: 'GET /semester/:id/pratinjau-aktifkan (dampak ganti semester, BUG-01)', description: 'SQL: semester, tahun_ajaran, penempatan_siswa, rapor_catatan, periode_ujian.' })
+  @Roles('ADMIN_JENJANG') @Get(':id/pratinjau-aktifkan')
+  pratinjauAktifkan(@Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.pratinjauAktifkanSemester(id);
+  }
+
+  @ApiOperation({ summary: 'PATCH /semester/:id (ubah nama/tanggal semester mendatang, BUG-01)', description: 'SQL: semester, tahun_ajaran.' })
+  @Roles('ADMIN_JENJANG') @Patch(':id')
+  ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSemesterDto, @Aktor() aktor: AktorDb) {
+    return this.svc.ubahSemester(id, dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /semester/:id/aktifkan (aktifkan / ganti semester terkontrol, BUG-01)', description: 'SQL: sp_aktifkan_semester(uuid, text), audit_log.' })
   @Roles('ADMIN_JENJANG') @Patch(':id/aktifkan')
-  aktifkan(@Param('id', ParseUUIDPipe) id: string, @Aktor() aktor: AktorDb) {
-    return this.svc.aktifkanSemester(id, aktor);
+  aktifkan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AktifkanSemesterDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.aktifkanSemester(id, dto, user, aktor);
   }
 }
 

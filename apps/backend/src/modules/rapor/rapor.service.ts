@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type {
   HitungRaporHasil, HitungRaporRombelHasil, KeputusanRapor, LegerBarisSiswa, LegerMapelInfo, LegerNilaiMapel, LegerRombel,
-  PredikatSikapK13, RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSikapK13Siswa, SegarkanAbsensiRaporHasil,
+  PredikatSikapK13, RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSikapK13Siswa, RingkasanAntreanRombel, SegarkanAbsensiRaporHasil,
   StatusPdfRapor, StatusRapor,
 } from '@siakad/shared-types';
 import { hariSemester, kalimatKeputusan, pilihanKeputusan, tingkatAkhirJenjang } from '@siakad/shared-types';
@@ -13,7 +13,7 @@ import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import { jalankanPerSiswa, petakanGalatDb } from './galat-db';
 import type {
-  AjukanRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
+  AjukanRaporDto, AntreanRingkasanQueryDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
   LegerQueryDto, SegarkanAbsensiDto, SikapK13QueryDto, SimpanCatatanDto, SimpanSikapK13Dto, UbahDeskripsiDto,
 } from './rapor.dto';
 
@@ -120,13 +120,28 @@ export class RaporService {
 
   // ─── Daftar dan deskripsi ────────────────────────────────────────
 
-  /** Rapor satu rombel dari `v_rapor_intrakurikuler` (KEP-12). KS dan AJ membaca semua rombel; WLK hanya rombelnya. */
+  /**
+   * Rapor satu rombel dari `v_rapor_intrakurikuler` (KEP-12, FITUR-04 / AUD-07).
+   * - Admin/KS/WKS atau Wali Kelas rombel tersebut: melihat semua mapel (opsional disaring `id_mata_pelajaran`).
+   * - Guru mapel (termasuk multi-role `WALI_KELAS` di rombel lain + `GURU` di rombel ini): hanya melihat mapel yang diampunya pada rombel ini.
+   */
   async daftar(q: DaftarRaporQueryDto, user: AuthUser) {
     const db = this.tenant.db;
-    await this.bolehLihatRombel(db, q.id_rombel, user);
+    const mapelDiizinkan = await this.saringanMapelIntrakurikuler(db, q.id_rombel, q.id_semester, user);
+    let filterMapel: string[] | null = mapelDiizinkan;
+    if (q.id_mata_pelajaran) {
+      if (filterMapel !== null && !filterMapel.includes(q.id_mata_pelajaran)) {
+        throw new ForbiddenException('Anda bukan pengampu mata pelajaran ini pada rombel tersebut');
+      }
+      filterMapel = [q.id_mata_pelajaran];
+    }
+
     const jenis = q.jenis_rapor ?? 'SAS';
     const page = q.page ?? 1;
     const limit = q.limit ?? 500;
+    const pakaiFilterMapel = filterMapel !== null;
+    const mapelArr = filterMapel ?? [];
+
     const [baris, total] = await Promise.all([
       db.$queryRaw<(Omit<RaporBarisIntrakurikuler, 'nilai_akhir_angka' | 'kkm' | 'nilai_pengetahuan' | 'nilai_keterampilan'> & {
         nilai_akhir_angka: unknown;
@@ -142,22 +157,36 @@ export class RaporService {
           WHERE lm.tingkat IS NULL OR lm.tingkat = kl.tingkat
           GROUP BY lm.id_mata_pelajaran
         )
-        SELECT v.id, v.id_siswa, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor, v.jenis_rapor, v.jenis_kurikulum,
+        SELECT v.id, v.id_siswa, s.nama_lengkap AS nama_siswa, v.id_mata_pelajaran, v.nama_mapel_rapor, v.kelompok_mapel, v.urutan_rapor, v.jenis_rapor, v.jenis_kurikulum,
                v.nilai_akhir_angka, v.predikat, v.deskripsi_capaian, v.is_locked,
+               ri.deskripsi_capaian_otomatis, ri.deskripsi_capaian_custom,
+               (ri.deskripsi_capaian_custom IS NOT NULL
+                 OR k13.deskripsi_pengetahuan_custom IS NOT NULL
+                 OR k13.deskripsi_keterampilan_custom IS NOT NULL) AS is_deskripsi_custom,
                v.kkm, v.nilai_pengetahuan, v.predikat_pengetahuan, v.deskripsi_pengetahuan,
+               k13.deskripsi_pengetahuan AS deskripsi_pengetahuan_otomatis, k13.deskripsi_pengetahuan_custom,
                v.nilai_keterampilan, v.predikat_keterampilan, v.deskripsi_keterampilan,
+               k13.deskripsi_keterampilan AS deskripsi_keterampilan_otomatis, k13.deskripsi_keterampilan_custom,
                CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN m.jumlah_lm ELSE NULL END AS jumlah_lm,
                CASE WHEN v.jenis_kurikulum = 'MERDEKA' THEN COALESCE(lmm.total_lm, 0) ELSE NULL END AS total_lm_terdaftar
         FROM v_rapor_intrakurikuler v
+        JOIN rapor_intrakurikuler ri ON ri.id = v.id
         JOIN siswa s ON s.id = v.id_siswa
         LEFT JOIN lm_mapel lmm ON v.jenis_kurikulum = 'MERDEKA' AND lmm.id_mata_pelajaran = v.id_mata_pelajaran
         LEFT JOIN rapor_detail_merdeka m ON m.id_rapor = v.id
-        WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar
+        LEFT JOIN rapor_detail_k13 k13 ON k13.id_rapor = v.id
+        WHERE v.id_rombel = ${q.id_rombel}::uuid
+          AND v.id_semester = ${q.id_semester}::uuid
+          AND v.jenis_rapor = ${jenis}::varchar
+          AND (${!pakaiFilterMapel}::boolean OR v.id_mata_pelajaran = ANY(${mapelArr}::uuid[]))
         ORDER BY s.nama_lengkap, s.id, v.urutan_rapor NULLS LAST, v.nama_mapel_rapor
         LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
       db.$queryRaw<{ n: number }[]>`
         SELECT count(*)::int AS n FROM v_rapor_intrakurikuler v
-        WHERE v.id_rombel = ${q.id_rombel}::uuid AND v.id_semester = ${q.id_semester}::uuid AND v.jenis_rapor = ${jenis}::varchar`,
+        WHERE v.id_rombel = ${q.id_rombel}::uuid
+          AND v.id_semester = ${q.id_semester}::uuid
+          AND v.jenis_rapor = ${jenis}::varchar
+          AND (${!pakaiFilterMapel}::boolean OR v.id_mata_pelajaran = ANY(${mapelArr}::uuid[]))`,
     ]);
     const rows: RaporBarisIntrakurikuler[] = baris.map(({ kkm, nilai_pengetahuan, nilai_keterampilan, ...b }) => ({
       ...b,
@@ -169,9 +198,31 @@ export class RaporService {
     return paged(rows, page, limit, total[0]?.n ?? 0);
   }
 
+  /** Ringkasan antrean persetujuan rapor per rombel untuk Kepala Sekolah (UX-WF-A12). */
+  async antreanRingkasan(q: AntreanRingkasanQueryDto) {
+    const rows = await this.tenant.db.$queryRaw<RingkasanAntreanRombel[]>`
+      SELECT r.id AS id_rombel,
+             r.nama_rombel,
+             k.tingkat,
+             count(DISTINCT ps.id_siswa)::int AS total_siswa,
+             count(DISTINCT ps.id_siswa) FILTER (WHERE c.status_rapor = 'DIAJUKAN')::int AS diajukan,
+             count(DISTINCT ps.id_siswa) FILTER (WHERE c.status_rapor = 'DISETUJUI')::int AS disetujui,
+             count(DISTINCT ps.id_siswa) FILTER (WHERE COALESCE(c.status_rapor, 'DRAFT') = 'DRAFT')::int AS draft
+      FROM rombel r
+      JOIN kelas k ON k.id = r.id_kelas
+      LEFT JOIN penempatan_siswa ps ON ps.id_rombel = r.id AND ps.status = 'AKTIF'
+      LEFT JOIN siswa s ON s.id = ps.id_siswa AND s.deleted_at IS NULL
+      LEFT JOIN rapor_catatan c ON c.id_siswa = s.id AND c.id_semester = r.id_semester
+      WHERE r.id_semester = ${q.id_semester}::uuid AND r.is_active = true
+      GROUP BY r.id, r.nama_rombel, k.tingkat
+      ORDER BY diajukan DESC, r.nama_rombel ASC`;
+    return ok(rows);
+  }
+
   /**
    * Mengubah deskripsi custom (Merdeka: `deskripsi_capaian_custom`; K13: terpisah `deskripsi_pengetahuan_custom` &
-   * `deskripsi_keterampilan_custom`). Rapor terkunci = 423 (trigger `trg_guard_locked` menjamin walau service dilewati).
+   * `deskripsi_keterampilan_custom`). Anti-deadlock AB-BA (AUD-07): untuk SAS, kunci `rapor_catatan FOR UPDATE` LEBIH DULU
+   * daripada `rapor_intrakurikuler FOR UPDATE` agar urutan kunci seragam dengan `sp_setujui_rapor`.
    */
   async ubahDeskripsi(id: string, dto: UbahDeskripsiDto, user: AuthUser, aktor: Aktor) {
     const ubahCapaian = dto.deskripsi_capaian_custom !== undefined;
@@ -180,12 +231,32 @@ export class RaporService {
       throw new BadRequestException('Minimal satu kolom deskripsi harus dikirim');
     }
     const hasil = await this.tenant.transaksi(aktor, async (tx) => {
-      // FOR UPDATE mencegah balapan dengan persetujuan kepala sekolah yang mengunci rapor.
-      const [row] = await tx.$queryRaw<{ id_rombel: string; is_locked: boolean; jenis_kurikulum?: string; id_pengampu?: string | null }[]>`
-        SELECT id_rombel, is_locked, jenis_kurikulum, id_pengampu FROM rapor_intrakurikuler WHERE id = ${id}::uuid FOR UPDATE`;
+      // Baca kunci non-locking terlebih dulu untuk menentukan urutan lock anti-deadlock AB-BA (AUD-07).
+      const [meta] = await tx.$queryRaw<{ id_siswa: string; id_semester: string; jenis_rapor: string }[]>`
+        SELECT id_siswa, id_semester, jenis_rapor FROM rapor_intrakurikuler WHERE id = ${id}::uuid`;
+      if (!meta) throw new NotFoundException('Rapor tidak ditemukan');
+
+      if (meta.jenis_rapor === 'SAS') {
+        const [cat] = await tx.$queryRaw<{ status_rapor: string; is_locked: boolean }[]>`
+          SELECT status_rapor, is_locked FROM rapor_catatan
+          WHERE id_siswa = ${meta.id_siswa}::uuid AND id_semester = ${meta.id_semester}::uuid
+          FOR UPDATE`;
+        if (cat?.status_rapor === 'DIAJUKAN') {
+          throw new ConflictException('Rapor sedang diajukan ke Kepala Sekolah; minta dikembalikan sebelum mengubah capaian kompetensi');
+        }
+        if (cat?.is_locked) {
+          throw new HttpException('Rapor sudah terkunci dan tidak dapat diubah', 423);
+        }
+      }
+
+      const [row] = await tx.$queryRaw<{
+        id_rombel: string; id_semester: string; id_mata_pelajaran: string; is_locked: boolean; jenis_kurikulum?: string; id_pengampu?: string | null;
+      }[]>`
+        SELECT id_rombel, id_semester, id_mata_pelajaran, is_locked, jenis_kurikulum, id_pengampu
+        FROM rapor_intrakurikuler WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) throw new NotFoundException('Rapor tidak ditemukan');
       if (row.is_locked) throw new HttpException('Rapor sudah terkunci dan tidak dapat diubah', 423);
-      await this.bolehUbahDeskripsi(tx, row.id_rombel, row.id_pengampu ?? null, user);
+      await this.bolehUbahDeskripsi(tx, row.id_rombel, row.id_semester, row.id_mata_pelajaran, row.id_pengampu ?? null, user);
       if (ubahK13 && row.jenis_kurikulum !== 'K13') {
         throw new UnprocessableEntityException('Deskripsi pengetahuan dan keterampilan hanya berlaku untuk rapor Kurikulum 2013');
       }
@@ -193,9 +264,10 @@ export class RaporService {
 
       let deskripsiCapaian: string | null = null;
       if (ubahCapaian) {
+        const normal = dto.deskripsi_capaian_custom?.trim() || null;
         const u = await tx.raporIntrakurikuler.update({
           where: { id },
-          data: { deskripsi_capaian_custom: dto.deskripsi_capaian_custom },
+          data: { deskripsi_capaian_custom: normal },
           select: { id: true, deskripsi_capaian_custom: true, deskripsi_capaian_otomatis: true },
         });
         deskripsiCapaian = u.deskripsi_capaian_custom?.trim() ? u.deskripsi_capaian_custom : u.deskripsi_capaian_otomatis;
@@ -654,14 +726,34 @@ export class RaporService {
 
   // ─── Hak akses rombel ────────────────────────────────────────────
 
+  /**
+   * Memeriksa hak baca `GET /rapor/intrakurikuler` berdasar kepemilikan aktual (AUD-07):
+   * - Admin/KS/WKS atau Wali Kelas rombel ini -> `null` (semua mapel).
+   * - Guru pengampu di rombel ini (termasuk multi-role `WALI_KELAS` di rombel lain) -> array `id_mata_pelajaran` yang diampunya.
+   */
+  private async saringanMapelIntrakurikuler(db: Db, idRombel: string, idSemester: string, user: AuthUser): Promise<string[] | null> {
+    if (hasRole(user, [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'], this.tenant.jenjang)) return null;
+    const rombel = await db.rombel.findUnique({ where: { id: idRombel }, select: { wali_kelas: { select: { id_user: true } } } });
+    if (!rombel) throw new NotFoundException('Rombel tidak ditemukan');
+    if (rombel.wali_kelas?.id_user === user.sub) return null;
+    const pengampu = await db.pengampuMapel.findMany({
+      where: { id_rombel: idRombel, id_semester: idSemester, guru: { id_user: user.sub } },
+      select: { id_mata_pelajaran: true },
+    });
+    if (pengampu.length > 0) return [...new Set(pengampu.map((p) => p.id_mata_pelajaran))];
+    throw new ForbiddenException('Anda bukan wali kelas atau pengampu mata pelajaran pada rombel ini');
+  }
+
   /** Membaca: admin, kepala sekolah, wakil, dan wali kelas rombel itu. */
   private async bolehLihatRombel(db: Db, idRombel: string, user: AuthUser): Promise<void> {
     if (hasRole(user, [...ROLE_ADMIN, 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH'], this.tenant.jenjang)) return;
     await this.waliRombel(db, idRombel, user);
   }
 
-  /** Mengubah deskripsi rapor: admin, wali kelas rombel itu, atau guru pengampu mapel tersebut. */
-  private async bolehUbahDeskripsi(tx: Db, idRombel: string, idPengampu: string | null, user: AuthUser): Promise<void> {
+  /** Mengubah deskripsi rapor: admin, wali kelas rombel itu, atau guru pengampu mapel tersebut (termasuk fallback pengampu aktif saat ini, AUD-07). */
+  private async bolehUbahDeskripsi(
+    tx: Db, idRombel: string, idSemester: string, idMapel: string, idPengampu: string | null, user: AuthUser,
+  ): Promise<void> {
     if (hasRole(user, [...ROLE_ADMIN], this.tenant.jenjang)) return;
     const rombel = await tx.rombel.findUnique({ where: { id: idRombel }, select: { wali_kelas: { select: { id_user: true } } } });
     if (!rombel) throw new NotFoundException('Rombel tidak ditemukan');
@@ -670,6 +762,11 @@ export class RaporService {
       const pm = await tx.pengampuMapel.findUnique({ where: { id: idPengampu }, select: { guru: { select: { id_user: true } } } });
       if (pm?.guru.id_user === user.sub) return;
     }
+    const aktif = await tx.pengampuMapel.findFirst({
+      where: { id_rombel: idRombel, id_semester: idSemester, id_mata_pelajaran: idMapel, is_active: true, guru: { id_user: user.sub } },
+      select: { id: true },
+    });
+    if (aktif) return;
     throw new ForbiddenException('Anda bukan wali kelas rombel ini atau pengampu mata pelajarannya');
   }
 

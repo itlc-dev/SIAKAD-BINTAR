@@ -88,6 +88,42 @@ export function tempelKolom(
   return hasil;
 }
 
+/**
+ * Tempel blok 2D dari Excel/Spreadsheet (baris dipisah `\n`, kolom dipisah `\t`, UX-WF-A8).
+ * Melewati baris siswa terkunci dan kolom terkunci; teks di luar batas grid diabaikan.
+ */
+export function tempelBlok2D(
+  draf: PetaDraf,
+  teks: string,
+  urutanSiswa: string[],
+  urutanKolom: string[],
+  mulaiBaris: number,
+  mulaiKolom: number,
+  server: (k: string) => SelNilai | undefined,
+  terkunciBaris: (idSiswa: string) => boolean,
+  terkunciKolom?: (kunciKolom: string) => boolean,
+): PetaDraf {
+  const barisTeks = teks.replace(/\r/g, '').split('\n');
+  while (barisTeks.length && barisTeks[barisTeks.length - 1] === '') barisTeks.pop();
+  let hasil = draf;
+  let baris = mulaiBaris;
+  for (const bTeks of barisTeks) {
+    while (baris < urutanSiswa.length && terkunciBaris(urutanSiswa[baris]!)) baris++;
+    if (baris >= urutanSiswa.length) break;
+    const selTeks = bTeks.split('\t');
+    let kolIdx = mulaiKolom;
+    for (const t of selTeks) {
+      while (kolIdx < urutanKolom.length && terkunciKolom?.(urutanKolom[kolIdx]!)) kolIdx++;
+      if (kolIdx >= urutanKolom.length) break;
+      const k = kunciSel(urutanSiswa[baris]!, urutanKolom[kolIdx]!);
+      hasil = ubahSel(hasil, k, t.trim(), server(k));
+      kolIdx++;
+    }
+    baris++;
+  }
+  return hasil;
+}
+
 /** `errors[].field` 409 dari server (`nilai[<id_siswa>][<kunci>]`) → kunci sel grid. */
 export function selKonflik(errors: ApiFieldError[] | null): Set<string> {
   const hasil = new Set<string>();
@@ -117,6 +153,25 @@ export function kelengkapan(sel: Record<string, SelNilai>): { slm: number; total
   const sas = sel.SAS?.nilai != null;
   const sts = sel.STS?.nilai != null;
   return { slm, totalSlm: slmKunci.length, sas, sts, lengkap: slm > 0 && sas };
+}
+
+/** Kelengkapan live menggabungkan nilai server + draf valid yang sedang diketik (UX-WF-A5). */
+export function kelengkapanLive(
+  idSiswa: string,
+  selServer: Record<string, SelNilai>,
+  draf: PetaDraf,
+): { slm: number; totalSlm: number; sas: boolean; sts: boolean; lengkap: boolean } {
+  const efektif: Record<string, SelNilai> = {};
+  for (const [kol, s] of Object.entries(selServer)) {
+    const d = draf[kunciSel(idSiswa, kol)];
+    if (d) {
+      const parsed = bacaNilai(d.teks);
+      efektif[kol] = parsed.galat === null ? { nilai: parsed.nilai, versi: s.versi } : s;
+    } else {
+      efektif[kol] = s;
+    }
+  }
+  return kelengkapan(efektif);
 }
 
 /** Kelompok kepala kolom SLM per lingkup materi (colSpan), urut sesuai kolom. */
@@ -162,11 +217,17 @@ const META_KOLOM_K13: Record<JenisNilaiK13, { kode: string; nama: string }> = {
   PORTOFOLIO: { kode: 'PRT', nama: 'Portofolio' },
 };
 
-/** Membuat kolom K13 urutan berikutnya (maks. 20) untuk menambah kolom PH atau keterampilan dinamis di UI. */
+/** Membuat kolom K13 pada slot urutan terkecil yang kosong di 1..20 (AUD-08: mendukung celah urutan pasca hapus kolom). */
 export function tambahKolomK13(kolom: readonly KolomK13[], aspek: AspekK13, jenis: JenisNilaiK13): KolomK13 | null {
-  const maks = kolom.filter((c) => c.aspek === aspek && c.jenis === jenis).reduce((m, c) => Math.max(m, c.urutan), 0);
-  const urutan = maks + 1;
-  if (urutan > 20) return null;
+  const terpakai = new Set(kolom.filter((c) => c.aspek === aspek && c.jenis === jenis).map((c) => c.urutan));
+  let urutan = 0;
+  for (let u = 1; u <= 20; u += 1) {
+    if (!terpakai.has(u)) {
+      urutan = u;
+      break;
+    }
+  }
+  if (urutan === 0) return null;
   const meta = META_KOLOM_K13[jenis];
   return {
     kunci: kunciK13(aspek, jenis, urutan),
@@ -178,7 +239,7 @@ export function tambahKolomK13(kolom: readonly KolomK13[], aspek: AspekK13, jeni
   };
 }
 
-/** Menghasilkan beberapa kolom keterampilan K13 sekaligus sesuai jumlah yang dipilih per jenis (maks. 20 per jenis). */
+/** Menghasilkan beberapa kolom keterampilan K13 sekaligus pada slot 1..20 terkecil yang kosong (maks. 20 kolom per jenis, AUD-08). */
 export function tambahBanyakKolomK13(
   kolom: readonly KolomK13[],
   rencana: Partial<Record<JenisK13Keterampilan, number>>,
@@ -187,17 +248,20 @@ export function tambahBanyakKolomK13(
   for (const jenis of JENIS_K13_KETERAMPILAN_LIST) {
     const jumlah = Math.max(0, Math.floor(rencana[jenis] ?? 0));
     if (jumlah === 0) continue;
-    let maks = kolom.filter((c) => c.aspek === 'KETERAMPILAN' && c.jenis === jenis).reduce((m, c) => Math.max(m, c.urutan), 0);
+    const terpakai = new Set(kolom.filter((c) => c.aspek === 'KETERAMPILAN' && c.jenis === jenis).map((c) => c.urutan));
     const meta = META_KOLOM_K13[jenis];
-    for (let i = 0; i < jumlah && maks < 20; i += 1) {
-      maks += 1;
+    let dibuat = 0;
+    for (let u = 1; u <= 20 && dibuat < jumlah; u += 1) {
+      if (terpakai.has(u)) continue;
+      terpakai.add(u);
+      dibuat += 1;
       hasil.push({
-        kunci: kunciK13('KETERAMPILAN', jenis, maks),
+        kunci: kunciK13('KETERAMPILAN', jenis, u),
         aspek: 'KETERAMPILAN',
         jenis,
-        urutan: maks,
-        kode: `${meta.kode}${maks}`,
-        label: `${meta.nama} ${maks}`,
+        urutan: u,
+        kode: `${meta.kode}${u}`,
+        label: `${meta.nama} ${u}`,
       });
     }
   }

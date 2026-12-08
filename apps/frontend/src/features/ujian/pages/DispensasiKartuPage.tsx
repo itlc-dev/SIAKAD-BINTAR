@@ -1,34 +1,56 @@
 import { CAlert, CBadge, CButton, CCard, CCardBody, CCardHeader, CFormInput, CFormLabel, CFormSelect, CFormTextarea, CListGroup, CListGroupItem, CSpinner } from '@coreui/react';
 import type { DispensasiHasil, HariDispensasi, SiswaKasir } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
-import { cariSiswaKasir, shiftAktif } from '../../keuangan/api';
+import { cariSiswaKasir, daftarTagihan, shiftAktif } from '../../keuangan/api';
 import { rupiah } from '../../keuangan/keuangan';
 import { beriDispensasi, statusKartu } from '../api';
 import { bodyDispensasi, bolehDispensasi, hariTerakhirBerlaku, keadaanKartu, labelKe, labelPilihanHari, periksaDispensasi, pilihanHari, pilihanUnik } from '../dispensasi';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
+const ALASAN_CEPAT = [
+  'Menunggu gaji orang tua, berjanji melunasi minggu ini',
+  'Orang tua sedang mengurus cicilan ke bendahara sekolah',
+  'Rekomendasi wali kelas / pertimbangan keringanan sementara',
+] as const;
+
+interface StateDispensasi {
+  siswa?: Partial<SiswaKasir> & { id: string; nama_lengkap: string };
+}
+
 /**
- * KSR-03 Dispensasi kartu ujian. Kasir memberi izin sementara kepada siswa yang menunggak agar tetap bisa mencetak kartu ujian.
- * Lama dispensasi dipilih 1 sampai 7 hari (keputusan tim 2026-11-19); setelah habis, kasir memberi dispensasi baru (perpanjangan).
- * Alur: shift aktif, cari siswa, lihat status kartu (selalu dievaluasi ulang server), isi form (hanya untuk BLOCKED atau
- * EXPIRED_OVERRIDE), konfirmasi, `POST /ujian/kartu/dispensasi`. Dicatat ke shift yang sedang buka.
+ * KSR-03 Dispensasi kartu ujian (`UX-WF-B1`). Kasir memberi izin sementara 1–7 hari kepada siswa yang menunggak.
+ * Identitas siswa dibawa via `location.state` dengan fallback query `/keuangan/tagihan?id_siswa=` agar nama siswa selalu jelas.
  */
 export function DispensasiKartuPage() {
   const dialog = useDialog();
   const qc = useQueryClient();
   const jenjang = host.jenjang ?? 'YAYASAN';
+  const location = useLocation();
+  const stateSiswa = (location.state as StateDispensasi | null)?.siswa;
   const [params, setParams] = useSearchParams();
   const idSiswaUrl = params.get('id_siswa') ?? '';
+  const inputCariRef = useRef<HTMLInputElement>(null);
   const [kata, setKata] = useState('');
   const [tunda, setTunda] = useState('');
-  const [pilih, setPilih] = useState<SiswaKasir | null>(null);
+  const [pilih, setPilih] = useState<SiswaKasir | null>(() => (
+    stateSiswa && (!idSiswaUrl || stateSiswa.id === idSiswaUrl)
+      ? {
+          id: stateSiswa.id,
+          nama_lengkap: stateSiswa.nama_lengkap,
+          nis: stateSiswa.nis ?? null,
+          nisn: stateSiswa.nisn ?? null,
+          nama_rombel: stateSiswa.nama_rombel ?? null,
+          total_tunggakan: stateSiswa.total_tunggakan ?? 0,
+        }
+      : null
+  ));
   const [hari, setHari] = useState<HariDispensasi | null>(null);
   const [alasan, setAlasan] = useState('');
   const [salah, setSalah] = useState<string | null>(null);
@@ -42,9 +64,25 @@ export function DispensasiKartuPage() {
   const cari = useQuery({ queryKey: [jenjang, 'kasir', 'siswa', tunda], queryFn: () => cariSiswaKasir(tunda), enabled: tunda.length >= 2 && !idSiswaUrl && !pilih });
 
   const idSiswa = idSiswaUrl || pilih?.id || '';
+  // Fallback nama/NIS siswa jika dibuka langsung via URL `?id_siswa=` tanpa `location.state` (UX-WF-B1).
+  const fallbackSiswaQ = useQuery({
+    queryKey: [jenjang, 'keuangan', 'tagihan', 'info-siswa', idSiswaUrl],
+    queryFn: () => daftarTagihan({ id_siswa: idSiswaUrl, limit: 1 }),
+    enabled: Boolean(idSiswaUrl) && !pilih,
+    retry: false,
+  });
+  const infoFallback = fallbackSiswaQ.data?.data[0];
+
   const status = useQuery({ queryKey: [jenjang, 'ujian', 'status', idSiswa], queryFn: () => statusKartu(idSiswa), enabled: !!idSiswa });
   const s = status.data?.data;
-  const namaSiswa = pilih?.nama_lengkap ?? (idSiswaUrl ? 'siswa terpilih' : '');
+  const namaSiswa = pilih?.nama_lengkap ?? infoFallback?.nama_siswa ?? (idSiswaUrl ? `Siswa (${idSiswaUrl.slice(0, 8)}…)` : '');
+  const labelSiswaLengkap = pilih
+    ? `${pilih.nama_lengkap} (${pilih.nis ?? '-'} · ${pilih.nama_rombel ?? '-'})`
+    : infoFallback
+      ? `${infoFallback.nama_siswa} (${infoFallback.nis ?? '-'})`
+      : fallbackSiswaQ.isLoading
+        ? 'Memuat identitas siswa…'
+        : namaSiswa;
 
   const opsi = useMemo(() => (s ? pilihanUnik(pilihanHari(new Date(), s.periode.tgl_selesai, s.maks_hari_dispensasi)) : []), [s]);
   useEffect(() => { setHari(null); setAlasan(''); setSalah(null); setHasil(null); }, [idSiswa]);
@@ -79,7 +117,9 @@ export function DispensasiKartuPage() {
   function ganti() {
     setPilih(null);
     setKata('');
+    setTunda('');
     if (idSiswaUrl) setParams({});
+    setTimeout(() => inputCariRef.current?.focus(), 0);
   }
 
   if (shift.isLoading) return <CSpinner size="sm" />;
@@ -97,13 +137,19 @@ export function DispensasiKartuPage() {
         <CCardHeader>1. Siswa</CCardHeader>
         <CCardBody>
           {idSiswa ? (
-            <div className="d-flex justify-content-between align-items-center">
-              <div className="fw-semibold">{pilih ? `${pilih.nama_lengkap} (${pilih.nis ?? '-'} · ${pilih.nama_rombel ?? '-'})` : 'Siswa dari halaman sebelumnya'}</div>
+            <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+              <div className="fw-semibold">{labelSiswaLengkap}</div>
               <CButton size="sm" color="secondary" variant="outline" onClick={ganti}>Ganti siswa</CButton>
             </div>
           ) : (
             <>
-              <CFormInput placeholder="Cari nama, NIS, atau NISN (minimal 2 huruf)" value={kata} onChange={(e) => setKata(e.target.value)} />
+              <CFormInput
+                ref={inputCariRef}
+                autoFocus
+                placeholder="Cari nama, NIS, atau NISN (minimal 2 huruf)"
+                value={kata}
+                onChange={(e) => setKata(e.target.value)}
+              />
               {cari.isFetching && <CSpinner size="sm" className="mt-2" />}
               {cari.data && (
                 <CListGroup className="mt-2">
@@ -164,6 +210,20 @@ export function DispensasiKartuPage() {
                 </CFormSelect>
                 <div className="small text-body-secondary mt-1">Dihitung dari hari ini sampai pukul 23.59 WIB hari terakhir, tidak melewati akhir periode ujian.</div>
                 <CFormLabel htmlFor="alasan" className="mt-3">Alasan dispensasi <span className="text-danger">*</span></CFormLabel>
+                <div className="d-flex flex-wrap gap-1 mb-2">
+                  {ALASAN_CEPAT.map((chip) => (
+                    <CButton
+                      key={chip}
+                      size="sm"
+                      color="secondary"
+                      variant="outline"
+                      className="py-0 px-2"
+                      onClick={() => { setAlasan(chip); setSalah(null); }}
+                    >
+                      + {chip}
+                    </CButton>
+                  ))}
+                </div>
                 <CFormTextarea id="alasan" rows={3} maxLength={500} value={alasan} placeholder="mis. Menunggu gaji orang tua, akan melunasi minggu ini"
                   onChange={(e) => { setAlasan(e.target.value); setSalah(null); }} />
                 {salah && <CAlert color="danger" className="mt-2 mb-0 py-2">{salah}</CAlert>}
@@ -182,6 +242,9 @@ export function DispensasiKartuPage() {
           <div className="small mt-1">
             Dispensasi ke-{hasil.kali_pengajuan_override} · tunggakan saat ini {rupiah(hasil.tunggakan)}
             {hasil.dipotong_periode && ' · dipotong akhir periode ujian'}.
+          </div>
+          <div className="mt-2">
+            <CButton size="sm" color="success" variant="outline" onClick={ganti}>Siswa Berikutnya →</CButton>
           </div>
         </CAlert>
       )}

@@ -8,6 +8,11 @@ import { WajibBilaAda } from '../../common/validators/wajib-bila-ada';
 export class ListUsersQueryDto {
   @ApiPropertyOptional({ enum: JENJANG_LIST }) @IsOptional() @IsIn(JENJANG_LIST) jenjang?: Jenjang;
   @ApiPropertyOptional({ enum: ROLE_LIST }) @IsOptional() @IsIn(ROLE_LIST) role?: Role;
+  @ApiPropertyOptional({ description: 'Filter status aktif akun (UX-WF-B7)' })
+  @IsOptional()
+  @Transform(({ value }) => (value === 'true' || value === true ? true : value === 'false' || value === false ? false : value))
+  @IsBoolean()
+  is_active?: boolean;
   @ApiPropertyOptional({ minimum: 1, default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
   /** Mencari nama lengkap, username, atau email (tanpa membedakan huruf besar-kecil). */

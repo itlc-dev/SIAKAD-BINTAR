@@ -105,15 +105,22 @@ export function RombelAnggotaPage() {
     simpan.mutate(edit);
   }
 
-  function tambahSiswa(s: Siswa) {
+  function tambahBanyakSiswa(daftarBaru: Siswa[]) {
     setEdit((lama) => {
-      const daftar = lama ?? [];
-      if (daftar.some((e) => e.id === s.id)) return daftar;
-      if (kapasitas !== null && daftar.length >= kapasitas) {
-        dialog.gagal(`Kapasitas kelas ${kapasitas} siswa sudah penuh`);
-        return daftar;
+      let daftar = [...(lama ?? [])];
+      let terlewatKapasitas = 0;
+      for (const s of daftarBaru) {
+        if (daftar.some((e) => e.id === s.id)) continue;
+        if (kapasitas !== null && daftar.length >= kapasitas) {
+          terlewatKapasitas++;
+          continue;
+        }
+        daftar = [...daftar, entriDariSiswa(s, nomorBerikut(daftar))];
       }
-      return [...daftar, entriDariSiswa(s, nomorBerikut(daftar))];
+      if (terlewatKapasitas > 0 && kapasitas !== null) {
+        dialog.gagal(`Kapasitas kelas ${kapasitas} siswa penuh; ${terlewatKapasitas} siswa tidak dapat ditambahkan`);
+      }
+      return daftar;
     });
   }
 
@@ -140,18 +147,6 @@ export function RombelAnggotaPage() {
           </dd>
         </dl>
       </PanelCard>
-
-      {bolehLihatJadwal && (
-        <PanelCard judul="Jadwal Pelajaran">
-          {slotQ.isLoading || jadwalQ.isLoading ? <CSpinner size="sm" /> : jadwalQ.isError || slotQ.isError ? (
-            <p className="text-body-secondary mb-0">Jadwal rombel ini tidak dapat ditampilkan.</p>
-          ) : (jadwalQ.data?.data ?? []).length === 0 ? (
-            <p className="text-body-secondary mb-0">Belum ada jadwal pelajaran untuk rombel ini pada semester ini.</p>
-          ) : (
-            <GridJadwal grid={gridJadwal} jadwal={jadwalQ.data?.data ?? []} sudut="rombel" />
-          )}
-        </PanelCard>
-      )}
 
       <PanelCard
         judul="Anggota Rombel"
@@ -220,16 +215,29 @@ export function RombelAnggotaPage() {
         </div>
       </PanelCard>
 
-      {picker && <PilihSiswaModal sudah={new Set((edit ?? []).map((e) => e.id))} idSemester={rombel?.id_semester} onPilih={tambahSiswa} onTutup={() => setPicker(false)} />}
+      {bolehLihatJadwal && (
+        <PanelCard judul="Jadwal Pelajaran">
+          {slotQ.isLoading || jadwalQ.isLoading ? <CSpinner size="sm" /> : jadwalQ.isError || slotQ.isError ? (
+            <p className="text-body-secondary mb-0">Jadwal rombel ini tidak dapat ditampilkan.</p>
+          ) : (jadwalQ.data?.data ?? []).length === 0 ? (
+            <p className="text-body-secondary mb-0">Belum ada jadwal pelajaran untuk rombel ini pada semester ini.</p>
+          ) : (
+            <GridJadwal grid={gridJadwal} jadwal={jadwalQ.data?.data ?? []} sudut="rombel" />
+          )}
+        </PanelCard>
+      )}
+
+      {picker && <PilihSiswaModal sudah={new Set((edit ?? []).map((e) => e.id))} idSemester={rombel?.id_semester} onPilihBanyak={tambahBanyakSiswa} onTutup={() => setPicker(false)} />}
     </>
   );
 }
 
-/** Pencarian siswa jenjang ini. Bawaan hanya siswa AKTIF yang belum berrombel di semester rombel ini (BUG-077, GAP-28). */
-function PilihSiswaModal(p: { sudah: Set<string>; idSemester?: string; onPilih: (s: Siswa) => void; onTutup: () => void }) {
+/** Pencarian multi-pilih hingga 50 siswa sekaligus (UX-WF-A9). Bawaan siswa AKTIF belum berrombel di semester ini. */
+function PilihSiswaModal(p: { sudah: Set<string>; idSemester?: string; onPilihBanyak: (s: Siswa[]) => void; onTutup: () => void }) {
   const [cari, setCari] = useState('');
   const [hanyaBelum, setHanyaBelum] = useState(true);
   const [tunda, setTunda] = useState('');
+  const [terpilih, setTerpilih] = useState<Map<string, Siswa>>(new Map());
   useEffect(() => {
     const t = setTimeout(() => setTunda(cari), 300);
     return () => clearTimeout(t);
@@ -237,30 +245,81 @@ function PilihSiswaModal(p: { sudah: Set<string>; idSemester?: string; onPilih: 
   const hasil = useQuery({
     queryKey: [host.jenjang ?? 'YAYASAN', 'siswa', 'picker', tunda, hanyaBelum, p.idSemester],
     queryFn: () => ambil<Siswa[]>('/siswa', {
-      params: { q: tunda || undefined, limit: 10, ...(hanyaBelum ? { belum_berrombel: true, id_semester: p.idSemester } : { status_siswa: 'AKTIF' }) },
+      params: { q: tunda || undefined, limit: 50, ...(hanyaBelum ? { belum_berrombel: true, id_semester: p.idSemester } : { status_siswa: 'AKTIF' }) },
     }),
   });
+  const kandidat = (hasil.data?.data ?? []).filter((s) => !p.sudah.has(s.id));
+  const semuaDicentang = kandidat.length > 0 && kandidat.every((s) => terpilih.has(s.id));
+  const toggleSatu = (s: Siswa) => setTerpilih((m) => {
+    const baru = new Map(m);
+    if (baru.has(s.id)) baru.delete(s.id); else baru.set(s.id, s);
+    return baru;
+  });
+  const toggleSemua = () => setTerpilih((m) => {
+    const baru = new Map(m);
+    if (semuaDicentang) {
+      for (const s of kandidat) baru.delete(s.id);
+    } else {
+      for (const s of kandidat) baru.set(s.id, s);
+    }
+    return baru;
+  });
   return (
-    <CModal visible backdrop="static" onClose={p.onTutup}>
-      <CModalHeader><CModalTitle>Tambah Siswa</CModalTitle></CModalHeader>
+    <CModal visible backdrop="static" size="lg" onClose={p.onTutup}>
+      <CModalHeader><CModalTitle>Tambah Siswa (Multi-Pilih)</CModalTitle></CModalHeader>
       <CModalBody>
-        <CFormInput placeholder="Cari nama, NIS, atau NISN" value={cari} onChange={(e) => setCari(e.target.value)} className="mb-2" />
-        <CFormCheck id="hanya-belum-berrombel" className="mb-2" label="Hanya siswa aktif yang belum berrombel di semester ini" checked={hanyaBelum} onChange={(e) => setHanyaBelum(e.target.checked)} />
+        <CFormInput placeholder="Cari nama, NIS, atau NISN (hingga 50 siswa)" value={cari} onChange={(e) => setCari(e.target.value)} className="mb-2" />
+        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+          <CFormCheck id="hanya-belum-berrombel" label="Hanya siswa aktif yang belum berrombel di semester ini" checked={hanyaBelum} onChange={(e) => setHanyaBelum(e.target.checked)} />
+          {kandidat.length > 0 && (
+            <CButton size="sm" color="secondary" variant="outline" onClick={toggleSemua}>
+              {semuaDicentang ? 'Batal Pilih Semua' : `Pilih Semua (${kandidat.length})`}
+            </CButton>
+          )}
+        </div>
         {hasil.isFetching && <CSpinner size="sm" />}
         {hasil.isError && <p className="text-danger">{pesanGalat(hasil.error)}</p>}
-        <ul className="list-group">
-          {(hasil.data?.data ?? []).map((s) => (
-            <li key={s.id} className="list-group-item d-flex justify-content-between align-items-center">
-              <span>
-                {s.nama_lengkap} <small className="text-body-secondary">NIS {s.nis}</small>
-                {s.rombel_aktif && <small className="text-body-secondary"> · sudah di {s.rombel_aktif}</small>}
-              </span>
-              <CButton size="sm" color="primary" disabled={p.sudah.has(s.id)} onClick={() => p.onPilih(s)}>{p.sudah.has(s.id) ? 'Sudah ada' : 'Tambah'}</CButton>
-            </li>
-          ))}
+        <ul className="list-group" style={{ maxHeight: 340, overflowY: 'auto' }}>
+          {(hasil.data?.data ?? []).map((s) => {
+            const ada = p.sudah.has(s.id);
+            const dicentang = terpilih.has(s.id);
+            return (
+              <li
+                key={s.id}
+                className="list-group-item d-flex justify-content-between align-items-center"
+                style={{ cursor: ada ? 'default' : 'pointer' }}
+                onClick={() => !ada && toggleSatu(s)}
+              >
+                <div className="d-flex align-items-center gap-2">
+                  <CFormCheck checked={ada || dicentang} disabled={ada} onChange={() => undefined} aria-label={`Pilih ${s.nama_lengkap}`} />
+                  <span>
+                    {s.nama_lengkap} <small className="text-body-secondary">NIS {s.nis}</small>
+                    {s.rombel_aktif && <small className="text-body-secondary"> · sudah di {s.rombel_aktif}</small>}
+                  </span>
+                </div>
+                {ada && <CBadge color="secondary">Sudah ada</CBadge>}
+              </li>
+            );
+          })}
+          {!hasil.isFetching && (hasil.data?.data ?? []).length === 0 && (
+            <li className="list-group-item text-center text-body-secondary">Tidak ada siswa yang cocok.</li>
+          )}
         </ul>
       </CModalBody>
-      <CModalFooter><CButton color="secondary" variant="outline" onClick={p.onTutup}>Tutup</CButton></CModalFooter>
+      <CModalFooter>
+        <CButton color="secondary" variant="outline" onClick={p.onTutup}>Tutup</CButton>
+        <CButton
+          color="primary"
+          disabled={terpilih.size === 0}
+          title={terpilih.size === 0 ? 'Centang minimal 1 siswa' : undefined}
+          onClick={() => {
+            p.onPilihBanyak([...terpilih.values()]);
+            p.onTutup();
+          }}
+        >
+          Tambahkan {terpilih.size > 0 ? `${terpilih.size} ` : ''}Siswa Terpilih
+        </CButton>
+      </CModalFooter>
     </CModal>
   );
 }

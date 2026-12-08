@@ -22,6 +22,31 @@ export function rentangBulanIniWib(sekarang: Date = new Date()): { dari: string;
   return { dari: `${tahun}-${bln}-01`, sampai: `${tahun}-${bln}-${String(akhir).padStart(2, '0')}` };
 }
 
+export type PresetPeriodeKeuangan = 'bulan_ini' | 'bulan_lalu' | 'triwulan' | 'tahun_ini';
+
+/** Preset periode cepat WIB untuk Laporan Keuangan Unit & Yayasan (`UX-WF-B6`). */
+export function presetRentangKeuanganWib(preset: PresetPeriodeKeuangan, sekarang: Date = new Date()): { dari: string; sampai: string } {
+  const wib = new Date(sekarang.getTime() + ZONA_WIB_MS);
+  const tahun = wib.getUTCFullYear();
+  const bulan = wib.getUTCMonth() + 1;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const akhirBulan = (th: number, bl: number) => new Date(Date.UTC(th, bl, 0)).getUTCDate();
+
+  if (preset === 'bulan_ini') return rentangBulanIniWib(sekarang);
+  if (preset === 'bulan_lalu') {
+    const th = bulan === 1 ? tahun - 1 : tahun;
+    const bl = bulan === 1 ? 12 : bulan - 1;
+    return { dari: `${th}-${pad(bl)}-01`, sampai: `${th}-${pad(bl)}-${pad(akhirBulan(th, bl))}` };
+  }
+  if (preset === 'triwulan') {
+    const dAwal = new Date(Date.UTC(tahun, bulan - 3, 1));
+    const thA = dAwal.getUTCFullYear();
+    const blA = dAwal.getUTCMonth() + 1;
+    return { dari: `${thA}-${pad(blA)}-01`, sampai: `${tahun}-${pad(bulan)}-${pad(akhirBulan(tahun, bulan))}` };
+  }
+  return { dari: `${tahun}-01-01`, sampai: `${tahun}-12-31` };
+}
+
 /** `YYYY-MM-DD` yang benar-benar ada di kalender (menolak mis. `2026-02-30`). */
 export function tanggalKalenderSah(nilai: string): boolean {
   if (!POLA_TANGGAL.test(nilai)) return false;

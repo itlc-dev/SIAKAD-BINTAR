@@ -4,10 +4,12 @@ import { cilSearch, cilX } from '@coreui/icons';
 import { STATUS_TAGIHAN_LIST, type StatusTagihan } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
+import { hasRole } from '../../../lib/access';
 import { tanggalIndonesia } from '../../../lib/format';
 import { ApiError } from '../../../lib/api-client';
+import { useSesi } from '../../auth/sesi';
 import { daftarTagihan } from '../api';
 import { labelStatusTagihan, namaBulan, rupiah } from '../keuangan';
 
@@ -20,6 +22,8 @@ const BATAS = 20;
  * Ubah diskon (`PATCH /keuangan/tagihan/:id`, `sp_ubah_diskon`) belum ada di MVP.
  */
 export function DaftarTagihanPage() {
+  const me = useSesi((s) => s.me);
+  const bolehBayar = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'BENDAHARA'], host.jenjang);
   const [params] = useSearchParams();
   const idSiswa = params.get('id_siswa') ?? undefined;
   const [status, setStatus] = useState<StatusTagihan | ''>((params.get('status') as StatusTagihan | null) ?? '');
@@ -72,10 +76,15 @@ export function DaftarTagihanPage() {
         <CCardBody>
           {q.isLoading ? <CSpinner size="sm" /> : (
             <CTable small responsive hover className="mb-2">
-              <thead><tr><th>Siswa</th><th>Jenis</th><th>Bulan</th><th>Jatuh tempo</th><th className="text-end">Total</th><th className="text-end">Sisa</th><th>Status</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Siswa</th><th>Jenis</th><th>Bulan</th><th>Jatuh tempo</th><th className="text-end">Total</th><th className="text-end">Sisa</th><th>Status</th>
+                  {bolehBayar && <th className="text-end">Aksi</th>}
+                </tr>
+              </thead>
               <tbody>
                 {baris.length === 0 && (
-                  <tr><td colSpan={7} className="text-center text-body-secondary py-4">{kata ? `Tidak ada tagihan yang cocok dengan "${kata}".` : 'Belum ada tagihan.'}</td></tr>
+                  <tr><td colSpan={bolehBayar ? 8 : 7} className="text-center text-body-secondary py-4">{kata ? `Tidak ada tagihan yang cocok dengan "${kata}".` : 'Belum ada tagihan.'}</td></tr>
                 )}
                 {baris.map((t) => {
                   const l = labelStatusTagihan(t.status_tagihan);
@@ -88,6 +97,28 @@ export function DaftarTagihanPage() {
                       <td className="text-end">{rupiah(t.total_tagihan)}{t.nominal_diskon > 0 && <div className="small text-body-secondary">diskon {rupiah(t.nominal_diskon)}</div>}</td>
                       <td className="text-end">{rupiah(t.sisa_tagihan)}</td>
                       <td><CBadge color={l.warna}>{l.teks}</CBadge></td>
+                      {bolehBayar && (
+                        <td className="text-end">
+                          {t.sisa_tagihan > 0 && t.status_tagihan !== 'BATAL' ? (
+                            <Link
+                              to="/kasir/pembayaran"
+                              state={{
+                                siswa: {
+                                  id: t.id_siswa,
+                                  nama_lengkap: t.nama_siswa,
+                                  nis: t.nis,
+                                  nisn: null,
+                                  nama_rombel: null,
+                                  total_tunggakan: t.sisa_tagihan,
+                                },
+                              }}
+                              className="btn btn-sm btn-outline-primary"
+                            >
+                              Bayar
+                            </Link>
+                          ) : null}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

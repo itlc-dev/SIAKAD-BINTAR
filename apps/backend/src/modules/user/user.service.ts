@@ -118,6 +118,7 @@ export class UserService {
     if (scope) and.push(terkait(scope), { user_roles: { none: { role: { nama_role: { in: ['SUPER_ADMIN', 'DEVELOPER'] } } } } });
     if (q.jenjang) and.push(terkait([q.jenjang]));
     if (q.role) and.push({ user_roles: { some: { role: { nama_role: q.role } } } });
+    if (q.is_active !== undefined) and.push({ is_active: q.is_active });
     const cari = kondisiCariUser(q.q);
     if (cari) {
       // NIS dan NISN siswa ada di schema jenjang: id_user siswa yang cocok digabung ke pencarian yang sama (BUG-104).

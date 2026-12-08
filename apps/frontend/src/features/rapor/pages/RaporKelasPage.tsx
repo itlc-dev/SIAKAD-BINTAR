@@ -38,6 +38,16 @@ interface Isian {
   keputusan: KeputusanRapor | '';
 }
 
+const TEMPLATE_CATATAN_WALI = [
+  'Pertahankan semangat belajar dan kedisiplinan yang sudah baik.',
+  'Aktif dalam kegiatan kelas; tingkatkan ketelitian saat mengerjakan tugas.',
+  'Menunjukkan perkembangan positif; terus berlatih secara konsisten di rumah.',
+  'Perlu meningkatkan kehadiran dan fokus belajar agar capaian semakin optimal.',
+] as const;
+
+type TabRapor = 'ringkasan' | 'nilai' | 'sikap' | 'leger';
+const TAB_SAH: readonly TabRapor[] = ['ringkasan', 'nilai', 'sikap', 'leger'];
+
 const keIsian = (b: RaporCatatanSiswa): Isian => ({
   catatan: b.catatan_wali_kelas ?? '', sakit: String(b.sakit), izin: String(b.izin), alpha: String(b.alpha), keputusan: b.keputusan ?? '',
 });
@@ -70,13 +80,17 @@ export function RaporKelasPage() {
     ? (params.get('id_rombel') ?? '')
     : (pilihan.daftar[0]?.id ?? '');
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
-  const [tabAktif, setTabAktif] = useState<'ringkasan' | 'nilai' | 'sikap' | 'leger'>('ringkasan');
+  const tabParam = params.get('tab') as TabRapor | null;
+  const tabAktif: TabRapor = tabParam && TAB_SAH.includes(tabParam) ? tabParam : 'ringkasan';
+  const [idSiswaCapaian, setIdSiswaCapaian] = useState('');
   const [pesan, setPesan] = useState<PesanAksi | null>(null);
   const [edit, setEdit] = useState<RaporCatatanSiswa | null>(null);
   const [isian, setIsian] = useState<Isian>({ catatan: '', sakit: '0', izin: '0', alpha: '0', keputusan: '' });
   const [bukaTarget, setBukaTarget] = useState<RaporCatatanSiswa | null>(null);
   const [alasanBuka, setAlasanBuka] = useState('');
   const [alasanCatatan, setAlasanCatatan] = useState('');
+  const [modalKeputusanMassal, setModalKeputusanMassal] = useState(false);
+  const [alasanMassal, setAlasanMassal] = useState('');
   const [overrideAksi, setOverrideAksi] = useState<
     | { jenis: 'hitung' }
     | { jenis: 'segarkan' }
@@ -84,12 +98,20 @@ export function RaporKelasPage() {
     | null
   >(null);
 
+  const setTabAktif = (tab: TabRapor) => {
+    const p = new URLSearchParams(params);
+    if (tab === 'ringkasan') p.delete('tab');
+    else p.set('tab', tab);
+    setParams(p, { replace: true });
+  };
+
   const periodeQ = useQuery({
     queryKey: [jenjang, 'penilaian', 'periode-input', idSemester],
     queryFn: () => daftarPeriodeInput(idSemester),
     enabled: idSemester !== '',
     retry: false,
   });
+  const stsTertutup = idSemester !== '' && idRombel !== '' && periodeTertutup(periodeQ.data?.data ?? [], 'STS', idSemester, idRombel);
   const sasTertutup = idSemester !== '' && idRombel !== '' && periodeTertutup(periodeQ.data?.data ?? [], 'SAS', idSemester, idRombel);
   const diblokirPeriode = sasTertutup && !bolehBukaPersetujuan;
 
@@ -105,7 +127,11 @@ export function RaporKelasPage() {
   const tabTampil = tabAktif === 'sikap' && !adalahK13 ? 'ringkasan' : tabAktif;
   const ringkas = ringkasStatus(baris);
   const dapatDiajukan = baris.filter(bisaDiajukan);
+  const siapDiajukan = dapatDiajukan.filter((b) => nilaiLengkap(b) && !adaNilaiBasi(b) && !kurangKeputusan(b, genap));
+  const belumKeputusan = baris.filter((b) => bisaDiubah(b) && !b.keputusan && b.pilihan_keputusan.length > 0);
   const jumlahAbsensiBerubah = baris.filter(absensiBerubah).length;
+  const jumlahNilaiLengkap = baris.filter((b) => nilaiLengkap(b) && !adaNilaiBasi(b)).length;
+  const jumlahCatatanSiap = baris.filter((b) => Boolean(b.catatan_wali_kelas?.trim()) && !kurangKeputusan(b, genap)).length;
   const namaSiswa = (id: string) => baris.find((b) => b.id_siswa === id)?.nama_lengkap;
 
   const segarkan = () => qc.invalidateQueries({ queryKey: [jenjang, 'rapor'] });
@@ -139,16 +165,55 @@ export function RaporKelasPage() {
   });
 
   const simpan = useMutation({
-    mutationFn: (b: RaporCatatanSiswa) => simpanCatatanRapor({
-      id_siswa: b.id_siswa, id_semester: idSemester, catatan_wali_kelas: isian.catatan.trim() === '' ? null : isian.catatan.trim(),
+    mutationFn: (opsi: { baris: RaporCatatanSiswa; lanjut?: boolean }) => simpanCatatanRapor({
+      id_siswa: opsi.baris.id_siswa, id_semester: idSemester, catatan_wali_kelas: isian.catatan.trim() === '' ? null : isian.catatan.trim(),
       sakit: angka(isian.sakit), izin: angka(isian.izin), alpha: angka(isian.alpha), keputusan: isian.keputusan === '' ? null : isian.keputusan,
       ...(sasTertutup && bolehBukaPersetujuan ? { alasan_override: alasanCatatan.trim() } : {}),
     }),
-    onSuccess: async (r) => {
+    onSuccess: async (r, vars) => {
+      await segarkan();
+      if (vars.lanjut) {
+        const idx = baris.findIndex((x) => x.id_siswa === vars.baris.id_siswa);
+        const berikut = baris.slice(idx + 1).find(bisaDiubah) ?? null;
+        if (berikut) {
+          setIsian(keIsian(berikut));
+          setEdit(berikut);
+          dialog.sukses(`Tersimpan. Lanjut ke ${berikut.nama_lengkap}`);
+          return;
+        }
+      }
       setEdit(null);
       setAlasanCatatan('');
-      await segarkan();
       dialog.sukses(r.message);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+
+  const keputusanMassal = useMutation({
+    mutationFn: async () => {
+      let berhasil = 0;
+      for (const b of belumKeputusan) {
+        const target = b.pilihan_keputusan.includes('LULUS') ? 'LULUS' : b.pilihan_keputusan.includes('NAIK') ? 'NAIK' : b.pilihan_keputusan[0];
+        if (!target) continue;
+        await simpanCatatanRapor({
+          id_siswa: b.id_siswa,
+          id_semester: idSemester,
+          catatan_wali_kelas: b.catatan_wali_kelas,
+          sakit: b.sakit,
+          izin: b.izin,
+          alpha: b.alpha,
+          keputusan: target,
+          ...(sasTertutup && bolehBukaPersetujuan ? { alasan_override: alasanMassal.trim() } : {}),
+        });
+        berhasil += 1;
+      }
+      return berhasil;
+    },
+    onSuccess: async (jumlah) => {
+      setModalKeputusanMassal(false);
+      setAlasanMassal('');
+      await segarkan();
+      dialog.sukses(`Keputusan awal ditetapkan untuk ${jumlah} siswa. Siswa yang tinggal kelas dapat diubah satu per satu di tombol Catatan.`);
     },
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
@@ -264,6 +329,23 @@ export function RaporKelasPage() {
 
       {idRombel && idSemester && (q.isLoading ? <CSpinner size="sm" /> : q.isError ? <CAlert color="danger">{pesanGalat(q.error)}</CAlert> : (
         <>
+          {baris.length > 0 && (
+            <div className="d-flex flex-wrap gap-2 mb-3 small">
+              <CBadge color={jumlahNilaiLengkap === baris.length ? 'success' : 'secondary'} className="py-2 px-2">
+                1. Nilai Lengkap: {jumlahNilaiLengkap}/{baris.length}
+              </CBadge>
+              <CBadge color={jumlahCatatanSiap === baris.length ? 'success' : 'secondary'} className="py-2 px-2">
+                2. Catatan{genap ? ' & Keputusan' : ''}: {jumlahCatatanSiap}/{baris.length}
+              </CBadge>
+              <CBadge color={(ringkas.DIAJUKAN + ringkas.DISETUJUI) === baris.length ? 'success' : 'info'} className="py-2 px-2">
+                3. Diajukan: {ringkas.DIAJUKAN + ringkas.DISETUJUI}/{baris.length}
+              </CBadge>
+              <CBadge color={ringkas.DISETUJUI === baris.length ? 'success' : 'primary'} className="py-2 px-2">
+                4. Disetujui: {ringkas.DISETUJUI}/{baris.length}
+              </CBadge>
+            </div>
+          )}
+
           <CNav variant="tabs" role="tablist" className="mb-3">
             <CNavItem>
               <CNavLink active={tabTampil === 'ringkasan'} style={{ cursor: 'pointer' }} onClick={() => setTabAktif('ringkasan')}>
@@ -298,6 +380,9 @@ export function RaporKelasPage() {
               bolehTulis={bolehTulis}
               adalahAdmin={bolehBukaPersetujuan}
               sasTertutup={sasTertutup}
+              stsTertutup={stsTertutup}
+              idSiswaAwal={idSiswaCapaian}
+              onPilihSiswa={setIdSiswaCapaian}
             />
           )}
 
@@ -319,7 +404,7 @@ export function RaporKelasPage() {
             <PanelCard
               judul={`Draft ${ringkas.DRAFT} · Diajukan ${ringkas.DIAJUKAN} · Disetujui ${ringkas.DISETUJUI}`}
               aksi={bolehTulis ? (
-                <>
+                <div className="d-flex flex-wrap gap-1">
                   {jumlahAbsensiBerubah > 0 && (
                     <CButton
                       size="sm" color="info" variant="outline" disabled={diblokirPeriode || segarkanAbsensi.isPending}
@@ -328,16 +413,37 @@ export function RaporKelasPage() {
                       {segarkanAbsensi.isPending ? 'Menyegarkan…' : `Segarkan kehadiran (${jumlahAbsensiBerubah})`}
                     </CButton>
                   )}
+                  {genap && belumKeputusan.length > 0 && (
+                    <CButton
+                      size="sm" color="info" variant="outline" disabled={diblokirPeriode || keputusanMassal.isPending}
+                      title={diblokirPeriode ? 'Periode SAS ditutup' : 'Tetapkan keputusan Naik/Lulus massal bagi siswa Draft yang belum punya keputusan'}
+                      onClick={() => { setAlasanMassal(''); setModalKeputusanMassal(true); }}
+                    >
+                      Keputusan Massal ({belumKeputusan.length})
+                    </CButton>
+                  )}
                   <CButton
                     size="sm" color="secondary" variant="outline" disabled={diblokirPeriode || hitung.isPending}
                     onClick={() => (sasTertutup && bolehBukaPersetujuan ? setOverrideAksi({ jenis: 'hitung' }) : hitung.mutate(undefined))}
                   >
                     {hitung.isPending ? 'Menghitung…' : 'Hitung semua'}
                   </CButton>
-                  <CButton size="sm" color="primary" disabled={diblokirPeriode || terpilih.size === 0 || ajukan.isPending} onClick={() => void kirimPengajuan()}>
+                  {siapDiajukan.length > 0 && (
+                    <CButton
+                      size="sm" color="success" variant="outline"
+                      onClick={() => setTerpilih(new Set(siapDiajukan.map((b) => b.id_siswa)))}
+                    >
+                      Pilih Siap Diajukan ({siapDiajukan.length})
+                    </CButton>
+                  )}
+                  <CButton
+                    size="sm" color="primary" disabled={diblokirPeriode || terpilih.size === 0 || ajukan.isPending}
+                    title={terpilih.size === 0 ? 'Centang siswa Draft terlebih dulu atau klik Pilih Siap Diajukan' : undefined}
+                    onClick={() => void kirimPengajuan()}
+                  >
                     Ajukan ke Kepala Sekolah{terpilih.size > 0 ? ` (${terpilih.size})` : ''}
                   </CButton>
-                </>
+                </div>
               ) : undefined}
             >
               <CTable small hover responsive>
@@ -411,7 +517,16 @@ export function RaporKelasPage() {
                           {pdf.bisaUnduh ? <CButton size="sm" color={pdf.warna} variant="outline" onClick={() => void unduh(b.id_siswa)}>{pdf.teks}</CButton> : <span className="text-body-secondary">{pdf.teks}</span>}
                         </CTableDataCell>
                         <CTableDataCell className="text-end text-nowrap">
-                          {bolehTulis && <CButton size="sm" color="secondary" variant="ghost" disabled={!bisaDiubah(b)} onClick={() => bukaEdit(b)}>Catatan</CButton>}
+                          <CButton
+                            size="sm"
+                            color="info"
+                            variant="ghost"
+                            title="Lihat atau edit capaian kompetensi mapel siswa ini"
+                            onClick={() => { setIdSiswaCapaian(b.id_siswa); setTabAktif('nilai'); }}
+                          >
+                            Capaian
+                          </CButton>
+                          {bolehTulis && <CButton size="sm" color="secondary" variant="ghost" disabled={!bisaDiubah(b)} title={!bisaDiubah(b) ? 'Rapor sudah diajukan atau disetujui' : undefined} onClick={() => bukaEdit(b)}>Catatan</CButton>}
                           {bolehBukaPersetujuan && bisaDibukaPersetujuan(b) && (
                             <CButton size="sm" color="warning" variant="ghost" onClick={() => { setAlasanBuka(''); setBukaTarget(b); }}>Buka</CButton>
                           )}
@@ -437,6 +552,20 @@ export function RaporKelasPage() {
           )}
           <label className="form-label" htmlFor="catatan-wali">Catatan wali kelas</label>
           <CFormTextarea id="catatan-wali" rows={4} maxLength={2000} value={isian.catatan} onChange={(e) => setIsian({ ...isian, catatan: e.target.value })} />
+          <div className="d-flex flex-wrap gap-1 mt-2">
+            {TEMPLATE_CATATAN_WALI.map((tpl, idx) => (
+              <CButton
+                key={idx}
+                size="sm"
+                color="secondary"
+                variant="outline"
+                className="py-0 px-2"
+                onClick={() => setIsian((prev) => ({ ...prev, catatan: prev.catatan.trim() ? `${prev.catatan.trim()} ${tpl}` : tpl }))}
+              >
+                + Template {idx + 1}
+              </CButton>
+            ))}
+          </div>
           <div className="mt-3">
             <div className="d-flex justify-content-between align-items-center mb-1">
               <div className="form-label mb-0">Ketidakhadiran</div>
@@ -522,10 +651,49 @@ export function RaporKelasPage() {
           <CButton color="secondary" variant="outline" onClick={() => setEdit(null)}>Batal</CButton>
           <CButton
             color="primary"
+            variant="outline"
             disabled={simpan.isPending || edit === null || diblokirPeriode || galatIsian(edit, isian).length > 0 || (sasTertutup && bolehBukaPersetujuan && alasanCatatan.trim().length < 3)}
-            onClick={() => edit && simpan.mutate(edit)}
+            onClick={() => edit && simpan.mutate({ baris: edit, lanjut: false })}
           >
             Simpan
+          </CButton>
+          {edit && baris.slice(baris.findIndex((x) => x.id_siswa === edit.id_siswa) + 1).some(bisaDiubah) && (
+            <CButton
+              color="primary"
+              disabled={simpan.isPending || diblokirPeriode || galatIsian(edit, isian).length > 0 || (sasTertutup && bolehBukaPersetujuan && alasanCatatan.trim().length < 3)}
+              onClick={() => simpan.mutate({ baris: edit, lanjut: true })}
+            >
+              Simpan &amp; Siswa Berikutnya →
+            </CButton>
+          )}
+        </CModalFooter>
+      </CModal>
+
+      <CModal visible={modalKeputusanMassal} onClose={() => setModalKeputusanMassal(false)} alignment="center">
+        <CModalHeader><CModalTitle>Tetapkan Keputusan Massal ({belumKeputusan.length} siswa)</CModalTitle></CModalHeader>
+        <CModalBody>
+          <p className="small">
+            Menetapkan keputusan default (<strong>Naik kelas</strong> / <strong>Lulus</strong> untuk kelas akhir) bagi{' '}
+            <strong>{belumKeputusan.length} siswa</strong> berstatus Draft yang keputusannya masih kosong. Catatan wali kelas dan ketidakhadiran yang sudah ada tetap dipertahankan.
+          </p>
+          <p className="small text-body-secondary mb-2">
+            Bila ada siswa yang tinggal kelas, Anda dapat mengubahnya secara individual setelah ini lewat tombol <strong>Catatan</strong>.
+          </p>
+          {sasTertutup && bolehBukaPersetujuan && (
+            <div className="mt-2">
+              <label className="form-label" htmlFor="alasan-massal-override">Alasan koreksi di luar periode SAS (wajib, 3–500 karakter)</label>
+              <CFormTextarea id="alasan-massal-override" rows={2} maxLength={500} value={alasanMassal} onChange={(e) => setAlasanMassal(e.target.value)} />
+            </div>
+          )}
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" disabled={keputusanMassal.isPending} onClick={() => setModalKeputusanMassal(false)}>Batal</CButton>
+          <CButton
+            color="primary"
+            disabled={keputusanMassal.isPending || belumKeputusan.length === 0 || (sasTertutup && bolehBukaPersetujuan && alasanMassal.trim().length < 3)}
+            onClick={() => keputusanMassal.mutate()}
+          >
+            {keputusanMassal.isPending ? <CSpinner size="sm" /> : `Terapkan ke ${belumKeputusan.length} Siswa`}
           </CButton>
         </CModalFooter>
       </CModal>

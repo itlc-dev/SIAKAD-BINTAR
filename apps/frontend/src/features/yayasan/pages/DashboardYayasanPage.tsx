@@ -1,8 +1,6 @@
 import {
-  cilCalendarCheck,
-  cilEducation,
+  cilCommentBubble,
   cilMoney,
-  cilNotes,
   cilPeople,
   cilWallet,
 } from '@coreui/icons';
@@ -14,6 +12,7 @@ import { PanelCard } from '../../../components/ui/PanelCard';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
 import { angkaIndonesia } from '../../../lib/format';
+import { daftarPengaduanYayasan } from '../../pengaduan/api';
 import { tanggalMundurWib } from '../../sistem/audit';
 import { dashboardYayasan } from '../api';
 import { formatPersenKehadiran, formatPukulWib, LABEL_SINGKAT_JENJANG, rupiahString } from '../yayasan';
@@ -22,16 +21,27 @@ const pesanGalat = (err: unknown): string =>
   err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server';
 
 /**
- * YAY-01 · Dasbor Yayasan (`/yayasan/dasbor`, Portal Yayasan `admin.`, khusus SUPER_ADMIN).
- * Agregat baca-saja lintas 6 jenjang dari database utama (`GET /dashboard/yayasan`, cache server 5 menit).
+ * YAY-01 · Dasbor Yayasan (`/yayasan/dasbor`, Portal Yayasan `admin.`, khusus SUPER_ADMIN, `UX-WF-B14`).
+ * 1 baris 4 KPI eksekutif + sinyal pengaduan terbuka agar tabel 6 unit langsung tampil above the fold.
  */
 export function DashboardYayasanPage() {
   const q = useQuery({
     queryKey: ['YAYASAN', 'dashboard-yayasan'],
     queryFn: dashboardYayasan,
   });
+  const pengaduanBaruQ = useQuery({
+    queryKey: ['YAYASAN', 'pengaduan', 'ringkas-baru'],
+    queryFn: () => daftarPengaduanYayasan({ status: 'BARU', limit: 1 }),
+    retry: false,
+  });
+  const pengaduanProsesQ = useQuery({
+    queryKey: ['YAYASAN', 'pengaduan', 'ringkas-diproses'],
+    queryFn: () => daftarPengaduanYayasan({ status: 'DIPROSES', limit: 1 }),
+    retry: false,
+  });
 
   const d = q.data?.data;
+  const totalPengaduanTerbuka = (pengaduanBaruQ.data?.meta?.total ?? 0) + (pengaduanProsesQ.data?.meta?.total ?? 0);
 
   return (
     <>
@@ -48,7 +58,7 @@ export function DashboardYayasanPage() {
             Laporan Keuangan
           </Link>
           <Link to="/yayasan/pengaduan" className="btn btn-sm btn-outline-primary">
-            Pengaduan
+            Pengaduan{totalPengaduanTerbuka > 0 ? ` (${angkaIndonesia(totalPengaduanTerbuka)})` : ''}
           </Link>
           <Link to="/yayasan/audit-log" className="btn btn-sm btn-outline-secondary">
             Audit Log
@@ -72,46 +82,26 @@ export function DashboardYayasanPage() {
 
       {d && (
         <>
-          <CRow className="mb-1">
+          <CRow className="mb-2">
             <CCol sm={6} lg={3} className="mb-3">
               <StatCard
                 label="Total Siswa Aktif"
                 nilai={angkaIndonesia(d.ringkasan.total_siswa_aktif)}
-                satuan="Siswa"
+                satuan={`Guru ${angkaIndonesia(d.ringkasan.total_guru)} · Staf ${angkaIndonesia(d.ringkasan.total_staf)}`}
                 warna="info"
                 ikon={cilPeople}
               />
             </CCol>
             <CCol sm={6} lg={3} className="mb-3">
               <StatCard
-                label="Guru / Staf Aktif"
-                nilai={`${angkaIndonesia(d.ringkasan.total_guru)} / ${angkaIndonesia(d.ringkasan.total_staf)}`}
-                warna="success"
-                ikon={cilEducation}
-              />
-            </CCol>
-            <CCol sm={6} lg={3} className="mb-3">
-              <StatCard
                 label="Pendapatan Bulan Ini"
                 nilai={rupiahString(d.ringkasan.pendapatan_bulan_ini)}
-                warna="warning"
+                warna="success"
                 ikon={cilMoney}
                 tautan="/yayasan/keuangan"
               />
             </CCol>
             <CCol sm={6} lg={3} className="mb-3">
-              <StatCard
-                label="Rata-rata Kehadiran"
-                nilai={formatPersenKehadiran(d.ringkasan.rata_kehadiran_persen)}
-                satuan={d.ringkasan.rata_kehadiran_persen === null ? 'belum ada data' : 'bulan ini'}
-                warna="info"
-                ikon={cilCalendarCheck}
-              />
-            </CCol>
-          </CRow>
-
-          <CRow className="mb-1">
-            <CCol sm={6} lg={4} className="mb-3">
               <StatCard
                 label="Total Tunggakan Aktif"
                 nilai={rupiahString(d.ringkasan.total_tunggakan)}
@@ -120,26 +110,27 @@ export function DashboardYayasanPage() {
                 tautan="/yayasan/keuangan"
               />
             </CCol>
-            <CCol sm={6} lg={4} className="mb-3">
+            <CCol sm={6} lg={3} className="mb-3">
               <StatCard
-                label="Akun Pengguna Aktif"
-                nilai={angkaIndonesia(d.ringkasan_sistem.total_user_aktif)}
-                satuan="Akun"
-                warna="info"
-                ikon={cilPeople}
-              />
-            </CCol>
-            <CCol sm={12} lg={4} className="mb-3">
-              <StatCard
-                label="Aktivitas Audit (24 Jam)"
-                nilai={angkaIndonesia(d.ringkasan_sistem.audit_log_24_jam)}
-                satuan="Peristiwa"
-                warna="success"
-                ikon={cilNotes}
-                tautan={`/yayasan/audit-log?dari=${tanggalMundurWib(1)}`}
+                label="Pengaduan Terbuka"
+                nilai={angkaIndonesia(totalPengaduanTerbuka)}
+                satuan="Baru & Diproses"
+                warna={totalPengaduanTerbuka > 0 ? 'warning' : 'success'}
+                ikon={cilCommentBubble}
+                tautan="/yayasan/pengaduan"
               />
             </CCol>
           </CRow>
+
+          <div className="d-flex flex-wrap align-items-center gap-3 small text-body-secondary mb-3 px-1">
+            <span>Rata-rata Kehadiran: <strong className="text-body">{formatPersenKehadiran(d.ringkasan.rata_kehadiran_persen)}</strong></span>
+            <span>·</span>
+            <span>Akun Aktif: <strong className="text-body">{angkaIndonesia(d.ringkasan_sistem.total_user_aktif)}</strong></span>
+            <span>·</span>
+            <Link to={`/yayasan/audit-log?dari=${tanggalMundurWib(1)}`} className="text-decoration-none">
+              Aktivitas Audit 24 Jam: <strong>{angkaIndonesia(d.ringkasan_sistem.audit_log_24_jam)} peristiwa</strong> →
+            </Link>
+          </div>
 
           <PanelCard judul="Ringkasan Per Unit Jenjang">
             <div className="table-responsive">

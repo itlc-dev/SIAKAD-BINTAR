@@ -64,4 +64,19 @@ describe('GridJadwal (BUG-072 & PRM-12)', () => {
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('+ isi');
   });
+
+  it('UX-02 Foto 1 + AUD-14: kolom jam selalu angka, sel istirahat bertuliskan "Istirahat" dengan tooltip jam, sel kosong berlatar bg-white', () => {
+    const slotCampuran = [
+      ...slotEnamHari,
+      { id: 's-ist-1', hari: 1 as const, jam_ke: 5, jam_mulai: '09:40', jam_selesai: '10:00', jenis: 'ISTIRAHAT' as const, id_semester: 'sem', dipakai: 0 },
+      { id: 's-ist-2', hari: 2 as const, jam_ke: 5, jam_mulai: '09:40', jam_selesai: '10:00', jenis: 'ISTIRAHAT' as const, id_semester: 'sem', dipakai: 0 },
+    ];
+    const html = renderToStaticMarkup(
+      <GridJadwal grid={susunGrid(slotCampuran)} jadwal={[contohJadwal]} sudut="rombel" bisaKlik onKlik={() => undefined} />,
+    );
+    expect(html).toContain('>5</th>');
+    expect(html).toContain('title="09.40 - 10.00">Istirahat</td>');
+    expect(html).toContain('class="bg-white" title="Tidak ada slot jam pelajaran"');
+    expect(html).not.toContain('bg-body-secondary');
+  });
 });

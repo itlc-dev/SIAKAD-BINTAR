@@ -1,7 +1,7 @@
 import type {
   AjukanRaporRequest, BukaPersetujuanRaporRequest, EksporRaporQuery, HasilAksiRapor, HitungRaporRombelHasil, HitungRaporRombelRequest, JenisRapor,
-  KembalikanRaporRequest, LegerRombel, RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, RaporSikapK13Siswa, RingkasanEksporRapor,
-  SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest, SimpanCatatanRaporRequest, SimpanSikapK13Request, TranskripNilaiSiswa,
+  KembalikanRaporRequest, LegerRombel, RaporBarisIntrakurikuler, RaporCatatanSiswa, RaporSayaItem, RaporSikapK13Siswa, RingkasanAntreanRombel,
+  RingkasanEksporRapor, SegarkanAbsensiRaporHasil, SegarkanAbsensiRaporRequest, SimpanCatatanRaporRequest, SimpanSikapK13Request, TranskripNilaiSiswa,
   UbahDeskripsiRaporRequest,
 } from '@siakad/shared-types';
 import { ambil, http, kirim, taruh, ubah } from '../../lib/api-client';
@@ -32,9 +32,15 @@ export async function unduhPdfTranskrip(opsi: { idSemester?: string; idSiswa?: s
   unduhBlob(new Blob([res.data], { type: 'application/pdf' }), opsi.namaBerkas ?? 'transkrip-nilai.pdf');
 }
 
-/** Isi rapor satu rombel (SAS/STS) untuk ADM-20 tab Nilai & Deskripsi dan pratinjau kepala sekolah (ADM-22). */
-export const isiRaporRombel = (id_rombel: string, id_semester: string, jenis_rapor: JenisRapor = 'SAS') =>
-  ambil<RaporBarisIntrakurikuler[]>('/rapor/intrakurikuler', { params: { id_rombel, id_semester, jenis_rapor, limit: 1000 } });
+/** Isi rapor satu rombel (SAS/STS) untuk ADM-20 tab Nilai & Deskripsi, ADM-22 pratinjau, dan Guru Mapel (FITUR-04). */
+export const isiRaporRombel = (id_rombel: string, id_semester: string, jenis_rapor: JenisRapor = 'SAS', id_mata_pelajaran?: string) =>
+  ambil<RaporBarisIntrakurikuler[]>('/rapor/intrakurikuler', {
+    params: { id_rombel, id_semester, jenis_rapor, ...(id_mata_pelajaran ? { id_mata_pelajaran } : {}), limit: 1000 },
+  });
+
+/** Ringkasan antrean persetujuan rapor lintas rombel untuk Kepala Sekolah (UX-WF-A12). */
+export const antreanRingkasanRapor = (id_semester: string) =>
+  ambil<RingkasanAntreanRombel[]>('/rapor/antrean-ringkasan', { params: { id_semester } });
 
 /** Ubah deskripsi custom rapor (Merdeka: capaian umum; K13: Pengetahuan & Keterampilan terpisah). */
 export const ubahDeskripsiRapor = (id: string, body: UbahDeskripsiRaporRequest) =>

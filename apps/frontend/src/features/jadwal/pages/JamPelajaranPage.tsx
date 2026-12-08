@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { useKonteksSemester } from '../../../hooks/useKonteksSemester';
 import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { useSesi } from '../../auth/sesi';
@@ -30,13 +31,14 @@ export function JamPelajaranPage() {
   const me = useSesi((s) => s.me);
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'], host.jenjang);
   const [hari, setHari] = useState<Hari>(1);
-  const [pilihSemester, setPilihSemester] = useState('');
   const [susunan, setSusunan] = useState<BarisSusunan[] | null>(null);
   const [geser, setGeser] = useState(true);
+  const [modalSalinHari, setModalSalinHari] = useState(false);
+  const [hariTujuan, setHariTujuan] = useState<Hari[]>([]);
 
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const semester = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
-  const idSemester = pilihSemester || semester.find((s) => s.is_active)?.id || semester[0]?.id || '';
+  const { idSemester, setIdSemester, semesterTerpilih, modePersiapan, kembaliKeAktif } = useKonteksSemester(semester);
   const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot', idSemester], queryFn: () => daftarSlot(idSemester), enabled: idSemester !== '' });
   const semua = slotQ.data?.data ?? [];
   const slotHari = semua.filter((s) => s.hari === hari);
@@ -61,6 +63,24 @@ export function JamPelajaranPage() {
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
 
+  // UX-WF-A9: salin susunan jam hari aktif ke banyak hari lain sekaligus (1 klik).
+  const salinKeHari = useMutation({
+    mutationFn: async (daftarHari: Hari[]) => {
+      const payloadSlot = keSusunan(dariSlot(slotHari).map((b) => ({ ...b, id: undefined })));
+      for (const h of daftarHari) {
+        await simpanSusunanHari({ id_semester: idSemester, hari: h, slot: payloadSlot });
+      }
+      return daftarHari.length;
+    },
+    onSuccess: async (n) => {
+      setModalSalinHari(false);
+      setHariTujuan([]);
+      await qc.invalidateQueries({ queryKey: [jenjang, 'jadwal'] });
+      dialog.sukses(`Susunan ${namaHari(hari)} berhasil disalin ke ${n} hari tujuan`);
+    },
+    onError: (e) => dialog.gagal(pesanGalat(e)),
+  });
+
   async function klikSalin() {
     const tujuan = semester.find((s) => s.id === idSemester);
     const asal = semester.filter((s) => s.id !== idSemester && (!tujuan || s.tgl_mulai < tujuan.tgl_mulai)).sort((a, b) => b.tgl_mulai.localeCompare(a.tgl_mulai))[0];
@@ -81,15 +101,38 @@ export function JamPelajaranPage() {
       <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
         <label className="d-flex align-items-center gap-2">
           Semester:
-          <CFormSelect size="sm" value={idSemester} onChange={(e) => { setPilihSemester(e.target.value); setSusunan(null); }} style={{ width: 'auto' }}>
+          <CFormSelect size="sm" value={idSemester} onChange={(e) => { setIdSemester(e.target.value); setSusunan(null); }} style={{ width: 'auto' }}>
             {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
           </CFormSelect>
         </label>
         {bolehUbah && <CButton size="sm" color="secondary" variant="outline" disabled={salin.isPending || idSemester === ''} onClick={() => void klikSalin()}>Salin jam bel semester sebelumnya</CButton>}
       </div>
+      {modePersiapan && semesterTerpilih && (
+        <CAlert color="info" className="py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span>Mode Persiapan · Mengatur jam bel untuk <strong>{labelSemester(semesterTerpilih)}</strong>.</span>
+          <CButton size="sm" color="primary" variant="outline" onClick={kembaliKeAktif}>Kembali ke Semester Aktif</CButton>
+        </CAlert>
+      )}
       <PanelCard
         judul="Bel sekolah per hari"
-        aksi={bolehUbah ? <CButton color="primary" size="sm" disabled={slotQ.isLoading} onClick={() => setSusunan(dariSlot(slotHari))}>Atur Susunan {namaHari(hari)}</CButton> : undefined}
+        aksi={bolehUbah ? (
+          <div className="d-flex gap-2">
+            {slotHari.length > 0 && (
+              <CButton
+                color="secondary"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setHariTujuan(HARI_LIST.filter((h) => h !== hari && h <= 5));
+                  setModalSalinHari(true);
+                }}
+              >
+                Salin ke Hari Lain…
+              </CButton>
+            )}
+            <CButton color="primary" size="sm" disabled={slotQ.isLoading} onClick={() => setSusunan(dariSlot(slotHari))}>Atur Susunan {namaHari(hari)}</CButton>
+          </div>
+        ) : undefined}
       >
         <CNav variant="tabs" className="mb-3">
           {HARI_LIST.map((h) => (
@@ -186,6 +229,33 @@ export function JamPelajaranPage() {
           <CButton color="secondary" variant="outline" disabled={simpan.isPending} onClick={() => setSusunan(null)}>Batal</CButton>
           <CButton color="primary" disabled={simpan.isPending || susunan === null || galat.length > 0} onClick={() => susunan && simpan.mutate(susunan)}>
             {simpan.isPending ? <CSpinner size="sm" /> : 'Simpan Susunan'}
+          </CButton>
+        </CModalFooter>
+      </CModal>
+
+      <CModal visible={modalSalinHari} onClose={() => !salinKeHari.isPending && setModalSalinHari(false)} alignment="center">
+        <CModalHeader><CModalTitle>Salin Susunan {namaHari(hari)} ke Hari Lain</CModalTitle></CModalHeader>
+        <CModalBody>
+          <p className="small text-body-secondary">
+            Menyalin <strong>{slotHari.length}</strong> slot jam dari {namaHari(hari)} ke hari tujuan yang dipilih. Hari tujuan yang belum punya jadwal akan langsung mengikuti susunan ini.
+          </p>
+          <div className="d-flex flex-column gap-2">
+            {HARI_LIST.filter((h) => h !== hari).map((h) => (
+              <CFormCheck
+                key={h}
+                id={`salin-hari-${h}`}
+                label={`${namaHari(h)} (${semua.filter((s) => s.hari === h).length} slot saat ini)`}
+                checked={hariTujuan.includes(h)}
+                disabled={salinKeHari.isPending}
+                onChange={(e) => setHariTujuan((prev) => (e.target.checked ? [...prev, h] : prev.filter((x) => x !== h)))}
+              />
+            ))}
+          </div>
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" disabled={salinKeHari.isPending} onClick={() => setModalSalinHari(false)}>Batal</CButton>
+          <CButton color="primary" disabled={salinKeHari.isPending || hariTujuan.length === 0} onClick={() => salinKeHari.mutate(hariTujuan)}>
+            {salinKeHari.isPending ? 'Menyalin…' : `Salin ke ${hariTujuan.length} Hari`}
           </CButton>
         </CModalFooter>
       </CModal>

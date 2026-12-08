@@ -8,6 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { useJagaPerubahan } from '../../../hooks/useJagaPerubahan';
 import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { useSesi } from '../../auth/sesi';
@@ -91,14 +92,6 @@ export function AbsensiMapelPage() {
     if (ya) semuaHadirJam.mutate(j);
   };
 
-  const atur = (ubah: Record<string, string | null>) => {
-    const p = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(ubah)) {
-      if (v) p.set(k, v);
-      else p.delete(k);
-    }
-    setParams(p, { replace: true });
-  };
   const r = ringkasan(isian);
   const berubah = jumlahBerubahMapel(isian, server);
   const bisaSalin = jumlahBisaDisalin(isian, server);
@@ -108,6 +101,26 @@ export function AbsensiMapelPage() {
   const daftarSesi = sesi.data?.data ?? [];
   const info = q.data?.data.sesi;
 
+  useJagaPerubahan(acuan !== null && berubah > 0, 'Perubahan presensi mapel belum disimpan. Tinggalkan halaman ini?');
+
+  const atur = async (ubah: Record<string, string | null>) => {
+    if (acuan !== null && berubah > 0 && !(await dialog.konfirmasi({
+      pesan: `${berubah} perubahan presensi mapel belum disimpan dan akan dibuang. Lanjutkan?`,
+      tombol: 'Buang perubahan',
+    }))) return;
+    const p = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(ubah)) {
+      if (v) p.set(k, v);
+      else p.delete(k);
+    }
+    setParams(p, { replace: true });
+  };
+
+  /** Default aman UX-WF-A10: salin status harian dulu (agar Sakit/Izin harian tidak tertimpa HADIR), lalu hadirkan sisanya. */
+  const ikutiHarianDanHadirkanSisanya = () => {
+    setIsian((prev) => tandaiSemuaHadir(salinDariHarian(prev, server)));
+  };
+
   return (
     <>
       <h4 className="mb-3">Presensi Mapel</h4>
@@ -115,9 +128,9 @@ export function AbsensiMapelPage() {
         <label className="d-flex align-items-center gap-2">
           Tanggal:
           <CFormInput size="sm" type="date" value={tanggal} max={hariIni}
-            onChange={(e) => e.target.value && atur({ tanggal: e.target.value, id_jadwal: null, id_pengampu: null, id_slot_jam: null })} style={{ width: 'auto' }} />
+            onChange={(e) => e.target.value && void atur({ tanggal: e.target.value, id_jadwal: null, id_pengampu: null, id_slot_jam: null })} style={{ width: 'auto' }} />
         </label>
-        {acuan && <CButton size="sm" color="secondary" variant="outline" onClick={() => atur({ id_jadwal: null, id_pengampu: null, id_slot_jam: null })}>Kembali ke Daftar Jam</CButton>}
+        {acuan && <CButton size="sm" color="secondary" variant="outline" onClick={() => void atur({ id_jadwal: null, id_pengampu: null, id_slot_jam: null })}>Kembali ke Daftar Jam</CButton>}
       </div>
       {lampau < -7 && <CAlert color="warning">Anda mengubah presensi {-lampau} hari yang lalu.</CAlert>}
 
@@ -160,7 +173,7 @@ export function AbsensiMapelPage() {
                             onClick={() => void tandaiSatuJam(s)}>
                             Semua Hadir
                           </CButton>
-                          <CButton size="sm" color="primary" variant="outline" onClick={() => atur(s.id_jadwal ? { id_jadwal: s.id_jadwal } : { id_pengampu: s.id_pengampu, id_slot_jam: s.id_slot_jam })}>
+                          <CButton size="sm" color="primary" variant="outline" onClick={() => void atur(s.id_jadwal ? { id_jadwal: s.id_jadwal } : { id_pengampu: s.id_pengampu, id_slot_jam: s.id_slot_jam })}>
                             {s.jumlah_terisi > 0 ? 'Ubah' : 'Isi Presensi'}
                           </CButton>
                         </div>
@@ -177,14 +190,27 @@ export function AbsensiMapelPage() {
         <PanelCard
           judul={info ? `${info.nama_mapel} · ${info.nama_rombel} · ${labelJam(info)} · ${tanggal}` : 'Daftar siswa'}
           aksi={(
-            <>
-              <CButton size="sm" color="primary" variant="outline" disabled={bisaSalin === 0}
-                title={harianKosong ? 'Absensi harian tanggal ini belum diisi' : bisaSalin === 0 ? 'Tidak ada baris yang bisa disalin' : 'Isi form dari status absensi harian untuk siswa yang belum diisi'}
-                onClick={() => setIsian(salinDariHarian(isian, server))}>
-                Salin dari Absensi Harian
+            <div className="d-flex flex-wrap gap-2">
+              <CButton
+                size="sm"
+                color="success"
+                disabled={r.belum === 0}
+                title={r.belum === 0 ? 'Semua siswa sudah terisi' : 'Salin Sakit/Izin/Alpha dari absensi harian terlebih dulu, lalu tandai HADIR bagi siswa sisanya'}
+                onClick={ikutiHarianDanHadirkanSisanya}
+              >
+                Ikuti Harian &amp; Hadirkan Sisanya
               </CButton>
-              <CButton size="sm" color="success" variant="outline" disabled={r.belum === 0} onClick={() => setIsian(tandaiSemuaHadir(isian))}>Tandai semua hadir</CButton>
-            </>
+              <CButton
+                size="sm"
+                color="primary"
+                variant="outline"
+                disabled={bisaSalin === 0}
+                title={harianKosong ? 'Absensi harian tanggal ini belum diisi' : bisaSalin === 0 ? 'Tidak ada baris yang bisa disalin' : 'Salin hanya siswa yang sudah punya absensi harian'}
+                onClick={() => setIsian(salinDariHarian(isian, server))}
+              >
+                Salin Harian Saja
+              </CButton>
+            </div>
           )}
         >
           {q.isLoading ? <CSpinner size="sm" /> : q.isError ? <p className="text-danger mb-0">{pesanGalat(q.error)}</p> : (
@@ -213,8 +239,14 @@ export function AbsensiMapelPage() {
                         <CTableDataCell>
                           <CButtonGroup size="sm" role="group" aria-label={`Status ${b.nama_lengkap}`}>
                             {STATUS_KEHADIRAN_LIST.map((s) => (
-                              <CButton key={s} color={LABEL_STATUS[s].warna} variant={x.status === s ? undefined : 'outline'} title={s}
-                                onClick={() => setIsian({ ...isian, [b.id_siswa]: { ...x, status: s } })}>
+                              <CButton
+                                key={s}
+                                color={LABEL_STATUS[s].warna}
+                                variant={x.status === s ? undefined : 'outline'}
+                                title={s}
+                                style={{ minWidth: 36, minHeight: 34 }}
+                                onClick={() => setIsian({ ...isian, [b.id_siswa]: { ...x, status: s } })}
+                              >
                                 {LABEL_STATUS[s].singkat}
                               </CButton>
                             ))}
@@ -237,7 +269,12 @@ export function AbsensiMapelPage() {
                   <CBadge color="secondary">Belum diisi {r.belum}</CBadge>
                   {beda > 0 && <CBadge color="warning">Berbeda dari harian {beda}</CBadge>}
                 </div>
-                <CButton color="primary" disabled={simpan.isPending || lampau > 0 || keBodyMapel(isian).length === 0} onClick={() => simpan.mutate()}>
+                <CButton
+                  color="primary"
+                  disabled={simpan.isPending || lampau > 0 || berubah === 0}
+                  title={berubah === 0 ? 'Belum ada perubahan presensi untuk disimpan' : undefined}
+                  onClick={() => simpan.mutate()}
+                >
                   Simpan{berubah > 0 ? ` (${berubah} berubah)` : ''}
                 </CButton>
               </div>

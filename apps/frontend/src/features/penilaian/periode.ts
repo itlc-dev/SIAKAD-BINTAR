@@ -61,3 +61,23 @@ export function keIsoWib(tanggal: string, jam: string): string | null {
   const iso = `${tanggal}T${m[1]}:${m[2]}:00+07:00`;
   return Number.isNaN(Date.parse(iso)) ? null : iso;
 }
+
+/** ISO 8601 menjadi `{ tanggal: 'YYYY-MM-DD', jam: 'HH:MM' }` pada zona waktu WIB (`Asia/Jakarta`, FITUR-02). */
+export function dariIsoWib(iso: string): { tanggal: string; jam: string } {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { tanggal: '', jam: '' };
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const ambil = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? '';
+  const jamRaw = ambil('hour');
+  const jam = `${jamRaw === '24' ? '00' : jamRaw}:${ambil('minute')}`;
+  const tanggal = `${ambil('year')}-${ambil('month')}-${ambil('day')}`;
+  return { tanggal, jam };
+}

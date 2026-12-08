@@ -3,6 +3,7 @@ import { CAlert, CBadge, CButton, CCol, CFormInput, CNav, CNavItem, CNavLink, CR
 import type { LaporanHarianResponse, LaporanRingkasanKeuanganResponse } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { KopLaporanCetak, TandaTanganLaporanCetak } from '../../../components/ui/KopLaporanCetak';
 import { PanelCard } from '../../../components/ui/PanelCard';
@@ -19,10 +20,12 @@ import {
   hariIniWib,
   jumlahNominalString,
   labelStatusShift,
+  presetRentangKeuanganWib,
   rentangBulanIniWib,
   tanggalKalenderSah,
   validasiRentangRingkasan,
   type FilterRingkasan,
+  type PresetPeriodeKeuangan,
 } from '../laporan';
 
 const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server');
@@ -261,6 +264,8 @@ function TabHarian() {
 
 function TabRingkasan() {
   const jenjang = host.jenjang ?? 'YAYASAN';
+  const location = useLocation();
+  const pathTagihan = location.pathname.startsWith('/kasir') ? '/kasir/tagihan' : '/admin/keuangan/tagihan';
   const awal: FilterRingkasan = rentangBulanIniWib();
   const [isian, setIsian] = useState<FilterRingkasan>(awal);
   const [terapan, setTerapan] = useState<FilterRingkasan>(awal);
@@ -278,17 +283,33 @@ function TabRingkasan() {
     if (!galat) setTerapan({ ...isian });
   }
 
-  function reset() {
-    const bawaan = rentangBulanIniWib();
+  function pilihPreset(p: PresetPeriodeKeuangan) {
+    const rentang = presetRentangKeuanganWib(p);
     setGalatFilter(null);
-    setIsian(bawaan);
-    setTerapan(bawaan);
+    setIsian(rentang);
+    setTerapan(rentang);
+  }
+
+  function reset() {
+    pilihPreset('bulan_ini');
   }
 
   return (
     <>
       <div className="d-print-none">
         <PanelCard judul="Filter Periode Penerimaan">
+          <div className="d-flex flex-wrap gap-1 mb-2">
+            {([
+              ['bulan_ini', 'Bulan Ini'],
+              ['bulan_lalu', 'Bulan Lalu'],
+              ['triwulan', 'Triwulan'],
+              ['tahun_ini', 'Tahun Ini'],
+            ] as const).map(([kode, label]) => (
+              <CButton key={kode} size="sm" color="secondary" variant="outline" disabled={q.isFetching} onClick={() => pilihPreset(kode)}>
+                {label}
+              </CButton>
+            ))}
+          </div>
           <div className="d-flex flex-wrap align-items-end justify-content-between gap-3">
             <div className="d-flex flex-wrap align-items-end gap-3">
               <div>
@@ -382,7 +403,16 @@ function TabRingkasan() {
                   <tbody>
                     {d.tunggakan_terbesar.map((t) => (
                       <tr key={t.id_siswa}>
-                        <td className="fw-medium kolom-cetak-wrap">{t.nama_siswa}</td>
+                        <td className="fw-medium kolom-cetak-wrap">
+                          <Link
+                            to={`${pathTagihan}?id_siswa=${encodeURIComponent(t.id_siswa)}`}
+                            className="d-print-none text-decoration-none"
+                            title="Lihat rincian tagihan siswa ini"
+                          >
+                            {t.nama_siswa}
+                          </Link>
+                          <span className="d-none d-print-inline">{t.nama_siswa}</span>
+                        </td>
                         <td>{t.nis ?? '-'}</td>
                         <td>{t.nama_rombel ?? '-'}</td>
                         <td className="text-end">{angkaIndonesia(t.jumlah_tagihan)}</td>

@@ -43,6 +43,7 @@ function buat(o: Opsi = {}) {
     pengampuMapel: {
       findMany: async () => o.pengampu ?? [],
       findUnique: async () => ({ guru: { id_user: 'u-guru' } }),
+      findFirst: async () => null,
     },
     rombel: { findUnique: async () => (o.rombel === undefined ? { id_wali_kelas: 'g-1', wali_kelas: { id_user: 'u-wali' } } : o.rombel) },
     raporCatatan: {
@@ -196,29 +197,40 @@ describe('RaporService.simpanCatatan', () => {
 });
 
 describe('RaporService.ubahDeskripsi', () => {
-  it('terkunci 423, tidak ada 404, bukan wali kelas 403', async () => {
-    const e1 = await buat({ baris: [[{ id_rombel: 'ro-1', is_locked: true }]] }).svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-wali'), aktor).catch((e) => e);
+  const metaSas = [{ id_siswa: S1, id_semester: SEM, jenis_rapor: 'SAS' }];
+  const catatanDraft = [{ status_rapor: 'DRAFT', is_locked: false }];
+
+  it('terkunci 423, tidak ada 404, bukan wali kelas 403, DIAJUKAN 409, urutan lock anti-deadlock AB-BA (AUD-07)', async () => {
+    const e1 = await buat({ baris: [metaSas, catatanDraft, [{ id_rombel: 'ro-1', id_semester: SEM, id_mata_pelajaran: 'm-1', is_locked: true }]] })
+      .svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-wali'), aktor).catch((e) => e);
     expect(e1).toBeInstanceOf(HttpException);
     expect((e1 as HttpException).getStatus()).toBe(423);
     await expect(buat({ baris: [[]] }).svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-wali'), aktor)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(buat({ baris: [[{ id_rombel: 'ro-1', is_locked: false }]] }).svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-lain'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(buat({ baris: [metaSas, [{ status_rapor: 'DIAJUKAN', is_locked: false }]] })
+      .svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-wali'), aktor)).rejects.toBeInstanceOf(ConflictException);
+    await expect(buat({ baris: [metaSas, catatanDraft, [{ id_rombel: 'ro-1', id_semester: SEM, id_mata_pelajaran: 'm-1', is_locked: false }]] })
+      .svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'x' }, user('WALI_KELAS', 'u-lain'), aktor)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('wali kelas: mengembalikan deskripsi efektif (custom bila ada)', async () => {
-    const { svc, updates } = buat({ baris: [[{ id_rombel: 'ro-1', is_locked: false }]] });
-    const r = await svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: 'Custom' }, user('WALI_KELAS', 'u-wali'), aktor);
+  it('wali kelas: mengembalikan deskripsi efektif & mengunci rapor_catatan sebelum rapor_intrakurikuler', async () => {
+    const { svc, updates, sql } = buat({ baris: [metaSas, catatanDraft, [{ id_rombel: 'ro-1', id_semester: SEM, id_mata_pelajaran: 'm-1', is_locked: false }]] });
+    const r = await svc.ubahDeskripsi('r-1', { deskripsi_capaian_custom: ' Custom ' }, user('WALI_KELAS', 'u-wali'), aktor);
     expect(updates[0]).toMatchObject({ where: { id: 'r-1' }, data: { deskripsi_capaian_custom: 'Custom' } });
     expect(r.data).toEqual({ id: 'r-1', deskripsi_capaian: 'Custom' });
+    const idxCat = sql.findIndex((q) => q.includes('FROM rapor_catatan') && q.includes('FOR UPDATE'));
+    const idxRi = sql.findIndex((q) => q.includes('FROM rapor_intrakurikuler') && q.includes('FOR UPDATE'));
+    expect(idxCat).toBeGreaterThan(-1);
+    expect(idxRi).toBeGreaterThan(idxCat);
   });
 
   it('K13: guru pengampu/wali kelas dapat mengubah deskripsi Pengetahuan & Keterampilan terpisah; Merdeka ditolak 422', async () => {
     await expect(
-      buat({ baris: [[{ id_rombel: 'ro-1', is_locked: false, jenis_kurikulum: 'MERDEKA', id_pengampu: 'pm-1' }]] })
+      buat({ baris: [metaSas, catatanDraft, [{ id_rombel: 'ro-1', id_semester: SEM, id_mata_pelajaran: 'm-1', is_locked: false, jenis_kurikulum: 'MERDEKA', id_pengampu: 'pm-1' }]] })
         .svc.ubahDeskripsi('r-1', { deskripsi_pengetahuan_custom: 'P custom' }, user('GURU', 'u-guru'), aktor),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
     const { svc, updates } = buat({
-      baris: [[{ id_rombel: 'ro-1', is_locked: false, jenis_kurikulum: 'K13', id_pengampu: 'pm-1' }]],
+      baris: [metaSas, catatanDraft, [{ id_rombel: 'ro-1', id_semester: SEM, id_mata_pelajaran: 'm-1', is_locked: false, jenis_kurikulum: 'K13', id_pengampu: 'pm-1' }]],
     });
     const r = await svc.ubahDeskripsi(
       'r-1',
@@ -231,6 +243,25 @@ describe('RaporService.ubahDeskripsi', () => {
       data: { deskripsi_pengetahuan_custom: 'P custom', deskripsi_keterampilan_custom: 'K custom' },
     });
     expect(r.data).toMatchObject({ id: 'r-1', deskripsi_pengetahuan: 'P custom', deskripsi_keterampilan: 'K custom' });
+  });
+
+  it('AUD-07: multi-role WALI_KELAS 7-A + GURU Matematika 7-B saat buka daftar 7-B hanya melihat mapel yang diampu', async () => {
+    const multiRole = {
+      sub: 'u-multi',
+      jenjang: ['SMP'] as Jenjang[],
+      roles: [
+        { role: 'WALI_KELAS' as Role, jenjang: 'SMP' as Jenjang },
+        { role: 'GURU' as Role, jenjang: 'SMP' as Jenjang },
+      ],
+    };
+    const { svc, sql } = buat({
+      rombel: { id_wali_kelas: 'g-lain', wali_kelas: { id_user: 'u-wali-7b' } },
+      pengampu: [{ id: 'pm-mtk', id_mata_pelajaran: 'm-mtk' } as never],
+      baris: [[{ id: 'r-1', id_mata_pelajaran: 'm-mtk', nilai_akhir_angka: '88' }], [{ n: 1 }]],
+    });
+    const res = await svc.daftar({ id_rombel: 'ro-7b', id_semester: SEM }, multiRole);
+    expect(res.data).toHaveLength(1);
+    expect(sql[0]).toContain('m-mtk');
   });
 });
 

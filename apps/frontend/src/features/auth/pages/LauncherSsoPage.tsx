@@ -29,6 +29,11 @@ export function LauncherSsoPage({ pengguna }: { pengguna?: AuthMe } = {}) {
   if (!me) return null;
 
   const aksesSiakad = ringkasanAksesSiakad(me);
+  const punyaSiakad = tujuanUnitTersedia(me).length > 0;
+  const punyaPerpustakaan = me.roles.some((r) => r.role !== 'DEVELOPER' && r.role !== 'SEKRETARIS_KELAS');
+  const aplikasiTersedia = DAFTAR_APLIKASI_SSO.filter((app) => (
+    app.id === 'siakad' ? punyaSiakad : app.id === 'perpustakaan' ? punyaPerpustakaan : true
+  ));
 
   return (
     <div className="login-bintar">
@@ -61,7 +66,7 @@ export function LauncherSsoPage({ pengguna }: { pengguna?: AuthMe } = {}) {
             </p>
 
             <div className="login-bintar-unit-list" role="list">
-              {DAFTAR_APLIKASI_SSO.map((app) => (
+              {aplikasiTersedia.map((app) => (
                 <a
                   key={app.id}
                   role="listitem"

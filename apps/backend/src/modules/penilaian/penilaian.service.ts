@@ -3,9 +3,9 @@ import {
 } from '@nestjs/common';
 import {
   aspekUntukJenisK13, JENIS_K13_KETERAMPILAN_LIST, kunciK13,
-  type ApiFieldError, type AspekK13, type BarisNilai, type FormatifGrid, type JenisKurikulum, type JenisNilaiK13, type JenisSumatif,
-  type K13BobotInfo, type K13Grid, type KolomK13, type KolomSumatif, type PengampuNilaiInfo, type PeriodeInputNilai, type SelNilai,
-  type SelTersimpan, type SimpanNilaiHasil, type SumatifGrid,
+  type ApiFieldError, type AspekK13, type BarisNilai, type FormatifGrid, type HapusKolomHasil, type JenisKurikulum, type JenisNilaiK13,
+  type JenisSumatif, type K13BobotInfo, type K13Grid, type KolomK13, type KolomSumatif, type PengampuNilaiInfo, type PeriodeInputNilai,
+  type SelNilai, type SelTersimpan, type SimpanNilaiHasil, type SumatifGrid,
 } from '@siakad/shared-types';
 import { ok } from '../../common/api-result';
 import { type AuthUser, hasRole } from '../../common/guards/access';
@@ -14,7 +14,8 @@ import { pastikanSemesterBelumLampau } from '../../common/semester-lampau';
 import type { Prisma } from '../../generated/jenjang';
 import { type Aktor, TenantPrisma } from '../../prisma/tenant-prisma.service';
 import type {
-  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, ListPeriodeInputQueryDto, SimpanFormatifDto, SimpanK13Dto, SimpanSumatifDto,
+  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, HapusKolomK13Dto, HapusKolomSumatifDto, ListPeriodeInputQueryDto,
+  SimpanFormatifDto, SimpanK13Dto, SimpanSumatifDto, UpdatePeriodeInputDto,
 } from './penilaian.dto';
 
 type Db = Prisma.TransactionClient;
@@ -48,18 +49,30 @@ const LABEL_JENIS_K13: Record<JenisNilaiK13, { kode: string; nama: string }> = {
   PORTOFOLIO: { kode: 'PRT', nama: 'Portofolio' },
 };
 
-/** Menyusun kolom K13 baku (PH1..min 3, PTS, PAS; Praktik, Produk, Proyek, Portofolio) plus urutan tambahan yang sudah tersimpan di DB. */
+/**
+ * Menyusun kolom K13 baku (PH1..min 3, PTS, PAS; Praktik, Produk, Proyek, Portofolio) plus urutan tambahan > minKolom yang tersimpan di DB
+ * (AUD-08: mendukung urutan non-contiguous sehingga kolom tengah yang dihapus tidak muncul kembali).
+ */
 export function bangunKolomK13(tersimpan: readonly { aspek: string; jenis: string; urutan: number }[]): KolomK13[] {
-  const maks = new Map<string, number>();
+  const tersimpanPer = new Map<string, Set<number>>();
   for (const r of tersimpan) {
     const k = `${r.aspek}|${r.jenis}`;
-    maks.set(k, Math.max(maks.get(k) ?? 0, r.urutan));
+    let set = tersimpanPer.get(k);
+    if (!set) {
+      set = new Set<number>();
+      tersimpanPer.set(k, set);
+    }
+    if (r.urutan >= 1 && r.urutan <= 20) set.add(r.urutan);
   }
   const buat = (aspek: AspekK13, jenis: JenisNilaiK13, minKolom: number): KolomK13[] => {
-    const n = Math.max(minKolom, maks.get(`${aspek}|${jenis}`) ?? 0);
+    const urutanSet = new Set<number>();
+    for (let u = 1; u <= minKolom; u++) urutanSet.add(u);
+    for (const u of tersimpanPer.get(`${aspek}|${jenis}`) ?? []) {
+      if (u > minKolom) urutanSet.add(u);
+    }
+    const urutans = [...urutanSet].sort((a, b) => a - b);
     const meta = LABEL_JENIS_K13[jenis];
-    return Array.from({ length: n }, (_, i) => {
-      const urutan = i + 1;
+    return urutans.map((urutan) => {
       const tunggal = (jenis === 'PTS' || jenis === 'PAS') && urutan === 1;
       return {
         kunci: kunciK13(aspek, jenis, urutan),
@@ -193,6 +206,83 @@ export class PenilaianService {
       return { disimpan: rencana.ubah.length + rencana.baru.length, dihapus: rencana.hapus.length, sel } satisfies SimpanNilaiHasil;
     });
     return ok(hasil, `${hasil.disimpan} nilai disimpan${hasil.dihapus ? `, ${hasil.dihapus} dihapus` : ''}`);
+  }
+
+  /**
+   * Hapus seluruh nilai satu kolom sumatif Merdeka (TES & NON_TES) bagi siswa yang rapornya masih DRAFT dan belum terkunci (FITUR-03 / AUD-03).
+   * Opsional: hapus TP khusus rombel bila 0 referensi tersisa (setelah verifikasi periode input HARIAN).
+   */
+  async hapusKolomSumatif(dto: HapusKolomSumatifDto, user: AuthUser, aktor: Aktor) {
+    if (dto.jenis_sumatif === 'SLM' && !dto.id_tujuan_pembelajaran) {
+      throw new BadRequestException([{ field: 'id_tujuan_pembelajaran', message: 'SLM wajib menyertakan id_tujuan_pembelajaran' }]);
+    }
+    if (dto.jenis_sumatif !== 'SLM' && (dto.id_tujuan_pembelajaran || dto.hapus_tp_rombel)) {
+      throw new BadRequestException([{ field: 'id_tujuan_pembelajaran', message: `${dto.jenis_sumatif} tidak memiliki TP` }]);
+    }
+
+    const hasil = await this.tenant.transaksi(aktor, async (tx): Promise<HapusKolomHasil> => {
+      const pm = await this.pengampu(tx, dto.id_pengampu);
+      this.bolehTulis(pm, user);
+      await pastikanSemesterBelumLampau(tx, pm.info.id_semester);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
+      if (pm.info.jenis_kurikulum !== 'MERDEKA') {
+        throw new UnprocessableEntityException('Rombel ini memakai kurikulum K13; gunakan hapus kolom K13');
+      }
+
+      // Kunci baris penilaian_sumatif (keduanya: TES & NON_TES — AUD-03)
+      const rows = dto.jenis_sumatif === 'SLM'
+        ? await tx.$queryRaw<{ id: string; id_siswa: string }[]>`
+            SELECT id, id_siswa FROM penilaian_sumatif
+            WHERE id_pengampu = ${pm.info.id}::uuid AND id_semester = ${pm.info.id_semester}::uuid
+              AND jenis_sumatif = 'SLM' AND id_tujuan_pembelajaran = ${dto.id_tujuan_pembelajaran!}::uuid
+            ORDER BY id FOR UPDATE`
+        : await tx.$queryRaw<{ id: string; id_siswa: string }[]>`
+            SELECT id, id_siswa FROM penilaian_sumatif
+            WHERE id_pengampu = ${pm.info.id}::uuid AND id_semester = ${pm.info.id_semester}::uuid
+              AND jenis_sumatif = ${dto.jenis_sumatif}::varchar AND id_tujuan_pembelajaran IS NULL
+            ORDER BY id FOR UPDATE`;
+
+      const dilindungi = await this.siswaDilindungiHapus(tx, pm.info);
+      const bolehHapus = rows.filter((r) => !dilindungi.has(r.id_siswa));
+      const dilewati = rows.length - bolehHapus.length;
+      if (rows.length > 0 && bolehHapus.length === 0) {
+        throw new HttpException('Seluruh nilai pada kolom ini berada pada rapor yang sudah diajukan atau terkunci', 423);
+      }
+
+      if (bolehHapus.length > 0) {
+        await tx.$executeRaw`DELETE FROM penilaian_sumatif WHERE id = ANY(${bolehHapus.map((r) => r.id)}::uuid[])`;
+      }
+
+      let tpDihapus: boolean | undefined;
+      if (dto.hapus_tp_rombel && dto.id_tujuan_pembelajaran) {
+        await this.periksaPeriodeInputLokal(tx, pm.info.id_semester, pm.info.id_rombel, 'HARIAN', user, dto.alasan_override);
+        const [tp] = await tx.$queryRaw<{ id: string; id_rombel: string | null }[]>`
+          SELECT id, id_rombel FROM tujuan_pembelajaran WHERE id = ${dto.id_tujuan_pembelajaran}::uuid FOR UPDATE`;
+        if (!tp) throw new NotFoundException('Tujuan pembelajaran tidak ditemukan');
+        if (tp.id_rombel !== pm.info.id_rombel) {
+          throw new ForbiddenException('Hanya TP khusus milik rombel ini yang dapat dihapus bersama kolom');
+        }
+        const [refSumatif, refFormatif, refRapor] = [
+          await tx.penilaianSumatif.count({ where: { id_tujuan_pembelajaran: tp.id } }),
+          await tx.penilaianFormatif.count({ where: { id_tujuan_pembelajaran: tp.id } }),
+          await tx.raporDetailMerdeka.count({ where: { OR: [{ id_tp_tertinggi: tp.id }, { id_tp_terendah: tp.id }] } }),
+        ];
+        if (refSumatif + refFormatif + refRapor > 0) {
+          throw new ConflictException('TP khusus rombel masih dirujuk oleh nilai lain atau rapor; nilai kolom yang terbuka sudah dikosongkan');
+        }
+        await tx.tujuanPembelajaran.delete({ where: { id: tp.id } });
+        tpDihapus = true;
+      }
+
+      return {
+        terhapus: bolehHapus.length,
+        dilewati_terkunci: dilewati,
+        ...(tpDihapus !== undefined ? { tp_dihapus: tpDihapus } : {}),
+      };
+    });
+
+    const pesan = `${hasil.terhapus} nilai dihapus${hasil.dilewati_terkunci ? `, ${hasil.dilewati_terkunci} siswa terkunci/diajukan dilewati` : ''}${hasil.tp_dihapus ? ', TP khusus rombel ikut dihapus' : ''}`;
+    return ok(hasil, pesan);
   }
 
   // ─── Formatif ───────────────────────────────────────────────────────────────
@@ -399,6 +489,44 @@ export class PenilaianService {
     return ok(hasil, `${hasil.disimpan} nilai K13 disimpan${hasil.dihapus ? `, ${hasil.dihapus} dihapus` : ''}`);
   }
 
+  /** Hapus seluruh nilai satu kolom K13 bagi siswa yang rapornya masih DRAFT dan belum terkunci (FITUR-03 / AUD-03 / AUD-08). */
+  async hapusKolomK13(dto: HapusKolomK13Dto, user: AuthUser, aktor: Aktor) {
+    const sah = aspekUntukJenisK13(dto.jenis);
+    if (dto.aspek !== sah) {
+      throw new BadRequestException([{ field: 'aspek', message: `Jenis ${dto.jenis} hanya berlaku untuk aspek ${sah}` }]);
+    }
+
+    const hasil = await this.tenant.transaksi(aktor, async (tx): Promise<HapusKolomHasil> => {
+      const pm = await this.pengampu(tx, dto.id_pengampu);
+      this.bolehTulis(pm, user);
+      await pastikanSemesterBelumLampau(tx, pm.info.id_semester);
+      await pasangAlasanOverridePeriode(tx, dto.alasan_override);
+      if (pm.info.jenis_kurikulum !== 'K13') {
+        throw new UnprocessableEntityException('Rombel ini memakai Kurikulum Merdeka; gunakan hapus kolom sumatif');
+      }
+
+      const rows = await tx.$queryRaw<{ id: string; id_siswa: string }[]>`
+        SELECT id, id_siswa FROM penilaian_k13
+        WHERE id_pengampu = ${pm.info.id}::uuid AND id_semester = ${pm.info.id_semester}::uuid
+          AND aspek = ${dto.aspek}::varchar AND jenis = ${dto.jenis}::varchar AND urutan = ${dto.urutan}::smallint
+        ORDER BY id FOR UPDATE`;
+
+      const dilindungi = await this.siswaDilindungiHapus(tx, pm.info);
+      const bolehHapus = rows.filter((r) => !dilindungi.has(r.id_siswa));
+      const dilewati = rows.length - bolehHapus.length;
+      if (rows.length > 0 && bolehHapus.length === 0) {
+        throw new HttpException('Seluruh nilai pada kolom ini berada pada rapor yang sudah diajukan atau terkunci', 423);
+      }
+      if (bolehHapus.length > 0) {
+        await tx.$executeRaw`DELETE FROM penilaian_k13 WHERE id = ANY(${bolehHapus.map((r) => r.id)}::uuid[])`;
+      }
+      return { terhapus: bolehHapus.length, dilewati_terkunci: dilewati };
+    });
+
+    const pesan = `${hasil.terhapus} nilai K13 dihapus${hasil.dilewati_terkunci ? `, ${hasil.dilewati_terkunci} siswa terkunci/diajukan dilewati` : ''}`;
+    return ok(hasil, pesan);
+  }
+
   // ─── Periode input ──────────────────────────────────────────────────────────
 
   async listPeriode(q: ListPeriodeInputQueryDto): Promise<PeriodeInputNilai[]> {
@@ -443,6 +571,50 @@ export class PenilaianService {
       berlaku: row.mulai.getTime() <= kini && kini < row.selesai.getTime(), created_at: row.created_at.toISOString(),
     };
     return ok(hasil, 'Periode input nilai dibuat');
+  }
+
+  /** Ubah periode input nilai (FITUR-02 / AUD-14). `id_semester` immutable; bedakan `id_rombel: null` vs `undefined`. */
+  async ubahPeriode(id: string, dto: UpdatePeriodeInputDto, aktor: Aktor) {
+    if (dto.id_rombel === undefined && dto.jenis === undefined && dto.mulai === undefined && dto.selesai === undefined) {
+      throw new BadRequestException('Minimal satu kolom periode input harus dikirim');
+    }
+    const row = await this.tenant.transaksi(aktor, async (tx) => {
+      const lama = await tx.periodeInputNilai.findUnique({ where: { id } });
+      if (!lama) throw new NotFoundException('Periode input tidak ditemukan');
+      await pastikanSemesterBelumLampau(tx, lama.id_semester);
+
+      const mulaiBaru = dto.mulai !== undefined ? new Date(dto.mulai) : lama.mulai;
+      const selesaiBaru = dto.selesai !== undefined ? new Date(dto.selesai) : lama.selesai;
+      if (selesaiBaru <= mulaiBaru) {
+        throw new BadRequestException([{ field: 'selesai', message: 'selesai harus setelah mulai' }]);
+      }
+
+      if (dto.id_rombel !== undefined && dto.id_rombel !== null) {
+        const rombel = await tx.rombel.findUnique({ where: { id: dto.id_rombel }, select: { id_semester: true } });
+        if (!rombel) throw new UnprocessableEntityException('Rombel tidak ditemukan');
+        if (rombel.id_semester !== lama.id_semester) {
+          throw new UnprocessableEntityException('Rombel bukan milik semester periode ini');
+        }
+      }
+
+      return tx.periodeInputNilai.update({
+        where: { id },
+        data: {
+          ...(dto.id_rombel !== undefined ? { id_rombel: dto.id_rombel } : {}),
+          ...(dto.jenis !== undefined ? { jenis: dto.jenis } : {}),
+          ...(dto.mulai !== undefined ? { mulai: mulaiBaru } : {}),
+          ...(dto.selesai !== undefined ? { selesai: selesaiBaru } : {}),
+        },
+        include: { rombel: { select: { nama_rombel: true } } },
+      });
+    });
+    const kini = Date.now();
+    const hasil: PeriodeInputNilai = {
+      id: row.id, id_semester: row.id_semester, id_rombel: row.id_rombel, nama_rombel: row.rombel?.nama_rombel ?? null,
+      jenis: row.jenis as PeriodeInputNilai['jenis'], mulai: row.mulai.toISOString(), selesai: row.selesai.toISOString(),
+      berlaku: row.mulai.getTime() <= kini && kini < row.selesai.getTime(), created_at: row.created_at.toISOString(),
+    };
+    return ok(hasil, 'Periode input nilai diperbarui');
   }
 
   async hapusPeriode(id: string, aktor: Aktor) {
@@ -539,11 +711,12 @@ export class PenilaianService {
         OR: [{ tingkat: info.tingkat }, { tingkat: null }],
         AND: [{ OR: [{ id_rombel: null }, { id_rombel: info.id_rombel }] }],
       },
-      select: { id: true, kode_tp: true, deskripsi_tp: true, urutan: true, id_lingkup_materi: true, lingkup_materi: { select: { nama_lingkup_materi: true, urutan: true } } },
+      select: { id: true, kode_tp: true, deskripsi_tp: true, urutan: true, id_rombel: true, id_lingkup_materi: true, lingkup_materi: { select: { nama_lingkup_materi: true, urutan: true } } },
     });
     rows.sort((a, b) => (a.lingkup_materi?.urutan ?? 0) - (b.lingkup_materi?.urutan ?? 0) || a.urutan - b.urutan || a.kode_tp.localeCompare(b.kode_tp));
     return rows.map((r) => ({
       id: r.id, kode_tp: r.kode_tp, deskripsi_tp: r.deskripsi_tp, id_lingkup_materi: r.id_lingkup_materi,
+      id_rombel: r.id_rombel,
       nama_lingkup_materi: r.lingkup_materi?.nama_lingkup_materi ?? null,
     }));
   }
@@ -554,6 +727,7 @@ export class PenilaianService {
       ...tp.map((t) => ({
         kunci: kunciSumatif('SLM', t.id), jenis_sumatif: 'SLM' as JenisSumatif, id_tujuan_pembelajaran: t.id,
         id_lingkup_materi: t.id_lingkup_materi, kode: t.kode_tp, label: t.deskripsi_tp, nama_lingkup_materi: t.nama_lingkup_materi,
+        id_rombel_tp: t.id_rombel,
       })),
       { kunci: 'STS', jenis_sumatif: 'STS', id_tujuan_pembelajaran: null, id_lingkup_materi: null, kode: 'STS', label: 'Sumatif Tengah Semester', nama_lingkup_materi: null },
       { kunci: 'SAS', jenis_sumatif: 'SAS', id_tujuan_pembelajaran: null, id_lingkup_materi: null, kode: 'SAS', label: 'Sumatif Akhir Semester', nama_lingkup_materi: null },
@@ -577,6 +751,44 @@ export class PenilaianService {
       select: { id_siswa: true },
     });
     return new Set(rows.map((r) => r.id_siswa));
+  }
+
+  /** Siswa yang dilindungi dari hapus kolom: rapor intrakurikuler `is_locked = true` ATAU `rapor_catatan.status_rapor <> 'DRAFT'` (AUD-03). */
+  private async siswaDilindungiHapus(tx: Db, info: PengampuNilaiInfo): Promise<Set<string>> {
+    const terkunci = await tx.$queryRaw<{ id_siswa: string }[]>`
+      SELECT id_siswa FROM rapor_intrakurikuler
+      WHERE id_mata_pelajaran = ${info.id_mata_pelajaran}::uuid
+        AND id_semester = ${info.id_semester}::uuid
+        AND id_rombel = ${info.id_rombel}::uuid
+        AND is_locked = true
+      FOR UPDATE`;
+    const diajukan = await tx.$queryRaw<{ id_siswa: string }[]>`
+      SELECT id_siswa FROM rapor_catatan
+      WHERE id_semester = ${info.id_semester}::uuid
+        AND id_rombel = ${info.id_rombel}::uuid
+        AND status_rapor <> 'DRAFT'
+      FOR UPDATE`;
+    return new Set([...terkunci.map((r) => r.id_siswa), ...diajukan.map((r) => r.id_siswa)]);
+  }
+
+  /** Guard periode input di sisi service untuk aksi non-trigger seperti `hapus_tp_rombel` saat 0 nilai terhapus (AUD-03). */
+  private async periksaPeriodeInputLokal(
+    tx: Db, idSemester: string, idRombel: string, jenis: string, user: AuthUser, alasanOverride?: string,
+  ): Promise<void> {
+    const daftar = await tx.periodeInputNilai.findMany({
+      where: { id_semester: idSemester, jenis, OR: [{ id_rombel: null }, { id_rombel: idRombel }] },
+      select: { mulai: true, selesai: true },
+    });
+    if (daftar.length === 0) return;
+    const kini = Date.now();
+    if (daftar.some((p) => p.mulai.getTime() <= kini && kini < p.selesai.getTime())) return;
+    if (!hasRole(user, [...ROLE_ADMIN_NILAI], this.tenant.jenjang)) {
+      throw new HttpException(`Periode input nilai ${jenis} sudah ditutup atau belum dibuka`, 423);
+    }
+    const alasan = (alasanOverride ?? '').trim();
+    if (alasan.length < 3 || alasan.length > 500) {
+      throw new UnprocessableEntityException(`Periode input ${jenis} sudah ditutup atau belum dibuka; admin wajib menyertakan alasan koreksi (3-500 karakter)`);
+    }
   }
 
   /** Semua siswa harus anggota aktif (dan seagama untuk mapel agama); siswa dengan rapor terkunci ditolak 423. */

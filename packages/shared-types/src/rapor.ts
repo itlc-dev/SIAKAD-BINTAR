@@ -101,6 +101,11 @@ export interface RaporBarisIntrakurikuler {
   predikat: string | null;
   /** Deskripsi efektif: custom wali kelas bila ada, kalau tidak yang otomatis. */
   deskripsi_capaian: string | null;
+  /** Referensi deskripsi otomatis & custom untuk modal Edit Capaian Kompetensi (FITUR-04 / AUD-07). */
+  deskripsi_capaian_otomatis?: string | null;
+  deskripsi_capaian_custom?: string | null;
+  is_deskripsi_custom?: boolean;
+  nama_siswa?: string;
   is_locked: boolean;
   /** Kurikulum Merdeka (BUG-056): jumlah LM yang memiliki nilai sumatif dan total LM terdaftar untuk mapel+tingkat rombel itu. */
   jumlah_lm?: number | null;
@@ -110,9 +115,13 @@ export interface RaporBarisIntrakurikuler {
   nilai_pengetahuan?: number | null;
   predikat_pengetahuan?: string | null;
   deskripsi_pengetahuan?: string | null;
+  deskripsi_pengetahuan_otomatis?: string | null;
+  deskripsi_pengetahuan_custom?: string | null;
   nilai_keterampilan?: number | null;
   predikat_keterampilan?: string | null;
   deskripsi_keterampilan?: string | null;
+  deskripsi_keterampilan_otomatis?: string | null;
+  deskripsi_keterampilan_custom?: string | null;
 }
 
 /**
@@ -274,6 +283,17 @@ export interface KembalikanRaporRequest extends AjukanRaporRequest {
 /** `POST /rapor/buka-persetujuan` (AJ). DISETUJUI kembali DRAFT untuk koreksi keputusan; alasan wajib. 409 bila siswa sudah punya data di rombel tujuan. */
 export interface BukaPersetujuanRaporRequest extends AjukanRaporRequest {
   alasan: string;
+}
+
+/** Ringkasan antrean persetujuan rapor per rombel untuk Kepala Sekolah (`GET /rapor/antrean-ringkasan`, UX-WF-A12). */
+export interface RingkasanAntreanRombel {
+  id_rombel: string;
+  nama_rombel: string;
+  tingkat: string;
+  total_siswa: number;
+  diajukan: number;
+  disetujui: number;
+  draft: number;
 }
 
 /** Hasil per siswa untuk aksi massal: satu siswa gagal tidak membatalkan yang lain (satu transaksi per siswa). */

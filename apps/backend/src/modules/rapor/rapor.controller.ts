@@ -5,7 +5,7 @@ import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/gu
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  AjukanRaporDto, AksiRaporDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, EksporRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
+  AjukanRaporDto, AksiRaporDto, AntreanRingkasanQueryDto, BukaPersetujuanRaporDto, CatatanQueryDto, DaftarRaporQueryDto, EksporRaporQueryDto, HitungRaporDto, HitungRombelDto, KembalikanRaporDto,
   LegerQueryDto, RaporPdfQueryDto, RaporSayaQueryDto, SegarkanAbsensiDto, SikapK13QueryDto, SimpanCatatanDto, SimpanSikapK13Dto, TranskripPdfQueryDto, UbahDeskripsiDto,
 } from './rapor.dto';
 import { RaporEksporService } from './rapor-ekspor.service';
@@ -42,10 +42,16 @@ export class RaporController {
     return this.svc.hitungRombel(dto, user, aktor);
   }
 
-  @ApiOperation({ summary: 'GET /rapor/intrakurikuler', description: 'SQL: v_rapor_intrakurikuler. Siswa x mapel satu rombel (SAS bawaan). Wali kelas hanya rombelnya; KS dan AJ semua.' })
-  @Roles('WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get('intrakurikuler')
+  @ApiOperation({ summary: 'GET /rapor/intrakurikuler', description: 'SQL: v_rapor_intrakurikuler. Siswa x mapel satu rombel (SAS bawaan). Guru mapel hanya melihat mapel yang diampunya (FITUR-04 / AUD-07); Wali kelas rombelnya; KS dan AJ semua.' })
+  @Roles('GURU', 'WALI_KELAS', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'ADMIN_JENJANG') @Get('intrakurikuler')
   daftar(@Query() q: DaftarRaporQueryDto, @CurrentUser() user: AuthUser) {
     return this.svc.daftar(q, user);
+  }
+
+  @ApiOperation({ summary: 'GET /rapor/antrean-ringkasan (UX-WF-A12)', description: 'SQL: rombel, penempatan_siswa, rapor_catatan. Ringkasan jumlah rapor DIAJUKAN/DISETUJUI/DRAFT lintas rombel untuk Kepala Sekolah.' })
+  @Roles('KEPALA_SEKOLAH', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Get('antrean-ringkasan')
+  antreanRingkasan(@Query() q: AntreanRingkasanQueryDto) {
+    return this.svc.antreanRingkasan(q);
   }
 
   @ApiOperation({

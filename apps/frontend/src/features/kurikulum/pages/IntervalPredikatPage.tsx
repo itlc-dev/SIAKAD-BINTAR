@@ -1,11 +1,13 @@
 import { CAlert, CButton, CFormInput, CFormSelect, CSpinner, CTable } from '@coreui/react';
-import type { IntervalPredikat } from '@siakad/shared-types';
+import { labelSemester, type IntervalPredikat } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { keAngka } from '../../../components/ui/FormBuilder';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { useJagaPerubahan } from '../../../hooks/useJagaPerubahan';
+import { useKonteksSemester } from '../../../hooks/useKonteksSemester';
 import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { useSesi } from '../../auth/sesi';
@@ -54,13 +56,12 @@ export function IntervalPredikatPage() {
   const qc = useQueryClient();
   const me = useSesi((s) => s.me);
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'], host.jenjang);
-  const [pilih, setPilih] = useState('');
   const [sumber, setSumber] = useState('');
   const [baris, setBaris] = useState<Baris[]>([]);
 
   const semester = useQuery({ queryKey: [kunci, 'semester'], queryFn: daftarSemester });
   const daftar = useMemo(() => [...(semester.data?.data ?? [])].sort((a, b) => (a.tgl_mulai < b.tgl_mulai ? 1 : -1)), [semester.data]);
-  const idSemester = pilih || daftar.find((s) => s.is_active)?.id || daftar[0]?.id || '';
+  const { idSemester, setIdSemester, semesterTerpilih, modePersiapan } = useKonteksSemester(daftar);
   const lain = daftar.filter((s) => s.id !== idSemester);
   const idSumber = lain.some((s) => s.id === sumber) ? sumber : (lain[0]?.id ?? '');
   const label = (s: { nama: string; tgl_mulai: string; is_active: boolean }) => `${s.nama} (${s.tgl_mulai})${s.is_active ? ' · aktif' : ''}`;
@@ -70,10 +71,21 @@ export function IntervalPredikatPage() {
     queryFn: () => daftarIntervalPredikat(idSemester),
     enabled: idSemester !== '',
   });
-  // Tabel diisi ulang dari server tiap semester atau hasil simpan berubah; suntingan yang belum disimpan hilang saat pindah semester.
+  const barisServer = useMemo(() => (rentang.data?.data ?? []).map(keBaris), [rentang.data]);
   useEffect(() => {
     if (rentang.data) setBaris(rentang.data.data.map(keBaris));
   }, [rentang.data]);
+
+  const adaPerubahan = useMemo(() => JSON.stringify(baris) !== JSON.stringify(barisServer), [baris, barisServer]);
+  useJagaPerubahan(bolehUbah && adaPerubahan, 'Perubahan rentang predikat belum disimpan. Tinggalkan halaman ini?');
+
+  const gantiSemester = async (idBaru: string) => {
+    if (bolehUbah && adaPerubahan && !(await dialog.konfirmasi({
+      pesan: 'Perubahan rentang predikat belum disimpan dan akan dibuang. Ganti semester?',
+      tombol: 'Buang perubahan',
+    }))) return;
+    setIdSemester(idBaru);
+  };
 
   const simpan = useMutation({
     mutationFn: () => gantiIntervalPredikat({
@@ -102,10 +114,24 @@ export function IntervalPredikatPage() {
   return (
     <>
       <h4 className="mb-3">Rentang Predikat</h4>
+      {modePersiapan && semesterTerpilih && (
+        <CAlert color="info" className="py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span>Mode Persiapan · Mengatur rentang predikat untuk <strong>{labelSemester(semesterTerpilih)}</strong>.</span>
+          <CButton size="sm" color="primary" variant="outline" onClick={() => void gantiSemester(daftar.find((s) => s.is_active)?.id ?? idSemester)}>
+            Kembali ke Semester Aktif
+          </CButton>
+        </CAlert>
+      )}
       <PanelCard
         judul="Rentang Predikat per Semester"
         aksi={bolehUbah && (
-          <CButton size="sm" color="primary" disabled={simpan.isPending || baris.length === 0 || angkaSalah || idSemester === ''} onClick={() => simpan.mutate()}>
+          <CButton
+            size="sm"
+            color="primary"
+            disabled={simpan.isPending || baris.length === 0 || angkaSalah || idSemester === '' || !adaPerubahan}
+            title={!adaPerubahan ? 'Belum ada perubahan untuk disimpan' : angkaSalah ? 'Periksa nilai 0–100 dan predikat' : undefined}
+            onClick={() => simpan.mutate()}
+          >
             {simpan.isPending ? <CSpinner size="sm" /> : 'Simpan'}
           </CButton>
         )}
@@ -113,7 +139,7 @@ export function IntervalPredikatPage() {
         <div className="d-flex flex-wrap align-items-center gap-3 mb-3">
           <label className="d-flex align-items-center gap-2">
             Semester:
-            <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilih(e.target.value)} style={{ width: 'auto' }}>
+            <CFormSelect size="sm" value={idSemester} onChange={(e) => void gantiSemester(e.target.value)} style={{ width: 'auto' }}>
               {daftar.map((s) => (
                 <option key={s.id} value={s.id}>{label(s)}</option>
               ))}

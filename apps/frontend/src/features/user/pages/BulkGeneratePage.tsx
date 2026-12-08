@@ -1,4 +1,4 @@
-import { CAlert, CBadge, CButton, CCard, CCardBody, CCol, CFormInput, CFormLabel, CFormSelect, CRow, CSpinner, CTable } from '@coreui/react';
+import { CAlert, CBadge, CButton, CCard, CCardBody, CCol, CFormLabel, CFormSelect, CRow, CSpinner, CTable } from '@coreui/react';
 import {
   BULK_SUMBER_LIST, JENJANG_LIST, SANDI_MIN_PANJANG,
   type BulkGenerateUsersRequest, type BulkGenerateUsersResult, type BulkSumber, type Jenjang,
@@ -7,7 +7,9 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
+import { InputSandi } from '../../../components/ui/InputSandi';
 import { ApiError, kirim } from '../../../lib/api-client';
+import { unduhCsv } from '../../../lib/download';
 import { NAMA_UNIT } from '../../../lib/enums';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -81,13 +83,12 @@ export function BulkGeneratePage() {
             {sumber === 'ORTU' && (
               <CCol md={6}>
                 <CFormLabel htmlFor="bg-sandi">Sandi Bersama Orang Tua</CFormLabel>
-                <CFormInput
+                <InputSandi
                   id="bg-sandi"
-                  type="password"
                   maxLength={72}
                   placeholder={`Minimal ${SANDI_MIN_PANJANG} karakter`}
                   value={sandiBersama}
-                  onChange={(e) => setSandiBersama(e.target.value)}
+                  onChange={setSandiBersama}
                 />
               </CCol>
             )}
@@ -106,12 +107,34 @@ export function BulkGeneratePage() {
         <CCard>
           <CCardBody>
             <h6 className="mb-2">Ringkasan Hasil</h6>
-            <div className="d-flex flex-wrap gap-2 mb-3">
-              <CBadge color="success" className="fs-6">Dibuat: {hasil.dibuat}</CBadge>
-              <CBadge color="secondary" className="fs-6">Dilewati: {hasil.dilewati}</CBadge>
-              <CBadge color={hasil.tanpa_sandi.length ? 'warning' : 'light'} textColor={hasil.tanpa_sandi.length ? undefined : 'dark'} className="fs-6">
-                Tanpa Sandi: {hasil.tanpa_sandi.length}
-              </CBadge>
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+              <div className="d-flex flex-wrap gap-2">
+                <CBadge color="success" className="fs-6">Dibuat: {hasil.dibuat}</CBadge>
+                <CBadge color="secondary" className="fs-6">Dilewati: {hasil.dilewati}</CBadge>
+                <CBadge color={hasil.tanpa_sandi.length ? 'warning' : 'light'} textColor={hasil.tanpa_sandi.length ? undefined : 'dark'} className="fs-6">
+                  Tanpa Sandi: {hasil.tanpa_sandi.length}
+                </CBadge>
+              </div>
+              {hasil.tanpa_sandi.length > 0 && (
+                <CButton
+                  size="sm"
+                  color="success"
+                  variant="outline"
+                  onClick={() => unduhCsv(
+                    `bulk-generate-tanpa-sandi-${jenjang.toLowerCase()}-${sumber.toLowerCase()}.csv`,
+                    [
+                      ['ID Sumber', 'Nama Lengkap', 'Alasan'],
+                      ...hasil.tanpa_sandi.map((x) => [
+                        x.id_sumber,
+                        x.nama_lengkap,
+                        x.alasan === 'TANPA_TANGGAL_LAHIR' ? 'Tanggal lahir belum diisi' : x.alasan,
+                      ]),
+                    ],
+                  )}
+                >
+                  Unduh CSV Tanpa Sandi
+                </CButton>
+              )}
             </div>
             {hasil.tanpa_sandi.length > 0 && (
               <CTable small bordered responsive className="mb-0">

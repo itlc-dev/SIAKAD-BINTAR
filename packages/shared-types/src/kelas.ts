@@ -276,3 +276,94 @@ export interface HasilNaikSemester {
   /** Rekap pemindahan siswa dari `sp_kenaikan_otomatis`, mis. `{ DIPINDAH: 280 }` atau `{ DIPINDAH: 230, LULUS: 50 }`. */
   kenaikan: Record<string, number>;
 }
+
+/** Ringkasan semester aktif tanpa PII untuk badge header AppShell (`GET /semester/aktif`, AUD-01). */
+export interface SemesterAktifRingkas {
+  id: string;
+  id_tahun_ajaran: string;
+  kode_tahun_ajaran: string;
+  semester_ke: 1 | 2;
+  nama: string;
+  tgl_mulai: string;
+  tgl_selesai: string;
+}
+
+export type ArahAktivasiAkademik = 'AWAL' | 'MAJU' | 'MUNDUR' | 'TETAP';
+
+/** Dampak perpindahan tahun ajaran/semester sebelum konfirmasi (`GET /tahun-ajaran/:id/pratinjau-aktifkan`, BUG-01 / AUD-02). */
+export interface PratinjauAktivasiTahunAjaran {
+  arah: ArahAktivasiAkademik;
+  butuh_konfirmasi: boolean;
+  ta_aktif: { id: string; kode: string; nama: string } | null;
+  ta_target: { id: string; kode: string; nama: string };
+  sem_aktif: { id: string; semester_ke: 1 | 2; nama: string; kode_tahun_ajaran: string } | null;
+  sem_target: { id: string; semester_ke: 1 | 2; nama: string; kode_tahun_ajaran: string } | null;
+  rapor_belum_disetujui: number;
+  siswa_aktif_di_sem_lama: number;
+  siswa_di_sem_target: number;
+  periode_ujian_akan_nonaktif: number;
+  kurikulum_target_siap: boolean;
+}
+
+export interface AktifkanTahunAjaranInput {
+  id_semester?: string;
+  kata_sandi?: string;
+  alasan?: string;
+}
+
+export interface AktifkanSemesterInput {
+  kata_sandi?: string;
+  alasan?: string;
+}
+
+export interface UpdateTahunAjaranInput {
+  nama?: string;
+  tgl_mulai?: string;
+  tgl_selesai?: string;
+}
+
+export interface UpdateSemesterInput {
+  nama?: string;
+  tgl_mulai?: string;
+  tgl_selesai?: string;
+}
+
+/** Entitas yang dapat diimpor dari tahun ajaran sebelumnya (`POST /tahun-ajaran/:id/import`, FITUR-01 / AUD-06). */
+export const ENTITAS_IMPORT_TA_LIST = [
+  'semester',
+  'kurikulum_berlaku',
+  'interval_predikat',
+  'bobot_nilai',
+  'slot_jam',
+  'rombel',
+  'pengampu',
+  'jadwal',
+] as const;
+export type EntitasImportTa = (typeof ENTITAS_IMPORT_TA_LIST)[number];
+
+export interface ImportTahunAjaranInput {
+  id_tahun_ajaran_asal: string;
+  id_semester_asal?: string;
+  id_semester_tujuan?: string;
+  entitas: EntitasImportTa[];
+  dry_run?: boolean;
+}
+
+export interface RingkasanEntitasImportTa {
+  entitas: EntitasImportTa;
+  label: string;
+  tersalin: number;
+  dilewati: number;
+  catatan?: string;
+}
+
+export interface HasilImportTahunAjaran {
+  dry_run: boolean;
+  id_tahun_ajaran_asal: string;
+  id_tahun_ajaran_tujuan: string;
+  id_semester_asal: string | null;
+  id_semester_tujuan: string | null;
+  ringkasan: RingkasanEntitasImportTa[];
+  total_tersalin: number;
+  total_dilewati: number;
+}

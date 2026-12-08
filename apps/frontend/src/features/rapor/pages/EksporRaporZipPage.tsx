@@ -4,6 +4,7 @@ import { CAlert, CBadge, CButton, CCol, CFormSelect, CProgress, CRow, CSpinner, 
 import type { Rombel, Semester } from '@siakad/shared-types';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
@@ -54,6 +55,8 @@ export function EksporRaporZipPage() {
     queryFn: () => ringkasanEksporRapor({ id_semester: idSemester, ...(idRombel ? { id_rombel: idRombel } : {}) }),
     enabled: idSemester !== '',
     retry: false,
+    // Auto-polling tiap 10 detik selama masih ada PDF sedang dirender pdf-worker (UX-WF-A12).
+    refetchInterval: (query) => ((query.state.data?.data?.total_diproses ?? 0) > 0 ? 10_000 : false),
   });
 
   const unduhMut = useMutation({
@@ -240,9 +243,14 @@ export function EksporRaporZipPage() {
           <PanelCard
             judul={`Kesiapan Per Rombel · ${d.nama_tahun_ajaran} ${d.nama_semester}`}
             aksi={
-              <span className="small text-body-secondary">
-                Estimasi ukuran: <strong className="text-body">{formatUkuranZip(d.estimasi_ukuran_bytes)}</strong>
-              </span>
+              <div className="d-flex flex-wrap align-items-center gap-2">
+                {d.total_diproses > 0 && (
+                  <CBadge color="warning">Memperbarui otomatis tiap 10 dtk…</CBadge>
+                )}
+                <span className="small text-body-secondary">
+                  Estimasi ukuran: <strong className="text-body">{formatUkuranZip(d.estimasi_ukuran_bytes)}</strong>
+                </span>
+              </div>
             }
           >
             {d.total_siswa > 0 && (
@@ -289,28 +297,40 @@ export function EksporRaporZipPage() {
                           <td className="text-center">
                             <CBadge color={st.warna}>{st.label}</CBadge>
                           </td>
-                          <td className="text-center">
-                            <CButton
-                              size="sm"
-                              color="primary"
-                              variant="outline"
-                              disabled={r.siap === 0 || unduhMut.isPending}
-                              onClick={() =>
-                                unduhMut.mutate({
-                                  idRombel: r.id_rombel,
-                                  namaFallback: namaFileZipFallback({
-                                    jenjang: d.jenjang,
-                                    kode_tahun_ajaran: d.kode_tahun_ajaran,
-                                    nama_semester: d.nama_semester,
-                                    nama_rombel: r.nama_rombel,
-                                  }),
-                                  labelTarget: r.id_rombel,
-                                })
-                              }
-                            >
-                              {sedangRombelIni && <CSpinner size="sm" className="me-1" />}
-                              Unduh ZIP
-                            </CButton>
+                          <td className="text-center text-nowrap">
+                            <div className="d-inline-flex gap-1">
+                              <CButton
+                                size="sm"
+                                color="primary"
+                                variant="outline"
+                                disabled={r.siap === 0 || unduhMut.isPending}
+                                title={r.siap === 0 ? 'Belum ada PDF rapor siap diunduh untuk rombel ini' : undefined}
+                                onClick={() =>
+                                  unduhMut.mutate({
+                                    idRombel: r.id_rombel,
+                                    namaFallback: namaFileZipFallback({
+                                      jenjang: d.jenjang,
+                                      kode_tahun_ajaran: d.kode_tahun_ajaran,
+                                      nama_semester: d.nama_semester,
+                                      nama_rombel: r.nama_rombel,
+                                    }),
+                                    labelTarget: r.id_rombel,
+                                  })
+                                }
+                              >
+                                {sedangRombelIni && <CSpinner size="sm" className="me-1" />}
+                                Unduh ZIP
+                              </CButton>
+                              {r.belum_final > 0 && (
+                                <Link
+                                  className="btn btn-sm btn-outline-secondary"
+                                  to={`/admin/rapor?id_rombel=${encodeURIComponent(r.id_rombel)}&id_semester=${encodeURIComponent(idSemester)}`}
+                                  title="Lihat dan selesaikan rapor yang belum final"
+                                >
+                                  Rapor →
+                                </Link>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );

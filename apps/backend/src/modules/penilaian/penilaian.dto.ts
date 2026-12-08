@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength,
   ValidateIf, ValidateNested,
 } from 'class-validator';
 import {
@@ -87,4 +87,30 @@ export class CreatePeriodeInputDto {
   @IsIn(JENIS_PERIODE_INPUT_LIST) jenis!: JenisPeriodeInput;
   @IsISO8601({ strict: true }) mulai!: string;
   @IsISO8601({ strict: true }) selesai!: string;
+}
+
+/** `PATCH /penilaian/periode-input/:id` (FITUR-02 / AUD-14). `id_semester` immutable. */
+export class UpdatePeriodeInputDto {
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() id_rombel?: string | null;
+  @IsOptional() @IsIn(JENIS_PERIODE_INPUT_LIST) jenis?: JenisPeriodeInput;
+  @IsOptional() @IsISO8601({ strict: true }) mulai?: string;
+  @IsOptional() @IsISO8601({ strict: true }) selesai?: string;
+}
+
+/** `POST /penilaian/sumatif/hapus-kolom` (FITUR-03 / AUD-03). `id_semester` diturunkan dari pengampu. */
+export class HapusKolomSumatifDto {
+  @IsUUID() id_pengampu!: string;
+  @IsIn(JENIS_SUMATIF_LIST) jenis_sumatif!: JenisSumatif;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() id_tujuan_pembelajaran?: string | null;
+  @IsOptional() @IsBoolean() hapus_tp_rombel?: boolean;
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
+}
+
+/** `POST /penilaian/k13/hapus-kolom` (FITUR-03 / AUD-03 / AUD-08). */
+export class HapusKolomK13Dto {
+  @IsUUID() id_pengampu!: string;
+  @IsIn(ASPEK_K13_LIST) aspek!: AspekK13;
+  @IsIn(JENIS_K13_LIST) jenis!: JenisNilaiK13;
+  @Type(() => Number) @IsInt() @Min(1) @Max(20) urutan!: number;
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) alasan_override?: string;
 }

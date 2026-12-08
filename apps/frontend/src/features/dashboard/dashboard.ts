@@ -30,10 +30,10 @@ export interface Pengingat {
 export function susunPengingat(p: DashboardPintasan): Pengingat[] {
   const hasil: Pengingat[] = [];
   if (!p.semester_aktif) {
-    hasil.push({ kode: 'semester', warna: 'warning', teks: 'Semester aktif belum diatur. Angka rombel, kehadiran, dan rincian belum bisa dihitung.', tautan: '/admin/kelas' });
+    hasil.push({ kode: 'semester', warna: 'warning', teks: 'Semester aktif belum diatur. Angka rombel, kehadiran, dan rincian belum bisa dihitung.', tautan: '/admin/tahun-ajaran' });
   }
   if (p.rombel_tanpa_wali > 0) {
-    hasil.push({ kode: 'wali', warna: 'warning', teks: `${p.rombel_tanpa_wali} rombel belum punya wali kelas.`, tautan: '/admin/kelas' });
+    hasil.push({ kode: 'wali', warna: 'warning', teks: `${p.rombel_tanpa_wali} rombel belum punya wali kelas.`, tautan: '/admin/rombel' });
   }
   if ((p.rapor_menunggu ?? 0) > 0) {
     hasil.push({ kode: 'rapor', warna: 'info', teks: `${p.rapor_menunggu} rapor menunggu persetujuan.`, tautan: '/admin/rapor/persetujuan' });

@@ -116,7 +116,8 @@ export function DashboardJenjangPage() {
             {d.belum_ditempatkan > 0 && (
               <p className="small text-body-secondary mt-2 mb-0">
                 <CIcon icon={cilPeople} size="sm" className="me-1" />
-                {d.belum_ditempatkan} siswa aktif belum ditempatkan di rombel semester aktif, jadi belum masuk rincian di atas.
+                {d.belum_ditempatkan} siswa aktif belum ditempatkan di rombel semester aktif, jadi belum masuk rincian di atas.{' '}
+                {aj && <Link to="/admin/rombel">Atur Penempatan Rombel →</Link>}
               </p>
             )}
           </PanelCard>

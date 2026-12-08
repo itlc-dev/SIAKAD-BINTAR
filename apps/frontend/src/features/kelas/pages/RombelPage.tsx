@@ -1,10 +1,11 @@
-import { CBadge, CButton, CFormSelect, CProgress } from '@coreui/react';
-import { adalahSmk, labelSemester, TINGKAT_JENJANG, type KandidatSekretaris } from '@siakad/shared-types';
+import { CAlert, CBadge, CButton, CFormSelect, CProgress } from '@coreui/react';
+import { adalahSmk, labelSemester, TINGKAT_JENJANG, type KandidatSekretaris, type KurikulumBerlaku } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
 import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
+import { useKonteksSemester } from '../../../hooks/useKonteksSemester';
 import { hasRole } from '../../../lib/access';
 import { ambil } from '../../../lib/api-client';
 import { useSesi } from '../../auth/sesi';
@@ -32,13 +33,21 @@ export function RombelPage() {
   const navigate = useNavigate();
   const me = useSesi((s) => s.me);
   const bolehKelola = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
-  const [pilihan, setPilihan] = useState('');
   const [modalTemplate, setModalTemplate] = useState(false);
 
   // GAP-04: `GET /semester` hanya untuk AJ. Bagi GM/WLK pemilih kosong dan daftar tampil tanpa filter semester.
   const semester = useQuery({ queryKey: [kunciJenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const daftarSemesterRombel: Semester[] = useMemo(() => semester.data?.data ?? [], [semester.data]);
-  const idSemester = pilihan || daftarSemesterRombel.find((s) => s.is_active)?.id || daftarSemesterRombel[0]?.id || '';
+  const { idSemester, setIdSemester, semesterTerpilih, modePersiapan, kembaliKeAktif } = useKonteksSemester(daftarSemesterRombel);
+
+  // UX-WF-A4: pre-flight check KurikulumBerlaku agar admin tidak menabrak 422 usai isi form Rombel.
+  const kurikulumQ = useQuery({
+    queryKey: [kunciJenjang, 'kurikulum-berlaku', semesterTerpilih?.id_tahun_ajaran],
+    queryFn: () => ambil<KurikulumBerlaku[]>('/kurikulum/berlaku', { params: { id_tahun_ajaran: semesterTerpilih?.id_tahun_ajaran } }),
+    enabled: bolehKelola && Boolean(semesterTerpilih?.id_tahun_ajaran),
+    retry: false,
+  });
+  const belumAdaKurikulum = bolehKelola && kurikulumQ.isFetched && !kurikulumQ.isError && (kurikulumQ.data?.data?.length ?? 0) === 0;
 
   const guru = useQuery({ queryKey: [kunciJenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
   const kelas = useQuery({ queryKey: [kunciJenjang, 'kelas', 'pilihan'], queryFn: () => ambilSemua<Kelas>('/kelas'), retry: false });
@@ -178,12 +187,24 @@ export function RombelPage() {
       {daftarSemesterRombel.length > 0 && (
         <label className="d-flex align-items-center gap-2 mb-3">
           Semester:
-          <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilihan(e.target.value)} style={{ width: 'auto' }}>
+          <CFormSelect size="sm" value={idSemester} onChange={(e) => setIdSemester(e.target.value)} style={{ width: 'auto' }}>
             {daftarSemesterRombel.map((s) => (
               <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>
             ))}
           </CFormSelect>
         </label>
+      )}
+      {modePersiapan && semesterTerpilih && (
+        <CAlert color="info" className="py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span>Mode Persiapan · Sedang mengelola <strong>{labelSemester(semesterTerpilih)}</strong> (bukan semester aktif).</span>
+          <CButton size="sm" color="primary" variant="outline" onClick={kembaliKeAktif}>Kembali ke Semester Aktif</CButton>
+        </CAlert>
+      )}
+      {belumAdaKurikulum && (
+        <CAlert color="warning" className="py-2 small">
+          Kurikulum berlaku untuk tahun ajaran ini belum diatur. Penambahan rombel baru membutuhkan kurikulum berlaku.{' '}
+          <Link to="/admin/kurikulum">Atur Kurikulum Berlaku →</Link>
+        </CAlert>
       )}
       <MasterCrud config={konfig} />
       <TemplateKelasModal

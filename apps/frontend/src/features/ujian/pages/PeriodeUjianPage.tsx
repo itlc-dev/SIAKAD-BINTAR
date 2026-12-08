@@ -9,6 +9,7 @@ import { ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
 import { daftarSemester } from '../../kelas/api';
 import { buatPeriodeUjian, daftarPeriodeUjian, hapusPeriodeUjian, ubahPeriodeUjian } from '../api';
+import { AlurKesiapanUjian } from '../components/AlurKesiapanUjian';
 import { bodyBuat, bodyUbah, formDari, formKosong, NAMA_JENIS_UJIAN, peringatanAktifBersamaan, periksaFormPeriode, ringkasKartu, TEKS_KONFIRMASI_AKTIVASI, type FormPeriode } from '../periode';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
@@ -128,6 +129,10 @@ export function PeriodeUjianPage() {
         <h4 className="mb-0">Periode Ujian</h4>
         <CButton color="primary" onClick={() => buka()}>Tambah Periode</CButton>
       </div>
+
+      {periodeQ.isSuccess && (
+        <AlurKesiapanUjian periode={daftar.find((p) => p.is_active) ?? daftar[0] ?? null} tahapAktif="periode" />
+      )}
 
       {peringatan && <CAlert color="warning">{peringatan}</CAlert>}
       {periodeQ.isLoading && <CSpinner size="sm" />}

@@ -1,9 +1,10 @@
-import { CFormSelect } from '@coreui/react';
+import { CAlert, CButton, CFormSelect } from '@coreui/react';
 import { labelSemester, type MataPelajaran, type Pengampu } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { host } from '../../../app/host';
 import type { FieldDef, NilaiForm } from '../../../components/ui/FormBuilder';
+import { useKonteksSemester } from '../../../hooks/useKonteksSemester';
 import { ambilSemua } from '../../master/semua';
 import { daftarSemester } from '../../kelas/api';
 import { MasterCrud, type MasterConfig } from '../../master/MasterCrud';
@@ -17,11 +18,10 @@ import { teks } from '../../master/util';
  */
 export function PengampuPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
-  const [pilihan, setPilihan] = useState('');
 
   const semester = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const daftarSemesterPengampu: Semester[] = useMemo(() => semester.data?.data ?? [], [semester.data]);
-  const idSemester = pilihan || daftarSemesterPengampu.find((s) => s.is_active)?.id || daftarSemesterPengampu[0]?.id || '';
+  const { idSemester, setIdSemester, semesterTerpilih, modePersiapan, kembaliKeAktif } = useKonteksSemester(daftarSemesterPengampu);
 
   const guru = useQuery({ queryKey: [jenjang, 'guru', 'pilihan'], queryFn: () => ambilSemua<Guru>('/guru'), retry: false });
   const mapel = useQuery({
@@ -34,9 +34,20 @@ export function PengampuPage() {
     queryFn: () => ambilSemua<Rombel>('/rombel', { id_semester: idSemester || undefined }),
     retry: false,
   });
+  const pengampuRingkas = useQuery({
+    queryKey: [jenjang, 'pengampu', 'detektor', idSemester],
+    queryFn: () => ambilSemua<Pengampu>('/pengampu', { id_semester: idSemester }),
+    enabled: Boolean(idSemester),
+    retry: false,
+  });
   const daftarGuru = guru.data?.data;
   const daftarMapel = mapel.data?.data;
   const daftarRombel = rombel.data?.data;
+  const rombelTanpaPengampu = useMemo(() => {
+    if (!daftarRombel || !pengampuRingkas.data) return [];
+    const ada = new Set(pengampuRingkas.data.data.map((p) => p.id_rombel));
+    return daftarRombel.filter((r) => r.is_active && !ada.has(r.id));
+  }, [daftarRombel, pengampuRingkas.data]);
 
   const konfig = useMemo<MasterConfig<Pengampu>>(() => {
     const tingkatRombel = new Map((daftarRombel ?? []).map((r) => [r.id, r.tingkat]));
@@ -82,12 +93,25 @@ export function PengampuPage() {
       {daftarSemesterPengampu.length > 0 && (
         <label className="d-flex align-items-center gap-2 mb-3">
           Semester:
-          <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilihan(e.target.value)} style={{ width: 'auto' }}>
+          <CFormSelect size="sm" value={idSemester} onChange={(e) => setIdSemester(e.target.value)} style={{ width: 'auto' }}>
             {daftarSemesterPengampu.map((s) => (
               <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>
             ))}
           </CFormSelect>
         </label>
+      )}
+      {modePersiapan && semesterTerpilih && (
+        <CAlert color="info" className="py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span>Mode Persiapan · Mengelola pengampu untuk <strong>{labelSemester(semesterTerpilih)}</strong>.</span>
+          <CButton size="sm" color="primary" variant="outline" onClick={kembaliKeAktif}>Kembali ke Semester Aktif</CButton>
+        </CAlert>
+      )}
+      {rombelTanpaPengampu.length > 0 && (
+        <CAlert color="warning" className="py-2 small">
+          <strong>{rombelTanpaPengampu.length} rombel aktif</strong> pada semester ini belum memiliki pengampu mata pelajaran sama sekali:{' '}
+          {rombelTanpaPengampu.slice(0, 8).map((r) => r.nama_rombel).join(', ')}
+          {rombelTanpaPengampu.length > 8 ? ` (+${rombelTanpaPengampu.length - 8} lainnya)` : ''}.
+        </CAlert>
       )}
       <MasterCrud config={konfig} />
     </>

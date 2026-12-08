@@ -39,11 +39,11 @@ describe('susunPengingat', () => {
     expect(susunPengingat({ semester_aktif: true, rombel_tanpa_wali: 0 })).toEqual([]);
     expect(susunPengingat({ semester_aktif: true, rombel_tanpa_wali: 0, rapor_menunggu: 0 })).toEqual([]);
   });
-  it('semester belum aktif didahulukan, lalu wali kelas', () => {
+  it('semester belum aktif didahulukan, lalu wali kelas (UX-WF-A1)', () => {
     const p = susunPengingat({ semester_aktif: false, rombel_tanpa_wali: 0 });
-    expect(p.map((x) => x.kode)).toEqual(['semester']);
+    expect(p).toEqual([{ kode: 'semester', warna: 'warning', teks: expect.any(String), tautan: '/admin/tahun-ajaran' }]);
     const q = susunPengingat({ semester_aktif: true, rombel_tanpa_wali: 3 });
-    expect(q).toEqual([{ kode: 'wali', warna: 'warning', teks: '3 rombel belum punya wali kelas.', tautan: '/admin/kelas' }]);
+    expect(q).toEqual([{ kode: 'wali', warna: 'warning', teks: '3 rombel belum punya wali kelas.', tautan: '/admin/rombel' }]);
   });
   it('rapor menunggu hanya muncul bila ada (KS), menaut ke persetujuan rapor', () => {
     const p = susunPengingat({ semester_aktif: true, rombel_tanpa_wali: 0, rapor_menunggu: 12 });
