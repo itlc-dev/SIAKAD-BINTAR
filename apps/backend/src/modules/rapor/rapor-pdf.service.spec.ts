@@ -1,9 +1,11 @@
 import { ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException, StreamableFile, UnauthorizedException } from '@nestjs/common';
 import type { Jenjang, Role } from '@siakad/shared-types';
 import type { AuthUser } from '../../common/guards/access';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { PdfInternalController, tokenInternalSah } from './pdf-internal.controller';
-import { RaporPdfService } from './rapor-pdf.service';
+import { RaporPdfService, watermarkRapor } from './rapor-pdf.service';
 import { verifyTtd } from './ttd.util';
 
 const user = (role: Role, sub: string) => ({ sub, jenjang: ['SMP'] as Jenjang[], roles: [{ role, jenjang: 'SMP' as Jenjang }] });
@@ -120,6 +122,13 @@ describe('RaporPdfService.setujui', () => {
     expect(html).toContain('Fase');
     expect(html).toContain('Pak Kepsek');
     expect(html).toContain('data:image/png;base64,'); // QR tertanam
+    expect(watermarkRapor()).toMatch(/^data:image\/png;base64,/);
+    expect(html).toContain('<div class="watermark"><img alt="" src="data:image/png;base64,');
+    const pkgPath = existsSync(join(process.cwd(), 'package.json')) && process.cwd().replace(/\\/g, '/').endsWith('/apps/backend')
+      ? join(process.cwd(), 'package.json')
+      : join(process.cwd(), 'apps/backend/package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { files?: string[] };
+    expect(pkg.files).toContain('assets');
     const m = new RegExp(`https://api\\.contoh\\.sch\\.id/api/v1/verifikasi/${idStorage}\\.([0-9a-f]{64})`).exec(html);
     expect(m).not.toBeNull();
     expect(verifyTtd(m![1]!, 'SMP', 'RAPOR', 'cat-1', idStorage!, 'rahasia-uji')).toBe(true);

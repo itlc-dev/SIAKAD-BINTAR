@@ -73,6 +73,18 @@ export function peringatanAjukan(terpilih: readonly RaporCatatanSiswa[], semeste
 /** Hanya admin jenjang (dicek di halaman) yang bisa membuka rapor DISETUJUI untuk koreksi keputusan; database menolak bila data tujuan sudah ada. */
 export const bisaDibukaPersetujuan = (b: Pick<RaporCatatanSiswa, 'status_rapor'>): boolean => b.status_rapor === 'DISETUJUI';
 
+/** Panduan konteks antrean saat tidak ada rapor DIAJUKAN tetapi sudah ada rapor DISETUJUI pada rombel terpilih. */
+export function infoAntreanPersetujuan(antreanJumlah: number, disetujuiJumlah: number, bolehBukaPersetujuan: boolean): string | null {
+  if (antreanJumlah > 0 || disetujuiJumlah === 0) return null;
+  return bolehBukaPersetujuan
+    ? 'Belum ada rapor berstatus Diajukan pada rombel ini. Tombol Kembalikan hanya untuk status Diajukan; untuk membuka kembali rapor yang sudah Disetujui ke Draft, klik Buka ke Draft pada baris siswa atau di Pratinjau.'
+    : 'Belum ada rapor berstatus Diajukan pada rombel ini. Tombol Kembalikan hanya berlaku sebelum disetujui (status Diajukan). Rapor yang sudah Disetujui hanya dapat dibuka kembali ke Draft oleh Admin Jenjang melalui menu Rapor Kelas (tombol Buka).';
+}
+
+/** Modal Pratinjau disembunyikan sementara ketika dialog Kembalikan atau Buka Persetujuan terbuka agar tidak saling menutupi. */
+export const modalPratinjauAktif = (adaPratinjau: boolean, adaKembaliModal: boolean, adaBukaModal: boolean): boolean =>
+  adaPratinjau && !adaKembaliModal && !adaBukaModal;
+
 /**
  * Peringatan keputusan (tidak memblokir): NAIK atau LULUS dengan nilai SAS belum lengkap atau di bawah KKM. KKM hanya ada pada rapor K13,
  * jadi untuk Kurikulum Merdeka hanya kelengkapan nilai yang diperiksa. TINGGAL tidak diperingatkan.

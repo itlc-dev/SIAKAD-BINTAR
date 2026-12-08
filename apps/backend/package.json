@@ -4,7 +4,8 @@
   "private": true,
   "description": "NestJS API SIAKAD-BINTAR (VPS 2)",
   "files": [
-    "dist"
+    "dist",
+    "assets"
   ],
   "scripts": {
     "prepare:deps": "pnpm --filter @siakad/shared-types build && pnpm run prisma:generate",

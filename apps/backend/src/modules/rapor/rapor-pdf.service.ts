@@ -5,7 +5,7 @@ import {
 } from '@siakad/shared-types';
 import QRCode from 'qrcode';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ok } from '../../common/api-result';
@@ -31,8 +31,18 @@ let watermarkCache: string | null | undefined;
 export function watermarkRapor(): string | null {
   if (watermarkCache !== undefined) return watermarkCache;
   try {
-    watermarkCache = `data:image/png;base64,${readFileSync(join(__dirname, '../../../assets/logo-bintar-biru.png')).toString('base64')}`;
-  } catch {
+    const kandidat = [
+      ...(typeof __dirname !== 'undefined' ? [join(__dirname, '../../../assets/logo-bintar-biru.png')] : []),
+      join(process.cwd(), 'assets/logo-bintar-biru.png'),
+      join(process.cwd(), 'apps/backend/assets/logo-bintar-biru.png'),
+    ];
+    const berkas = kandidat.find((p) => existsSync(p));
+    if (!berkas) throw new Error(`Berkas tidak ditemukan di: ${kandidat.join(', ')}`);
+    watermarkCache = `data:image/png;base64,${readFileSync(berkas).toString('base64')}`;
+  } catch (e) {
+    if (process.env.NODE_ENV !== 'test') {
+      new Logger('watermarkRapor').warn(`Logo watermark rapor gagal dibaca: ${(e as Error).message}`);
+    }
     watermarkCache = null;
   }
   return watermarkCache;

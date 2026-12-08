@@ -1,10 +1,10 @@
 import type { HasilAksiRapor, RaporCatatanSiswa } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  absensiBerubah, adaLmKurang, adaNilaiBasi, BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, kurangKeputusan,
-  labelRaporSiswa, labelStatusTranskrip, labelTabTranskrip, rupiah, semesterTerbuka, tertahanSpp, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang, pesanHasilAksi, peringatanAjukan,
-  peringatanKeputusan, peringatanKkmAjukan, periksaIsianCatatan, labelKeputusan, ringkasHitungRombel, ringkasStatus, ringkasTranskrip,
-  tampilanPdf, teksKelengkapan, teksLmMapel,
+  absensiBerubah, adaLmKurang, adaNilaiBasi, BATAS_POLLING_MS, bisaDiajukan, bisaDibukaPersetujuan, bisaDisetujui, infoAntreanPersetujuan, kurangKeputusan,
+  labelRaporSiswa, labelStatusTranskrip, labelTabTranskrip, modalPratinjauAktif, rupiah, semesterTerbuka, tertahanSpp, nilaiLengkap, pdfBelumSiapSetelahBatas,
+  perluMemuatUlang, pesanHasilAksi, peringatanAjukan, peringatanKeputusan, peringatanKkmAjukan, periksaIsianCatatan, labelKeputusan, ringkasHitungRombel,
+  ringkasStatus, ringkasTranskrip, tampilanPdf, teksKelengkapan, teksLmMapel,
 } from './rapor';
 
 const baris = (o: Partial<RaporCatatanSiswa> = {}): RaporCatatanSiswa => ({
@@ -199,5 +199,21 @@ describe('keputusan dan kehadiran (ACC-2)', () => {
     const b = baris({ hari_semester: 100 });
     expect(periksaIsianCatatan(b, { sakit: 40, izin: 30, alpha: 30, keputusan: '' })).toEqual([]);
     expect(periksaIsianCatatan(b, { sakit: 40, izin: 30, alpha: 31, keputusan: '' })[0]).toContain('melebihi jumlah hari semester (100 hari)');
+  });
+});
+
+describe('panduan antrean dan penumpukan modal Persetujuan Rapor', () => {
+  it('infoAntreanPersetujuan tampil hanya saat DIAJUKAN kosong dan ada DISETUJUI, dibedakan berdasar hak buka', () => {
+    expect(infoAntreanPersetujuan(1, 5, true)).toBeNull();
+    expect(infoAntreanPersetujuan(0, 0, true)).toBeNull();
+    expect(infoAntreanPersetujuan(0, 5, true)).toContain('Buka ke Draft');
+    expect(infoAntreanPersetujuan(0, 5, false)).toContain('Admin Jenjang');
+  });
+
+  it('modalPratinjauAktif menutup sementara Pratinjau saat modal Kembalikan atau Buka terbuka', () => {
+    expect(modalPratinjauAktif(true, false, false)).toBe(true);
+    expect(modalPratinjauAktif(true, true, false)).toBe(false);
+    expect(modalPratinjauAktif(true, false, true)).toBe(false);
+    expect(modalPratinjauAktif(false, false, false)).toBe(false);
   });
 });
