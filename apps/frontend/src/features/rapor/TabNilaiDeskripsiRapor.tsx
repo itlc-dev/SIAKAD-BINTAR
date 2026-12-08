@@ -347,7 +347,7 @@ export function TabNilaiDeskripsiRapor(p: {
               </div>
               <CFormTextarea id="desk-merdeka" rows={4} maxLength={2000} value={deskUmum} onChange={(e) => setDeskUmum(e.target.value)} />
               <p className="small text-body-secondary mt-2 mb-0">
-                Panduan format PDF Kurikulum Merdeka: tulis <strong>2 baris</strong> dipisah Enter — baris pertama untuk capaian tertinggi siswa, baris kedua untuk capaian yang masih perlu bimbingan.
+                Panduan format PDF Kurikulum Merdeka: tulis <strong>2 baris</strong> dipisah Enter: baris pertama untuk capaian tertinggi siswa, baris kedua untuk capaian yang masih perlu bimbingan.
               </p>
             </>
           )}

@@ -152,8 +152,8 @@ describe('konfigurasi route', () => {
     }
   });
 
-  it('PRM-01 / K-02 & PRM-09 / K-03: Audit Log untuk DEVELOPER+SA, Bulk Generate hanya DEVELOPER', () => {
-    expect(ROUTES.find((r) => r.kode === 'YAY-06')?.roles).toEqual(['DEVELOPER', 'SUPER_ADMIN']);
+  it('PRM-01 / K-02 & PRM-09 / K-03: Audit Log untuk DEVELOPER+SA(+YAYASAN di portal yayasan), Bulk Generate hanya DEVELOPER', () => {
+    expect(ROUTES.find((r) => r.kode === 'YAY-06')?.roles).toEqual(['DEVELOPER', 'SUPER_ADMIN', 'YAYASAN']);
     expect(ROUTES.find((r) => r.kode === 'ADM-56')?.roles).toEqual(['DEVELOPER', 'SUPER_ADMIN']);
     expect(ROUTES.find((r) => r.kode === 'YAY-07')?.roles).toEqual(['DEVELOPER']);
     expect(ROUTES.find((r) => r.kode === 'ADM-57')?.roles).toEqual(['DEVELOPER']);
@@ -216,9 +216,14 @@ describe('konfigurasi route', () => {
       const r = ROUTES.find((x) => x.kode === kode)!;
       expect(r.portal).toBe('yayasan');
       expect(r.dikunci).toBeUndefined();
-      expect(r.roles).toEqual(['SUPER_ADMIN']);
+      expect(r.roles).toEqual(['YAYASAN', 'SUPER_ADMIN']);
       expect(HALAMAN[kode]).toBeDefined();
     }
+    const yay03 = ROUTES.find((x) => x.kode === 'YAY-03')!;
+    expect(yay03.path).toBe('/yayasan/users');
+    expect(yay03.portal).toBe('yayasan');
+    expect(yay03.roles).toEqual(['SUPER_ADMIN']);
+    expect(HALAMAN['YAY-03']).toBeDefined();
     expect(routeDikunci('/yayasan/dasbor')).toBeUndefined();
     expect(routeDikunci('/yayasan/keuangan')).toBeUndefined();
   });
@@ -253,12 +258,12 @@ describe('konfigurasi route', () => {
     expect(HALAMAN['ADM-17']).toBeDefined();
   });
 
-  it('Pengaduan Yayasan (N8): YAY-10 /yayasan/pengaduan aktif di portal yayasan khusus SUPER_ADMIN', () => {
+  it('Pengaduan Yayasan (N8): YAY-10 /yayasan/pengaduan aktif di portal yayasan untuk YAYASAN dan SUPER_ADMIN', () => {
     const r = ROUTES.find((x) => x.kode === 'YAY-10')!;
     expect(r).toBeDefined();
     expect(r.path).toBe('/yayasan/pengaduan');
     expect(r.portal).toBe('yayasan');
-    expect(r.roles).toEqual(['SUPER_ADMIN']);
+    expect(r.roles).toEqual(['YAYASAN', 'SUPER_ADMIN']);
     expect(r.dikunci).toBeUndefined();
     expect(routeDikunci('/yayasan/pengaduan')).toBeUndefined();
     expect(HALAMAN['YAY-10']).toBeDefined();

@@ -55,7 +55,7 @@ import {
 const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server');
 
 /** Peran yang boleh mengelola, sama dengan `@Roles(...)` POST/PATCH/DELETE `/pengumuman` di backend. */
-const PERAN_KELOLA = ['SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU'] as const;
+const PERAN_KELOLA = ['SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU'] as const;
 
 const LIMIT_BACA = 10;
 
@@ -150,6 +150,10 @@ function PengumumanBaca() {
 function PengumumanKelola() {
   const dialog = useDialog();
   const qc = useQueryClient();
+  const me = useSesi((s) => s.me);
+  const superAdmin = me !== null && hasRole(me, ['SUPER_ADMIN'], null);
+  const yayasan = me !== null && hasRole(me, ['YAYASAN'], null);
+  const bolehUbahItem = (p: PengumumanItem) => superAdmin || (yayasan ? p.kode_jenjang === null : p.kode_jenjang !== null);
 
   const [halaman, setHalaman] = useState(1);
   const [batas, setBatas] = useState(10);
@@ -227,14 +231,18 @@ function PengumumanKelola() {
       rata: 'tengah',
       lebar: '11rem',
       sel: (p) => (
-        <span className="d-inline-flex gap-1">
-          <CButton size="sm" color="warning" variant="outline" onClick={() => setFormState({ mode: 'ubah', item: p })}>
-            Ubah
-          </CButton>
-          <CButton size="sm" color="danger" disabled={hapusMut.isPending} onClick={() => void konfirmasiHapus(p)}>
-            Hapus
-          </CButton>
-        </span>
+        bolehUbahItem(p) ? (
+          <span className="d-inline-flex gap-1">
+            <CButton size="sm" color="warning" variant="outline" onClick={() => setFormState({ mode: 'ubah', item: p })}>
+              Ubah
+            </CButton>
+            <CButton size="sm" color="danger" disabled={hapusMut.isPending} onClick={() => void konfirmasiHapus(p)}>
+              Hapus
+            </CButton>
+          </span>
+        ) : (
+          <span className="text-body-secondary small">-</span>
+        )
       ),
     },
   ];
@@ -389,8 +397,11 @@ const FIELD_FORM = new Set(['judul', 'isi', 'kategori', 'target_peran', 'kode_je
 function ModalFormPengumuman(p: { mode: 'tambah' | 'ubah'; item?: PengumumanItem; onTutup: () => void }) {
   const dialog = useDialog();
   const qc = useQueryClient();
-  // Portal jenjang: cakupan terkunci ke jenjang itu. Portal Yayasan (host.jenjang null): SUPER_ADMIN memilih.
+  const me = useSesi((s) => s.me);
+  const superAdmin = me !== null && hasRole(me, ['SUPER_ADMIN'], null);
+  // Portal jenjang: terkunci ke unit itu. Portal Yayasan: SUPER_ADMIN boleh pilih unit/yayasan, YAYASAN terkunci ke tingkat yayasan.
   const jenjangTerkunci = host.jenjang;
+  const kunciYayasanSaja = !jenjangTerkunci && !superAdmin;
   const [nilai, setNilai] = useState<FormPengumumanNilai>(() =>
     p.item ? dariItemKeForm(p.item) : formAwal(jenjangTerkunci ?? ''),
   );
@@ -507,6 +518,8 @@ function ModalFormPengumuman(p: { mode: 'tambah' | 'ubah'; item?: PengumumanItem
           <CCol sm={9}>
             {jenjangTerkunci ? (
               <CFormInput id="pgm-jenjang" value={`Unit ${jenjangTerkunci}`} disabled readOnly />
+            ) : kunciYayasanSaja ? (
+              <CFormInput id="pgm-jenjang" value="Seluruh yayasan" disabled readOnly />
             ) : (
               <CFormSelect
                 id="pgm-jenjang"

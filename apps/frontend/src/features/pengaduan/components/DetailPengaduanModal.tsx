@@ -148,7 +148,7 @@ function IsiDetail(p: {
         detail.tujuan_pengaduan === 'YAYASAN' &&
         roles.some((r) => r === 'ADMIN_JENJANG' || r === 'GURU_BK') && (
           <CAlert color="info" className="mb-0">
-            Pengaduan ini berada di tingkat Yayasan dan hanya dapat ditangani Super Admin Yayasan.
+            Pengaduan ini berada di tingkat Yayasan dan hanya dapat ditangani Pengurus Yayasan atau Super Admin.
           </CAlert>
         )
       )}

@@ -12,8 +12,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { bolehBuka } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { tanggalIndonesia } from '../../../lib/format';
+import { useSesi } from '../../auth/sesi';
 import { ambilSemua } from '../../master/semua';
 import type { Guru, Rombel, Ruangan } from '../../master/tipe';
 import {
@@ -22,10 +24,10 @@ import {
   hapusRuangUjian, hapusSesiUjian, pindahPesertaUjian, ubahJadwalUjian, ubahRuangUjian, ubahSesiUjian, umumkanPenempatanUjian,
 } from '../api';
 import { AlurKesiapanUjian } from '../components/AlurKesiapanUjian';
+import { labelStatusPenempatan, parseTabPenempatan, type TabPenempatanUjian } from '../ujian';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 const WARNA_PENEMPATAN = { BELUM: 'secondary', DRAFT: 'warning', DIUMUMKAN: 'success' } as const;
-type Tab = 'sesi' | 'ruang' | 'jadwal' | 'penempatan' | 'pengawas';
 
 /**
  * ADM-42/43 Jadwal & Penempatan Ujian (AJ, WK; F4-07, BUG-065). Menghubungkan periode ujian sampai cetak kartu:
@@ -35,10 +37,19 @@ export function PenempatanUjianPage() {
   const jenjang = host.jenjang ?? 'SD';
   const smk = adalahSmk(jenjang);
   const daftarTingkat = TINGKAT_JENJANG[jenjang];
+  const me = useSesi((s) => s.me);
+  const bolehPeriode = me !== null && bolehBuka(me, ['ADMIN_JENJANG'], host.jenjang);
+  const bolehCetakKartu = me !== null && bolehBuka(me, ['STAF_TU', 'ADMIN_JENJANG'], host.jenjang);
   const dialog = useDialog();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState<Tab>('sesi');
+  const tab = parseTabPenempatan(params.get('tab'));
+
+  const gantiTab = (t: TabPenempatanUjian) => {
+    const p = new URLSearchParams(params);
+    p.set('tab', t);
+    setParams(p, { replace: true });
+  };
 
   const periodeQ = useQuery({ queryKey: [jenjang, 'ujian', 'periode'], queryFn: daftarPeriodeUjian });
   const daftarPeriode = useMemo(() => periodeQ.data?.data ?? [], [periodeQ.data]);
@@ -273,13 +284,20 @@ export function PenempatanUjianPage() {
     <>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 d-print-none">
         <h4 className="mb-0">Jadwal &amp; Penempatan Ujian</h4>
-        <CButton as={Link} to="/admin/ujian/periode" size="sm" color="secondary" variant="outline">Kelola Periode</CButton>
+        {bolehPeriode && (
+          <CButton as={Link} to="/admin/ujian/periode" size="sm" color="secondary" variant="outline">Kelola Periode</CButton>
+        )}
       </div>
 
       {periodeQ.isLoading ? <CSpinner size="sm" /> : periodeQ.isError ? (
         <CAlert color="danger">{pesanGalat(periodeQ.error)}</CAlert>
       ) : daftarPeriode.length === 0 ? (
-        <CAlert color="info">Belum ada periode ujian. <Link to="/admin/ujian/periode" className="alert-link">Buat periode terlebih dahulu di menu Periode Ujian →</Link></CAlert>
+        <CAlert color="info">
+          Belum ada periode ujian.{' '}
+          {bolehPeriode
+            ? <Link to="/admin/ujian/periode" className="alert-link">Buat periode terlebih dahulu di menu Periode Ujian →</Link>
+            : 'Hubungi Admin Jenjang untuk membuat periode ujian.'}
+        </CAlert>
       ) : (
         <div className="d-print-none">
           <AlurKesiapanUjian
@@ -292,9 +310,11 @@ export function PenempatanUjianPage() {
           {periodeAktif?.status_penempatan === 'DIUMUMKAN' && (
             <CAlert color="success" className="py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
               <span>Penempatan peserta <strong>{periodeAktif.jenis_ujian}</strong> telah diumumkan dan siap dicetak.</span>
-              <Link className="btn btn-sm btn-success" to={`/admin/ujian/cetak-kartu?id_periode=${encodeURIComponent(idPeriode)}`}>
-                Lanjut ke Cetak Kartu Ujian →
-              </Link>
+              {bolehCetakKartu && (
+                <Link className="btn btn-sm btn-success" to={`/admin/ujian/kartu?id_periode=${encodeURIComponent(idPeriode)}`}>
+                  Lanjut ke Cetak Kartu Ujian →
+                </Link>
+              )}
             </CAlert>
           )}
 
@@ -313,7 +333,9 @@ export function PenempatanUjianPage() {
               {periodeAktif && (
                 <div className="d-flex flex-wrap gap-2 align-items-center small">
                   <CBadge color={periodeAktif.is_active ? 'success' : 'secondary'}>{periodeAktif.is_active ? 'Aktif' : 'Tidak aktif'}</CBadge>
-                  <CBadge color={WARNA_PENEMPATAN[periodeAktif.status_penempatan]}>Penempatan: {periodeAktif.status_penempatan}</CBadge>
+                  <CBadge color={WARNA_PENEMPATAN[periodeAktif.status_penempatan]}>
+                    Penempatan: {labelStatusPenempatan(periodeAktif.status_penempatan)}
+                  </CBadge>
                   <span className="text-body-secondary">
                     {daftarSesi.length} sesi · {daftarRuang.length} ruang ({totalKapasitas} kursi) · {jumlahJadwalAkurat} jadwal
                   </span>
@@ -331,7 +353,7 @@ export function PenempatanUjianPage() {
               ['pengawas', `5. Pengawas${pengawasQ.isSuccess ? ` (${daftarPengawas.length})` : ''}`],
             ] as const).map(([k, label]) => (
               <CNavItem key={k}>
-                <CNavLink active={tab === k} role="button" onClick={() => setTab(k)}>{label}</CNavLink>
+                <CNavLink active={tab === k} role="button" onClick={() => gantiTab(k)}>{label}</CNavLink>
               </CNavItem>
             ))}
           </CNav>
@@ -592,7 +614,7 @@ export function PenempatanUjianPage() {
                 const sudahAda = formRuang.id === null && ruangTerdaftarSet.has(r.id);
                 return (
                   <option key={r.id} value={r.id} disabled={sudahAda}>
-                    {r.kode_ruangan} · {r.nama_ruangan}{r.kapasitas ? ` (kapasitas ${r.kapasitas})` : ''}{sudahAda ? ' — sudah terdaftar' : ''}
+                    {r.kode_ruangan} · {r.nama_ruangan}{r.kapasitas ? ` (kapasitas ${r.kapasitas})` : ''}{sudahAda ? ' - sudah terdaftar' : ''}
                   </option>
                 );
               })}

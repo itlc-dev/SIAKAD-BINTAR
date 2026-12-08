@@ -65,7 +65,7 @@ export function jejakRoute(def: RouteDef, semua: RouteDef[] = ROUTES): string[] 
 
 /** Semua peran bersekolah boleh memakai katalog di portal perpustakaan (DEVELOPER tidak). */
 const SEMUA_PERAN_PUSTAKA: Role[] = [
-  'PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
+  'YAYASAN', 'PUSTAKAWAN', 'STAF_TU', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS',
   'GURU_BK', 'KASIR', 'BENDAHARA', 'SISWA', 'ORANG_TUA', 'SEKRETARIS_KELAS',
 ];
 /** Pinjaman Saya di portal perpustakaan: tanpa PUSTAKAWAN (petugas memakai menu Ringkasan/Koleksi/Sirkulasi). */
@@ -577,48 +577,55 @@ export const ROUTES: RouteDef[] = [
     menu: { grup: 'Akun', label: 'Profil Saya', ikon: cilUser },
   },
 
-  // ── Portal Yayasan: YAY-01 paling depan untuk SUPER_ADMIN; DEVELOPER tetap mendarat di YAY-06 Audit Log. ──
+  // ── Portal Yayasan: YAY-01 paling depan untuk YAYASAN & SUPER_ADMIN; YAY-03 Manajemen User khusus SUPER_ADMIN; DEVELOPER mendarat di YAY-06. ──
   {
     kode: 'YAY-01',
     path: '/yayasan/dasbor',
     portal: 'yayasan',
-    roles: ['SUPER_ADMIN'],
+    roles: ['YAYASAN', 'SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Dasbor Yayasan', ikon: cilSpeedometer },
   },
   {
     kode: 'YAY-05',
     path: '/yayasan/keuangan',
     portal: 'yayasan',
-    roles: ['SUPER_ADMIN'],
+    roles: ['YAYASAN', 'SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Laporan Keuangan', ikon: cilMoney },
   },
   {
     kode: 'YAY-10',
     path: '/yayasan/pengaduan',
     portal: 'yayasan',
-    roles: ['SUPER_ADMIN'],
+    roles: ['YAYASAN', 'SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Pengaduan', ikon: cilCommentSquare },
   },
   {
     kode: 'YAY-08',
     path: '/yayasan/pengumuman',
     portal: 'yayasan',
-    roles: ['SUPER_ADMIN'],
+    roles: ['YAYASAN', 'SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Papan Pengumuman', ikon: cilBullhorn },
   },
   {
     kode: 'YAY-09',
     path: '/yayasan/kalender',
     portal: 'yayasan',
-    roles: ['SUPER_ADMIN'],
+    roles: ['YAYASAN', 'SUPER_ADMIN'],
     menu: { grup: 'Yayasan', label: 'Kalender Akademik', ikon: cilCalendar },
   },
   {
     kode: 'YAY-06',
     path: '/yayasan/audit-log',
     portal: 'yayasan',
-    roles: ['DEVELOPER', 'SUPER_ADMIN'],
+    roles: ['DEVELOPER', 'SUPER_ADMIN', 'YAYASAN'],
     menu: { grup: 'Yayasan', label: 'Audit Log', ikon: cilNotes },
+  },
+  {
+    kode: 'YAY-03',
+    path: '/yayasan/users',
+    portal: 'yayasan',
+    roles: ['SUPER_ADMIN'],
+    menu: { grup: 'Sistem', label: 'Manajemen User', ikon: cilPeople },
   },
   {
     kode: 'YAY-07',

@@ -1,6 +1,6 @@
 import type { AuthMe } from '@siakad/shared-types';
 import { useNavigate } from 'react-router-dom';
-import { aksesGlobal, tujuanUnitTersedia, urlPerpustakaan, urlSiakad } from '../../../app/portal';
+import { bolehPortalYayasan, tujuanUnitTersedia, urlPerpustakaan, urlSiakad } from '../../../app/portal';
 import { NAMA_UNIT } from '../../../lib/enums';
 import { DAFTAR_APLIKASI_SSO } from '../jenjang-login';
 import { useSesi } from '../sesi';
@@ -10,7 +10,7 @@ function ringkasanAksesSiakad(me: AuthMe): string {
   const unit = tujuanUnitTersedia(me);
   if (unit.length === 0) return 'Belum memiliki penugasan unit';
   const jenjang = unit.filter((u) => u !== 'admin').map((u) => NAMA_UNIT[u]);
-  if (aksesGlobal(me)) {
+  if (bolehPortalYayasan(me)) {
     return jenjang.length > 0 ? `Portal Yayasan · ${jenjang.length} unit sekolah` : 'Portal Yayasan';
   }
   return jenjang.length <= 3 ? `Akses: ${jenjang.join(', ')}` : `Akses: ${jenjang.length} unit sekolah`;

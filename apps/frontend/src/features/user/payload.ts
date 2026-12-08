@@ -1,4 +1,4 @@
-import { PESAN_NO_HP, POLA_NO_HP, type AlasanResetSandi, type ApiFieldError, type CreateUserRequest, type RoleAssignment, type ResetSandiRequest, type RoleRef, type UnitJenjangRingkas, type UpdateUserRequest, type UserRoleInput } from '@siakad/shared-types';
+import { PESAN_NO_HP, POLA_NO_HP, type AlasanResetSandi, type ApiFieldError, type CreateUserRequest, type Role, type RoleAssignment, type ResetSandiRequest, type RoleRef, type UnitJenjangRingkas, type UpdateUserRequest, type UserRoleInput } from '@siakad/shared-types';
 import type { NilaiForm } from '../../components/ui/FormBuilder';
 import { teks, teksNullable, teksOpsional, type BolehKosong } from '../master/util';
 
@@ -11,14 +11,18 @@ export const POLA_USERNAME = /^[a-z0-9][a-z0-9._-]{2,49}$/;
 export const SANDI_MIN = 8;
 export const SANDI_MAX = 72;
 
-/** Body `POST /users` (`CreateUserDto`). Sandi tidak di-trim. */
-export const bodyBuatUser = (n: NilaiForm): CreateUserRequest => ({
-  username: teks(n.username),
-  nama_lengkap: teks(n.nama_lengkap),
-  email: teksOpsional(n.email),
-  no_hp: teksOpsional(n.no_hp),
-  password: typeof n.password === 'string' ? n.password : '',
-});
+/** Body `POST /users` (`CreateUserDto`), opsional menyertakan role awal secara atomik. Sandi tidak di-trim. */
+export const bodyBuatUser = (n: NilaiForm, barisRole?: BarisRole[]): CreateUserRequest => {
+  const rolesValid = barisRole?.filter((b) => b.id_role !== '');
+  return {
+    username: teks(n.username),
+    nama_lengkap: teks(n.nama_lengkap),
+    email: teksOpsional(n.email),
+    no_hp: teksOpsional(n.no_hp),
+    password: typeof n.password === 'string' ? n.password : '',
+    ...(rolesValid && rolesValid.length > 0 ? bodyRoles(rolesValid) : {}),
+  };
+};
 
 /** Body `PATCH /users/:id` (`UpdateUserDto`): tanpa `username` dan `password`. Email dan No HP yang dikosongkan dikirim `null` (BUG-036). */
 export const bodyUbahUser = (n: NilaiForm): BolehKosong<UpdateUserRequest, 'email' | 'no_hp'> => ({
@@ -45,19 +49,24 @@ export function periksaUser(n: NilaiForm, mode: 'tambah' | 'ubah'): ApiFieldErro
 export interface BarisRole { id_role: string; id_unit_jenjang: string }
 
 /**
- * Isi awal dialog dari role user saat ini. Role atau jenjang yang tidak ditemukan di daftar referensi dibuang dan dicatat di
- * `hilang`, supaya Simpan tidak diam-diam mengganti seluruh daftar role dengan daftar yang tidak lengkap.
+ * Isi awal dialog dari role user saat ini. Role atau jenjang yang tidak ditemukan di daftar referensi dicatat di
+ * `hilang` dan `tersembunyi` (untuk Admin Jenjang, role di luar kewenangan ditampilkan sebagai lencana baca-saja dan
+ * dipertahankan oleh server; untuk Super Admin, memberi peringatan bila ada referensi tak dikenal).
  */
-export function barisAwal(roles: RoleAssignment[], daftarRole: RoleRef[], daftarUnit: UnitJenjangRingkas[]): { baris: BarisRole[]; hilang: number } {
+export function barisAwal(
+  roles: RoleAssignment[],
+  daftarRole: RoleRef[],
+  daftarUnit: UnitJenjangRingkas[],
+): { baris: BarisRole[]; hilang: number; tersembunyi: RoleAssignment[] } {
   const baris: BarisRole[] = [];
-  let hilang = 0;
+  const tersembunyi: RoleAssignment[] = [];
   for (const r of roles) {
     const idRole = daftarRole.find((x) => x.nama_role === r.role)?.id;
     const unit = r.jenjang === null ? '' : daftarUnit.find((x) => x.kode_jenjang === r.jenjang)?.id;
-    if (!idRole || unit === undefined) hilang += 1;
+    if (!idRole || unit === undefined) tersembunyi.push(r);
     else baris.push({ id_role: idRole, id_unit_jenjang: unit });
   }
-  return { baris, hilang };
+  return { baris, hilang: tersembunyi.length, tersembunyi };
 }
 
 /** Body `PUT /users/:id/roles` (`SetUserRolesDto`): `id_unit_jenjang` null untuk role global. */
@@ -65,9 +74,16 @@ export const bodyRoles = (baris: BarisRole[]): { roles: UserRoleInput[] } => ({
   roles: baris.map((b) => ({ id_role: b.id_role, id_unit_jenjang: b.id_unit_jenjang === '' ? null : b.id_unit_jenjang })),
 });
 
-/** Role selain SUPER_ADMIN yang dipasang global berlaku di kelima jenjang sekaligus (Delta D1): perlu peringatan. */
+/** Role yang memang dirancang global lintas unit (`id_unit_jenjang = null`) sehingga tidak memicu peringatan. */
+export const ROLE_GLOBAL_WAJAR: readonly Role[] = ['SUPER_ADMIN', 'YAYASAN', 'PUSTAKAWAN'];
+
+/** Role selain SUPER_ADMIN/YAYASAN/PUSTAKAWAN yang dipasang global berlaku di seluruh unit jenjang sekaligus (Delta D1): perlu peringatan. */
 export function adaGlobalBukanSuperAdmin(baris: BarisRole[], daftarRole: RoleRef[]): boolean {
-  return baris.some((b) => b.id_unit_jenjang === '' && b.id_role !== '' && daftarRole.find((r) => r.id === b.id_role)?.nama_role !== 'SUPER_ADMIN');
+  return baris.some((b) => {
+    if (b.id_unit_jenjang !== '' || b.id_role === '') return false;
+    const nama = daftarRole.find((r) => r.id === b.id_role)?.nama_role;
+    return nama !== undefined && !ROLE_GLOBAL_WAJAR.includes(nama);
+  });
 }
 
 /** Label alasan reset sandi (ADM-04, T2-09). */

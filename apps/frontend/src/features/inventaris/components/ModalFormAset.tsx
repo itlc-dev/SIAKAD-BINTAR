@@ -164,7 +164,7 @@ export function ModalFormAset({ mode, aset, kategori, ruangan, onTutup }: ModalF
               <option value="">Pilih kategori…</option>
               {kategori.map((k) => (
                 <option key={k.id} value={k.id}>
-                  {k.kode_kategori} — {k.nama_kategori}
+                  {k.kode_kategori} - {k.nama_kategori}
                 </option>
               ))}
             </CFormSelect>
@@ -186,7 +186,7 @@ export function ModalFormAset({ mode, aset, kategori, ruangan, onTutup }: ModalF
               <option value="">Tidak ditempatkan di ruangan</option>
               {ruangan.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.kode_ruangan} — {r.nama_ruangan}
+                  {r.kode_ruangan} - {r.nama_ruangan}
                 </option>
               ))}
             </CFormSelect>

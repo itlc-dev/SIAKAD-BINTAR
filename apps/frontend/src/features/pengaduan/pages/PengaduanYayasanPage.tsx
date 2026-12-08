@@ -25,7 +25,7 @@ import {
 const pesanGalat = (err: unknown): string => (err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server');
 
 /**
- * YAY-10 · Pengaduan Yayasan (`/yayasan/pengaduan`, Portal Yayasan `admin.`, khusus SUPER_ADMIN).
+ * YAY-10 · Pengaduan Yayasan (`/yayasan/pengaduan`, Portal Yayasan `admin.`, YAYASAN & SUPER_ADMIN).
  * Memantau & menangani pengaduan tujuan `YAYASAN` (langsung maupun hasil eskalasi) lintas seluruh unit jenjang
  * (`GET /pengaduan/yayasan`), serta meneruskan `jenjang` item saat membuka detail/balasan/ubah status.
  */

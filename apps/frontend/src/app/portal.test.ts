@@ -9,12 +9,14 @@ let urlSsoBeranda: typeof import('./portal').urlSsoBeranda;
 let urlSiakad: typeof import('./portal').urlSiakad;
 let returnToSah: typeof import('./portal').returnToSah;
 let tujuanUnitTersedia: typeof import('./portal').tujuanUnitTersedia;
+let bolehPortalYayasan: typeof import('./portal').bolehPortalYayasan;
+let aksesSemuaJenjang: typeof import('./portal').aksesSemuaJenjang;
 let hostLokal: typeof import('./host').hostLokal;
 
 beforeAll(async () => {
   vi.stubGlobal('location', { hostname: 'localhost', search: '' });
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined });
-  ({ urlJenjang, urlUnit, urlSso, urlSsoBeranda, urlSiakad, returnToSah, tujuanUnitTersedia } = await import('./portal'));
+  ({ urlJenjang, urlUnit, urlSso, urlSsoBeranda, urlSiakad, returnToSah, tujuanUnitTersedia, bolehPortalYayasan, aksesSemuaJenjang } = await import('./portal'));
   ({ hostLokal } = await import('./host'));
 });
 afterAll(() => vi.unstubAllGlobals());
@@ -89,12 +91,21 @@ describe('SSO internal: urlUnit, urlSso, tujuanUnitTersedia, dan returnToSah', (
       roles: [{ role: 'SUPER_ADMIN', jenjang: null }],
       jenjang: [...JENJANG_LIST],
     }))).toEqual(['admin', ...JENJANG_LIST]);
+
+    const pengurusYayasan = buatUser({
+      roles: [{ role: 'YAYASAN', jenjang: null }],
+      jenjang: [],
+    });
+    expect(bolehPortalYayasan(pengurusYayasan)).toBe(true);
+    expect(aksesSemuaJenjang(pengurusYayasan)).toBe(false);
+    expect(tujuanUnitTersedia(pengurusYayasan)).toEqual(['admin']);
   });
 
   it('returnToSah hanya meloloskan subdomain resmi yang boleh diakses user (anti open-redirect dan redirect loop)', () => {
     const ssoProd = lokasi('https:', 'sso.ypbinatarunajaya.sch.id');
     const guruSma = buatUser({ jenjang: ['SMA'], roles: [{ role: 'GURU', jenjang: 'SMA' }] });
     const superAdmin = buatUser({ roles: [{ role: 'SUPER_ADMIN', jenjang: null }], jenjang: [...JENJANG_LIST] });
+    const pengurusYayasan = buatUser({ roles: [{ role: 'YAYASAN', jenjang: null }], jenjang: [] });
 
     expect(returnToSah('https://sma.ypbinatarunajaya.sch.id/admin/nilai?tab=1', guruSma, ssoProd)).toBe(
       'https://sma.ypbinatarunajaya.sch.id/admin/nilai?tab=1',
@@ -106,6 +117,11 @@ describe('SSO internal: urlUnit, urlSso, tujuanUnitTersedia, dan returnToSah', (
     expect(returnToSah('https://smp.ypbinatarunajaya.sch.id/admin', guruSma, ssoProd)).toBeNull();
     expect(returnToSah('https://admin.ypbinatarunajaya.sch.id/', guruSma, ssoProd)).toBeNull();
     expect(returnToSah('https://admin.ypbinatarunajaya.sch.id/', superAdmin, ssoProd)).toBe('https://admin.ypbinatarunajaya.sch.id/');
+    // YAYASAN boleh ke Portal Yayasan, tetapi ditolak pada subdomain unit jenjang
+    expect(returnToSah('https://admin.ypbinatarunajaya.sch.id/yayasan/dasbor', pengurusYayasan, ssoProd)).toBe(
+      'https://admin.ypbinatarunajaya.sch.id/yayasan/dasbor',
+    );
+    expect(returnToSah('https://sd.ypbinatarunajaya.sch.id/admin', pengurusYayasan, ssoProd)).toBeNull();
     // Domain luar, protokol berbeda, dan redirect loop ke sso. -> ditolak
     expect(returnToSah('https://evil.example/admin', superAdmin, ssoProd)).toBeNull();
     expect(returnToSah('http://sma.ypbinatarunajaya.sch.id/admin', superAdmin, ssoProd)).toBeNull();

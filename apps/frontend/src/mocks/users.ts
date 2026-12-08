@@ -15,7 +15,7 @@ const uuid = (awalan: string, i: number) => `${awalan}-0000-4000-8000-${String(i
 const ROLE_MOCK: RoleRef[] = ROLE_LIST.map((r, i) => ({ id: uuid('70000000', i + 1), nama_role: r, deskripsi: null, level_hierarki: (ROLE_LIST.length - i) * 10 }));
 const UNIT_MOCK: UnitJenjangRingkas[] = JENJANG_LIST.map((j, i) => ({ id: uuid('71000000', i + 1), kode_jenjang: j, nama_jenjang: j, is_active: true }));
 const POLA_USERNAME = /^[a-z0-9][a-z0-9._-]{2,49}$/;
-const BUAT = ['username', 'nama_lengkap', 'email', 'no_hp', 'password'];
+const BUAT = ['username', 'nama_lengkap', 'email', 'no_hp', 'password', 'roles'];
 const UBAH = ['nama_lengkap', 'email', 'no_hp', 'is_active'];
 
 const users: UserBaris[] = Array.from({ length: 22 }, (_, i) => ({
@@ -47,7 +47,15 @@ const daftar = crud<UserBaris>({
     const sandi = str(b.password) ?? '';
     if (sandi.length < 8 || sandi.length > 72) return galatField('password', 'password must be longer than or equal to 8 characters');
     if (semua.some((u) => u.username === username)) return galat(409, 'Data sudah ada');
-    return { id: crypto.randomUUID(), nama_lengkap: String(b.nama_lengkap), username, email: str(b.email), no_hp: str(b.no_hp), is_active: true, last_login_at: null, roles: [] };
+    const rolesInput = Array.isArray(b.roles) ? (b.roles as { id_role: string; id_unit_jenjang: string | null }[]) : [];
+    const roles = rolesInput
+      .map((r) => {
+        const ref = ROLE_MOCK.find((x) => x.id === r.id_role);
+        const unit = r.id_unit_jenjang ? UNIT_MOCK.find((x) => x.id === r.id_unit_jenjang) : null;
+        return ref ? { role: ref.nama_role, jenjang: unit?.kode_jenjang ?? null } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return { id: crypto.randomUUID(), nama_lengkap: String(b.nama_lengkap), username, email: str(b.email), no_hp: str(b.no_hp), is_active: true, last_login_at: null, roles };
   },
   // PATCH: `is_active` mengaktifkan atau menonaktifkan akun (bisa dibalik), berbeda dari DELETE (BUG-009).
   ubah: (lama, b) =>
@@ -63,24 +71,24 @@ const daftar = crud<UserBaris>({
 
 export const userHandlers = [
   ...daftar,
-  // Referensi untuk "Kelola role" (SA).
+  // Referensi untuk "Kelola role" & "Tambah user" (SA & AJ).
   http.get(`${API}/roles`, ({ request }) => {
     const pengguna = penggunaDari(request);
     if (!pengguna) return galat(401, 'Unauthorized');
-    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN')) return galat(403, 'Role Anda tidak diizinkan');
+    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN' || r.role === 'ADMIN_JENJANG')) return galat(403, 'Role Anda tidak diizinkan');
     return ok(ROLE_MOCK);
   }),
   http.get(`${API}/unit-jenjang`, ({ request }) => {
     const pengguna = penggunaDari(request);
     if (!pengguna) return galat(401, 'Unauthorized');
-    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN')) return galat(403, 'Role Anda tidak diizinkan');
+    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN' || r.role === 'ADMIN_JENJANG')) return galat(403, 'Role Anda tidak diizinkan');
     return ok(UNIT_MOCK);
   }),
-  // Hanya SUPER_ADMIN yang boleh mengubah role (kontrak). Body `{ roles: [{ id_role, id_unit_jenjang }] }`, keduanya UUID dari referensi.
+  // SA penuh & AJ untuk role operasional di jenjangnya. Body `{ roles: [{ id_role, id_unit_jenjang }] }`, keduanya UUID dari referensi.
   http.put(`${API}/users/:id/roles`, async ({ request }) => {
     const pengguna = penggunaDari(request);
     if (!pengguna) return galat(401, 'Unauthorized');
-    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN')) return galat(403, 'Role Anda tidak diizinkan');
+    if (!pengguna.roles.some((r) => r.role === 'SUPER_ADMIN' || r.role === 'ADMIN_JENJANG')) return galat(403, 'Role Anda tidak diizinkan');
     const { roles } = (await request.json()) as { roles?: Record<string, unknown>[] };
     if (!Array.isArray(roles)) return galat(400, 'Validasi gagal', [{ field: 'roles', message: 'roles must be an array' }]);
     for (const [i, r] of roles.entries()) {

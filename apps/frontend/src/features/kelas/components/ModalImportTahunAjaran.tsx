@@ -227,7 +227,7 @@ export function ModalImportTahunAjaran({
                         <td>{r.label}</td>
                         <td className="text-end fw-semibold text-success">{r.tersalin}</td>
                         <td className="text-end text-body-secondary">{r.dilewati}</td>
-                        <td className="text-body-secondary">{r.catatan ?? '—'}</td>
+                        <td className="text-body-secondary">{r.catatan ?? '-'}</td>
                       </tr>
                     ))}
                   </tbody>

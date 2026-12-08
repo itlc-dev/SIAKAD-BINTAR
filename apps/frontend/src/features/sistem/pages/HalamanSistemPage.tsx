@@ -4,7 +4,7 @@ import { cilBan, cilWarning } from '@coreui/icons';
 import { JENJANG_LIST, type AuthMe } from '@siakad/shared-types';
 import { useNavigate } from 'react-router-dom';
 import { host } from '../../../app/host';
-import { halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, urlUnit } from '../../../app/portal';
+import { bolehPortalYayasan, halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, urlUnit } from '../../../app/portal';
 import { useSesi } from '../../auth/sesi';
 import { NAMA_UNIT } from '../../../lib/enums';
 
@@ -25,11 +25,11 @@ function Bingkai({ judul, children, ikon = cilWarning }: { judul: string; childr
   );
 }
 
-/** Jenjang yang boleh dibuka user, untuk tautan "salah jenjang". Role SUPER_ADMIN global memakai tautan yayasan. */
+/** Jenjang yang boleh dibuka user, untuk tautan "salah jenjang". Role Portal Yayasan (SUPER_ADMIN/YAYASAN/DEVELOPER) memakai tautan yayasan. */
 function tautanTujuan(me: AuthMe) {
-  const superAdmin = me.roles.some((r) => r.role === 'SUPER_ADMIN' && r.jenjang === null);
+  const portalYayasan = bolehPortalYayasan(me);
   const jenjang = JENJANG_LIST.filter((j) => me.jenjang.includes(j));
-  return { superAdmin, jenjang };
+  return { portalYayasan, jenjang };
 }
 
 export function HalamanSistemPage({ jenis }: { jenis: JenisHalamanSistem }) {
@@ -45,19 +45,19 @@ export function HalamanSistemPage({ jenis }: { jenis: JenisHalamanSistem }) {
   }
 
   if (jenis === 'salah-jenjang' && me) {
-    const { superAdmin, jenjang } = tautanTujuan(me);
+    const { portalYayasan, jenjang } = tautanTujuan(me);
     const unitIni = host.jenjang ? NAMA_UNIT[host.jenjang] : 'Yayasan';
     return (
       <Bingkai judul="Akun Anda tidak terdaftar di sini" ikon={cilBan}>
         <p>
           Akun {me.nama_lengkap} tidak memiliki akses ke {host.mode === 'yayasan' ? 'Portal Yayasan' : `SIAKAD ${unitIni}`}.
-          {jenjang.length > 0 && ' Buka alamat jenjang Anda:'}
+          {jenjang.length > 0 ? ' Buka alamat jenjang Anda:' : portalYayasan ? ' Buka Portal Yayasan:' : ''}
         </p>
         <div className="d-flex flex-column gap-2 mb-3">
           {jenjang.map((j) => (
             <CButton key={j} color="primary" href={urlUnit(j)}>{`Buka SIAKAD ${NAMA_UNIT[j]}`}</CButton>
           ))}
-          {superAdmin && <CButton color="primary" href={urlUnit('admin')}>Buka Portal Yayasan</CButton>}
+          {portalYayasan && <CButton color="primary" href={urlUnit('admin')}>Buka Portal Yayasan</CButton>}
         </div>
         <CButton color="secondary" variant="outline" onClick={() => void keluar().then(() => navigate('/login'))}>Keluar</CButton>
       </Bingkai>

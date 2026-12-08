@@ -5,13 +5,15 @@ import {
   cilWallet,
 } from '@coreui/icons';
 import { CAlert, CBadge, CButton, CCol, CRow, CSpinner, CTable } from '@coreui/react';
+import type { Jenjang } from '@siakad/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { urlUnit } from '../../../app/portal';
+import { aksesSemuaJenjang, urlUnit } from '../../../app/portal';
 import { PanelCard } from '../../../components/ui/PanelCard';
 import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
 import { angkaIndonesia } from '../../../lib/format';
+import { useSesi } from '../../auth/sesi';
 import { daftarPengaduanYayasan } from '../../pengaduan/api';
 import { tanggalMundurWib } from '../../sistem/audit';
 import { dashboardYayasan } from '../api';
@@ -21,10 +23,13 @@ const pesanGalat = (err: unknown): string =>
   err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server';
 
 /**
- * YAY-01 · Dasbor Yayasan (`/yayasan/dasbor`, Portal Yayasan `admin.`, khusus SUPER_ADMIN, `UX-WF-B14`).
+ * YAY-01 · Dasbor Yayasan (`/yayasan/dasbor`, Portal Yayasan `admin.`, YAYASAN & SUPER_ADMIN, `UX-WF-B14`).
  * 1 baris 4 KPI eksekutif + sinyal pengaduan terbuka agar tabel 6 unit langsung tampil above the fold.
  */
 export function DashboardYayasanPage() {
+  const me = useSesi((s) => s.me);
+  const bisaBukaUnit = (jenjang: Jenjang) => me !== null && (aksesSemuaJenjang(me) || me.jenjang.includes(jenjang));
+  const tampilKolomUnit = me !== null && (aksesSemuaJenjang(me) || me.jenjang.length > 0);
   const q = useQuery({
     queryKey: ['YAYASAN', 'dashboard-yayasan'],
     queryFn: dashboardYayasan,
@@ -144,7 +149,7 @@ export function DashboardYayasanPage() {
                     <th className="text-end">Pendapatan Bulan Ini</th>
                     <th className="text-end">Tunggakan</th>
                     <th className="text-end">Kehadiran</th>
-                    <th className="text-center" style={{ width: '7.5rem' }}>Portal Unit</th>
+                    {tampilKolomUnit && <th className="text-center" style={{ width: '7.5rem' }}>Portal Unit</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -160,16 +165,22 @@ export function DashboardYayasanPage() {
                       <td className="text-end">{rupiahString(row.pendapatan_bulan_ini)}</td>
                       <td className="text-end">{rupiahString(row.total_tunggakan)}</td>
                       <td className="text-end">{formatPersenKehadiran(row.kehadiran_persen)}</td>
-                      <td className="text-center">
-                        <a
-                          href={urlUnit(row.jenjang, '/admin')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-sm btn-outline-primary"
-                        >
-                          Buka ↗
-                        </a>
-                      </td>
+                      {tampilKolomUnit && (
+                        <td className="text-center">
+                          {bisaBukaUnit(row.jenjang) ? (
+                            <a
+                              href={urlUnit(row.jenjang, '/admin')}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-sm btn-outline-primary"
+                            >
+                              Buka ↗
+                            </a>
+                          ) : (
+                            <span className="text-body-secondary">-</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -182,13 +193,14 @@ export function DashboardYayasanPage() {
                     <td className="text-end">{rupiahString(d.ringkasan.pendapatan_bulan_ini)}</td>
                     <td className="text-end">{rupiahString(d.ringkasan.total_tunggakan)}</td>
                     <td className="text-end">{formatPersenKehadiran(d.ringkasan.rata_kehadiran_persen)}</td>
-                    <td />
+                    {tampilKolomUnit && <td />}
                   </tr>
                 </tfoot>
               </CTable>
             </div>
             <p className="small text-body-secondary mt-2 mb-0">
-              Data agregat di-cache server selama 5 menit. Klik <strong>Buka ↗</strong> untuk membuka dasbor unit pada tab baru.
+              Data agregat di-cache server selama 5 menit.
+              {tampilKolomUnit && <> Klik <strong>Buka ↗</strong> untuk membuka dasbor unit pada tab baru.</>}
             </p>
           </PanelCard>
 

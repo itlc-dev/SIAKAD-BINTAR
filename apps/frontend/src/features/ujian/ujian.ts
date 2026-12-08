@@ -1,4 +1,4 @@
-import type { PesertaUjianBaris, StatusAksesKartu } from '@siakad/shared-types';
+import type { PeriodeUjianBaris, PesertaUjianBaris, Role, StatusAksesKartu, StatusPenempatan } from '@siakad/shared-types';
 
 /** Logika murni kartu ujian (tanpa React, supaya bisa diuji). Tabel transisi: API_AND_DB_LOGIC.md §3.1. */
 export function labelStatusKartu(s: StatusAksesKartu): { teks: string; warna: 'success' | 'warning' | 'danger'; bisaCetak: boolean } {
@@ -106,6 +106,102 @@ export function ekstrakRuangPeserta(peserta: readonly PesertaUjianBaris[]): { id
     else peta.set(p.id_ruang_ujian, { id: p.id_ruang_ujian, nama: p.nama_ruangan, jumlah: 1 });
   }
   return [...peta.values()].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+}
+
+/** Daftar tab valid pada halaman Jadwal & Penempatan Ujian (`ADM-42`). */
+export const TAB_PENEMPATAN_LIST = ['sesi', 'ruang', 'jadwal', 'penempatan', 'pengawas'] as const;
+export type TabPenempatanUjian = (typeof TAB_PENEMPATAN_LIST)[number];
+
+/** Urai parameter `?tab=` menjadi tab valid (bawaan `'sesi'`). */
+export function parseTabPenempatan(raw: string | null | undefined): TabPenempatanUjian {
+  if (raw && (TAB_PENEMPATAN_LIST as readonly string[]).includes(raw)) {
+    return raw as TabPenempatanUjian;
+  }
+  return 'sesi';
+}
+
+/** Label status penempatan ujian yang ramah dibaca (pengganti enum mentah `BELUM`/`DRAFT`/`DIUMUMKAN`). */
+export function labelStatusPenempatan(status: StatusPenempatan): string {
+  switch (status) {
+    case 'DRAFT': return 'Draft · siap diumumkan';
+    case 'DIUMUMKAN': return 'Sudah diumumkan';
+    default: return 'Belum dibuat';
+  }
+}
+
+export type TahapAlurUjian = 'periode' | 'persiapan' | 'penempatan' | 'cetak';
+
+export interface LangkahAlurUjian {
+  kode: TahapAlurUjian;
+  nomor: number;
+  judul: string;
+  selesai: boolean;
+  ringkas: string;
+  to: string;
+  roles: Role[];
+  keteranganAkses: string;
+}
+
+/**
+ * Menyusun 4 tahap navigasi kesiapan ujian dengan URL yang selalu sesuai `routes.config.ts`:
+ * 1. `/admin/ujian/periode` (ADM-37)
+ * 2. `/admin/ujian/penempatan?...&tab=sesi` (ADM-42)
+ * 3. `/admin/ujian/penempatan?...&tab=penempatan` (ADM-42)
+ * 4. `/admin/ujian/kartu?...` (ADM-38)
+ */
+export function susunLangkahUjian(
+  periode: PeriodeUjianBaris | null,
+  opsi: { jumlahSesi?: number; jumlahRuang?: number } = {},
+): LangkahAlurUjian[] {
+  const idPeriode = periode?.id ?? '';
+  const queryPeriode = idPeriode ? `?id_periode=${encodeURIComponent(idPeriode)}` : '';
+  const queryTab = (tab: TabPenempatanUjian) =>
+    idPeriode ? `?id_periode=${encodeURIComponent(idPeriode)}&tab=${tab}` : `?tab=${tab}`;
+
+  return [
+    {
+      kode: 'periode',
+      nomor: 1,
+      judul: 'Periode Ujian',
+      selesai: Boolean(periode && periode.is_active),
+      ringkas: periode ? `${periode.jenis_ujian} (${periode.is_active ? 'Aktif' : 'Belum aktif'})` : 'Belum dibuat',
+      to: '/admin/ujian/periode',
+      roles: ['ADMIN_JENJANG'],
+      keteranganAkses: 'Hanya dapat diakses oleh Admin Jenjang',
+    },
+    {
+      kode: 'persiapan',
+      nomor: 2,
+      judul: 'Sesi, Ruang & Jadwal',
+      selesai: Boolean(periode && periode.jumlah_jadwal > 0 && (opsi.jumlahRuang === undefined || opsi.jumlahRuang > 0)),
+      ringkas: periode
+        ? `${opsi.jumlahSesi !== undefined ? `${opsi.jumlahSesi} sesi · ` : ''}${opsi.jumlahRuang !== undefined ? `${opsi.jumlahRuang} ruang · ` : ''}${periode.jumlah_jadwal} jadwal`
+        : 'Menunggu periode',
+      to: `/admin/ujian/penempatan${queryTab('sesi')}`,
+      roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
+      keteranganAkses: 'Dikelola oleh Admin Jenjang atau Wakil Kepala Sekolah',
+    },
+    {
+      kode: 'penempatan',
+      nomor: 3,
+      judul: 'Umumkan Penempatan',
+      selesai: periode?.status_penempatan === 'DIUMUMKAN',
+      ringkas: periode ? labelStatusPenempatan(periode.status_penempatan) : 'Menunggu jadwal',
+      to: `/admin/ujian/penempatan${queryTab('penempatan')}`,
+      roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
+      keteranganAkses: 'Dikelola oleh Admin Jenjang atau Wakil Kepala Sekolah',
+    },
+    {
+      kode: 'cetak',
+      nomor: 4,
+      judul: 'Cetak Kartu Ujian',
+      selesai: false,
+      ringkas: periode?.status_penempatan === 'DIUMUMKAN' ? 'Siap cetak massal' : 'Menunggu pengumuman',
+      to: `/admin/ujian/kartu${queryPeriode}`,
+      roles: ['STAF_TU', 'ADMIN_JENJANG'],
+      keteranganAkses: 'Dikelola oleh Staf TU atau Admin Jenjang',
+    },
+  ];
 }
 
 /**

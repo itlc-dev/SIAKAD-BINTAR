@@ -106,7 +106,7 @@ export function AsetPage() {
 
   async function konfirmasiHapus(a: Aset) {
     const ya = await dialog.konfirmasi({
-      pesan: `Aset "${a.kode_aset} — ${a.nama_aset}" akan dihapus dari daftar (soft delete). Riwayat pemeliharaan tetap tersimpan di database. Lanjutkan?`,
+      pesan: `Aset "${a.kode_aset} - ${a.nama_aset}" akan dihapus dari daftar (soft delete). Riwayat pemeliharaan tetap tersimpan di database. Lanjutkan?`,
       tombol: 'Ya, Hapus!',
     });
     if (ya) hapusMut.mutate(a.id);
