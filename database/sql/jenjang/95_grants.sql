@@ -66,6 +66,7 @@ BEGIN
     -- 24_kenaikan.sql (K-14 naik semester & kenaikan serentak). Helper ikut di-GRANT karena dipanggil dari trigger/service atas nama siakad_app.
     'fn_cek_keputusan(uuid, uuid, character varying)', 'fn_hari_semester(uuid)',
     'fn_semester_berikutnya(uuid)', 'fn_semester_lampau(uuid)', 'fn_kesiapan_naik_semester()', 'sp_naik_semester(uuid)',
+    'sp_aktifkan_tahun_ajaran(uuid, uuid, text)', 'sp_aktifkan_semester(uuid, text)',
     'sp_salin_jadwal_rombel(uuid, uuid)', 'sp_salin_jadwal_semester(uuid, uuid)', 'sp_kenaikan_kelas(uuid, uuid, uuid)', 'sp_salin_rombel_semester(uuid, uuid)', 'sp_naikkan_siswa(uuid, uuid)',
     'sp_kenaikan_otomatis(uuid)', 'fn_kelas_naik(uuid)', 'fn_rombel_tujuan(uuid, uuid, uuid)', 'fn_tingkat_akhir()',
     'fn_fase_tingkat(integer)',

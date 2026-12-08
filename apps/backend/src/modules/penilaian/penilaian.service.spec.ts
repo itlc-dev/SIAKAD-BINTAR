@@ -346,3 +346,89 @@ describe('PenilaianService K13 (gridK13 & simpanK13)', () => {
     expect(await validate(invalid)).not.toHaveLength(0);
   });
 });
+
+describe('Paket 2 — FITUR-02 ubahPeriode & FITUR-03 hapusKolom (AUD-03/08/14)', () => {
+  it('AUD-08: bangunKolomK13 mendukung urutan non-contiguous (PH5 tanpa PH4 tidak memunculkan PH4)', () => {
+    const kolom = bangunKolomK13([{ aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 5 }]);
+    const ph = kolom.filter((k) => k.aspek === 'PENGETAHUAN' && k.jenis === 'HARIAN').map((k) => k.urutan);
+    expect(ph).toEqual([1, 2, 3, 5]);
+  });
+
+  it('FITUR-02: ubahPeriode menolak body kosong (400), selesai<=mulai (400), dan mendukung id_rombel null vs undefined', async () => {
+    const lama = {
+      id: 'p-1', id_semester: 'sem-1', id_rombel: 'ro-1', jenis: 'HARIAN',
+      mulai: new Date('2026-10-01T00:00:00Z'), selesai: new Date('2026-10-15T00:00:00Z'), created_at: new Date(),
+    };
+    let terakhirUpdate: Baris = {};
+    const svc = new PenilaianService(tenant({
+      tabel: {
+        periodeInputNilai: {
+          findUnique: async () => lama,
+          update: async (a: Baris) => {
+            terakhirUpdate = a.data;
+            return { ...lama, ...a.data, rombel: a.data.id_rombel === null ? null : { nama_rombel: '7-A' } };
+          },
+        },
+        semester: { findFirst: async () => ({ id: 'sem-1', tgl_mulai: new Date('2026-07-01') }), findUnique: async () => ({ id: 'sem-1', tgl_mulai: new Date('2026-07-01') }) },
+      },
+    }) as never);
+
+    await expect(svc.ubahPeriode('p-1', {}, aktor)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.ubahPeriode('p-1', { mulai: '2026-10-20T00:00:00Z', selesai: '2026-10-10T00:00:00Z' }, aktor))
+      .rejects.toBeInstanceOf(BadRequestException);
+
+    const res = await svc.ubahPeriode('p-1', { id_rombel: null, selesai: '2026-10-30T00:00:00Z' }, aktor);
+    expect(terakhirUpdate.id_rombel).toBeNull();
+    expect(res.data.id_rombel).toBeNull();
+    expect(res.data.nama_rombel).toBeNull();
+  });
+
+  it('FITUR-03 + AUD-03: hapusKolomSumatif melindungi siswa terkunci & DIAJUKAN, dan melempar 423 jika seluruhnya terlindungi', async () => {
+    const deletedIds: unknown[] = [];
+    const buatSvc = (lockedIds: string[], diajukanIds: string[]) => {
+      const tx: Baris = {
+        $executeRaw: async (s: TemplateStringsArray, ...v: unknown[]) => {
+          if (s.join('').includes('DELETE FROM penilaian_sumatif')) deletedIds.push(...v);
+          return 1;
+        },
+        $queryRaw: async (s: TemplateStringsArray) => {
+          const q = s.join('?');
+          if (q.includes('fn_semester_lampau')) return [{ lampau: false }];
+          if (q.includes('FROM penilaian_sumatif')) {
+            return [
+              { id: 'ps-1', id_siswa: 's-draft' },
+              { id: 'ps-2', id_siswa: 's-diajukan' },
+              { id: 'ps-3', id_siswa: 's-locked' },
+            ];
+          }
+          if (q.includes('FROM rapor_intrakurikuler')) return lockedIds.map((id_siswa) => ({ id_siswa }));
+          if (q.includes('FROM rapor_catatan')) return diajukanIds.map((id_siswa) => ({ id_siswa }));
+          return [];
+        },
+        pengampuMapel: {
+          findUnique: async () => ({
+            id: 'pm-1', id_semester: 'sem-1', id_rombel: 'ro-1', id_mata_pelajaran: 'm-1',
+            guru: { id_user: 'u-guru' },
+            mata_pelajaran: { nama_mapel: 'MTK', untuk_agama: null },
+            rombel: { nama_rombel: '7-A', id_kurikulum: 'kur-1', kelas: { tingkat: '7', fase: 'D', program_keahlian: null }, wali_kelas: { id_user: 'u-wali' } },
+          }),
+        },
+      };
+      return new PenilaianService({
+        jenjang: 'SMP',
+        db: tx,
+        yayasan: { kurikulum: { findUnique: async () => ({ jenis_penilaian: 'MERDEKA' }) } },
+        transaksi: async (_a: unknown, fn: (t: Baris) => Promise<unknown>) => fn(tx),
+      } as never);
+    };
+
+    const parsial = buatSvc(['s-locked'], ['s-diajukan']);
+    const r = await parsial.hapusKolomSumatif({ id_pengampu: 'pm-1', jenis_sumatif: 'STS' }, user('GURU'), aktor);
+    expect(r.data).toEqual({ terhapus: 1, dilewati_terkunci: 2 });
+    expect(deletedIds[0]).toEqual(['ps-1']);
+
+    const semuaKunci = buatSvc(['s-locked', 's-draft'], ['s-diajukan']);
+    const err = await semuaKunci.hapusKolomSumatif({ id_pengampu: 'pm-1', jenis_sumatif: 'STS' }, user('GURU'), aktor).catch((e) => e);
+    expect(err.getStatus()).toBe(423);
+  });
+});

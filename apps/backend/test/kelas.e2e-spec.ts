@@ -47,13 +47,34 @@ describe('modul kelas: gerbang akses (tanpa database)', () => {
     await request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD').expect(403);
   });
 
-  // BUG-027: GET /semester adalah data referensi untuk pemilih semester di halaman guru, wali kelas, dan kepala sekolah;
-  // peran di luar staf jenjang (SISWA, ORANG_TUA) tetap ditolak, dan menulis tetap hanya ADMIN_JENJANG.
-  it('GET /semester untuk SISWA: 403; POST /semester untuk GURU: 403', async () => {
+  // BUG-027 + UX-06: GET /semester adalah data referensi non-PII untuk pemilih semester staf, siswa, dan orang tua;
+  // peran di luar daftar (mis. PUSTAKAWAN) tetap ditolak 403, dan menulis/aktivasi tetap hanya ADMIN_JENJANG.
+  it('GET /semester untuk PUSTAKAWAN: 403; POST /semester & aktivasi TA/semester untuk GURU/SISWA: 403', async () => {
+    const pustakawan = token({ roles: [{ role: 'PUSTAKAWAN', jenjang: 'SD' }] });
     const siswa = token({ roles: [{ role: 'SISWA', jenjang: 'SD' }] });
-    await request(app.getHttpServer()).get('/api/v1/semester').set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD').expect(403);
+    const id = '3f2b8c1e-5d4a-4e7b-9c3d-2a1b0c9d8e7f';
+    await request(app.getHttpServer()).get('/api/v1/semester').set('Authorization', `Bearer ${pustakawan}`).set('X-Jenjang', 'SD').expect(403);
     await request(app.getHttpServer()).post('/api/v1/semester').set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD')
       .send({}).expect(403);
+    await request(app.getHttpServer()).patch(`/api/v1/tahun-ajaran/${id}/aktifkan`).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD')
+      .send({ kata_sandi: 'x', alasan: 'coba' }).expect(403);
+    await request(app.getHttpServer()).patch(`/api/v1/semester/${id}/aktifkan`).set('Authorization', `Bearer ${siswa}`).set('X-Jenjang', 'SD')
+      .send({ kata_sandi: 'x', alasan: 'coba' }).expect(403);
+    await request(app.getHttpServer()).post(`/api/v1/tahun-ajaran/${id}/import`).set('Authorization', `Bearer ${guru}`).set('X-Jenjang', 'SD')
+      .send({}).expect(403);
+  });
+
+  it('BUG-01 / FITUR-01: validasi DTO PATCH aktivasi TA/semester dan POST import TA (400 tanpa database)', async () => {
+    const id = '3f2b8c1e-5d4a-4e7b-9c3d-2a1b0c9d8e7f';
+    const badTa = await request(app.getHttpServer()).patch(`/api/v1/tahun-ajaran/${id}/aktifkan`)
+      .set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ id_semester: 'bukan-uuid' }).expect(400);
+    expect(badTa.body.errors.map((e: { field: string }) => e.field)).toContain('id_semester');
+
+    const badImp = await request(app.getHttpServer()).post(`/api/v1/tahun-ajaran/${id}/import`)
+      .set('Authorization', `Bearer ${aj}`).set('X-Jenjang', 'SD')
+      .send({ id_tahun_ajaran_asal: 'bukan-uuid', entitas: [] }).expect(400);
+    expect(badImp.body.errors.map((e: { field: string }) => e.field)).toEqual(expect.arrayContaining(['id_tahun_ajaran_asal', 'entitas']));
   });
 
   it('PUT /rombel/:id/siswa untuk GURU: 403', async () => {

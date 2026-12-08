@@ -73,6 +73,8 @@ export interface KolomSumatif {
   label: string;
   /** Nama lingkup materi (pengelompok kepala kolom SLM). */
   nama_lingkup_materi: string | null;
+  /** Diisi jika TP khusus milik rombel ini (boleh dihapus bersama kolom, FITUR-03). */
+  id_rombel_tp?: string | null;
 }
 
 export interface BarisNilai<S> {
@@ -176,6 +178,39 @@ export interface CreatePeriodeInputRequest {
   /** ISO 8601. */
   mulai: string;
   selesai: string;
+}
+
+/** `PATCH /penilaian/periode-input/:id` (FITUR-02 / AUD-14). `id_semester` immutable. */
+export interface UpdatePeriodeInputRequest {
+  id_rombel?: string | null;
+  jenis?: JenisPeriodeInput;
+  mulai?: string;
+  selesai?: string;
+}
+
+/** `POST /penilaian/sumatif/hapus-kolom` (FITUR-03 / AUD-03). `id_semester` diturunkan dari `pengampu_mapel`. */
+export interface HapusKolomSumatifRequest {
+  id_pengampu: string;
+  jenis_sumatif: JenisSumatif;
+  id_tujuan_pembelajaran?: string | null;
+  /** Opsional: hapus juga TP khusus rombel bila 0 referensi tersisa. */
+  hapus_tp_rombel?: boolean;
+  alasan_override?: string;
+}
+
+/** `POST /penilaian/k13/hapus-kolom` (FITUR-03 / AUD-03 / AUD-08). */
+export interface HapusKolomK13Request {
+  id_pengampu: string;
+  aspek: AspekK13;
+  jenis: JenisNilaiK13;
+  urutan: number;
+  alasan_override?: string;
+}
+
+export interface HapusKolomHasil {
+  terhapus: number;
+  dilewati_terkunci: number;
+  tp_dihapus?: boolean;
 }
 
 // ─── Grid K13: Pengetahuan & Keterampilan (`/penilaian/k13/grid`) ────────────────────────────────────────────────

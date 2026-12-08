@@ -1,11 +1,12 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Aktor } from '../../common/decorators/aktor.decorator';
 import { CurrentUser, JenjangScope, Roles, type AuthUser } from '../../common/guards/access';
 import { SKEMA_BEARER, SKEMA_JENJANG } from '../../common/swagger';
 import type { Aktor as AktorDb } from '../../prisma/tenant-prisma.service';
 import {
-  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, ListPeriodeInputQueryDto, SimpanFormatifDto, SimpanK13Dto, SimpanSumatifDto,
+  CreatePeriodeInputDto, FormatifQueryDto, GridQueryDto, HapusKolomK13Dto, HapusKolomSumatifDto, ListPeriodeInputQueryDto,
+  SimpanFormatifDto, SimpanK13Dto, SimpanSumatifDto, UpdatePeriodeInputDto,
 } from './penilaian.dto';
 import { PenilaianService } from './penilaian.service';
 
@@ -37,6 +38,15 @@ export class PenilaianController {
   @Roles('ADMIN_JENJANG', 'GURU', 'WALI_KELAS') @Put('sumatif/grid')
   simpanSumatif(@Query() q: GridQueryDto, @Body() dto: SimpanSumatifDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.simpanSumatif(q, dto, user, aktor);
+  }
+
+  @ApiOperation({
+    summary: 'POST /penilaian/sumatif/hapus-kolom (FITUR-03 / AUD-03)',
+    description: 'SQL: penilaian_sumatif, tujuan_pembelajaran, rapor_intrakurikuler, rapor_catatan, audit_log. Mengosongkan seluruh nilai kolom sumatif Merdeka (TES & NON_TES) bagi siswa non-terkunci & non-DIAJUKAN, opsional menghapus TP khusus rombel bila 0 referensi.',
+  })
+  @Roles('GURU', 'WALI_KELAS', 'ADMIN_JENJANG') @Post('sumatif/hapus-kolom') @HttpCode(200)
+  hapusKolomSumatif(@Body() dto: HapusKolomSumatifDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.hapusKolomSumatif(dto, user, aktor);
   }
 
   @ApiOperation({
@@ -75,6 +85,15 @@ export class PenilaianController {
     return this.svc.simpanK13(q, dto, user, aktor);
   }
 
+  @ApiOperation({
+    summary: 'POST /penilaian/k13/hapus-kolom (FITUR-03 / AUD-03 / AUD-08)',
+    description: 'SQL: penilaian_k13, rapor_intrakurikuler, rapor_catatan, audit_log. Menghapus seluruh nilai satu kolom K13 bagi siswa non-terkunci & non-DIAJUKAN.',
+  })
+  @Roles('GURU', 'WALI_KELAS', 'ADMIN_JENJANG') @Post('k13/hapus-kolom') @HttpCode(200)
+  hapusKolomK13(@Body() dto: HapusKolomK13Dto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
+    return this.svc.hapusKolomK13(dto, user, aktor);
+  }
+
   @ApiOperation({ summary: 'GET /penilaian/periode-input', description: 'SQL: periode_input_nilai, rombel. Kosong id_semester = semester aktif.' })
   @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS') @Get('periode-input')
   listPeriode(@Query() q: ListPeriodeInputQueryDto) {
@@ -88,6 +107,12 @@ export class PenilaianController {
   @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Post('periode-input')
   buatPeriode(@Body() dto: CreatePeriodeInputDto, @Aktor() aktor: AktorDb) {
     return this.svc.buatPeriode(dto, aktor);
+  }
+
+  @ApiOperation({ summary: 'PATCH /penilaian/periode-input/:id (FITUR-02 / AUD-14)', description: 'SQL: periode_input_nilai (id_semester immutable; overlap = 409).' })
+  @Roles('ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH') @Patch('periode-input/:id')
+  ubahPeriode(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePeriodeInputDto, @Aktor() aktor: AktorDb) {
+    return this.svc.ubahPeriode(id, dto, aktor);
   }
 
   @ApiOperation({ summary: 'DELETE /penilaian/periode-input/:id', description: 'SQL: periode_input_nilai.' })
