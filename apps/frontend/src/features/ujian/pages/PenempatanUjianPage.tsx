@@ -53,7 +53,9 @@ export function PenempatanUjianPage() {
 
   const periodeQ = useQuery({ queryKey: [jenjang, 'ujian', 'periode'], queryFn: daftarPeriodeUjian });
   const daftarPeriode = useMemo(() => periodeQ.data?.data ?? [], [periodeQ.data]);
-  const idPeriode = params.get('id_periode') || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
+  const paramPeriode = params.get('id_periode') ?? '';
+  const periodeDariUrl = daftarPeriode.some((p) => p.id === paramPeriode) ? paramPeriode : '';
+  const idPeriode = periodeDariUrl || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
   const periodeAktif = daftarPeriode.find((p) => p.id === idPeriode);
 
   const sesiQ = useQuery({ queryKey: [jenjang, 'ujian', 'sesi', idPeriode], queryFn: () => daftarSesiUjian(idPeriode), enabled: !!idPeriode });
@@ -285,7 +287,12 @@ export function PenempatanUjianPage() {
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 d-print-none">
         <h4 className="mb-0">Jadwal &amp; Penempatan Ujian</h4>
         {bolehPeriode && (
-          <CButton as={Link} to="/admin/ujian/periode" size="sm" color="secondary" variant="outline">Kelola Periode</CButton>
+          <Link
+            to={idPeriode ? `/admin/ujian/periode?id_periode=${encodeURIComponent(idPeriode)}` : '/admin/ujian/periode'}
+            className="btn btn-sm btn-outline-secondary"
+          >
+            Kelola Periode
+          </Link>
         )}
       </div>
 

@@ -2,7 +2,7 @@ import { CAlert, CBadge, CButton, CCard, CCardBody, CFormFeedback, CFormInput, C
 import { JENIS_UJIAN_LIST, labelSemester, type ApiFieldError, type PeriodeUjianBaris } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
@@ -11,6 +11,7 @@ import { daftarSemester } from '../../kelas/api';
 import { buatPeriodeUjian, daftarPeriodeUjian, hapusPeriodeUjian, ubahPeriodeUjian } from '../api';
 import { AlurKesiapanUjian } from '../components/AlurKesiapanUjian';
 import { bodyBuat, bodyUbah, formDari, formKosong, NAMA_JENIS_UJIAN, peringatanAktifBersamaan, periksaFormPeriode, ringkasKartu, TEKS_KONFIRMASI_AKTIVASI, type FormPeriode } from '../periode';
+import { labelStatusPenempatan } from '../ujian';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 const WARNA_PENEMPATAN = { BELUM: 'secondary', DRAFT: 'warning', DIUMUMKAN: 'success' } as const;
@@ -25,6 +26,7 @@ interface FormState extends FormPeriode { id: string | null }
 export function PeriodeUjianPage() {
   const dialog = useDialog();
   const qc = useQueryClient();
+  const [params] = useSearchParams();
   const jenjang = host.jenjang ?? 'YAYASAN';
   const [form, setForm] = useState<FormState | null>(null);
   const [galat, setGalat] = useState<ApiFieldError[]>([]);
@@ -33,6 +35,8 @@ export function PeriodeUjianPage() {
   const periodeQ = useQuery({ queryKey: [jenjang, 'ujian', 'periode'], queryFn: daftarPeriodeUjian });
   const semesterQ = useQuery({ queryKey: [jenjang, 'ujian', 'semester'], queryFn: daftarSemester });
   const daftar = periodeQ.data?.data ?? [];
+  const paramPeriode = params.get('id_periode') ?? '';
+  const periodeFokus = daftar.find((p) => p.id === paramPeriode) ?? daftar.find((p) => p.is_active) ?? daftar[0] ?? null;
   const semuaSemester = semesterQ.data?.data ?? [];
   // BUG-064: periode baru hanya untuk tahun ajaran yang sedang aktif; semester aktif menunjuk tahun ajarannya.
   const idTahunAktif = semuaSemester.find((s) => s.is_active)?.id_tahun_ajaran;
@@ -131,7 +135,7 @@ export function PeriodeUjianPage() {
       </div>
 
       {periodeQ.isSuccess && (
-        <AlurKesiapanUjian periode={daftar.find((p) => p.is_active) ?? daftar[0] ?? null} tahapAktif="periode" />
+        <AlurKesiapanUjian periode={periodeFokus} tahapAktif="periode" />
       )}
 
       {peringatan && <CAlert color="warning">{peringatan}</CAlert>}
@@ -158,14 +162,17 @@ export function PeriodeUjianPage() {
                         <td>{tanggalIndonesia(p.tgl_mulai)} - {tanggalIndonesia(p.tgl_selesai)}</td>
                         <td><CBadge color={p.is_active ? 'success' : 'secondary'}>{p.is_active ? 'Aktif' : 'Tidak aktif'}</CBadge></td>
                         <td>
-                          <CBadge color={WARNA_PENEMPATAN[p.status_penempatan]}>{p.status_penempatan}</CBadge>
+                          <CBadge color={WARNA_PENEMPATAN[p.status_penempatan]}>{labelStatusPenempatan(p.status_penempatan)}</CBadge>
                           <div className="small text-body-secondary">{p.jumlah_jadwal} jadwal</div>
                         </td>
                         <td className="small">{ringkas ?? <span className="text-body-secondary">Belum dihitung (aktifkan periode)</span>}</td>
                         <td className="text-end text-nowrap">
-                          <CButton as={Link} to={`/admin/ujian/penempatan?id_periode=${p.id}`} size="sm" color="info" variant="outline" className="me-1">
-                            Jadwal & Penempatan
-                          </CButton>
+                          <Link
+                            to={`/admin/ujian/penempatan?id_periode=${encodeURIComponent(p.id)}&tab=sesi`}
+                            className="btn btn-sm btn-outline-info me-1"
+                          >
+                            Jadwal &amp; Penempatan
+                          </Link>
                           <CButton size="sm" color="secondary" variant="outline" className="me-1" onClick={() => buka(p)}>Ubah</CButton>
                           <CButton size="sm" color={p.is_active ? 'warning' : 'primary'} variant="outline" className="me-1" disabled={ganti.isPending} onClick={() => void klikAktif(p)}>
                             {p.is_active ? 'Nonaktifkan' : 'Aktifkan'}
