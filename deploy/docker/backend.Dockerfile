@@ -19,7 +19,7 @@ RUN pnpm prisma generate --schema database/prisma/yayasan/schema.prisma \
 RUN pnpm --filter '@siakad/backend...' build
 # --legacy wajib di pnpm 10. test -f menggagalkan build jika output nest berpindah ke dist/src/.
 RUN pnpm --filter @siakad/backend deploy --legacy --prod /out \
- && test -f /out/dist/main.js && test -d /out/dist/generated/jenjang
+ && test -f /out/dist/main.js && test -d /out/dist/generated/jenjang && test -f /out/assets/logo-bintar-biru.png
 
 # Migrator menyimpan devDependencies karena butuh Prisma CLI dan database/.
 FROM build AS migrator
