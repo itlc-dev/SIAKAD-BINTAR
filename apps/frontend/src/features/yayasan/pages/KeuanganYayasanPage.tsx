@@ -10,6 +10,7 @@ import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
 import { unduhCsv } from '../../../lib/download';
 import { angkaIndonesia, tanggalIndonesia } from '../../../lib/format';
+import { presetRentangKeuanganWib, type PresetPeriodeKeuangan } from '../../keuangan/laporan';
 import { laporanKeuanganYayasan } from '../api';
 import {
   barisCsvKeuanganYayasan,
@@ -60,6 +61,18 @@ export function KeuanganYayasanPage() {
     setTerapan(awalFilter);
   }
 
+  function pilihPreset(p: PresetPeriodeKeuangan) {
+    if (p === 'tahun_ini') {
+      resetFilter();
+      return;
+    }
+    const r = presetRentangKeuanganWib(p);
+    const baru: FilterKeuanganYayasan = { tahun: '', dari: r.dari, sampai: r.sampai };
+    setGalatFilter(null);
+    setIsian(baru);
+    setTerapan(baru);
+  }
+
   function eksporCsv() {
     if (!d) return;
     unduhCsv(`laporan-keuangan-yayasan-${d.dari}-sd-${d.sampai}.csv`, barisCsvKeuanganYayasan(d));
@@ -90,6 +103,18 @@ export function KeuanganYayasanPage() {
 
       <div className="d-print-none">
         <PanelCard judul="Filter Periode" aksi={null}>
+          <div className="d-flex flex-wrap gap-1 mb-2">
+            {([
+              ['bulan_ini', 'Bulan Ini'],
+              ['bulan_lalu', 'Bulan Lalu'],
+              ['triwulan', 'Triwulan'],
+              ['tahun_ini', 'Tahun Ini'],
+            ] as const).map(([kode, label]) => (
+              <CButton key={kode} size="sm" color="secondary" variant="outline" disabled={q.isFetching} onClick={() => pilihPreset(kode)}>
+                {label}
+              </CButton>
+            ))}
+          </div>
           <div className="d-flex flex-wrap align-items-end gap-3">
             <div>
               <label htmlFor="yay-keu-tahun" className="form-label small mb-1">

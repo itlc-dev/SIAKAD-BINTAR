@@ -12,18 +12,22 @@ import { PanelCard } from '../../../components/ui/PanelCard';
 import { ApiError } from '../../../lib/api-client';
 import { usePilihanRombel } from '../../absensi/pilihan-rombel';
 import { daftarSemester } from '../../kelas/api';
-import { bukaPdfRapor, catatanRapor, daftarSikapK13, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
+import { antreanRingkasanRapor, bukaPdfRapor, catatanRapor, daftarSikapK13, isiRaporRombel, kembalikanRapor, setujuiRapor } from '../api';
 import {
   adaLmKurang, adaNilaiBasi, bisaDisetujui, INTERVAL_POLLING_MS, LABEL_STATUS, nilaiLengkap, pdfBelumSiapSetelahBatas, perluMemuatUlang,
   pesanHasilAksi, peringatanKeputusan, ringkasStatus, tampilanPdf, teksKelengkapan, teksLmMapel, WARNA_STATUS, type PesanAksi,
 } from '../rapor';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
+type FilterAntrean = 'menunggu' | 'semua' | 'peringatan' | 'disetujui';
+
+const punyaPeringatan = (b: RaporCatatanSiswa) =>
+  !nilaiLengkap(b) || adaNilaiBasi(b) || adaLmKurang(b) || Boolean(peringatanKeputusan(b, b.keputusan));
 
 /**
- * ADM-22 Persetujuan Rapor (F5-06). Kepala sekolah memeriksa rapor yang diajukan wali kelas, lalu menyetujui (rapor terkunci permanen,
- * tidak ada unlock; siswa pindah rombel otomatis, KEP-21) atau mengembalikan dengan catatan. PDF ber-QR dirender di belakang layar:
- * status dimuat ulang tiap 10 detik selama masih ada yang diproses, paling lama 5 menit.
+ * ADM-22 Persetujuan Rapor (`F5-06`, `UX-WF-A12`).
+ * Kepala Sekolah melihat strip antrean lintas rombel (badge jumlah `DIAJUKAN`, auto-pilih rombel pertama yang menunggu),
+ * filter cepat (`Menunggu | Semua | Ada Peringatan | Disetujui`), dan **Rapid Review Modal** (`←`/`→`, `Kembalikan`, `Tandai Setujui & Lanjut →`).
  */
 export function PersetujuanRaporPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -36,15 +40,26 @@ export function PersetujuanRaporPage() {
   const idSemester = semester?.id ?? '';
 
   const pilihan = usePilihanRombel(['KEPALA_SEKOLAH'], idSemester || undefined);
-  const idRombel = pilihan.daftar.some((r) => r.id === params.get('id_rombel'))
-    ? (params.get('id_rombel') ?? '')
-    : (pilihan.daftar[0]?.id ?? '');
+  const antreanQ = useQuery({
+    queryKey: [jenjang, 'rapor', 'antrean-ringkasan', idSemester],
+    queryFn: () => antreanRingkasanRapor(idSemester),
+    enabled: idSemester !== '',
+    retry: false,
+  });
+  const daftarAntreanRombel = useMemo(() => antreanQ.data?.data ?? [], [antreanQ.data]);
+  const rombelDefaultAntrean = daftarAntreanRombel.find((r) => r.diajukan > 0)?.id_rombel ?? pilihan.daftar[0]?.id ?? '';
+  const idRombelParam = params.get('id_rombel');
+  const idRombel = idRombelParam && pilihan.daftar.some((r) => r.id === idRombelParam)
+    ? idRombelParam
+    : rombelDefaultAntrean;
+
+  const [filter, setFilter] = useState<FilterAntrean>('menunggu');
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [pesan, setPesan] = useState<PesanAksi | null>(null);
   const [mulaiPolling, setMulaiPolling] = useState<number | null>(null);
   const [konfirmasiSetuju, setKonfirmasiSetuju] = useState(false);
   const [sudahPeriksa, setSudahPeriksa] = useState(false);
-  const [kembaliDialog, setKembaliDialog] = useState(false);
+  const [kembaliIds, setKembaliIds] = useState<string[] | null>(null);
   const [catatanKembali, setCatatanKembali] = useState('');
   const [pratinjau, setPratinjau] = useState<RaporCatatanSiswa | null>(null);
   const [sekarang, setSekarang] = useState(() => Date.now());
@@ -54,15 +69,23 @@ export function PersetujuanRaporPage() {
     queryFn: () => catatanRapor(idRombel, idSemester),
     enabled: idRombel !== '' && idSemester !== '',
     retry: false,
-    // Muat ulang tiap 10 detik selama ada PDF diproses dan belum lewat 5 menit (GAP-19).
     refetchInterval: (query) => (perluMemuatUlang(query.state.data?.data ?? [], mulaiPolling, Date.now()) ? INTERVAL_POLLING_MS : false),
   });
   const baris = useMemo(() => q.data?.data ?? [], [q.data]);
   const ringkas = ringkasStatus(baris);
-  const antrean = baris.filter(bisaDisetujui);
+  const antrean = useMemo(() => baris.filter(bisaDisetujui), [baris]);
+  const jumlahPeringatan = useMemo(() => baris.filter(punyaPeringatan).length, [baris]);
+  const filterAktif: FilterAntrean = filter === 'menunggu' && antrean.length === 0 && baris.length > 0 ? 'semua' : filter;
+
+  const barisTampil = useMemo(() => {
+    if (filterAktif === 'menunggu') return baris.filter(bisaDisetujui);
+    if (filterAktif === 'peringatan') return baris.filter(punyaPeringatan);
+    if (filterAktif === 'disetujui') return baris.filter((b) => b.status_rapor === 'DISETUJUI');
+    return baris;
+  }, [baris, filterAktif]);
+
   const namaSiswa = (id: string) => baris.find((b) => b.id_siswa === id)?.nama_lengkap;
 
-  // Masuk halaman saat PDF masih diproses (mis. dibuka ulang): tetap dipantau 5 menit.
   useEffect(() => {
     if (mulaiPolling === null && baris.some((b) => b.pdf === 'DIPROSES')) setMulaiPolling(Date.now());
   }, [baris, mulaiPolling]);
@@ -72,7 +95,7 @@ export function PersetujuanRaporPage() {
   }, []);
 
   const segarkan = () => qc.invalidateQueries({ queryKey: [jenjang, 'rapor'] });
-  const ids = () => antrean.filter((b) => terpilih.has(b.id_siswa)).map((b) => b.id_siswa);
+  const idsTerpilih = () => antrean.filter((b) => terpilih.has(b.id_siswa)).map((b) => b.id_siswa);
 
   const setujui = useMutation({
     mutationFn: (daftar: string[]) => setujuiRapor({ id_siswa: daftar, id_semester: idSemester }),
@@ -89,10 +112,15 @@ export function PersetujuanRaporPage() {
 
   const kembalikan = useMutation({
     mutationFn: (daftar: string[]) => kembalikanRapor({ id_siswa: daftar, id_semester: idSemester, catatan: catatanKembali.trim() }),
-    onSuccess: async (r) => {
-      setKembaliDialog(false);
+    onSuccess: async (r, vars) => {
+      setKembaliIds(null);
       setCatatanKembali('');
-      setTerpilih(new Set());
+      setTerpilih((prev) => {
+        const next = new Set(prev);
+        for (const id of vars) next.delete(id);
+        return next;
+      });
+      if (pratinjau && vars.includes(pratinjau.id_siswa)) setPratinjau(null);
       await segarkan();
       setPesan(pesanHasilAksi(r.data, 'dikembalikan', namaSiswa));
     },
@@ -116,6 +144,23 @@ export function PersetujuanRaporPage() {
   });
   const sikapSiswa = (sikapQ.data?.data ?? []).find((s) => s.id_siswa === pratinjau?.id_siswa) ?? null;
 
+  // Navigasi keyboard ArrowLeft / ArrowRight saat Rapid Review Modal terbuka (UX-WF-A12).
+  const indeksPratinjau = pratinjau ? barisTampil.findIndex((b) => b.id_siswa === pratinjau.id_siswa) : -1;
+  useEffect(() => {
+    if (!pratinjau || kembaliIds !== null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' && indeksPratinjau > 0) {
+        e.preventDefault();
+        setPratinjau(barisTampil[indeksPratinjau - 1]!);
+      } else if (e.key === 'ArrowRight' && indeksPratinjau >= 0 && indeksPratinjau < barisTampil.length - 1) {
+        e.preventDefault();
+        setPratinjau(barisTampil[indeksPratinjau + 1]!);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pratinjau, kembaliIds, indeksPratinjau, barisTampil]);
+
   const pilihSemester = (id: string) => {
     const p = new URLSearchParams(params);
     p.set('id_semester', id);
@@ -134,11 +179,23 @@ export function PersetujuanRaporPage() {
     setPesan(null);
     setMulaiPolling(null);
   };
+
   const ubah = (id: string, centang: boolean) => setTerpilih((s) => {
     const n = new Set(s);
     if (centang) n.add(id); else n.delete(id);
     return n;
   });
+
+  const tandaiDanLanjut = () => {
+    if (!pratinjau) return;
+    if (bisaDisetujui(pratinjau)) ubah(pratinjau.id_siswa, true);
+    if (indeksPratinjau >= 0 && indeksPratinjau < barisTampil.length - 1) {
+      setPratinjau(barisTampil[indeksPratinjau + 1]!);
+    } else {
+      setPratinjau(null);
+    }
+  };
+
   const semuaTercentang = antrean.length > 0 && antrean.every((b) => terpilih.has(b.id_siswa));
   const unduh = async (idSiswa: string) => {
     try {
@@ -148,6 +205,7 @@ export function PersetujuanRaporPage() {
     }
   };
   const belumSiap = pdfBelumSiapSetelahBatas(baris, mulaiPolling, sekarang);
+  const totalMenungguSemuaRombel = daftarAntreanRombel.reduce((s, r) => s + r.diajukan, 0);
 
   return (
     <>
@@ -167,7 +225,36 @@ export function PersetujuanRaporPage() {
             {pilihan.daftar.map((r) => <option key={r.id} value={r.id}>{r.nama_rombel}</option>)}
           </CFormSelect>
         </label>
+        {daftarAntreanRombel.length > 0 && (
+          <CBadge color={totalMenungguSemuaRombel > 0 ? 'warning' : 'success'}>
+            Total antrean jenjang: {totalMenungguSemuaRombel} rapor menunggu
+          </CBadge>
+        )}
       </div>
+
+      {daftarAntreanRombel.length > 1 && (
+        <div className="d-flex flex-wrap gap-2 mb-3" role="navigation" aria-label="Antrean persetujuan per rombel">
+          {daftarAntreanRombel.map((r) => {
+            const aktif = r.id_rombel === idRombel;
+            return (
+              <CButton
+                key={r.id_rombel}
+                size="sm"
+                color={aktif ? 'primary' : r.diajukan > 0 ? 'warning' : 'secondary'}
+                variant={aktif ? undefined : 'outline'}
+                onClick={() => pilihRombel(r.id_rombel)}
+              >
+                {r.nama_rombel}
+                {r.diajukan > 0 && <CBadge color={aktif ? 'light' : 'warning'} textColor="dark" className="ms-1">{r.diajukan}</CBadge>}
+                {r.diajukan === 0 && r.disetujui === r.total_siswa && r.total_siswa > 0 && (
+                  <CBadge color="success" className="ms-1">✓</CBadge>
+                )}
+              </CButton>
+            );
+          })}
+        </div>
+      )}
+
       {pilihan.galat && <CAlert color="danger">{pesanGalat(pilihan.galat)}</CAlert>}
       {semQ.isSuccess && !semester && <CAlert color="warning">Belum ada semester.</CAlert>}
       {pesan && (
@@ -182,14 +269,45 @@ export function PersetujuanRaporPage() {
         <PanelCard
           judul={`Menunggu persetujuan ${ringkas.DIAJUKAN} · Disetujui ${ringkas.DISETUJUI} · Draft ${ringkas.DRAFT}`}
           aksi={(
-            <>
-              <CButton size="sm" color="secondary" variant="outline" disabled={terpilih.size === 0 || kembalikan.isPending} onClick={() => setKembaliDialog(true)}>Kembalikan</CButton>
-              <CButton size="sm" color="success" disabled={terpilih.size === 0 || setujui.isPending} onClick={() => setKonfirmasiSetuju(true)}>
+            <div className="d-flex flex-wrap gap-2">
+              <CButton
+                size="sm" color="secondary" variant="outline"
+                disabled={terpilih.size === 0 || kembalikan.isPending}
+                title={terpilih.size === 0 ? 'Centang siswa yang menunggu persetujuan terlebih dulu' : undefined}
+                onClick={() => setKembaliIds(idsTerpilih())}
+              >
+                Kembalikan
+              </CButton>
+              <CButton
+                size="sm" color="success"
+                disabled={terpilih.size === 0 || setujui.isPending}
+                title={terpilih.size === 0 ? 'Centang siswa atau tandai lewat Rapid Review terlebih dulu' : undefined}
+                onClick={() => setKonfirmasiSetuju(true)}
+              >
                 Setujui{terpilih.size > 0 ? ` (${terpilih.size})` : ''}
               </CButton>
-            </>
+            </div>
           )}
         >
+          <div className="d-flex flex-wrap gap-1 mb-3">
+            {([
+              ['menunggu', `Menunggu (${antrean.length})`],
+              ['semua', `Semua (${baris.length})`],
+              ['peringatan', `Ada Peringatan (${jumlahPeringatan})`],
+              ['disetujui', `Disetujui (${ringkas.DISETUJUI})`],
+            ] as const).map(([kode, label]) => (
+              <CButton
+                key={kode}
+                size="sm"
+                color={filterAktif === kode ? 'primary' : 'secondary'}
+                variant={filterAktif === kode ? undefined : 'outline'}
+                onClick={() => setFilter(kode)}
+              >
+                {label}
+              </CButton>
+            ))}
+          </div>
+
           <CTable small hover responsive>
             <CTableHead>
               <CTableRow>
@@ -206,11 +324,19 @@ export function PersetujuanRaporPage() {
               </CTableRow>
             </CTableHead>
             <CTableBody>
-              {baris.map((b) => {
+              {barisTampil.map((b) => {
                 const pdf = tampilanPdf(b);
                 return (
                   <CTableRow key={b.id_siswa}>
-                    <CTableDataCell><CFormCheck aria-label={`Pilih ${b.nama_lengkap}`} checked={terpilih.has(b.id_siswa)} disabled={!bisaDisetujui(b)} onChange={(e) => ubah(b.id_siswa, e.target.checked)} /></CTableDataCell>
+                    <CTableDataCell>
+                      <CFormCheck
+                        aria-label={`Pilih ${b.nama_lengkap}`}
+                        checked={terpilih.has(b.id_siswa)}
+                        disabled={!bisaDisetujui(b)}
+                        title={!bisaDisetujui(b) ? 'Hanya rapor berstatus Diajukan yang dapat dipilih' : undefined}
+                        onChange={(e) => ubah(b.id_siswa, e.target.checked)}
+                      />
+                    </CTableDataCell>
                     <CTableDataCell>{b.nama_lengkap}</CTableDataCell>
                     <CTableDataCell className={nilaiLengkap(b) && !adaNilaiBasi(b) ? '' : 'text-danger fw-semibold'}>
                       <div>{teksKelengkapan(b)}</div>
@@ -236,7 +362,9 @@ export function PersetujuanRaporPage() {
                   </CTableRow>
                 );
               })}
-              {baris.length === 0 && <CTableRow><CTableDataCell colSpan={7} className="text-center text-body-secondary">Belum ada siswa di rombel ini.</CTableDataCell></CTableRow>}
+              {barisTampil.length === 0 && (
+                <CTableRow><CTableDataCell colSpan={7} className="text-center text-body-secondary">Tidak ada rapor pada filter ini.</CTableDataCell></CTableRow>
+              )}
             </CTableBody>
           </CTable>
         </PanelCard>
@@ -250,27 +378,34 @@ export function PersetujuanRaporPage() {
         </CModalBody>
         <CModalFooter>
           <CButton color="secondary" variant="outline" onClick={() => setKonfirmasiSetuju(false)}>Batal</CButton>
-          <CButton color="success" disabled={!sudahPeriksa || setujui.isPending} onClick={() => setujui.mutate(ids())}>Ya, Setujui</CButton>
+          <CButton color="success" disabled={!sudahPeriksa || setujui.isPending} onClick={() => setujui.mutate(idsTerpilih())}>Ya, Setujui</CButton>
         </CModalFooter>
       </CModal>
 
-      <CModal visible={kembaliDialog} onClose={() => setKembaliDialog(false)} alignment="center">
-        <CModalHeader><CModalTitle>Kembalikan {terpilih.size} rapor</CModalTitle></CModalHeader>
+      <CModal visible={kembaliIds !== null} onClose={() => setKembaliIds(null)} alignment="center">
+        <CModalHeader><CModalTitle>Kembalikan {kembaliIds?.length ?? 0} rapor</CModalTitle></CModalHeader>
         <CModalBody>
-          <label className="form-label" htmlFor="catatan-kembali">Catatan untuk wali kelas (wajib)</label>
+          <label className="form-label" htmlFor="catatan-kembali">Catatan untuk wali kelas (wajib, min. 3 karakter)</label>
           <CFormTextarea id="catatan-kembali" rows={3} maxLength={500} value={catatanKembali} onChange={(e) => setCatatanKembali(e.target.value)} />
         </CModalBody>
         <CModalFooter>
-          <CButton color="secondary" variant="outline" onClick={() => setKembaliDialog(false)}>Batal</CButton>
-          <CButton color="primary" disabled={catatanKembali.trim().length < 3 || kembalikan.isPending} onClick={() => kembalikan.mutate(ids())}>Kembalikan</CButton>
+          <CButton color="secondary" variant="outline" onClick={() => setKembaliIds(null)}>Batal</CButton>
+          <CButton color="primary" disabled={catatanKembali.trim().length < 3 || kembalikan.isPending || !kembaliIds?.length} onClick={() => kembaliIds && kembalikan.mutate(kembaliIds)}>
+            Kembalikan
+          </CButton>
         </CModalFooter>
       </CModal>
 
       <CModal visible={pratinjau !== null} onClose={() => setPratinjau(null)} size="xl" scrollable>
         <CModalHeader>
-          <CModalTitle>
-            Pratinjau · {pratinjau?.nama_lengkap}
-            {pratinjauK13 && <CBadge color="info" className="ms-2">Kurikulum 2013</CBadge>}
+          <CModalTitle className="d-flex align-items-center flex-wrap gap-2">
+            <span>Pratinjau · {pratinjau?.nama_lengkap}</span>
+            {indeksPratinjau >= 0 && (
+              <CBadge color="secondary">{indeksPratinjau + 1} / {barisTampil.length}</CBadge>
+            )}
+            {pratinjau && <CBadge color={WARNA_STATUS[pratinjau.status_rapor]}>{LABEL_STATUS[pratinjau.status_rapor]}</CBadge>}
+            {pratinjauK13 && <CBadge color="info">Kurikulum 2013</CBadge>}
+            {pratinjau && terpilih.has(pratinjau.id_siswa) && <CBadge color="success">✓ Ditandai Setujui</CBadge>}
           </CModalTitle>
         </CModalHeader>
         <CModalBody>
@@ -369,6 +504,51 @@ export function PersetujuanRaporPage() {
             </p>
           )}
         </CModalBody>
+        <CModalFooter className="justify-content-between">
+          <div className="d-flex gap-2 align-items-center">
+            <CButton
+              size="sm"
+              color="secondary"
+              variant="outline"
+              disabled={indeksPratinjau <= 0}
+              onClick={() => indeksPratinjau > 0 && setPratinjau(barisTampil[indeksPratinjau - 1]!)}
+            >
+              ← Sebelumnya
+            </CButton>
+            <CButton
+              size="sm"
+              color="secondary"
+              variant="outline"
+              disabled={indeksPratinjau < 0 || indeksPratinjau >= barisTampil.length - 1}
+              onClick={() => indeksPratinjau >= 0 && indeksPratinjau < barisTampil.length - 1 && setPratinjau(barisTampil[indeksPratinjau + 1]!)}
+            >
+              Berikutnya →
+            </CButton>
+            <span className="small text-body-secondary d-none d-md-inline">Gunakan tombol panah ← / →</span>
+          </div>
+          <div className="d-flex gap-2">
+            {pratinjau && bisaDisetujui(pratinjau) && (
+              <>
+                <CButton
+                  size="sm"
+                  color="warning"
+                  variant="outline"
+                  onClick={() => setKembaliIds([pratinjau.id_siswa])}
+                >
+                  Kembalikan
+                </CButton>
+                <CButton
+                  size="sm"
+                  color="success"
+                  onClick={tandaiDanLanjut}
+                >
+                  {indeksPratinjau < barisTampil.length - 1 ? 'Tandai Setujui & Lanjut →' : 'Tandai Setujui & Tutup'}
+                </CButton>
+              </>
+            )}
+            <CButton size="sm" color="secondary" variant="outline" onClick={() => setPratinjau(null)}>Tutup</CButton>
+          </div>
+        </CModalFooter>
       </CModal>
     </>
   );

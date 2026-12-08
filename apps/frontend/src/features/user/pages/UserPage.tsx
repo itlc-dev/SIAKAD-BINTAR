@@ -1,4 +1,7 @@
-import { CAlert, CBadge, CButton, CFormLabel, CFormSelect, CFormTextarea, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable } from '@coreui/react';
+import {
+  CAlert, CBadge, CButton, CDropdown, CDropdownDivider, CDropdownItem, CDropdownMenu, CDropdownToggle, CFormLabel, CFormSelect, CFormTextarea,
+  CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable,
+} from '@coreui/react';
 import { ALASAN_RESET_SANDI_LIST, JENJANG_LIST, ROLE_LIST, type AlasanResetSandi, type RiwayatResetSandi, type RoleAssignment, type RoleRef, type UnitJenjangRingkas } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -42,6 +45,7 @@ export function UserPage() {
     filter: [
       ...(bolehRole ? [{ param: 'jenjang', label: 'Jenjang:', pilihan: JENJANG_LIST.map((j) => ({ nilai: j, label: NAMA_UNIT[j] ?? j })) }] : []),
       { param: 'role', label: 'Role:', pilihan: ROLE_LIST.map((r) => ({ nilai: r, label: NAMA_ROLE[r] })) },
+      { param: 'is_active', label: 'Status:', pilihan: [{ nilai: 'true', label: 'Aktif' }, { nilai: 'false', label: 'Nonaktif' }] },
     ],
     kolom: [
       { judul: 'Nama Lengkap', sel: (u) => u.nama_lengkap },
@@ -77,11 +81,13 @@ export function UserPage() {
     bolehKelolaBaris: (u) => !targetDev(u) || adalahDev,
     catatanForm: 'Kata sandi awal diserahkan langsung ke pemilik akun. Username tidak bisa diubah setelah dibuat.',
     aksiBaris: (u) => (targetDev(u) && !adalahDev ? null : (
-      <>
-        <TombolAktif user={u} />
-        {u.id !== me?.id && <CButton size="sm" color="danger" variant="outline" onClick={() => setResetUser(u)}>Reset sandi</CButton>}
-        {bolehRole && !targetDev(u) && <CButton size="sm" color="secondary" variant="outline" onClick={() => setRoleUser(u)}>Kelola role</CButton>}
-      </>
+      <MenuAksiUser
+        user={u}
+        bisaReset={u.id !== me?.id}
+        bisaKelolaRole={bolehRole && !targetDev(u)}
+        onReset={() => setResetUser(u)}
+        onKelolaRole={() => setRoleUser(u)}
+      />
     )),
   };
 
@@ -95,12 +101,18 @@ export function UserPage() {
   );
 }
 
-/** Aktifkan atau nonaktifkan akun (bisa dibalik): `PATCH /users/:id { is_active }`. Menonaktifkan meminta konfirmasi. */
-function TombolAktif({ user }: { user: UserBaris }) {
+/** Menu dropdown "Aksi ▾" untuk aksi sekunder baris user agar tombol destruktif tidak bersebelahan langsung (UX-WF-B7). */
+function MenuAksiUser(p: {
+  user: UserBaris;
+  bisaReset: boolean;
+  bisaKelolaRole: boolean;
+  onReset: () => void;
+  onKelolaRole: () => void;
+}) {
   const dialog = useDialog();
   const qc = useQueryClient();
   const ganti = useMutation({
-    mutationFn: (aktif: boolean) => ubah<UserBaris>(`/users/${user.id}`, { is_active: aktif }),
+    mutationFn: (aktif: boolean) => ubah<UserBaris>(`/users/${p.user.id}`, { is_active: aktif }),
     onSuccess: async (_r, aktif) => {
       await qc.invalidateQueries({ queryKey: [host.jenjang ?? 'YAYASAN', 'users'] });
       dialog.sukses(aktif ? 'Akun diaktifkan' : 'Akun dinonaktifkan');
@@ -108,18 +120,38 @@ function TombolAktif({ user }: { user: UserBaris }) {
     onError: (e) => dialog.gagal(pesanGalat(e)),
   });
 
-  async function klik() {
-    if (user.is_active) {
-      const ya = await dialog.konfirmasi({ pesan: `Akun ${user.nama_lengkap} tidak bisa login selama dinonaktifkan. Data dan riwayatnya tetap ada dan akun bisa diaktifkan lagi.`, tombol: 'Ya, Nonaktifkan!' });
+  async function klikToggleAktif() {
+    if (p.user.is_active) {
+      const ya = await dialog.konfirmasi({ pesan: `Akun ${p.user.nama_lengkap} tidak bisa login selama dinonaktifkan. Data dan riwayatnya tetap ada dan akun bisa diaktifkan lagi.`, tombol: 'Ya, Nonaktifkan!' });
       if (!ya) return;
     }
-    ganti.mutate(!user.is_active);
+    ganti.mutate(!p.user.is_active);
   }
 
   return (
-    <CButton size="sm" color={user.is_active ? 'warning' : 'success'} variant="outline" disabled={ganti.isPending} onClick={() => void klik()}>
-      {user.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-    </CButton>
+    <CDropdown variant="btn-group" direction="dropstart">
+      <CDropdownToggle size="sm" color="secondary" variant="outline" disabled={ganti.isPending}>
+        Aksi
+      </CDropdownToggle>
+      <CDropdownMenu>
+        {p.bisaKelolaRole && (
+          <CDropdownItem as="button" type="button" onClick={p.onKelolaRole}>
+            Kelola Role
+          </CDropdownItem>
+        )}
+        <CDropdownItem as="button" type="button" onClick={() => void klikToggleAktif()}>
+          {p.user.is_active ? 'Nonaktifkan Akun' : 'Aktifkan Akun'}
+        </CDropdownItem>
+        {p.bisaReset && (
+          <>
+            <CDropdownDivider />
+            <CDropdownItem as="button" type="button" className="text-danger" onClick={p.onReset}>
+              Reset Sandi
+            </CDropdownItem>
+          </>
+        )}
+      </CDropdownMenu>
+    </CDropdown>
   );
 }
 

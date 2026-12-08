@@ -32,6 +32,7 @@ export function NilaiFormatifPage() {
   const qc = useQueryClient();
   const me = useSesi((s) => s.me);
   const adalahAdmin = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
+  const bolehTulis = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'GURU', 'WALI_KELAS'], host.jenjang);
   const [params, setParams] = useSearchParams();
   const pilihan = usePilihanPengampu();
   const idPengampu = params.get('id_pengampu') || pilihan.daftar[0]?.id || '';
@@ -174,8 +175,23 @@ export function NilaiFormatifPage() {
 
   const tp = grid?.tujuan_pembelajaran ?? [];
   const tpAktif = tp.find((t) => t.id === idTp);
-  const terisi = (grid?.baris ?? []).filter((b) => b.sel.nilai !== null).length;
+  const terisi = (grid?.baris ?? []).filter((b) => nilaiEfektifSiswa(b.id_siswa).nilai !== null).length;
   const adaSiswaTerisi = (grid?.baris ?? []).some((b) => !b.terkunci && nilaiEfektifSiswa(b.id_siswa).nilai !== null);
+  const harianTertutup = Boolean(grid && periodeTertutup(periodeQ.data?.data ?? [], 'HARIAN', grid.pengampu.id_semester, grid.pengampu.id_rombel));
+  const bacaSaja = !bolehTulis || (harianTertutup && !adalahAdmin);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        if (!bacaSaja && itemSimpan.length > 0 && !galat && !simpan.isPending) {
+          e.preventDefault();
+          klikSimpan();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   return (
     <>
@@ -211,9 +227,9 @@ export function NilaiFormatifPage() {
               size="sm"
               color="secondary"
               variant="outline"
-              disabled={!adaSiswaTerisi || simpan.isPending}
+              disabled={bacaSaja || !adaSiswaTerisi || simpan.isPending}
               onClick={terapkanTeknikKeSemua}
-              title="Ubah teknik penilaian seluruh siswa yang memiliki nilai pada TP ini ke teknik terpilih"
+              title={bacaSaja ? 'Mode baca saja' : 'Ubah teknik penilaian seluruh siswa yang memiliki nilai pada TP ini ke teknik terpilih'}
             >
               Terapkan ke semua
             </CButton>
@@ -242,12 +258,18 @@ export function NilaiFormatifPage() {
           <BannerPeriodeInput idSemester={grid.pengampu.id_semester} idRombel={grid.pengampu.id_rombel} jenis={['HARIAN']} />
           <PanelCard
             judul={`${grid.pengampu.nama_mapel} · ${grid.pengampu.nama_rombel}${tpAktif ? ` · ${tpAktif.kode_tp}` : ''}`}
-            aksi={<CBadge color={terisi === grid.baris.length ? 'success' : 'secondary'}>Terisi {terisi}/{grid.baris.length}</CBadge>}
+            aksi={(
+              <div className="d-flex align-items-center gap-2">
+                {bacaSaja && <CBadge color="secondary">Mode Baca Saja</CBadge>}
+                <CBadge color={terisi === grid.baris.length ? 'success' : 'secondary'}>Terisi {terisi}/{grid.baris.length}</CBadge>
+              </div>
+            )}
           >
             {tpAktif && <p className="small text-body-secondary">{tpAktif.deskripsi_tp}</p>}
             <GridNilai
               kolom={[{ kunci: idTp, judul: 'Nilai (0-100)' }]}
               baris={grid.baris} server={ambilServer} draf={draf} setDraf={setDraf} konflik={konflik}
+              bacaSaja={bacaSaja}
               kolomEkstra={[{
                 judul: 'Teknik',
                 isi: (b) => {
@@ -255,7 +277,7 @@ export function NilaiFormatifPage() {
                   const eff = nilaiEfektifSiswa(b.id_siswa);
                   if (eff.nilai === null) return <span className="text-body-secondary">-</span>;
                   const aktif = drafTeknik[b.id_siswa] ?? (srv?.versi === null ? teknik : (srv?.teknik_penilaian ?? teknik));
-                  if (b.terkunci) return <span>{srv?.teknik_penilaian ?? '-'}</span>;
+                  if (b.terkunci || bacaSaja) return <span>{srv?.teknik_penilaian ?? '-'}</span>;
                   const opsi = TEKNIK_FORMATIF.includes(aktif as (typeof TEKNIK_FORMATIF)[number])
                     ? [...TEKNIK_FORMATIF]
                     : [aktif, ...TEKNIK_FORMATIF];
@@ -287,14 +309,16 @@ export function NilaiFormatifPage() {
               <span className="small text-body-secondary">
                 Enter/panah pindah baris · tempel satu kolom dari Excel/Classroom · teknik dapat diubah per siswa atau lewat &ldquo;Terapkan ke semua&rdquo;
               </span>
-              <div className="d-flex gap-2">
-                <CButton color="secondary" variant="outline" disabled={jumlahPerubahan === 0 || simpan.isPending} onClick={() => { setDraf({}); setDrafTeknik({}); }}>
-                  Batalkan
-                </CButton>
-                <CButton color="primary" disabled={itemSimpan.length === 0 || galat || simpan.isPending} onClick={klikSimpan}>
-                  Simpan{itemSimpan.length ? ` (${itemSimpan.length} berubah)` : ''}
-                </CButton>
-              </div>
+              {!bacaSaja && (
+                <div className="d-flex gap-2">
+                  <CButton color="secondary" variant="outline" disabled={jumlahPerubahan === 0 || simpan.isPending} onClick={() => { setDraf({}); setDrafTeknik({}); }}>
+                    Batalkan
+                  </CButton>
+                  <CButton color="primary" disabled={itemSimpan.length === 0 || galat || simpan.isPending} onClick={klikSimpan}>
+                    Simpan{itemSimpan.length ? ` (${itemSimpan.length} berubah)` : ''}
+                  </CButton>
+                </div>
+              )}
             </div>
           </PanelCard>
           </>

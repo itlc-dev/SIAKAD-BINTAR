@@ -1,4 +1,4 @@
-import { CBadge, CButton, CCol, CFormSelect, CListGroup, CListGroupItem, CRow, CSpinner } from '@coreui/react';
+import { CAlert, CBadge, CButton, CCol, CFormSelect, CListGroup, CListGroupItem, CRow, CSpinner } from '@coreui/react';
 import { labelSemester } from '@siakad/shared-types';
 import { cilBook, cilCalendarCheck, cilClock, cilSpreadsheet } from '@coreui/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -10,6 +10,7 @@ import { StatCard } from '../../../components/ui/StatCard';
 import { ApiError } from '../../../lib/api-client';
 import { daftarSemester } from '../../kelas/api';
 import { jadwalSaya } from '../api';
+import { RingkasanBebanPanel } from '../components/RingkasanBebanPanel';
 import { daftarHari, namaHari, rentangJam, sedangBerlangsung, sekarangWib, susunGrid } from '../grid';
 import { ringkasanMengajar, tampilanJamBerikutnya } from '../ringkasan-guru';
 import { GridJadwal } from './GridJadwal';
@@ -17,8 +18,8 @@ import { GridJadwal } from './GridJadwal';
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 
 /**
- * ADM-44 Jadwal Saya (GM, WLK). Server hanya mengembalikan jadwal milik user (guru.id_user); klien tidak mengirim id_guru.
- * Bagian "Hari ini" + grid seminggu (hanya baca). Pengawasan ujian menyusul modul ujian (Putaran 5).
+ * ADM-44 Jadwal Saya (GM, WLK) — disamakan dengan tata letak Jadwal Pelajaran Admin (UX-06):
+ * toolbar semester + pintasan Wali Kelas + Cetak, lalu 9 kolom GridJadwal dan 3 kolom RingkasanBebanPanel + Hari Ini.
  */
 export function JadwalSayaGuruPage() {
   const jenjang = host.jenjang ?? 'YAYASAN';
@@ -26,6 +27,10 @@ export function JadwalSayaGuruPage() {
   const kini = sekarangWib();
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const semester = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
+  const semAktifObj = semester.find((s) => s.is_active) ?? null;
+  const semTerpilih = semester.find((s) => s.id === (pilihSemester || undefined)) ?? null;
+  const sedangLihatNonAktif = Boolean(semTerpilih && !semTerpilih.is_active);
+
   const sayaQ = useQuery({
     queryKey: [jenjang, 'jadwal', 'saya', pilihSemester],
     queryFn: () => jadwalSaya(pilihSemester ? { id_semester: pilihSemester } : {}),
@@ -38,22 +43,54 @@ export function JadwalSayaGuruPage() {
 
   return (
     <>
-      <h4 className="mb-3">Jadwal Saya</h4>
-      {semester.length > 0 && (
-        <label className="d-flex align-items-center gap-2 mb-3">
-          Semester:
-          <CFormSelect size="sm" value={pilihSemester || data?.id_semester || ''} onChange={(e) => setPilihSemester(e.target.value)} style={{ width: 'auto' }}>
-            {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
-          </CFormSelect>
-        </label>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h4 className="mb-0">Jadwal Saya</h4>
+        <div className="d-flex flex-wrap align-items-center gap-2 d-print-none">
+          {semester.length > 0 && (
+            <label className="d-flex align-items-center gap-2 small mb-0">
+              Semester:
+              <CFormSelect
+                size="sm"
+                aria-label="Pilih semester"
+                value={pilihSemester || data?.id_semester || semAktifObj?.id || ''}
+                onChange={(e) => setPilihSemester(e.target.value)}
+                style={{ width: 'auto' }}
+              >
+                {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
+              </CFormSelect>
+            </label>
+          )}
+          {data && data.rombel_wali.length > 0 && (
+            <CButton as={Link} to={`/admin/absensi?id_rombel=${data.rombel_wali[0]!.id}`} size="sm" color="primary" variant="outline">
+              Absensi {data.rombel_wali[0]!.nama_rombel}
+            </CButton>
+          )}
+          {data && data.jadwal.length > 0 && (
+            <CButton size="sm" color="secondary" variant="outline" onClick={() => window.print()}>
+              Cetak
+            </CButton>
+          )}
+        </div>
+      </div>
+
+      {sedangLihatNonAktif && semTerpilih && (
+        <CAlert color="warning" className="py-2 small d-print-none">
+          Menampilkan arsip jadwal mengajar untuk <strong>{labelSemester(semTerpilih)}</strong> (bukan semester aktif).
+          {semAktifObj && (
+            <CButton size="sm" color="link" className="py-0 ms-2" onClick={() => setPilihSemester(semAktifObj.id)}>
+              Kembali ke semester aktif
+            </CButton>
+          )}
+        </CAlert>
       )}
-      {sayaQ.isLoading ? <CSpinner size="sm" /> : sayaQ.isError ? <p className="text-danger">{pesanGalat(sayaQ.error)}</p> : data && data.jadwal.length === 0 ? (
+
+      {sayaQ.isLoading ? <CSpinner size="sm" /> : sayaQ.isError ? <CAlert color="danger">{pesanGalat(sayaQ.error)}</CAlert> : data && data.jadwal.length === 0 ? (
         <PanelCard judul="Jadwal mengajar">
           <p className="mb-0">Belum ada kelas yang diampu pada semester ini. Hubungi Wakil Kepala Sekolah bidang kurikulum.</p>
         </PanelCard>
       ) : data ? (
         <>
-          <CRow className="g-3 mb-3">
+          <CRow className="g-3 mb-3 d-print-none">
             <CCol sm={6} lg={3}>
               <StatCard label={berikut.label} nilai={berikut.nilai} satuan={berikut.satuan} warna={berikut.warna} ikon={cilClock} />
             </CCol>
@@ -85,34 +122,40 @@ export function JadwalSayaGuruPage() {
               />
             </CCol>
           </CRow>
-          <PanelCard
-            judul={`Hari ini · ${namaHari(kini.hari)}`}
-            aksi={data.rombel_wali.length > 0 ? (
-              <CButton as={Link} to={`/admin/absensi?id_rombel=${data.rombel_wali[0]!.id}`} size="sm" color="primary" variant="outline">
-                Absensi {data.rombel_wali[0]!.nama_rombel}
-              </CButton>
-            ) : undefined}
-          >
-            {hariIni.length === 0 ? <p className="mb-0 text-body-secondary">Tidak ada jadwal mengajar hari ini.</p> : (
-              <CListGroup flush>
-                {hariIni.map(({ slot, isi }) => slot.jenis === 'ISTIRAHAT' ? (
-                  <CListGroupItem key={slot.id} className="small text-body-secondary py-1">Istirahat {rentangJam(slot)}</CListGroupItem>
+
+          <CRow className="g-3">
+            <CCol lg={9}>
+              <PanelCard judul={`Jadwal Mengajar · ${data.jadwal.length} jam pelajaran`}>
+                <GridJadwal grid={grid} jadwal={data.jadwal} sudut="guru" sorot={(j) => !sedangLihatNonAktif && sedangBerlangsung(j, kini)} />
+              </PanelCard>
+            </CCol>
+            <CCol lg={3} className="d-print-none d-flex flex-column gap-3">
+              <RingkasanBebanPanel jadwal={data.jadwal} mode="guru" />
+              <PanelCard judul={`Hari Ini · ${namaHari(kini.hari)}`}>
+                {hariIni.length === 0 ? (
+                  <p className="small text-body-secondary mb-0">Tidak ada jadwal mengajar hari ini.</p>
                 ) : (
-                  <CListGroupItem key={slot.id} className="d-flex justify-content-between align-items-center">
-                    <span>
-                      <strong>{rentangJam(slot)}</strong> · {isi ? `${isi.nama_mapel} · ${isi.nama_rombel} · ${isi.nama_ruangan ?? 'Ruang belum ditentukan'}` : <span className="text-body-secondary">kosong</span>}
-                    </span>
-                    {isi && sedangBerlangsung(isi, kini) && <CBadge color="success">Berlangsung</CBadge>}
-                  </CListGroupItem>
-                ))}
-              </CListGroup>
-            )}
-          </PanelCard>
-          <div className="mt-3">
-            <PanelCard judul={`Seminggu · ${data.jadwal.length} jam pelajaran`}>
-              <GridJadwal grid={grid} jadwal={data.jadwal} sudut="guru" sorot={(j) => sedangBerlangsung(j, kini)} />
-            </PanelCard>
-          </div>
+                  <CListGroup flush className="small">
+                    {hariIni.map(({ slot, isi }) => slot.jenis === 'ISTIRAHAT' ? (
+                      <CListGroupItem key={slot.id} className="px-0 py-1 text-body-secondary">
+                        Istirahat ({rentangJam(slot)})
+                      </CListGroupItem>
+                    ) : (
+                      <CListGroupItem key={slot.id} className="px-0 py-2">
+                        <div className="d-flex justify-content-between align-items-center gap-1">
+                          <strong>{rentangJam(slot)}</strong>
+                          {isi && !sedangLihatNonAktif && sedangBerlangsung(isi, kini) && <CBadge color="success">Sekarang</CBadge>}
+                        </div>
+                        <div className="text-body-secondary">
+                          {isi ? `${isi.nama_mapel} · ${isi.nama_rombel}` : 'Kosong'}
+                        </div>
+                      </CListGroupItem>
+                    ))}
+                  </CListGroup>
+                )}
+              </PanelCard>
+            </CCol>
+          </CRow>
         </>
       ) : null}
     </>

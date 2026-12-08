@@ -2,6 +2,7 @@ import { CAlert, CButton, CCard, CCardBody, CCol, CFormFeedback, CFormInput, CFo
 import { labelSemester, type ApiFieldError, type GenerateTagihanHasil, type PratinjauGenerateTagihan } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { ApiError } from '../../../lib/api-client';
@@ -21,6 +22,8 @@ const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi
 export function GenerateTagihanPage() {
   const dialog = useDialog();
   const qc = useQueryClient();
+  const location = useLocation();
+  const prefixKeuangan = location.pathname.startsWith('/kasir') ? '/kasir' : '/admin/keuangan';
   const jenisQ = useQuery({ queryKey: [host.jenjang, 'keuangan', 'jenis-aktif'], queryFn: daftarJenisAktif });
   const semesterQ = useQuery({ queryKey: [host.jenjang, 'keuangan', 'semester'], queryFn: daftarSemesterKeuangan });
   const [f, setF] = useState<FormGenerate>({ id_jenis_tagihan: '', id_semester: '', bulan: '', tgl_jatuh_tempo: '', id_rombel: '' });
@@ -39,13 +42,16 @@ export function GenerateTagihanPage() {
     enabled: !!f.id_semester,
   });
 
-  // Bawaan: jenis pertama dan semester aktif; bulan ikut semester.
+  // Bawaan: jenis pertama, semester aktif, bulan ikut semester, dan jatuh tempo otomatis tgl 10 bulan terpilih (UX-WF-B6).
   useEffect(() => {
     if (!f.id_jenis_tagihan && daftarJenis[0]) setF((x) => ({ ...x, id_jenis_tagihan: daftarJenis[0]!.id }));
   }, [daftarJenis, f.id_jenis_tagihan]);
   useEffect(() => {
     const aktif = daftarSemester.find((s) => s.is_active) ?? daftarSemester[0];
-    if (!f.id_semester && aktif) setF((x) => ({ ...x, id_semester: aktif.id, bulan: bulanAwal(aktif, hariIni()) }));
+    if (!f.id_semester && aktif) {
+      const bln = bulanAwal(aktif, hariIni());
+      setF((x) => ({ ...x, id_semester: aktif.id, bulan: bln, tgl_jatuh_tempo: x.tgl_jatuh_tempo || `${bln}-10` }));
+    }
   }, [daftarSemester, f.id_semester]);
 
   const ubah = (p: Partial<FormGenerate>) => {
@@ -93,11 +99,23 @@ export function GenerateTagihanPage() {
 
   if (jenisQ.isLoading || semesterQ.isLoading) return <CSpinner size="sm" />;
   if (jenisQ.isError || semesterQ.isError) return <CAlert color="danger">{pesanGalat(jenisQ.error ?? semesterQ.error)}</CAlert>;
-  if (!daftarJenis.length) return <CAlert color="warning">Belum ada jenis tagihan aktif. Tambahkan dulu di menu Jenis Tagihan.</CAlert>;
+  if (!daftarJenis.length) {
+    return (
+      <CAlert color="warning">
+        Belum ada jenis tagihan aktif. <Link to={`${prefixKeuangan}/jenis-tagihan`} className="alert-link">Tambahkan dulu di menu Jenis Tagihan →</Link>
+      </CAlert>
+    );
+  }
 
   return (
     <>
-      <h4 className="mb-3">Generate Tagihan</h4>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h4 className="mb-0">Generate Tagihan</h4>
+        <div className="d-flex gap-2">
+          <Link to={`${prefixKeuangan}/jenis-tagihan`} className="btn btn-sm btn-outline-secondary">← Jenis Tagihan</Link>
+          <Link to={`${prefixKeuangan}/tagihan`} className="btn btn-sm btn-outline-secondary">Daftar Tagihan →</Link>
+        </div>
+      </div>
       <CCard className="mb-3" style={{ maxWidth: 760 }}>
         <CCardBody>
           <CRow className="g-3">
@@ -111,7 +129,11 @@ export function GenerateTagihanPage() {
             <CCol md={6}>
               <CFormLabel htmlFor="semester">Semester <span className="text-danger">*</span></CFormLabel>
               <CFormSelect id="semester" value={f.id_semester} invalid={!!pesan('id_semester')}
-                onChange={(e) => { const s = daftarSemester.find((x) => x.id === e.target.value); ubah({ id_semester: e.target.value, id_rombel: '', bulan: bulanAwal(s, hariIni()) }); }}>
+                onChange={(e) => {
+                  const s = daftarSemester.find((x) => x.id === e.target.value);
+                  const bln = bulanAwal(s, hariIni());
+                  ubah({ id_semester: e.target.value, id_rombel: '', bulan: bln, tgl_jatuh_tempo: `${bln}-10` });
+                }}>
                 {daftarSemester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
               </CFormSelect>
               <CFormFeedback invalid>{pesan('id_semester')}</CFormFeedback>
@@ -120,7 +142,8 @@ export function GenerateTagihanPage() {
               <CCol md={6}>
                 <CFormLabel htmlFor="bulan">Bulan <span className="text-danger">*</span></CFormLabel>
                 <CFormInput id="bulan" type="month" value={f.bulan} invalid={!!pesan('bulan')}
-                  min={semester?.tgl_mulai.slice(0, 7)} max={semester?.tgl_selesai.slice(0, 7)} onChange={(e) => ubah({ bulan: e.target.value })} />
+                  min={semester?.tgl_mulai.slice(0, 7)} max={semester?.tgl_selesai.slice(0, 7)}
+                  onChange={(e) => ubah({ bulan: e.target.value, ...(e.target.value ? { tgl_jatuh_tempo: `${e.target.value}-10` } : {}) })} />
                 <CFormFeedback invalid>{pesan('bulan')}</CFormFeedback>
               </CCol>
             )}
@@ -141,13 +164,21 @@ export function GenerateTagihanPage() {
             Nominal diambil dari nominal default jenis tagihan; diskon per siswa 0. Siswa yang sudah punya tagihan yang sama dilewati,
             jadi generate ulang tidak membuat tagihan ganda.
           </div>
-          <div className="d-flex gap-2 mt-3">
+          <div className="d-flex flex-wrap align-items-center gap-2 mt-3">
             <CButton color="secondary" variant="outline" disabled={lihat.isPending || kirim.isPending} onClick={klikPratinjau}>
               {lihat.isPending ? <CSpinner size="sm" /> : 'Pratinjau'}
             </CButton>
-            <CButton color="primary" disabled={!pratinjau || pratinjau.akan_dibuat === 0 || kirim.isPending || !!hasil} onClick={() => void klikGenerate()}>
+            <CButton
+              color="primary"
+              disabled={!pratinjau || pratinjau.akan_dibuat === 0 || kirim.isPending || !!hasil}
+              title={!pratinjau ? 'Klik Pratinjau dulu untuk melihat jumlah tagihan yang akan dibuat' : undefined}
+              onClick={() => void klikGenerate()}
+            >
               {kirim.isPending ? <CSpinner size="sm" /> : 'Generate'}
             </CButton>
+            {!pratinjau && !hasil && (
+              <span className="small text-body-secondary">Klik <strong>Pratinjau</strong> dulu sebelum menekan Generate.</span>
+            )}
           </div>
         </CCardBody>
       </CCard>
@@ -178,6 +209,9 @@ export function GenerateTagihanPage() {
               Kartu ujian {hasil.periode_ujian_terdampak.jenis_ujian} dievaluasi ulang otomatis: siswa yang belum lunas sekarang terblokir.
             </div>
           )}
+          <div className="mt-2">
+            <Link to={`${prefixKeuangan}/tagihan`} className="btn btn-sm btn-outline-primary">Lihat Daftar Tagihan →</Link>
+          </div>
         </CAlert>
       )}
     </>

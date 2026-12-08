@@ -4,9 +4,11 @@ import {
 import { labelSemester, type JadwalPelajaran, type MataPelajaran, type Pengampu, type SlotJam } from '@siakad/shared-types';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { host } from '../../../app/host';
 import { useDialog } from '../../../components/ui/Dialogs';
 import { PanelCard } from '../../../components/ui/PanelCard';
+import { useKonteksSemester } from '../../../hooks/useKonteksSemester';
 import { hasRole } from '../../../lib/access';
 import { ApiError } from '../../../lib/api-client';
 import { ambilSemua } from '../../master/semua';
@@ -33,7 +35,6 @@ export function JadwalPelajaranPage() {
   const qc = useQueryClient();
   const me = useSesi((s) => s.me);
   const bolehUbah = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'], host.jenjang);
-  const [pilihSemester, setPilihSemester] = useState('');
   const [mode, setMode] = useState<Mode>('rombel');
   const [modeEdit, setModeEdit] = useState(false);
   const [pilihan, setPilihan] = useState('');
@@ -46,7 +47,7 @@ export function JadwalPelajaranPage() {
 
   const semQ = useQuery({ queryKey: [jenjang, 'semester'], queryFn: daftarSemester, retry: false });
   const semester: Semester[] = useMemo(() => semQ.data?.data ?? [], [semQ.data]);
-  const idSemester = pilihSemester || semester.find((s) => s.is_active)?.id || semester[0]?.id || '';
+  const { idSemester, setIdSemester, semesterTerpilih, kembaliKeAktif } = useKonteksSemester(semester);
   // Jam bel per semester (BUG-098): slot yang tampil dan dipilih selalu milik semester yang dipilih.
   const slotQ = useQuery({ queryKey: [jenjang, 'jadwal', 'slot', idSemester], queryFn: () => daftarSlot(idSemester), enabled: idSemester !== '' });
   const rombelQ = useQuery({
@@ -237,7 +238,6 @@ export function JadwalPelajaranPage() {
   const bentrokGuru = slotDialog && guruSibukQ.data?.data.find((j) => j.id_slot_jam === slotDialog.id && j.id !== (aktif?.jenis === 'ubah' ? aktif.sel.id : ''));
   const bentrokRuang = slotDialog && ruangForm && ruangSibukQ.data?.data.find((j) => j.id_slot_jam === slotDialog.id && j.id !== (aktif?.jenis === 'ubah' ? aktif.sel.id : ''));
   const terisiRombel = petaSel(mode === 'rombel' ? jadwal : []);
-  const semesterTerpilih = semester.find((s) => s.id === idSemester);
 
   return (
     <>
@@ -245,7 +245,7 @@ export function JadwalPelajaranPage() {
       <div className="d-flex flex-wrap gap-3 mb-3 align-items-center">
         <label className="d-flex align-items-center gap-2">
           Semester:
-          <CFormSelect size="sm" value={idSemester} onChange={(e) => setPilihSemester(e.target.value)} style={{ width: 'auto' }}>
+          <CFormSelect size="sm" value={idSemester} onChange={(e) => setIdSemester(e.target.value)} style={{ width: 'auto' }}>
             {semester.map((s) => <option key={s.id} value={s.id}>{labelSemester(s)}{s.is_active ? ' (aktif)' : ''}</option>)}
           </CFormSelect>
         </label>
@@ -267,7 +267,12 @@ export function JadwalPelajaranPage() {
           <CButton size="sm" color="secondary" variant="outline" disabled={salin.isPending} onClick={() => void klikSalin()}>Salin jadwal semester sebelumnya</CButton>
         </div>
       )}
-      {semesterTerpilih && !semesterTerpilih.is_active && <CAlert color="warning">Anda sedang melihat {labelSemester(semesterTerpilih)}, bukan semester aktif.</CAlert>}
+      {semesterTerpilih && !semesterTerpilih.is_active && (
+        <CAlert color="warning" className="py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span>Anda sedang melihat <strong>{labelSemester(semesterTerpilih)}</strong>, bukan semester aktif.</span>
+          <CButton size="sm" color="primary" variant="outline" onClick={kembaliKeAktif}>Kembali ke Semester Aktif</CButton>
+        </CAlert>
+      )}
       {sedangEdit && (
         <CAlert color="info" className="d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 d-print-none">
           <span className="d-flex align-items-center gap-2">
@@ -293,7 +298,10 @@ export function JadwalPelajaranPage() {
             {slotQ.isLoading || jadwalQ.isLoading ? <CSpinner size="sm" /> : jadwalQ.isError ? (
               <p className="text-danger">{pesanGalat(jadwalQ.error)}</p>
             ) : grid.hari.length === 0 ? (
-              <p className="text-body-secondary">Belum ada jam pelajaran. Atur dulu di menu Jam Pelajaran.</p>
+              <p className="text-body-secondary">
+                Belum ada jam pelajaran untuk semester ini.{' '}
+                <Link to={`/admin/jadwal/jam${idSemester ? `?id_semester=${idSemester}` : ''}`}>Atur Jam Pelajaran →</Link>
+              </p>
             ) : (
               <GridJadwal
                 grid={grid}
@@ -312,7 +320,12 @@ export function JadwalPelajaranPage() {
         {mode === 'rombel' && (
           <CCol lg={3}>
             <PanelCard judul="Beban jam">
-              {pengampuRombel.length === 0 ? <p className="text-body-secondary small">Belum ada pengampu di rombel ini.</p> : (
+              {pengampuRombel.length === 0 ? (
+                <p className="text-body-secondary small mb-0">
+                  Belum ada pengampu di rombel ini.{' '}
+                  <Link to={`/admin/pengampu${idSemester ? `?id_semester=${idSemester}` : ''}`}>Atur Pengampu Mapel →</Link>
+                </p>
+              ) : (
                 <ul className="list-unstyled small mb-0">
                   {pengampuRombel.map((b) => (
                     <li key={b.id_pengampu} className="d-flex justify-content-between gap-2 mb-1">

@@ -159,21 +159,21 @@ export const ROUTES: RouteDef[] = [
     path: '/admin/tahun-ajaran',
     portal: 'admin',
     roles: ['ADMIN_JENJANG'],
-    menu: { grup: 'Akademik', label: 'Tahun Ajaran', ikon: cilCalendar },
+    menu: { grup: 'Struktur Akademik', label: 'Tahun Ajaran', ikon: cilCalendar },
   },
   {
     kode: 'ADM-11',
     path: '/admin/kelas',
     portal: 'admin',
     roles: ['ADMIN_JENJANG'],
-    menu: { grup: 'Akademik', label: 'Kelas', ikon: cilSchool },
+    menu: { grup: 'Struktur Akademik', label: 'Kelas', ikon: cilSchool },
   },
   {
     kode: 'ADM-12',
     path: '/admin/rombel',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS', 'STAF_TU'],
-    menu: { grup: 'Akademik', label: 'Rombel', ikon: cilPeople },
+    menu: { grup: 'Struktur Akademik', label: 'Rombel', ikon: cilPeople },
   },
   { kode: 'ADM-13', path: '/admin/rombel/:id', portal: 'admin', roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS', 'STAF_TU'], judul: 'Anggota Rombel', induk: 'ADM-12' },
   {
@@ -181,7 +181,7 @@ export const ROUTES: RouteDef[] = [
     path: '/admin/mapel',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU'],
-    menu: { grup: 'Akademik', label: 'Mata Pelajaran', ikon: cilBook },
+    menu: { grup: 'Struktur Akademik', label: 'Mata Pelajaran', ikon: cilBook },
   },
   // LM dan TP per mapel (BUG-105). Guru mapel hanya untuk mapel yang diampunya (server menjawab 403 untuk selainnya).
   { kode: 'ADM-16', path: '/admin/mapel/:id/tp', portal: 'admin', roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU'], judul: 'Lingkup Materi & TP', induk: 'ADM-14' },
@@ -190,14 +190,14 @@ export const ROUTES: RouteDef[] = [
     path: '/admin/pengampu',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'GURU', 'WALI_KELAS'],
-    menu: { grup: 'Akademik', label: 'Pengampu Mapel', ikon: cilTask },
+    menu: { grup: 'Struktur Akademik', label: 'Pengampu Mapel', ikon: cilTask },
   },
   {
     kode: 'ADM-52',
     path: '/admin/periode-input',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
-    menu: { grup: 'Akademik', label: 'Periode Input Nilai', ikon: cilClock },
+    menu: { grup: 'Penilaian', label: 'Periode Input Nilai', ikon: cilClock },
   },
   // ── Penyiapan tahun ajaran baru (BUG-106) ──
   {
@@ -206,21 +206,21 @@ export const ROUTES: RouteDef[] = [
     portal: 'admin',
     // GET /tahun-ajaran hanya untuk Admin Jenjang, jadi pemilih tahun ajaran halaman ini juga hanya untuk Admin Jenjang.
     roles: ['ADMIN_JENJANG'],
-    menu: { grup: 'Akademik', label: 'Kurikulum Berlaku', ikon: cilList },
+    menu: { grup: 'Struktur Akademik', label: 'Kurikulum Berlaku', ikon: cilList },
   },
   {
     kode: 'ADM-50',
     path: '/admin/predikat',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Akademik', label: 'Rentang Predikat', ikon: cilStar },
+    menu: { grup: 'Struktur Akademik', label: 'Rentang Predikat', ikon: cilStar },
   },
   {
     kode: 'ADM-17',
     path: '/admin/bobot-nilai',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Akademik', label: 'Bobot Nilai & KKM', ikon: cilChartLine },
+    menu: { grup: 'Penilaian', label: 'Bobot Nilai & KKM', ikon: cilChartLine },
   },
   {
     kode: 'ADM-33',
@@ -252,21 +252,21 @@ export const ROUTES: RouteDef[] = [
     path: '/admin/jadwal/jam',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
-    menu: { grup: 'Akademik', label: 'Jam Pelajaran', ikon: cilClock },
+    menu: { grup: 'Jadwal & Absensi', label: 'Jam Pelajaran', ikon: cilClock },
   },
   {
     kode: 'ADM-41',
     path: '/admin/jadwal',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH', 'KEPALA_SEKOLAH'],
-    menu: { grup: 'Akademik', label: 'Jadwal Pelajaran', ikon: cilCalendar },
+    menu: { grup: 'Jadwal & Absensi', label: 'Jadwal Pelajaran', ikon: cilCalendar },
   },
   {
     kode: 'ADM-44',
     path: '/admin/jadwal/saya',
     portal: 'admin',
     roles: ['GURU', 'WALI_KELAS'],
-    menu: { grup: 'Akademik', label: 'Jadwal Saya', ikon: cilCalendarCheck },
+    menu: { grup: 'Jadwal & Absensi', label: 'Jadwal Saya', ikon: cilCalendarCheck },
   },
   // KEP-25 absensi dua buku. Buku harian kelas: wali kelas atau akun sekretaris kelas rombel itu; AJ melihat dan boleh mengoreksi.
   {
@@ -274,7 +274,7 @@ export const ROUTES: RouteDef[] = [
     path: '/admin/absensi',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'WALI_KELAS', 'SEKRETARIS_KELAS'],
-    menu: { grup: 'Akademik', label: 'Absensi Harian', ikon: cilNotes },
+    menu: { grup: 'Jadwal & Absensi', label: 'Absensi Harian', ikon: cilNotes },
   },
   // Buku mapel: guru pengampu mengisi presensi per jam pelajaran sesuai jadwal; independen dari absensi harian.
   {
@@ -282,14 +282,14 @@ export const ROUTES: RouteDef[] = [
     path: '/admin/absensi/mapel',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'GURU', 'WALI_KELAS'],
-    menu: { grup: 'Akademik', label: 'Presensi Mapel', ikon: cilList },
+    menu: { grup: 'Jadwal & Absensi', label: 'Presensi Mapel', ikon: cilList },
   },
   {
     kode: 'ADM-26',
     path: '/admin/absensi/rekap',
     portal: 'admin',
     roles: ['ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WALI_KELAS', 'GURU_BK'],
-    menu: { grup: 'Akademik', label: 'Rekap Absensi', ikon: cilChartPie },
+    menu: { grup: 'Jadwal & Absensi', label: 'Rekap Absensi', ikon: cilChartPie },
   },
   // SO-10: jadwal pelajaran siswa / anak orang tua (ROLE-02).
   {
@@ -384,7 +384,14 @@ export const ROUTES: RouteDef[] = [
     roles: ['BENDAHARA', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'STAF_TU'],
     menu: { grup: 'Keuangan', label: 'Daftar Tagihan', ikon: cilMoney },
   },
-  // ── Gelombang 1 · N3 Laporan Keuangan Unit (KSR-07A, R5): baca-saja untuk BND, KS, AJ. ──
+  // ── Gelombang 1 · N3 Laporan Keuangan Unit (KSR-07 & KSR-07A, R5, UX-WF-B2): tersedia di Portal Kasir & Admin. ──
+  {
+    kode: 'KSR-07',
+    path: '/kasir/laporan',
+    portal: 'kasir',
+    roles: ['BENDAHARA'],
+    menu: { grup: 'Kasir', label: 'Laporan Keuangan', ikon: cilChartLine },
+  },
   {
     kode: 'KSR-07A',
     path: '/admin/keuangan/laporan',

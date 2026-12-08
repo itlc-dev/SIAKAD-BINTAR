@@ -21,6 +21,7 @@ import {
   daftarPengawasUjian, daftarPeriodeUjian, daftarRuangUjian, daftarSesiUjian, generatePenempatanUjian, hapusJadwalUjian, hapusPengawasUjian,
   hapusRuangUjian, hapusSesiUjian, pindahPesertaUjian, ubahJadwalUjian, ubahRuangUjian, ubahSesiUjian, umumkanPenempatanUjian,
 } from '../api';
+import { AlurKesiapanUjian } from '../components/AlurKesiapanUjian';
 
 const pesanGalat = (e: unknown) => (e instanceof ApiError ? e.message : 'Terjadi kesalahan pada server');
 const WARNA_PENEMPATAN = { BELUM: 'secondary', DRAFT: 'warning', DIUMUMKAN: 'success' } as const;
@@ -44,7 +45,7 @@ export function PenempatanUjianPage() {
   const idPeriode = params.get('id_periode') || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
   const periodeAktif = daftarPeriode.find((p) => p.id === idPeriode);
 
-  const sesiQ = useQuery({ queryKey: [jenjang, 'ujian', 'sesi', idPeriode], queryFn: () => daftarSesiUjian(idPeriode), enabled: !!idPeriode && (tab === 'sesi' || tab === 'jadwal' || tab === 'pengawas') });
+  const sesiQ = useQuery({ queryKey: [jenjang, 'ujian', 'sesi', idPeriode], queryFn: () => daftarSesiUjian(idPeriode), enabled: !!idPeriode });
   const ruangQ = useQuery({ queryKey: [jenjang, 'ujian', 'ruang', idPeriode], queryFn: () => daftarRuangUjian(idPeriode), enabled: !!idPeriode });
   const jadwalQ = useQuery({ queryKey: [jenjang, 'ujian', 'jadwal', idPeriode], queryFn: () => daftarJadwalUjian({ id_periode_ujian: idPeriode }), enabled: !!idPeriode && tab === 'jadwal' });
   const pengawasQ = useQuery({ queryKey: [jenjang, 'ujian', 'pengawas', idPeriode], queryFn: () => daftarPengawasUjian({ id_periode_ujian: idPeriode }), enabled: !!idPeriode && tab === 'pengawas' });
@@ -97,6 +98,8 @@ export function PenempatanUjianPage() {
 
   const totalKapasitas = daftarRuang.reduce((sum, r) => sum + r.kapasitas_ujian, 0);
   const totalPesertaRuang = daftarRuang.reduce((sum, r) => sum + r.jumlah_peserta, 0);
+  const jumlahJadwalAkurat = jadwalQ.isSuccess ? daftarJadwal.length : (periodeAktif?.jumlah_jadwal ?? 0);
+  const ruangTerdaftarSet = useMemo(() => new Set(daftarRuang.map((r) => r.id_ruangan)), [daftarRuang]);
 
   const segarkan = () => qc.invalidateQueries({ queryKey: [jenjang, 'ujian'] });
 
@@ -268,7 +271,7 @@ export function PenempatanUjianPage() {
 
   return (
     <>
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 d-print-none">
         <h4 className="mb-0">Jadwal &amp; Penempatan Ujian</h4>
         <CButton as={Link} to="/admin/ujian/periode" size="sm" color="secondary" variant="outline">Kelola Periode</CButton>
       </div>
@@ -276,9 +279,25 @@ export function PenempatanUjianPage() {
       {periodeQ.isLoading ? <CSpinner size="sm" /> : periodeQ.isError ? (
         <CAlert color="danger">{pesanGalat(periodeQ.error)}</CAlert>
       ) : daftarPeriode.length === 0 ? (
-        <CAlert color="info">Belum ada periode ujian. Buat periode terlebih dahulu di menu Periode Ujian.</CAlert>
+        <CAlert color="info">Belum ada periode ujian. <Link to="/admin/ujian/periode" className="alert-link">Buat periode terlebih dahulu di menu Periode Ujian →</Link></CAlert>
       ) : (
-        <>
+        <div className="d-print-none">
+          <AlurKesiapanUjian
+            periode={periodeAktif ?? null}
+            jumlahSesi={daftarSesi.length}
+            jumlahRuang={daftarRuang.length}
+            tahapAktif={tab === 'penempatan' ? 'penempatan' : 'persiapan'}
+          />
+
+          {periodeAktif?.status_penempatan === 'DIUMUMKAN' && (
+            <CAlert color="success" className="py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <span>Penempatan peserta <strong>{periodeAktif.jenis_ujian}</strong> telah diumumkan dan siap dicetak.</span>
+              <Link className="btn btn-sm btn-success" to={`/admin/ujian/cetak-kartu?id_periode=${encodeURIComponent(idPeriode)}`}>
+                Lanjut ke Cetak Kartu Ujian →
+              </Link>
+            </CAlert>
+          )}
+
           <CCard className="mb-3">
             <CCardBody className="d-flex flex-wrap align-items-center gap-3">
               <label className="d-flex align-items-center gap-2 mb-0">
@@ -296,7 +315,7 @@ export function PenempatanUjianPage() {
                   <CBadge color={periodeAktif.is_active ? 'success' : 'secondary'}>{periodeAktif.is_active ? 'Aktif' : 'Tidak aktif'}</CBadge>
                   <CBadge color={WARNA_PENEMPATAN[periodeAktif.status_penempatan]}>Penempatan: {periodeAktif.status_penempatan}</CBadge>
                   <span className="text-body-secondary">
-                    {daftarSesi.length} sesi · {daftarRuang.length} ruang ({totalKapasitas} kursi) · {daftarJadwal.length} jadwal
+                    {daftarSesi.length} sesi · {daftarRuang.length} ruang ({totalKapasitas} kursi) · {jumlahJadwalAkurat} jadwal
                   </span>
                 </div>
               )}
@@ -307,9 +326,9 @@ export function PenempatanUjianPage() {
             {([
               ['sesi', `1. Sesi (${daftarSesi.length})`],
               ['ruang', `2. Ruang (${daftarRuang.length})`],
-              ['jadwal', `3. Jadwal (${daftarJadwal.length})`],
+              ['jadwal', `3. Jadwal (${jumlahJadwalAkurat})`],
               ['penempatan', `4. Penempatan Peserta (${totalPesertaRuang})`],
-              ['pengawas', `5. Pengawas (${daftarPengawas.length})`],
+              ['pengawas', `5. Pengawas${pengawasQ.isSuccess ? ` (${daftarPengawas.length})` : ''}`],
             ] as const).map(([k, label]) => (
               <CNavItem key={k}>
                 <CNavLink active={tab === k} role="button" onClick={() => setTab(k)}>{label}</CNavLink>
@@ -529,7 +548,7 @@ export function PenempatanUjianPage() {
               )}
             </PanelCard>
           )}
-        </>
+        </div>
       )}
 
       {/* Modal Sesi */}
@@ -569,7 +588,14 @@ export function PenempatanUjianPage() {
                 setFormRuang({ ...formRuang, id_ruangan: e.target.value, kapasitas_ujian: dipilih?.kapasitas ? String(dipilih.kapasitas) : formRuang.kapasitas_ujian });
               }}>
               <option value="">Pilih ruangan…</option>
-              {ruanganMaster.map((r) => <option key={r.id} value={r.id}>{r.kode_ruangan} · {r.nama_ruangan}{r.kapasitas ? ` (kapasitas ${r.kapasitas})` : ''}</option>)}
+              {ruanganMaster.map((r) => {
+                const sudahAda = formRuang.id === null && ruangTerdaftarSet.has(r.id);
+                return (
+                  <option key={r.id} value={r.id} disabled={sudahAda}>
+                    {r.kode_ruangan} · {r.nama_ruangan}{r.kapasitas ? ` (kapasitas ${r.kapasitas})` : ''}{sudahAda ? ' — sudah terdaftar' : ''}
+                  </option>
+                );
+              })}
             </CFormSelect>
             <div className="d-flex gap-2">
               <div className="flex-fill">
@@ -694,7 +720,7 @@ export function PenempatanUjianPage() {
       </CModal>
 
       {/* Modal Daftar Hadir Ruang */}
-      <CModal visible={hadir !== null} onClose={() => setHadir(null)} size="lg" alignment="center">
+      <CModal visible={hadir !== null} onClose={() => setHadir(null)} size="lg" alignment="center" className="d-print-none">
         <CModalHeader><CModalTitle>Daftar Hadir · {hadir?.ruang.kode_ruangan} {hadir?.ruang.nama_ruangan}</CModalTitle></CModalHeader>
         <CModalBody>
           {hadir && (
@@ -731,8 +757,42 @@ export function PenempatanUjianPage() {
         </CModalBody>
         <CModalFooter>
           <CButton color="secondary" variant="outline" onClick={() => setHadir(null)}>Tutup</CButton>
+          <CButton color="primary" disabled={!hadir || hadir.peserta.length === 0} onClick={() => window.print()}>
+            Cetak Daftar Hadir
+          </CButton>
         </CModalFooter>
       </CModal>
+
+      {hadir && hadir.peserta.length > 0 && (
+        <div className="d-none d-print-block">
+          <h5 className="mb-1">DAFTAR HADIR PESERTA UJIAN · {hadir.ruang.kode_ruangan} {hadir.ruang.nama_ruangan}</h5>
+          <p className="small mb-2">
+            {hadir.periode.jenis_ujian} ({tanggalIndonesia(hadir.periode.tgl_mulai)} - {tanggalIndonesia(hadir.periode.tgl_selesai)}) · {hadir.peserta.length} peserta
+          </p>
+          <CTable small bordered className="mb-0 align-middle">
+            <CTableHead>
+              <CTableRow>
+                <CTableHeaderCell style={{ width: 56 }}>Kursi</CTableHeaderCell>
+                <CTableHeaderCell>No. Peserta</CTableHeaderCell>
+                <CTableHeaderCell>Nama Siswa</CTableHeaderCell>
+                <CTableHeaderCell>Rombel</CTableHeaderCell>
+                <CTableHeaderCell style={{ width: 120 }}>Paraf</CTableHeaderCell>
+              </CTableRow>
+            </CTableHead>
+            <CTableBody>
+              {hadir.peserta.map((p) => (
+                <CTableRow key={p.id}>
+                  <CTableDataCell className="text-center">{p.no_kursi}</CTableDataCell>
+                  <CTableDataCell className="text-nowrap">{p.no_peserta}</CTableDataCell>
+                  <CTableDataCell>{p.nama_lengkap}</CTableDataCell>
+                  <CTableDataCell>{p.nama_rombel ?? '-'}</CTableDataCell>
+                  <CTableDataCell />
+                </CTableRow>
+              ))}
+            </CTableBody>
+          </CTable>
+        </div>
+      )}
     </>
   );
 }

@@ -1,8 +1,9 @@
 import type { KolomK13, SelNilai } from '@siakad/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
-  adaGalat, bacaNilai, buangDraf, hitungPratinjauK13, keItem, kelengkapan, kelompokLm, kelompokRombel, kelompokTp, kunciSel, pecahKunci, ringkasHitung,
-  selBerubah, selKonflik, tambahBanyakKolomK13, tambahKolomK13, tampilNilai, tebakTingkatDariNamaRombel, tempelKolom, ubahSel, type PetaDraf,
+  adaGalat, bacaNilai, buangDraf, hitungPratinjauK13, keItem, kelengkapan, kelengkapanLive, kelompokLm, kelompokRombel, kelompokTp, kunciSel,
+  pecahKunci, ringkasHitung, selBerubah, selKonflik, tambahBanyakKolomK13, tambahKolomK13, tampilNilai, tebakTingkatDariNamaRombel, tempelBlok2D,
+  tempelKolom, ubahSel, type PetaDraf,
 } from './nilai';
 
 const SERVER = new Map<string, SelNilai>([
@@ -81,6 +82,33 @@ describe('tempelKolom', () => {
   it('hanya kolom pertama dari tempelan bertab yang dipakai', () => {
     expect(tempelKolom({}, '90\tx\n80\ty', ['s1', 's2'], 0, 'SAS', () => undefined, () => false)['s2|SAS']?.teks).toBe('80');
   });
+
+  it('tempelBlok2D mengisi lintas baris dan kolom serta melewati baris/kolom terkunci (UX-WF-A8)', () => {
+    const d = tempelBlok2D(
+      {},
+      '80\t90\n75\t85\n',
+      ['s1', 's2', 's3'],
+      ['SLM:1', 'SLM:2', 'SAS'],
+      0,
+      0,
+      () => undefined,
+      (id) => id === 's2',
+      (kol) => kol === 'SLM:2',
+    );
+    expect(d).toEqual({
+      's1|SLM:1': { teks: '80', versi: null },
+      's1|SAS': { teks: '90', versi: null },
+      's3|SLM:1': { teks: '75', versi: null },
+      's3|SAS': { teks: '85', versi: null },
+    });
+  });
+
+  it('kelengkapanLive memperbarui status kelengkapan langsung dari draf yang valid (UX-WF-A5)', () => {
+    const srv = { 'SLM:a': { nilai: 80, versi: 1 }, SAS: { nilai: null, versi: null } };
+    expect(kelengkapanLive('s1', srv, {}).lengkap).toBe(false);
+    expect(kelengkapanLive('s1', srv, { 's1|SAS': { teks: '88', versi: null } }).lengkap).toBe(true);
+    expect(kelengkapanLive('s1', srv, { 's1|SAS': { teks: '999', versi: null } }).lengkap).toBe(false);
+  });
 });
 
 describe('konflik 409', () => {
@@ -134,7 +162,7 @@ describe('K13 (tambahKolomK13 & hitungPratinjauK13)', () => {
     { kunci: 'KETERAMPILAN:PROYEK:1', aspek: 'KETERAMPILAN', jenis: 'PROYEK', urutan: 1, kode: 'PRY1', label: 'Proyek 1' },
   ];
 
-  it('tambahKolomK13 menaikkan urutan dan berhenti di batas 20', () => {
+  it('tambahKolomK13 mengisi celah urutan terkecil di 1..20 dan berhenti bila 20 slot penuh (AUD-08)', () => {
     expect(tambahKolomK13(kolomK13, 'PENGETAHUAN', 'HARIAN')).toEqual({
       kunci: 'PENGETAHUAN:HARIAN:3',
       aspek: 'PENGETAHUAN',
@@ -143,14 +171,23 @@ describe('K13 (tambahKolomK13 & hitungPratinjauK13)', () => {
       kode: 'PH3',
       label: 'Penilaian Harian 3',
     });
-    const penuh: KolomK13[] = [{ kunci: 'PENGETAHUAN:HARIAN:20', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 20, kode: 'PH20', label: 'Penilaian Harian 20' }];
+    const adaCelah: KolomK13[] = [
+      { kunci: 'PENGETAHUAN:HARIAN:1', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 1, kode: 'PH1', label: 'Penilaian Harian 1' },
+      { kunci: 'PENGETAHUAN:HARIAN:3', aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: 3, kode: 'PH3', label: 'Penilaian Harian 3' },
+    ];
+    expect(tambahKolomK13(adaCelah, 'PENGETAHUAN', 'HARIAN')?.kode).toBe('PH2');
+    const penuh: KolomK13[] = Array.from({ length: 20 }, (_, i) => ({
+      kunci: `PENGETAHUAN:HARIAN:${i + 1}`, aspek: 'PENGETAHUAN', jenis: 'HARIAN', urutan: i + 1, kode: `PH${i + 1}`, label: `Penilaian Harian ${i + 1}`,
+    }));
     expect(tambahKolomK13(penuh, 'PENGETAHUAN', 'HARIAN')).toBeNull();
   });
 
-  it('tambahBanyakKolomK13 membuat beberapa kolom lintas jenis keterampilan dan menghormati batas 20', () => {
+  it('tambahBanyakKolomK13 membuat beberapa kolom lintas jenis keterampilan dan menghormati batas 20 (AUD-08)', () => {
     const tambahan = tambahBanyakKolomK13(kolomK13, { PRAKTIK: 2, PROYEK: 1, PORTOFOLIO: 1 });
     expect(tambahan.map((c) => c.kode)).toEqual(['PRK2', 'PRK3', 'PRY2', 'PRT1']);
-    const hampirPenuh: KolomK13[] = [{ kunci: 'KETERAMPILAN:PRAKTIK:19', aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: 19, kode: 'PRK19', label: 'Praktik 19' }];
+    const hampirPenuh: KolomK13[] = Array.from({ length: 19 }, (_, i) => ({
+      kunci: `KETERAMPILAN:PRAKTIK:${i + 1}`, aspek: 'KETERAMPILAN', jenis: 'PRAKTIK', urutan: i + 1, kode: `PRK${i + 1}`, label: `Praktik ${i + 1}`,
+    }));
     expect(tambahBanyakKolomK13(hampirPenuh, { PRAKTIK: 5 }).map((c) => c.kode)).toEqual(['PRK20']);
   });
 

@@ -1,16 +1,19 @@
 import {
   CBadge, CBreadcrumb, CBreadcrumbItem, CContainer, CDropdown, CDropdownDivider, CDropdownItem, CDropdownMenu, CDropdownToggle,
-  CFooter, CHeader, CHeaderNav, CHeaderToggler, CNavLink, CNavTitle, CSidebar, CSidebarBrand, CSidebarHeader, CSidebarNav,
+  CFooter, CFormInput, CHeader, CHeaderNav, CHeaderToggler, CNavGroup, CNavLink, CNavTitle, CSidebar, CSidebarBrand, CSidebarHeader, CSidebarNav,
 } from '@coreui/react';
 import CIcon from '@coreui/icons-react';
-import { cilAccountLogout, cilMenu, cilUser } from '@coreui/icons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { cilAccountLogout, cilBuilding, cilMenu, cilUser } from '@coreui/icons';
+import { namaSemester } from '@siakad/shared-types';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { host, hostLokal } from '../../app/host';
 import { halamanAwalPortal, ingatPortal, NAMA_PORTAL, portalTersedia, routeTerbuka, tujuanUnitTersedia, urlSsoBeranda, urlUnit } from '../../app/portal';
 import { jejakRoute, kodeMenuAktif, type RouteDef } from '../../app/routes.config';
 import { useSesi } from '../../features/auth/sesi';
-import { roleDiJenjang } from '../../lib/access';
+import { semesterAktif } from '../../features/kelas/api';
+import { hasRole, roleDiJenjang } from '../../lib/access';
 import { NAMA_ROLE, NAMA_UNIT } from '../../lib/enums';
 import { AvatarPengguna } from './AvatarPengguna';
 
@@ -33,14 +36,39 @@ const LOGO = `${import.meta.env.BASE_URL}logo-bintar.png`;
 /** AppShell R1-R3: sidebar gelap 256 px, header solid aksen 56 px, breadcrumb putih, kanvas abu, footer satu baris. */
 export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps) {
   const [sidebarTampil, setSidebarTampil] = useState(sidebarAwalTampil);
+  const [cariMenu, setCariMenu] = useState('');
+  const [grupTerbuka, setGrupTerbuka] = useState<Record<string, boolean>>({});
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const cariRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const { me, keluar } = useSesi();
   const unit = host.jenjang ?? 'YAYASAN';
 
+  // BUG-01 + AUD-01: badge tahun ajaran & semester aktif live dari backend (hanya pada portal jenjang).
+  const semAktifQ = useQuery({
+    queryKey: [unit, 'semester-aktif'],
+    queryFn: semesterAktif,
+    enabled: host.mode === 'jenjang' && Boolean(me),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const semAktif = semAktifQ.data?.data ?? null;
+  const bisaBukaTahunAjaran = me !== null && hasRole(me, ['SUPER_ADMIN', 'ADMIN_JENJANG'], host.jenjang);
+
   // Menu dibangun dari routes.config, jadi tidak mungkin berbeda dari route guard (PLAN §5.3).
-  const menu = me ? routeTerbuka(me).filter((r) => r.menu && r.portal === def.portal) : [];
-  const grup = [...new Set(menu.map((r) => r.menu!.grup))];
+  const menu = useMemo(
+    () => (me ? routeTerbuka(me).filter((r) => r.menu && r.portal === def.portal) : []),
+    [me, def.portal],
+  );
+  const tampilCari = menu.length > 10;
+  const kataCari = cariMenu.trim().toLowerCase();
+  const menuTersaring = useMemo(
+    () => (kataCari
+      ? menu.filter((r) => r.menu!.label.toLowerCase().includes(kataCari) || r.menu!.grup.toLowerCase().includes(kataCari))
+      : menu),
+    [menu, kataCari],
+  );
+  const grup = useMemo(() => [...new Set(menuTersaring.map((r) => r.menu!.grup))], [menuTersaring]);
   const portal = me ? portalTersedia(me) : [];
   const unitLain = me
     ? tujuanUnitTersedia(me).filter((u) => (u === 'admin' ? host.mode !== 'yayasan' : host.jenjang !== u))
@@ -50,12 +78,21 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
   const peranDiHost = me ? roleDiJenjang(me.roles, host.jenjang)[0] : undefined;
   const peranTampil = peranDiHost ? NAMA_ROLE[peranDiHost.role] : '';
   const menuAktif = kodeMenuAktif(def);
+  const grupAktif = menu.find((r) => r.kode === menuAktif)?.menu?.grup ?? '';
+  const pakaiAccordion = !kataCari && tampilCari && grup.length > 2;
 
   const buka = (path: string) => (e: { preventDefault: () => void }) => {
     e.preventDefault();
+    setCariMenu('');
     if (sidebarBerupaLapisan()) setSidebarTampil(false);
     void navigate(path);
   };
+
+  // Auto-buka grup menu aktif saat rute berganti (UX-WF-A6).
+  useEffect(() => {
+    if (!grupAktif) return;
+    setGrupTerbuka((prev) => (prev[grupAktif] ? prev : { ...prev, [grupAktif]: true }));
+  }, [grupAktif]);
 
   // Menu admin panjang (puluhan item): gulir daftar sampai menu aktif terlihat, bukan tersembunyi di bawah layar.
   useEffect(() => {
@@ -67,15 +104,41 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
     if (atas < nav.scrollTop || bawah > nav.scrollTop + nav.clientHeight) nav.scrollTop = Math.max(0, atas - nav.clientHeight / 2);
   }, [menuAktif, sidebarTampil, menu.length]);
 
-  // Esc menutup sidebar yang berupa lapisan geser.
+  // UX-WF-A6: pintasan Ctrl+K / Cmd+K untuk pencarian menu cepat; Esc menutup pencarian atau sidebar geser.
   useEffect(() => {
-    if (!sidebarTampil) return;
-    const tutup = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && sidebarBerupaLapisan()) setSidebarTampil(false);
+    const tombol = (e: KeyboardEvent) => {
+      if (tampilCari && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSidebarTampil(true);
+        setTimeout(() => cariRef.current?.focus(), 0);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (cariMenu) {
+          setCariMenu('');
+          cariRef.current?.blur();
+        } else if (sidebarTampil && sidebarBerupaLapisan()) {
+          setSidebarTampil(false);
+        }
+      }
     };
-    document.addEventListener('keydown', tutup);
-    return () => document.removeEventListener('keydown', tutup);
-  }, [sidebarTampil]);
+    document.addEventListener('keydown', tombol);
+    return () => document.removeEventListener('keydown', tombol);
+  }, [sidebarTampil, tampilCari, cariMenu]);
+
+  const renderTautan = (r: RouteDef) => (
+    <CNavLink key={r.kode} href={r.path} active={r.kode === menuAktif} onClick={buka(r.path)}>
+      {r.menu!.ikon && <CIcon customClassName="nav-icon" icon={r.menu!.ikon} />}
+      <span className="flex-grow-1 text-truncate">{r.menu!.label}</span>
+      {r.dikunci && <CBadge color="secondary" className="ms-1">Segera</CBadge>}
+    </CNavLink>
+  );
+
+  const labelBadgeSemester = semAktif
+    ? `TA ${semAktif.kode_tahun_ajaran} · ${namaSemester(semAktif.semester_ke)}`
+    : semAktifQ.isFetched
+      ? 'Belum ada semester aktif'
+      : 'Memuat periode…';
 
   return (
     <>
@@ -89,20 +152,46 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
             </span>
           </CSidebarBrand>
         </CSidebarHeader>
+        {tampilCari && (
+          <div className="px-3 py-2 border-bottom border-secondary border-opacity-25">
+            <CFormInput
+              ref={cariRef}
+              size="sm"
+              type="search"
+              placeholder="Cari menu… (Ctrl+K)"
+              aria-label="Cari menu navigasi"
+              value={cariMenu}
+              onChange={(e) => setCariMenu(e.target.value)}
+            />
+          </div>
+        )}
         <CSidebarNav>
-          {grup.map((g) => (
-            <div key={g}>
-              <CNavTitle>{g}</CNavTitle>
-              {menu
-                .filter((r) => r.menu!.grup === g)
-                .map((r) => (
-                  <CNavLink key={r.kode} href={r.path} active={r.kode === menuAktif} onClick={buka(r.path)}>
-                    {r.menu!.ikon && <CIcon customClassName="nav-icon" icon={r.menu!.ikon} />}
-                    {r.menu!.label}
-                  </CNavLink>
-                ))}
-            </div>
-          ))}
+          {menuTersaring.length === 0 && kataCari ? (
+            <div className="px-3 py-3 small text-body-secondary">Menu tidak ditemukan.</div>
+          ) : (
+            grup.map((g) => {
+              const itemGrup = menuTersaring.filter((r) => r.menu!.grup === g);
+              if (pakaiAccordion && itemGrup.length > 1) {
+                const terbuka = grupTerbuka[g] ?? g === grupAktif;
+                return (
+                  <CNavGroup
+                    key={g}
+                    toggler={<span className="small fw-semibold text-uppercase">{g}</span>}
+                    visible={terbuka}
+                    onVisibleChange={(v) => setGrupTerbuka((prev) => ({ ...prev, [g]: v }))}
+                  >
+                    {itemGrup.map(renderTautan)}
+                  </CNavGroup>
+                );
+              }
+              return (
+                <div key={g}>
+                  <CNavTitle>{g}</CNavTitle>
+                  {itemGrup.map(renderTautan)}
+                </div>
+              );
+            })
+          )}
         </CSidebarNav>
       </CSidebar>
 
@@ -117,9 +206,41 @@ export function AppShell({ def, children, kepadatan = 'normal' }: AppShellProps)
               <img src={LOGO} alt="" width={24} height={30} />
               SIAKAD {NAMA_UNIT[unit]}
             </span>
-            <CHeaderNav className="ms-auto align-items-center gap-3">
-              {/* SEMENTARA: GAP-04. Tahun ajaran dan semester aktif belum punya endpoint; nilai ini placeholder. */}
-              <CBadge color="light" textColor="dark" className="d-none d-sm-inline-block">TA 2026/2027 · Semester Ganjil</CBadge>
+            <CHeaderNav className="ms-auto align-items-center gap-2 gap-sm-3">
+              {/* BUG-01 + AUD-01: badge TA & semester aktif live; disembunyikan di Yayasan/Perpustakaan. */}
+              {host.mode === 'jenjang' && (
+                bisaBukaTahunAjaran ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm p-0 border-0 bg-transparent d-none d-sm-inline-block"
+                    title="Kelola Tahun Ajaran & Semester"
+                    onClick={() => void navigate('/admin/tahun-ajaran')}
+                  >
+                    <CBadge color={semAktif ? 'light' : 'warning'} textColor="dark">{labelBadgeSemester}</CBadge>
+                  </button>
+                ) : (
+                  <CBadge color={semAktif ? 'light' : 'warning'} textColor="dark" className="d-none d-sm-inline-block">
+                    {labelBadgeSemester}
+                  </CBadge>
+                )
+              )}
+              {/* UX-WF-B13: unit switcher ringkas langsung di header bila user punya akses lebih dari 1 unit. */}
+              {unitLain.length > 0 && (
+                <CDropdown variant="nav-item" alignment="end" className="d-none d-md-block">
+                  <CDropdownToggle className="text-white small d-flex align-items-center gap-1 py-1">
+                    <CIcon icon={cilBuilding} size="sm" />
+                    <span>{NAMA_UNIT[unit]}</span>
+                  </CDropdownToggle>
+                  <CDropdownMenu>
+                    <div className="px-3 py-1 small text-body-secondary">Pindah Unit</div>
+                    {unitLain.map((u) => (
+                      <CDropdownItem key={u} href={urlUnit(u)}>
+                        {u === 'admin' ? 'Portal Yayasan' : `SIAKAD ${NAMA_UNIT[u]}`}
+                      </CDropdownItem>
+                    ))}
+                  </CDropdownMenu>
+                </CDropdown>
+              )}
               <CDropdown variant="nav-item" alignment="end">
                 <CDropdownToggle caret={false} className="text-white d-flex align-items-center">
                   <AvatarPengguna nama={me?.nama_lengkap ?? ''} avatarUrl={me?.avatar_url} ukuran={32} className="me-2" />

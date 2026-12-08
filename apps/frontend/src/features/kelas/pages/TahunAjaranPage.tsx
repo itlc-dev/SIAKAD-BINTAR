@@ -1,5 +1,5 @@
 import {
-  CAlert, CBadge, CButton, CFormInput, CListGroup, CListGroupItem, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable,
+  CAlert, CBadge, CButton, CFormInput, CFormTextarea, CListGroup, CListGroupItem, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner, CTable,
 } from '@coreui/react';
 import { formatNamaTahunAjaran, labelSemester, namaSemester, validasiKodeTahunAjaran, type ApiFieldError } from '@siakad/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,8 +15,10 @@ import { tanggalIndonesia } from '../../../lib/format';
 import { FormModal } from '../../master/FormModal';
 import { teks } from '../../master/util';
 import {
-  aktifkanSemester, aktifkanTahunAjaran, buatSemester, buatTahunAjaran, daftarSemester, daftarTahunAjaran, kesiapanNaikSemester, naikSemester,
+  aktifkanSemester, aktifkanTahunAjaran, buatSemester, buatTahunAjaran, daftarSemester, daftarTahunAjaran,
+  kesiapanNaikSemester, naikSemester, pratinjauAktifkanSemester, pratinjauAktifkanTahunAjaran, ubahSemester, ubahTahunAjaran,
 } from '../api';
+import { ModalImportTahunAjaran } from '../components/ModalImportTahunAjaran';
 import { konfirmasiCocok, labelKonfirmasiSemester, ringkasanKenaikan, statusPeriodeSemester } from '../naik-semester';
 import type { Semester, TahunAjaran } from '../../master/tipe';
 
@@ -41,13 +43,11 @@ const FIELD_SEMESTER: FieldDef[] = [
 
 const urutan = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 
-/** Menyaring input kode tahun ajaran ke pola `XXXX/XXXX` (hanya digit & garis miring, tidak mengganggu Backspace). */
 function formatInputKodeTA(mentah: string, sebelumnya: string): string {
   const digit = mentah.replace(/\D/g, '').slice(0, 8);
   if (digit.length > 4) return `${digit.slice(0, 4)}/${digit.slice(4)}`;
   if (digit.length === 4) {
     if (mentah.endsWith('/')) return `${digit}/`;
-    // Saat mengetik digit ke-4 secara maju, tambahkan `/` otomatis; saat menghapus dari `2026/`, biarkan `2026`.
     if (mentah.length > sebelumnya.length && !sebelumnya.endsWith('/')) return `${digit}/`;
   }
   return digit;
@@ -78,13 +78,24 @@ function efekTA(namaField: string, nilaiBaru: NilaiField, sekarang: NilaiForm): 
   return namaField === 'kode' ? { kode, nama: namaOtomatis } : { nama: namaOtomatis };
 }
 
+type TargetAktivasi = { jenis: 'ta'; id: string; label: string } | { jenis: 'semester'; id: string; label: string };
+
 /**
- * ADM-10. Kontrak: GET, POST, aktivasi awal (ketika belum ada semester aktif), dan Naik Semester satu arah (`POST /semester/naik`,
- * K-14 / BUG-053 / BUG-112 / BUG-114 / PRM-16). Semester lampau otomatis terkunci baca saja.
+ * ADM-10 Tahun Ajaran & Semester (BUG-01, FITUR-01, UX-WF-A7).
+ * Mendukung ganti TA/semester dua arah terkontrol (pratinjau blast radius + sandi + alasan),
+ * edit TA/semester, import dari TA sebelumnya (dry_run + idempoten), dan panduan 7-tahap kesiapan TA baru.
  */
 export function TahunAjaranPage() {
   const [formTA, setFormTA] = useState(false);
+  const [editTA, setEditTA] = useState<TahunAjaran | null>(null);
   const [formSemester, setFormSemester] = useState<TahunAjaran | null>(null);
+  const [editSem, setEditSem] = useState<{ sem: Semester; ta: TahunAjaran } | null>(null);
+  const [importTarget, setImportTarget] = useState<TahunAjaran | null>(null);
+  const [targetAktivasi, setTargetAktivasi] = useState<TargetAktivasi | null>(null);
+  const [alasanGanti, setAlasanGanti] = useState('');
+  const [sandiGanti, setSandiGanti] = useState('');
+  const [galatGanti, setGalatGanti] = useState<string | null>(null);
+
   const [pengingat, setPengingat] = useState(false);
   const [dialogNaik, setDialogNaik] = useState(false);
   const [ketikanNama, setKetikanNama] = useState('');
@@ -98,19 +109,42 @@ export function TahunAjaranPage() {
   const sem = useQuery({ queryKey: [kunci, 'semester'], queryFn: daftarSemester });
   const siapQ = useQuery({ queryKey: [kunci, 'semester', 'kesiapan-naik'], queryFn: kesiapanNaikSemester });
 
-  // Hampir semua layar memakai semester aktif sebagai default: setelah aktivasi/naik semester, semua query jenjang ini dimuat ulang.
+  const pratinjauQ = useQuery({
+    queryKey: [kunci, 'aktivasi-pratinjau', targetAktivasi?.jenis, targetAktivasi?.id],
+    queryFn: () => (targetAktivasi?.jenis === 'ta'
+      ? pratinjauAktifkanTahunAjaran(targetAktivasi.id)
+      : pratinjauAktifkanSemester(targetAktivasi!.id)),
+    enabled: targetAktivasi !== null,
+  });
+
   const muatUlangSemua = () => qc.invalidateQueries({ queryKey: [kunci] });
 
   const aktifkan = useMutation({
-    mutationFn: async (p: { jenis: 'ta' | 'semester'; id: string }) => {
-      await (p.jenis === 'ta' ? aktifkanTahunAjaran(p.id) : aktifkanSemester(p.id));
+    mutationFn: async () => {
+      if (!targetAktivasi) throw new Error('Target aktivasi tidak dipilih');
+      const body = pratinjauQ.data?.data.butuh_konfirmasi
+        ? { alasan: alasanGanti.trim(), kata_sandi: sandiGanti }
+        : {};
+      if (targetAktivasi.jenis === 'ta') return aktifkanTahunAjaran(targetAktivasi.id, body);
+      return aktifkanSemester(targetAktivasi.id, body);
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
+      setTargetAktivasi(null);
+      setAlasanGanti('');
+      setSandiGanti('');
+      setGalatGanti(null);
       await muatUlangSemua();
       setPengingat(true);
-      dialog.sukses('Berhasil diaktifkan');
+      dialog.sukses(res.message || 'Periode aktif berhasil diubah');
     },
-    onError: (err) => dialog.gagal(err instanceof ApiError ? err.message : 'Terjadi kesalahan pada server'),
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        const detail = err.errors?.map((e) => e.message).join('; ');
+        setGalatGanti(detail || err.message);
+      } else {
+        setGalatGanti('Terjadi kesalahan pada server');
+      }
+    },
   });
 
   const naik = useMutation({
@@ -138,12 +172,11 @@ export function TahunAjaranPage() {
     },
   });
 
-  async function konfirmasiAktifkan(jenis: 'ta' | 'semester', id: string) {
-    const pesan =
-      jenis === 'semester'
-        ? 'Semester ini akan dijadikan semester aktif awal. Setelah aktif, perpindahan semester selanjutnya hanya bisa naik satu arah.'
-        : 'Tahun ajaran ini beserta semester Ganjilnya akan diaktifkan sebagai periode awal.';
-    if (await dialog.konfirmasi({ pesan, tombol: 'Ya, Aktifkan!' })) aktifkan.mutate({ jenis, id });
+  function bukaModalAktivasi(t: TargetAktivasi) {
+    setAlasanGanti('');
+    setSandiGanti('');
+    setGalatGanti(null);
+    setTargetAktivasi(t);
   }
 
   const daftarTA = [...(ta.data?.data ?? [])].sort((a, b) => urutan(a.tgl_mulai, b.tgl_mulai));
@@ -152,6 +185,11 @@ export function TahunAjaranPage() {
   const siap = siapQ.data?.data ?? null;
   const labelTujuan = siap?.semester_berikutnya ? labelKonfirmasiSemester(siap.semester_berikutnya) : '';
   const galatMuat = ta.error ?? sem.error;
+  const pratinjau = pratinjauQ.data?.data ?? null;
+
+  // Semester terbaru non-lampau untuk tautan panduan kesiapan 7-tahap (UX-WF-A7).
+  const semPersiapan = siap?.semester_berikutnya ?? semAktif ?? semuaSemester[0] ?? null;
+  const qSem = semPersiapan ? `?id_semester=${semPersiapan.id}` : '';
 
   function bukaDialogNaik() {
     setKetikanNama('');
@@ -172,22 +210,33 @@ export function TahunAjaranPage() {
   }
 
   const bolehSubmitNaik = labelTujuan !== '' && konfirmasiCocok(ketikanNama, labelTujuan) && sandi.length > 0 && !naik.isPending;
+  const butuhKonfGanti = Boolean(pratinjau?.butuh_konfirmasi);
+  const alasanValid = alasanGanti.trim().length >= 10 && alasanGanti.trim().length <= 500;
+  const bolehSubmitGanti = !pratinjauQ.isLoading && !aktifkan.isPending && Boolean(pratinjau)
+    && (!butuhKonfGanti || (alasanValid && sandiGanti.length > 0))
+    && Boolean(pratinjau?.sem_target);
 
   return (
     <>
       <h4 className="mb-3">Tahun Ajaran & Semester</h4>
       {pengingat && (
         <CAlert color="info" dismissible onClose={() => setPengingat(false)}>
-          Periksa rombel dan jadwal pada semester aktif. <Link to="/admin/rombel">Ke halaman Rombel</Link>
+          Periode aktif diperbarui. Periksa kurikulum, rombel, dan jadwal pada semester aktif. <Link to="/admin/rombel">Ke halaman Rombel →</Link>
         </CAlert>
       )}
 
       {siap?.semester_aktif && (
         <PanelCard
-          judul="Naik Semester (Satu Arah)"
+          judul="Naik Semester Resmi (Satu Arah + Kenaikan Siswa)"
           aksi={
             siap.semester_berikutnya && (
-              <CButton size="sm" color="warning" disabled={!siap.siap} onClick={bukaDialogNaik}>
+              <CButton
+                size="sm"
+                color="warning"
+                disabled={!siap.siap}
+                title={!siap.siap ? siap.alasan_belum_siap.join('; ') : 'Pindahkan seluruh siswa serentak ke semester berikutnya'}
+                onClick={bukaDialogNaik}
+              >
                 Naik ke {labelTujuan}
               </CButton>
             )
@@ -210,19 +259,26 @@ export function TahunAjaranPage() {
             </CListGroupItem>
             <CListGroupItem className="d-flex justify-content-between align-items-center px-0">
               <span>Seluruh rapor siswa aktif disetujui Kepala Sekolah</span>
-              <CBadge color={siap.rapor_belum_selesai === 0 ? 'success' : 'danger'}>
-                {siap.rapor_disetujui}/{siap.siswa_aktif_berrombel} disetujui
-              </CBadge>
+              <div className="d-flex align-items-center gap-2">
+                {siap.rapor_belum_selesai > 0 && <Link to="/admin/rapor">Cek Rapor →</Link>}
+                <CBadge color={siap.rapor_belum_selesai === 0 ? 'success' : 'danger'}>
+                  {siap.rapor_disetujui}/{siap.siswa_aktif_berrombel} disetujui
+                </CBadge>
+              </div>
             </CListGroupItem>
             <CListGroupItem className="d-flex justify-content-between align-items-center px-0">
               <span>Kurikulum berlaku & interval predikat semester tujuan</span>
               <div className="d-flex gap-1">
-                <CBadge color={siap.kurikulum_siap ? 'success' : 'warning'}>
-                  Kurikulum {siap.kurikulum_siap ? 'siap' : 'belum diatur'}
-                </CBadge>
-                <CBadge color={siap.interval_predikat_siap ? 'success' : 'warning'}>
-                  Interval {siap.interval_predikat_siap ? 'siap' : 'belum diatur'}
-                </CBadge>
+                <Link to="/admin/kurikulum" className="text-decoration-none">
+                  <CBadge color={siap.kurikulum_siap ? 'success' : 'warning'}>
+                    Kurikulum {siap.kurikulum_siap ? 'siap' : 'belum diatur'}
+                  </CBadge>
+                </Link>
+                <Link to={`/admin/predikat${qSem}`} className="text-decoration-none">
+                  <CBadge color={siap.interval_predikat_siap ? 'success' : 'warning'}>
+                    Interval {siap.interval_predikat_siap ? 'siap' : 'belum diatur'}
+                  </CBadge>
+                </Link>
               </div>
             </CListGroupItem>
             <CListGroupItem className="d-flex justify-content-between align-items-center px-0">
@@ -232,9 +288,23 @@ export function TahunAjaranPage() {
           </CListGroup>
           {siap.alasan_belum_siap.length > 0 && (
             <CAlert color="warning" className="mt-2 mb-0 py-2 small">
-              Belum dapat naik semester: {siap.alasan_belum_siap.join('; ')}.
+              Belum dapat naik semester otomatis: {siap.alasan_belum_siap.join('; ')}. Bila perlu berpindah periode secara manual (tanpa memindahkan siswa), gunakan tombol <strong>Aktifkan</strong> pada tabel di bawah.
             </CAlert>
           )}
+        </PanelCard>
+      )}
+
+      {semPersiapan && (
+        <PanelCard judul={`Panduan Penyiapan 7-Tahap · ${labelSemester(semPersiapan)}`}>
+          <div className="d-flex flex-wrap gap-2 small">
+            <Link className="btn btn-sm btn-outline-primary" to="/admin/kurikulum">1. Kurikulum Berlaku</Link>
+            <Link className="btn btn-sm btn-outline-primary" to={`/admin/predikat${qSem}`}>2. Rentang Predikat</Link>
+            <Link className="btn btn-sm btn-outline-primary" to={`/admin/bobot-nilai${qSem}`}>3. Bobot Nilai & KKM</Link>
+            <Link className="btn btn-sm btn-outline-primary" to={`/admin/jadwal/jam${qSem}`}>4. Jam Pelajaran</Link>
+            <Link className="btn btn-sm btn-outline-primary" to={`/admin/rombel${qSem}`}>5. Rombel & Wali</Link>
+            <Link className="btn btn-sm btn-outline-primary" to={`/admin/pengampu${qSem}`}>6. Pengampu Mapel</Link>
+            <Link className="btn btn-sm btn-outline-primary" to={`/admin/jadwal${qSem}`}>7. Jadwal Pelajaran</Link>
+          </div>
         </PanelCard>
       )}
 
@@ -263,10 +333,25 @@ export function TahunAjaranPage() {
                     {t.is_active && <CBadge color="success">Aktif</CBadge>}
                     {taLampau && <CBadge color="secondary">Selesai · Terkunci</CBadge>}
                   </div>
-                  <div className="d-flex gap-2">
-                    {!t.is_active && !semAktif && (
-                      <CButton size="sm" color="success" variant="outline" disabled={aktifkan.isPending} onClick={() => void konfirmasiAktifkan('ta', t.id)}>Aktifkan</CButton>
+                  <div className="d-flex flex-wrap gap-2">
+                    {!t.is_active && (
+                      <CButton
+                        size="sm"
+                        color="success"
+                        variant="outline"
+                        disabled={semester.length === 0 || aktifkan.isPending}
+                        title={semester.length === 0 ? 'Buat minimal 1 semester terlebih dahulu sebelum mengaktifkan TA ini' : 'Aktifkan tahun ajaran ini'}
+                        onClick={() => bukaModalAktivasi({ jenis: 'ta', id: t.id, label: t.kode })}
+                      >
+                        Aktifkan
+                      </CButton>
                     )}
+                    {!taLampau && daftarTA.length > 1 && (
+                      <CButton size="sm" color="info" variant="outline" onClick={() => setImportTarget(t)}>
+                        Import dari TA Lalu
+                      </CButton>
+                    )}
+                    <CButton size="sm" color="secondary" variant="outline" onClick={() => setEditTA(t)}>Edit</CButton>
                     {semester.length < 2 && !taLampau && (
                       <CButton size="sm" color="primary" variant="outline" onClick={() => setFormSemester(t)}>+ Semester</CButton>
                     )}
@@ -278,13 +363,13 @@ export function TahunAjaranPage() {
                   </thead>
                   <tbody>
                     {semester.length === 0 ? (
-                      <tr><td colSpan={5} className="text-center text-body-secondary">Belum ada semester</td></tr>
+                      <tr><td colSpan={5} className="text-center text-body-secondary">Belum ada semester. Klik <strong>+ Semester</strong> atau <strong>Import dari TA Lalu</strong>.</td></tr>
                     ) : (
                       semester.map((s: Semester) => {
                         const st = statusPeriodeSemester(s, semAktif);
                         return (
                           <tr key={s.id}>
-                            <td>{namaSemester(s.semester_ke)}</td>
+                            <td>{s.nama || namaSemester(s.semester_ke)}</td>
                             <td>{tanggalIndonesia(s.tgl_mulai)}</td>
                             <td>{tanggalIndonesia(s.tgl_selesai)}</td>
                             <td className="text-center">
@@ -294,11 +379,22 @@ export function TahunAjaranPage() {
                               {st === 'NONAKTIF' && <CBadge color="secondary">Nonaktif</CBadge>}
                             </td>
                             <td className="text-center">
-                              {st === 'NONAKTIF' ? (
-                                <CButton size="sm" color="success" variant="outline" disabled={aktifkan.isPending} onClick={() => void konfirmasiAktifkan('semester', s.id)}>Aktifkan</CButton>
-                              ) : (
-                                <span className="text-body-secondary small">—</span>
-                              )}
+                              <div className="d-inline-flex gap-1">
+                                {!s.is_active && (
+                                  <CButton
+                                    size="sm"
+                                    color="success"
+                                    variant="outline"
+                                    disabled={aktifkan.isPending}
+                                    onClick={() => bukaModalAktivasi({ jenis: 'semester', id: s.id, label: labelSemester(s) })}
+                                  >
+                                    Aktifkan
+                                  </CButton>
+                                )}
+                                <CButton size="sm" color="secondary" variant="outline" onClick={() => setEditSem({ sem: s, ta: t })}>
+                                  Edit
+                                </CButton>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -311,6 +407,81 @@ export function TahunAjaranPage() {
           })
         )}
       </PanelCard>
+
+      {/* Modal Konfirmasi Ganti TA / Semester Dua Arah Terkontrol (BUG-01 / AUD-02) */}
+      <CModal visible={targetAktivasi !== null} onClose={() => !aktifkan.isPending && setTargetAktivasi(null)} alignment="center">
+        <CModalHeader>
+          <CModalTitle>Konfirmasi Aktivasi · {targetAktivasi?.label}</CModalTitle>
+        </CModalHeader>
+        <CModalBody>
+          {pratinjauQ.isLoading ? (
+            <div className="text-center py-3"><CSpinner size="sm" /> Memuat pratinjau dampak…</div>
+          ) : pratinjauQ.isError ? (
+            <CAlert color="danger" className="small">{pratinjauQ.error instanceof ApiError ? pratinjauQ.error.message : 'Gagal memuat pratinjau'}</CAlert>
+          ) : pratinjau ? (
+            <>
+              <CAlert color={pratinjau.arah === 'MUNDUR' ? 'warning' : 'info'} className="small">
+                <div className="fw-semibold mb-1">
+                  Arah perpindahan: <CBadge color={pratinjau.arah === 'MUNDUR' ? 'warning' : 'primary'}>{pratinjau.arah}</CBadge>
+                </div>
+                <ul className="mb-0 ps-3">
+                  {pratinjau.sem_aktif && (
+                    <li>Periode aktif saat ini: <strong>{pratinjau.sem_aktif.kode_tahun_ajaran} · {pratinjau.sem_aktif.nama}</strong></li>
+                  )}
+                  <li>
+                    Periode tujuan: <strong>{pratinjau.sem_target ? `${pratinjau.sem_target.kode_tahun_ajaran} · ${pratinjau.sem_target.nama}` : 'Belum ada semester'}</strong>
+                  </li>
+                  {pratinjau.rapor_belum_disetujui > 0 && (
+                    <li><strong>{pratinjau.rapor_belum_disetujui}</strong> dari {pratinjau.siswa_aktif_di_sem_lama} siswa di semester lama rapornya belum disetujui.</li>
+                  )}
+                  <li>Siswa ditempatkan di semester tujuan: <strong>{pratinjau.siswa_di_sem_target}</strong> siswa.</li>
+                  {pratinjau.periode_ujian_akan_nonaktif > 0 && (
+                    <li><strong>{pratinjau.periode_ujian_akan_nonaktif}</strong> periode ujian aktif pada semester lama akan otomatis dinonaktifkan.</li>
+                  )}
+                  <li>Kurikulum berlaku TA tujuan: <strong>{pratinjau.kurikulum_target_siap ? 'Siap' : 'Belum diatur'}</strong>.</li>
+                </ul>
+              </CAlert>
+              {galatGanti && <CAlert color="danger" className="small py-2">{galatGanti}</CAlert>}
+              {butuhKonfGanti && (
+                <>
+                  <div className="mb-3">
+                    <label className="form-label small" htmlFor="alasan-ganti-ta">
+                      Alasan pergantian periode (wajib 10–500 karakter, dicatat di Audit Log)
+                    </label>
+                    <CFormTextarea
+                      id="alasan-ganti-ta"
+                      rows={2}
+                      value={alasanGanti}
+                      onChange={(e) => setAlasanGanti(e.target.value)}
+                      placeholder="Contoh: Beralih ke TA 2027/2028 untuk memulai kegiatan belajar semester Ganjil"
+                      disabled={aktifkan.isPending}
+                      maxLength={500}
+                    />
+                    <div className="form-text small">{alasanGanti.trim().length}/500 karakter (min. 10)</div>
+                  </div>
+                  <div>
+                    <label className="form-label small" htmlFor="sandi-ganti-ta">Kata sandi akun Anda</label>
+                    <InputSandi
+                      id="sandi-ganti-ta"
+                      value={sandiGanti}
+                      onChange={setSandiGanti}
+                      placeholder="Masukkan kata sandi saat ini"
+                      autoComplete="current-password"
+                      disabled={aktifkan.isPending}
+                    />
+                  </div>
+                </>
+              )}
+            </>
+          ) : null}
+        </CModalBody>
+        <CModalFooter>
+          <CButton color="secondary" variant="outline" disabled={aktifkan.isPending} onClick={() => setTargetAktivasi(null)}>Batal</CButton>
+          <CButton color="success" disabled={!bolehSubmitGanti} onClick={() => aktifkan.mutate()}>
+            {aktifkan.isPending ? 'Memproses…' : 'Ya, Aktifkan'}
+          </CButton>
+        </CModalFooter>
+      </CModal>
 
       <CModal visible={dialogNaik} onClose={() => !naik.isPending && setDialogNaik(false)} alignment="center">
         <CModalHeader><CModalTitle>Konfirmasi Naik Semester · {labelTujuan}</CModalTitle></CModalHeader>
@@ -356,6 +527,15 @@ export function TahunAjaranPage() {
         </CModalFooter>
       </CModal>
 
+      <ModalImportTahunAjaran
+        visible={importTarget !== null}
+        taTujuan={importTarget}
+        semuaTA={daftarTA}
+        semuaSemester={semuaSemester}
+        onClose={() => setImportTarget(null)}
+        onSelesai={() => { void muatUlangSemua(); }}
+      />
+
       {formTA && (
         <FormModal
           judul="Tambah Tahun Ajaran"
@@ -363,22 +543,52 @@ export function TahunAjaranPage() {
           awal={{ kode: '', tgl_mulai: '', tgl_selesai: '', nama: '' }}
           efek={efekTA}
           periksa={periksaTA}
-          simpan={(n) => {
+          simpan={async (n) => {
             const kode = teks(n.kode);
             const tgl_mulai = teks(n.tgl_mulai);
             const tgl_selesai = teks(n.tgl_selesai);
-            return buatTahunAjaran({
+            const res = await buatTahunAjaran({
               kode,
               nama: formatNamaTahunAjaran(kode, tgl_mulai, tgl_selesai),
               tgl_mulai,
               tgl_selesai,
             });
+            // Tawarkan langsung wizard Import dari TA sebelumnya jika sudah ada TA lain (FITUR-01).
+            if (daftarTA.length > 0 && res.data) {
+              setTimeout(() => setImportTarget(res.data), 250);
+            }
+            return res;
           }}
           onSukses={muatUlangSemua}
           onTutup={() => setFormTA(false)}
-          catatan='Kode harus berformat XXXX/XXXX (mis. 2026/2027). Nama tahun ajaran otomatis mengikuti kode dan rentang tanggal.'
+          catatan='Kode harus berformat XXXX/XXXX (mis. 2026/2027). Setelah disimpan, Anda dapat langsung mengimpor struktur dari tahun ajaran sebelumnya.'
         />
       )}
+
+      {editTA && (
+        <FormModal
+          key={`edit-ta-${editTA.id}`}
+          judul={`Edit Tahun Ajaran · ${editTA.kode}`}
+          fields={[
+            { nama: 'nama', label: 'Nama Tahun Ajaran', wajib: true, maxLength: 100 },
+            { nama: 'tgl_mulai', label: 'Tanggal Mulai', tipe: 'date', wajib: true, dikunci: editTA.is_active || (semAktif !== null && editTA.tgl_mulai <= semAktif.tgl_mulai) },
+            { nama: 'tgl_selesai', label: 'Tanggal Selesai', tipe: 'date', wajib: true, dikunci: editTA.is_active || (semAktif !== null && editTA.tgl_mulai <= semAktif.tgl_mulai) },
+          ]}
+          awal={{ nama: editTA.nama, tgl_mulai: editTA.tgl_mulai, tgl_selesai: editTA.tgl_selesai }}
+          periksa={rentangSalah}
+          simpan={(n) => {
+            const bolehTanggal = !editTA.is_active && !(semAktif !== null && editTA.tgl_mulai <= semAktif.tgl_mulai);
+            return ubahTahunAjaran(editTA.id, {
+              nama: teks(n.nama),
+              ...(bolehTanggal ? { tgl_mulai: teks(n.tgl_mulai), tgl_selesai: teks(n.tgl_selesai) } : {}),
+            });
+          }}
+          onSukses={muatUlangSemua}
+          onTutup={() => setEditTA(null)}
+          catatan="Nama selalu dapat diubah. Rentang tanggal hanya dapat diubah untuk tahun ajaran mendatang tanpa data transaksional."
+        />
+      )}
+
       {formSemester && (
         <FormModal
           key={formSemester.id}
@@ -397,6 +607,30 @@ export function TahunAjaranPage() {
           onSukses={muatUlangSemua}
           onTutup={() => setFormSemester(null)}
           catatan={`Tanggal harus di antara ${tanggalIndonesia(formSemester.tgl_mulai)} dan ${tanggalIndonesia(formSemester.tgl_selesai)}.`}
+        />
+      )}
+
+      {editSem && (
+        <FormModal
+          key={`edit-sem-${editSem.sem.id}`}
+          judul={`Edit Semester · ${labelSemester(editSem.sem)}`}
+          fields={[
+            { nama: 'nama', label: 'Nama Semester', wajib: true, maxLength: 50 },
+            { nama: 'tgl_mulai', label: 'Tanggal Mulai', tipe: 'date', wajib: true, dikunci: editSem.sem.is_active || (semAktif !== null && editSem.sem.tgl_mulai <= semAktif.tgl_mulai) },
+            { nama: 'tgl_selesai', label: 'Tanggal Selesai', tipe: 'date', wajib: true, dikunci: editSem.sem.is_active || (semAktif !== null && editSem.sem.tgl_mulai <= semAktif.tgl_mulai) },
+          ]}
+          awal={{ nama: editSem.sem.nama, tgl_mulai: editSem.sem.tgl_mulai, tgl_selesai: editSem.sem.tgl_selesai }}
+          periksa={periksaSemester(editSem.ta)}
+          simpan={(n) => {
+            const bolehTanggal = !editSem.sem.is_active && !(semAktif !== null && editSem.sem.tgl_mulai <= semAktif.tgl_mulai);
+            return ubahSemester(editSem.sem.id, {
+              nama: teks(n.nama),
+              ...(bolehTanggal ? { tgl_mulai: teks(n.tgl_mulai), tgl_selesai: teks(n.tgl_selesai) } : {}),
+            });
+          }}
+          onSukses={muatUlangSemua}
+          onTutup={() => setEditSem(null)}
+          catatan="Nama semester selalu dapat diubah. Tanggal hanya dapat diubah untuk semester mendatang tanpa data ujian, absensi, atau rapor."
         />
       )}
     </>

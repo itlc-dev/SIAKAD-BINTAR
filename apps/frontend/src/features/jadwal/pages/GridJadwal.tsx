@@ -218,12 +218,28 @@ export function GridJadwal(p: {
         <CTableBody>
           {p.grid.baris.map((b) => (
             <CTableRow key={b.jam_ke}>
-              <CTableHeaderCell className="small">{b.istirahat ? 'Istirahat' : b.jam_ke}</CTableHeaderCell>
+              <CTableHeaderCell className="small text-center">{b.jam_ke}</CTableHeaderCell>
               {p.grid.hari.map((h) => {
                 const s = b.slot[h];
-                if (!s) return <CTableDataCell key={h} className="bg-body-secondary" />;
+                if (!s) {
+                  return (
+                    <CTableDataCell
+                      key={h}
+                      className="bg-white"
+                      title={p.bisaKlik ? 'Tidak ada slot jam pelajaran' : undefined}
+                    />
+                  );
+                }
                 if (s.jenis === 'ISTIRAHAT') {
-                  return <CTableDataCell key={h} className="bg-body-tertiary text-body-secondary small text-center">{rentangJam(s)}</CTableDataCell>;
+                  return (
+                    <CTableDataCell
+                      key={h}
+                      className="bg-body-tertiary text-body-secondary small text-center fw-medium"
+                      title={rentangJam(s)}
+                    >
+                      Istirahat
+                    </CTableDataCell>
+                  );
                 }
                 const isi = sel.get(s.id);
                 const klik = p.bisaKlik && p.onKlik ? () => p.onKlik?.(s, isi) : undefined;
@@ -234,6 +250,7 @@ export function GridJadwal(p: {
                 const adalahBentrok = seret !== null && !adalahAsal && ev?.status === 'bentrok';
 
                 const kelasSel = ['small'];
+                if (!isi && !sedangDiHover && !adalahBentrok) kelasSel.push('bg-white');
                 if (!seret && isi && p.sorot?.(isi)) kelasSel.push('table-success');
                 if (bisaSeretSel) kelasSel.push('sel-jadwal-bisa-seret');
                 if (adalahAsal) kelasSel.push('sel-jadwal-asal');

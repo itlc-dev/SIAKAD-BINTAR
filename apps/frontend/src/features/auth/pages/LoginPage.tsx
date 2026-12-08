@@ -329,9 +329,9 @@ export function LoginPage() {
                 />
               </div>
               {kosong.username && <p role="alert" className="login-bintar-err">{kosong.username}</p>}
-              {modePusat && (
+              {host.mode !== 'yayasan' && (
                 <p className="login-bintar-help">
-                  Siswa memakai NISN; guru dan staf memakai username dari admin.
+                  Siswa memakai NISN, orang tua memakai <code>ortu.&lt;NISN&gt;</code>, guru &amp; staf memakai username dari admin.
                 </p>
               )}
             </div>

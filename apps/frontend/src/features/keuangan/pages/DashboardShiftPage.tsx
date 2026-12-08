@@ -53,6 +53,16 @@ export function DashboardShiftPage() {
   });
 
   const selisih = shift && saldoAkhir !== '' ? selisihKas(shift.saldo_awal, shift.total_penerimaan, Number(saldoAkhir)) : 0;
+  const ringkasMetode = shift
+    ? shift.pembayaran_terbaru.reduce(
+        (acc, p) => {
+          if (p.metode_pembayaran === 'TUNAI') acc.tunai += p.nominal_bayar;
+          else acc.nonTunai += p.nominal_bayar;
+          return acc;
+        },
+        { tunai: 0, nonTunai: 0 },
+      )
+    : { tunai: 0, nonTunai: 0 };
 
   return (
     <>
@@ -67,7 +77,8 @@ export function DashboardShiftPage() {
           <CCardBody>
             <p className="text-body-secondary">Buka shift sebelum menerima pembayaran.</p>
             <CFormLabel htmlFor="saldo-awal">Saldo awal kas (Rp)</CFormLabel>
-            <CFormInput id="saldo-awal" type="number" min={0} value={saldoAwal} onChange={(e) => setSaldoAwal(e.target.value)} className="mb-3" />
+            <CFormInput id="saldo-awal" type="number" min={0} value={saldoAwal} onChange={(e) => setSaldoAwal(e.target.value)} className="mb-1" />
+            <div className="small text-body-secondary mb-3">Pratinjau: {rupiah(Number(saldoAwal) || 0)}</div>
             <CButton color="primary" disabled={buka.isPending} onClick={() => buka.mutate()}>Buka Shift</CButton>
           </CCardBody>
         </CCard>
@@ -109,8 +120,15 @@ export function DashboardShiftPage() {
             <CModalHeader><CModalTitle>Tutup Shift</CModalTitle></CModalHeader>
             <CModalBody>
               <p className="mb-2">Saldo awal {rupiah(shift.saldo_awal)} + penerimaan {rupiah(shift.total_penerimaan)} = <strong>{rupiah(shift.saldo_awal + shift.total_penerimaan)}</strong></p>
+              <div className="small text-body-secondary border rounded p-2 mb-3 bg-body-tertiary">
+                Rincian transaksi tercatat ({shift.pembayaran_terbaru.length}{shift.jumlah_transaksi > shift.pembayaran_terbaru.length ? ` terbaru dari ${shift.jumlah_transaksi}` : ''}):
+                {' '}<strong>Tunai {rupiah(ringkasMetode.tunai)}</strong> · <strong>Non-Tunai {rupiah(ringkasMetode.nonTunai)}</strong>
+              </div>
               <CFormLabel htmlFor="saldo-akhir">Uang fisik dihitung (Rp)</CFormLabel>
-              <CFormInput id="saldo-akhir" type="number" min={0} value={saldoAkhir} onChange={(e) => setSaldoAkhir(e.target.value)} className="mb-2" />
+              <CFormInput id="saldo-akhir" type="number" min={0} value={saldoAkhir} onChange={(e) => setSaldoAkhir(e.target.value)} className="mb-1" />
+              <div className="small text-body-secondary mb-2">
+                Terbaca: <strong>{saldoAkhir !== '' && Number.isFinite(Number(saldoAkhir)) ? rupiah(Number(saldoAkhir)) : '-'}</strong>
+              </div>
               {selisih !== 0 && <CAlert color="warning" className="py-2">Selisih kas {rupiah(Math.abs(selisih))} ({selisih > 0 ? 'kurang' : 'lebih'}). Catatan wajib diisi.</CAlert>}
               <CFormLabel htmlFor="catatan">Catatan penutupan</CFormLabel>
               <CFormTextarea id="catatan" rows={2} value={catatan} onChange={(e) => setCatatan(e.target.value)} />
