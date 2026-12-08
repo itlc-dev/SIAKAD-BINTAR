@@ -140,11 +140,12 @@ export interface LangkahAlurUjian {
   to: string;
   roles: Role[];
   keteranganAkses: string;
+  labelAksesTerkunci: string;
 }
 
 /**
  * Menyusun 4 tahap navigasi kesiapan ujian dengan URL yang selalu sesuai `routes.config.ts`:
- * 1. `/admin/ujian/periode` (ADM-37)
+ * 1. `/admin/ujian/periode?...` (ADM-37)
  * 2. `/admin/ujian/penempatan?...&tab=sesi` (ADM-42)
  * 3. `/admin/ujian/penempatan?...&tab=penempatan` (ADM-42)
  * 4. `/admin/ujian/kartu?...` (ADM-38)
@@ -165,9 +166,10 @@ export function susunLangkahUjian(
       judul: 'Periode Ujian',
       selesai: Boolean(periode && periode.is_active),
       ringkas: periode ? `${periode.jenis_ujian} (${periode.is_active ? 'Aktif' : 'Belum aktif'})` : 'Belum dibuat',
-      to: '/admin/ujian/periode',
+      to: `/admin/ujian/periode${queryPeriode}`,
       roles: ['ADMIN_JENJANG'],
       keteranganAkses: 'Hanya dapat diakses oleh Admin Jenjang',
+      labelAksesTerkunci: 'Khusus Admin Jenjang',
     },
     {
       kode: 'persiapan',
@@ -180,6 +182,7 @@ export function susunLangkahUjian(
       to: `/admin/ujian/penempatan${queryTab('sesi')}`,
       roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
       keteranganAkses: 'Dikelola oleh Admin Jenjang atau Wakil Kepala Sekolah',
+      labelAksesTerkunci: 'Khusus Admin / Wakasek',
     },
     {
       kode: 'penempatan',
@@ -190,6 +193,7 @@ export function susunLangkahUjian(
       to: `/admin/ujian/penempatan${queryTab('penempatan')}`,
       roles: ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'],
       keteranganAkses: 'Dikelola oleh Admin Jenjang atau Wakil Kepala Sekolah',
+      labelAksesTerkunci: 'Khusus Admin / Wakasek',
     },
     {
       kode: 'cetak',
@@ -200,6 +204,7 @@ export function susunLangkahUjian(
       to: `/admin/ujian/kartu${queryPeriode}`,
       roles: ['STAF_TU', 'ADMIN_JENJANG'],
       keteranganAkses: 'Dikelola oleh Staf TU atau Admin Jenjang',
+      labelAksesTerkunci: 'Khusus Staf TU / Admin',
     },
   ];
 }

@@ -91,12 +91,21 @@ describe('ujian', () => {
 
     const langkah = susunLangkahUjian(periode, { jumlahSesi: 2, jumlahRuang: 4 });
     expect(langkah.map((l) => l.to)).toEqual([
-      '/admin/ujian/periode',
+      '/admin/ujian/periode?id_periode=per-1',
       '/admin/ujian/penempatan?id_periode=per-1&tab=sesi',
       '/admin/ujian/penempatan?id_periode=per-1&tab=penempatan',
       '/admin/ujian/kartu?id_periode=per-1',
     ]);
-    for (const l of langkah) expect(l.to).not.toContain('cetak-kartu');
+    for (const l of langkah) {
+      expect(l.to).not.toContain('cetak-kartu');
+      expect(l.labelAksesTerkunci).toBeTruthy();
+    }
+    expect(susunLangkahUjian(null).map((l) => l.to)).toEqual([
+      '/admin/ujian/periode',
+      '/admin/ujian/penempatan?tab=sesi',
+      '/admin/ujian/penempatan?tab=penempatan',
+      '/admin/ujian/kartu',
+    ]);
     expect(langkah[2]?.ringkas).toBe('Draft · siap diumumkan');
     expect(labelStatusPenempatan('BELUM')).toBe('Belum dibuat');
     expect(labelStatusPenempatan('DIUMUMKAN')).toBe('Sudah diumumkan');

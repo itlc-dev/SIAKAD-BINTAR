@@ -30,7 +30,6 @@ export function CetakKartuPage() {
   const bolehPenempatan = me !== null && bolehBuka(me, ['ADMIN_JENJANG', 'WAKIL_KEPALA_SEKOLAH'], host.jenjang);
   const jenjang = host.jenjang ?? 'YAYASAN';
   const [searchParams, setSearchParams] = useSearchParams();
-  const [pilihPeriode, setPilihPeriode] = useState('');
   const [filterRombel, setFilterRombel] = useState('');
   const [filterRuang, setFilterRuang] = useState('');
   const [filterTeks, setFilterTeks] = useState('');
@@ -50,7 +49,7 @@ export function CetakKartuPage() {
   const daftarPeriode = useMemo(() => periodeQ.data?.data ?? [], [periodeQ.data]);
   const paramPeriode = searchParams.get('id_periode') ?? '';
   const periodeDariUrl = daftarPeriode.some((p) => p.id === paramPeriode) ? paramPeriode : '';
-  const idPeriode = pilihPeriode || periodeDariUrl || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
+  const idPeriode = periodeDariUrl || daftarPeriode.find((p) => p.is_active)?.id || daftarPeriode[0]?.id || '';
   const periodeAktif = daftarPeriode.find((p) => p.id === idPeriode);
 
   const penempatanQ = useQuery({
@@ -97,7 +96,6 @@ export function CetakKartuPage() {
   }, []);
 
   const gantiPeriode = (baru: string) => {
-    setPilihPeriode(baru);
     setFilterRombel('');
     setFilterRuang('');
     setTercentang(new Set());
