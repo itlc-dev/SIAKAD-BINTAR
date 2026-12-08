@@ -38,9 +38,9 @@ export class PengumumanController {
   @ApiOperation({
     summary: 'POST /pengumuman',
     description:
-      'SQL: schema_yayasan.pengumuman, schema_yayasan.audit_log; rombel (validasi opsional). SUPER_ADMIN mengelola pengumuman yayasan/unit; pengelola unit hanya untuk jenjangnya.',
+      'SQL: schema_yayasan.pengumuman, schema_yayasan.audit_log; rombel (validasi opsional). SUPER_ADMIN mengelola pengumuman yayasan/unit; YAYASAN mengelola pengumuman tingkat yayasan; pengelola unit hanya untuk jenjangnya.',
   })
-  @Roles('SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU')
+  @Roles('SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU')
   @Post()
   buat(@Body() dto: CreatePengumumanDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.buat(dto, user, aktor);
@@ -50,7 +50,7 @@ export class PengumumanController {
     summary: 'PATCH /pengumuman/:id',
     description: 'SQL: schema_yayasan.pengumuman, schema_yayasan.audit_log. Memperbarui isi, penyematan, status, atau target pengumuman.',
   })
-  @Roles('SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU')
+  @Roles('SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU')
   @Patch(':id')
   ubah(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePengumumanDto, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {
     return this.svc.ubah(id, dto, user, aktor);
@@ -60,7 +60,7 @@ export class PengumumanController {
     summary: 'DELETE /pengumuman/:id',
     description: 'SQL: schema_yayasan.pengumuman, schema_yayasan.audit_log. Menghapus pengumuman sesuai wewenang jenjang.',
   })
-  @Roles('SUPER_ADMIN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU')
+  @Roles('SUPER_ADMIN', 'YAYASAN', 'ADMIN_JENJANG', 'KEPALA_SEKOLAH', 'WAKIL_KEPALA_SEKOLAH', 'STAF_TU')
   @Delete(':id')
   @HttpCode(200)
   hapus(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser, @Aktor() aktor: AktorDb) {

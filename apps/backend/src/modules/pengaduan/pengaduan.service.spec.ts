@@ -14,6 +14,7 @@ const ID_PELAPOR_LAIN = '33333333-3333-4333-8333-333333333333';
 const ID_BK = '44444444-4444-4444-8444-444444444444';
 const ID_ADMIN = '55555555-5555-4555-8555-555555555555';
 const ID_SA = '66666666-6666-4666-8666-666666666666';
+const ID_YAYASAN = '88888888-8888-4888-8888-888888888888';
 const ID_GURU = '77777777-7777-4777-8777-777777777777';
 
 const WAKTU_1 = new Date('2026-11-28T08:00:00.000Z');
@@ -24,6 +25,7 @@ const uSiswaLain: AuthUser = { sub: ID_PELAPOR_LAIN, jenjang: ['SMP'], roles: [{
 const uBk: AuthUser = { sub: ID_BK, jenjang: ['SMP'], roles: [{ role: 'GURU_BK', jenjang: 'SMP' }] };
 const uAdmin: AuthUser = { sub: ID_ADMIN, jenjang: ['SMP'], roles: [{ role: 'ADMIN_JENJANG', jenjang: 'SMP' }] };
 const uSa: AuthUser = { sub: ID_SA, jenjang: ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] };
+const uYayasan: AuthUser = { sub: ID_YAYASAN, jenjang: [], roles: [{ role: 'YAYASAN', jenjang: null }] };
 
 const aktorDari = (u: AuthUser): Aktor => ({ id: u.sub, roles: u.roles.map((r) => r.role) });
 
@@ -119,7 +121,8 @@ function buatMock(o: OpsiMock = {}) {
     { id: ID_PELAPOR, nama_lengkap: 'Siswa Sintetis' },
     { id: ID_BK, nama_lengkap: 'Ibu BK Sintetis' },
     { id: ID_ADMIN, nama_lengkap: 'Admin Sintetis' },
-    { id: ID_SA, nama_lengkap: 'Super Admin Yayasan' },
+    { id: ID_SA, nama_lengkap: 'Super Admin' },
+    { id: ID_YAYASAN, nama_lengkap: 'Pengurus Yayasan' },
   ];
 
   const tenant = {
@@ -134,6 +137,7 @@ function buatMock(o: OpsiMock = {}) {
       },
     },
     transaksi: async (_aktor: Aktor, fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
+    transaksiUntuk: async (_j: Jenjang, _aktor: Aktor, fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
   } as unknown as TenantPrisma;
 
   const manager = {
@@ -141,6 +145,7 @@ function buatMock(o: OpsiMock = {}) {
       pengaduan: {
         findMany: async () => o.perJenjang?.[j]?.rows ?? [],
         count: async () => o.perJenjang?.[j]?.count ?? 0,
+        findUnique: tx.pengaduan.findUnique,
       },
     }),
   } as unknown as PrismaManager;
@@ -456,5 +461,41 @@ describe('PengaduanService (F4-03 / N8)', () => {
     expect(status.data.tujuan_pengaduan).toBe('YAYASAN');
     expect(status.data.status).toBe('SELESAI');
     expect(status.data.sudah_dieskalasi).toBe(true);
+  });
+
+  it('YAYASAN dapat melihat, membalas, dan mengubah status pengaduan tujuan YAYASAN lewat route yayasan, namun ditolak 403 untuk tujuan BK/ADMIN', async () => {
+    const det = await buatMock({
+      findUnique: buatBaris({ tujuan_pengaduan: 'YAYASAN', is_anonim: true }),
+    }).service.detailYayasan('SMP', ID_PENGADUAN, uYayasan);
+    expect(det.data.tujuan_pengaduan).toBe('YAYASAN');
+    expect(det.data.id_pelapor).toBeNull();
+
+    await expect(
+      buatMock({ findUnique: buatBaris({ tujuan_pengaduan: 'BK' }) }).service.detailYayasan('SMP', ID_PENGADUAN, uYayasan),
+    ).rejects.toThrow(ForbiddenException);
+
+    const mRespon = buatMock({ findUnique: { id: ID_PENGADUAN, tujuan_pengaduan: 'YAYASAN', status: 'BARU', id_penanganan: null } });
+    const resp = await mRespon.service.tambahResponYayasan('SMP', ID_PENGADUAN, { isi_respon: 'Tanggapan Yayasan' }, uYayasan, aktorDari(uYayasan));
+    expect(resp.data.nama_responder).toBe('Pengurus Yayasan');
+
+    await expect(
+      buatMock({ findUnique: { id: ID_PENGADUAN, tujuan_pengaduan: 'ADMIN', status: 'BARU', id_penanganan: null } }).service.tambahResponYayasan(
+        'SMP',
+        ID_PENGADUAN,
+        { isi_respon: 'Ditolak' },
+        uYayasan,
+        aktorDari(uYayasan),
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      buatMock({ findUnique: { id: ID_PENGADUAN, tujuan_pengaduan: 'BK' } }).service.ubahStatusYayasan(
+        'SMP',
+        ID_PENGADUAN,
+        { status: 'SELESAI' },
+        uYayasan,
+        aktorDari(uYayasan),
+      ),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

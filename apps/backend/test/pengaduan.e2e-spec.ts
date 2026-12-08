@@ -34,6 +34,7 @@ describe('/pengaduan: gerbang akses & routing (tanpa database)', () => {
   const ks = token({ roles: [{ role: 'KEPALA_SEKOLAH', jenjang: 'SMP' }] });
   const guru = token({ roles: [{ role: 'GURU', jenjang: 'SMP' }] });
   const sa = token({ jenjang: ['SD', 'SMP', 'MTS', 'SMA', 'SMKTR', 'SMKBM'], roles: [{ role: 'SUPER_ADMIN', jenjang: null }] });
+  const yayasan = token({ jenjang: [], roles: [{ role: 'YAYASAN', jenjang: null }] });
 
   const kirim = (metode: 'get' | 'post' | 'patch', url: string, t?: string, jenjang: string | null = 'SMP') => {
     let r = request(app.getHttpServer())[metode](`/api/v1/pengaduan${url}`);
@@ -53,6 +54,9 @@ describe('/pengaduan: gerbang akses & routing (tanpa database)', () => {
     svc.daftar = async () => paged([], 1, 20, 0);
     svc.saya = async () => paged([], 1, 20, 0);
     svc.daftarYayasan = async () => paged([], 1, 20, 0);
+    svc.detailYayasan = async () => ok({ id: ID, respon: [] });
+    svc.tambahResponYayasan = async () => ok({ id: 'r-y1' }, 'Respon pengaduan berhasil dikirim');
+    svc.ubahStatusYayasan = async () => ok({ id: ID }, 'Status pengaduan diperbarui');
     svc.detail = async () => ok({ id: ID, respon: [] });
     svc.buat = async () => ok({ id: ID }, 'Pengaduan berhasil dikirim');
     svc.tambahRespon = async () => ok({ id: 'r-1' }, 'Respon pengaduan berhasil dikirim');
@@ -81,10 +85,21 @@ describe('/pengaduan: gerbang akses & routing (tanpa database)', () => {
     expect(res.body.message).toBe('Header X-Jenjang wajib dikirim');
   });
 
-  it('GET /pengaduan/yayasan [Y] berjalan TANPA X-Jenjang (tidak tertangkap :id) dan hanya untuk SUPER_ADMIN', async () => {
-    const lolos = await kirim('get', '/yayasan', sa, null).expect(200);
-    expect(lolos.body).toMatchObject({ success: true, data: [], meta: { total: 0 } });
+  it('route /pengaduan/yayasan* [Y] berjalan TANPA X-Jenjang untuk YAYASAN dan SUPER_ADMIN; menolak role unit dan menolak YAYASAN di route unit', async () => {
+    const lolosSa = await kirim('get', '/yayasan', sa, null).expect(200);
+    expect(lolosSa.body).toMatchObject({ success: true, data: [], meta: { total: 0 } });
+    await kirim('get', '/yayasan', yayasan, null).expect(200);
+    await kirim('get', `/yayasan/SMP/${ID}`, yayasan, null).expect(200);
+    await kirim('post', `/yayasan/SMP/${ID}/respon`, yayasan, null).send({ isi_respon: 'Tanggapan pengurus yayasan' }).expect(201);
+    await kirim('patch', `/yayasan/SMP/${ID}/status`, yayasan, null).send({ status: 'SELESAI' }).expect(200);
+    await kirim('get', `/yayasan/PAUD/${ID}`, yayasan, null).expect(400);
+
+    // YAYASAN tidak boleh menembus route @JenjangScope() milik unit
+    await kirim('get', '', yayasan, 'SMP').expect(403);
+    await kirim('get', `/${ID}`, yayasan, 'SMP').expect(403);
+
     await kirim('get', '/yayasan', aj, null).expect(403);
+    await kirim('get', `/yayasan/SMP/${ID}`, aj, null).expect(403);
     await kirim('get', '/yayasan', bk, null).expect(403);
     await kirim('get', '/yayasan', ks, null).expect(403);
     await kirim('get', '/yayasan', siswa, null).expect(403);

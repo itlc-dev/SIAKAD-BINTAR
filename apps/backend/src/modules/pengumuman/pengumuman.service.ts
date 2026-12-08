@@ -67,8 +67,12 @@ export class PengumumanService {
     return hasRole(user, ['SUPER_ADMIN']);
   }
 
+  private adalahYayasan(user: AuthUser): boolean {
+    return hasRole(user, ['YAYASAN']);
+  }
+
   private adalahPengelola(user: AuthUser): boolean {
-    return this.adalahSuperAdmin(user) || user.roles.some((r) => ROLE_PENGELOLA_UNIT.includes(r.role));
+    return this.adalahSuperAdmin(user) || this.adalahYayasan(user) || user.roles.some((r) => ROLE_PENGELOLA_UNIT.includes(r.role));
   }
 
   private jenjangDikelola(user: AuthUser): Jenjang[] {
@@ -84,7 +88,8 @@ export class PengumumanService {
   private pastikanBolehTulisJenjang(user: AuthUser, kodeJenjang: Jenjang | null): void {
     if (this.adalahSuperAdmin(user)) return;
     if (!kodeJenjang) {
-      throw new ForbiddenException('Hanya Super Admin Yayasan yang dapat mengelola pengumuman tingkat yayasan');
+      if (this.adalahYayasan(user)) return;
+      throw new ForbiddenException('Hanya Pengurus Yayasan atau Super Admin yang dapat mengelola pengumuman tingkat yayasan');
     }
     const bolehUnit = user.roles.some((r) => ROLE_PENGELOLA_UNIT.includes(r.role) && (r.jenjang === null || r.jenjang === kodeJenjang));
     if (!bolehUnit) {
@@ -166,6 +171,8 @@ export class PengumumanService {
     const page = q.page ?? 1;
     const limit = q.limit ?? 20;
     const sa = this.adalahSuperAdmin(user);
+    const yayasan = this.adalahYayasan(user);
+    const bolehBacaSemua = sa || yayasan;
     const pengelola = this.adalahPengelola(user);
     const modeKelola = Boolean(q.kelola && pengelola);
     const dan: Prisma.PengumumanWhereInput[] = [];
@@ -183,7 +190,11 @@ export class PengumumanService {
       if (q.status) dan.push({ status: q.status });
       if (!sa) {
         const unit = this.jenjangDikelola(user);
-        dan.push({ kode_jenjang: { in: unit } });
+        if (yayasan) {
+          dan.push(unit.length ? { OR: [{ kode_jenjang: null }, { kode_jenjang: { in: unit } }] } : { kode_jenjang: null });
+        } else {
+          dan.push({ kode_jenjang: { in: unit } });
+        }
       }
     } else {
       // Mode papan baca: hanya TERBIT & belum kedaluwarsa (kecuali pengelola memfilter status secara eksplisit).
@@ -198,11 +209,11 @@ export class PengumumanService {
     if (q.jenjang === 'YAYASAN') {
       dan.push({ kode_jenjang: null });
     } else if (q.jenjang) {
-      if (!sa && !user.jenjang.includes(q.jenjang)) {
+      if (!bolehBacaSemua && !user.jenjang.includes(q.jenjang)) {
         throw new ForbiddenException('Anda tidak memiliki akses ke jenjang ini');
       }
       dan.push(q.khusus_jenjang || modeKelola ? { kode_jenjang: q.jenjang } : { OR: [{ kode_jenjang: null }, { kode_jenjang: q.jenjang }] });
-    } else if (!sa && !modeKelola) {
+    } else if (!bolehBacaSemua && !modeKelola) {
       dan.push(user.jenjang.length ? { OR: [{ kode_jenjang: null }, { kode_jenjang: { in: user.jenjang } }] } : { kode_jenjang: null });
     }
 
@@ -235,9 +246,9 @@ export class PengumumanService {
     const row = await this.tenant.yayasan.pengumuman.findUnique({ where: { id }, include: INCLUDE_PEMBUAT });
     if (!row) throw new NotFoundException('Pengumuman tidak ditemukan');
 
-    const sa = this.adalahSuperAdmin(user);
+    const bolehBacaSemua = this.adalahSuperAdmin(user) || this.adalahYayasan(user);
     const pengelola = this.adalahPengelola(user);
-    if (!sa && row.kode_jenjang !== null && !user.jenjang.includes(row.kode_jenjang as Jenjang)) {
+    if (!bolehBacaSemua && row.kode_jenjang !== null && !user.jenjang.includes(row.kode_jenjang as Jenjang)) {
       throw new ForbiddenException('Anda tidak memiliki akses ke pengumuman jenjang ini');
     }
     if (!pengelola) {
