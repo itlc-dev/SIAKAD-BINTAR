@@ -614,3 +614,263 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION sp_naik_semester(uuid) FROM PUBLIC;
+
+-- BUG-01 + AUD-02: Aktivasi / pergantian tahun ajaran dua arah terkontrol.
+-- Tetap mempertahankan sp_naik_semester untuk kenaikan kelas resmi serentak; fungsi ini dipakai untuk:
+--   (a) aktivasi awal saat belum ada tahun ajaran aktif, atau
+--   (b) pergantian tahun ajaran maju/mundur oleh ADMIN_JENJANG / SUPER_ADMIN dengan verifikasi sandi (di service) + alasan (10-500 char).
+-- Rapor yang sudah DISETUJUI tetap is_locked = true (tidak dibuka otomatis).
+CREATE OR REPLACE FUNCTION sp_aktifkan_tahun_ajaran(
+  p_id_tahun_ajaran uuid,
+  p_id_semester uuid DEFAULT NULL,
+  p_alasan text DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_ta_tujuan tahun_ajaran;
+  v_sem_tujuan semester;
+  v_ta_aktif tahun_ajaran;
+  v_sem_aktif semester;
+  v_arah varchar(10);
+  v_alasan text := btrim(coalesce(p_alasan, ''));
+  v_ta_lama_kode varchar;
+  v_sem_lama_label text;
+  v_sem_baru_label text;
+BEGIN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG') THEN
+    RAISE EXCEPTION 'Hanya admin jenjang atau super admin yang dapat mengganti tahun ajaran aktif' USING ERRCODE = 'BT403';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('aktivasi-akademik:' || current_schema(), 0));
+
+  SELECT * INTO v_ta_tujuan FROM tahun_ajaran WHERE id = p_id_tahun_ajaran FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Tahun ajaran tujuan tidak ditemukan' USING ERRCODE = 'BT404';
+  END IF;
+
+  SELECT * INTO v_ta_aktif FROM tahun_ajaran WHERE is_active LIMIT 1 FOR UPDATE;
+  SELECT * INTO v_sem_aktif FROM semester WHERE is_active LIMIT 1 FOR UPDATE;
+
+  IF p_id_semester IS NOT NULL THEN
+    SELECT * INTO v_sem_tujuan FROM semester
+    WHERE id = p_id_semester AND id_tahun_ajaran = p_id_tahun_ajaran FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Semester tujuan tidak ditemukan pada tahun ajaran yang dipilih' USING ERRCODE = 'BT404';
+    END IF;
+  ELSE
+    -- Jika TA yang sama sudah aktif dan memiliki semester aktif, pertahankan semester aktif tersebut (idempoten).
+    IF v_ta_aktif.id = v_ta_tujuan.id AND v_sem_aktif.id IS NOT NULL AND v_sem_aktif.id_tahun_ajaran = v_ta_tujuan.id THEN
+      v_sem_tujuan := v_sem_aktif;
+    ELSE
+      SELECT * INTO v_sem_tujuan FROM semester
+      WHERE id_tahun_ajaran = p_id_tahun_ajaran
+      ORDER BY (semester_ke = 1) DESC, semester_ke ASC
+      LIMIT 1 FOR UPDATE;
+    END IF;
+    IF v_sem_tujuan.id IS NULL THEN
+      RAISE EXCEPTION 'Tahun ajaran tujuan belum memiliki semester; buat semester terlebih dahulu' USING ERRCODE = 'BT422';
+    END IF;
+  END IF;
+
+  -- Idempoten: jika TA & semester tujuan sudah aktif, kembalikan tanpa menulis perubahan atau audit baru.
+  IF v_ta_aktif.id = v_ta_tujuan.id AND v_sem_aktif.id = v_sem_tujuan.id THEN
+    RETURN jsonb_build_object(
+      'berubah', false,
+      'arah', 'TETAP',
+      'id_tahun_ajaran_lama', v_ta_aktif.id,
+      'id_tahun_ajaran_baru', v_ta_tujuan.id,
+      'id_semester_lama', v_sem_aktif.id,
+      'id_semester_baru', v_sem_tujuan.id
+    );
+  END IF;
+
+  IF v_ta_aktif.id IS NULL AND v_sem_aktif.id IS NULL THEN
+    v_arah := 'AWAL';
+  ELSE
+    IF length(v_alasan) < 10 OR length(v_alasan) > 500 THEN
+      RAISE EXCEPTION 'Alasan pergantian tahun ajaran wajib diisi (10-500 karakter)' USING ERRCODE = 'BT422';
+    END IF;
+    IF v_ta_aktif.id IS NOT NULL AND v_ta_tujuan.id <> v_ta_aktif.id THEN
+      v_arah := CASE WHEN v_ta_tujuan.tgl_mulai < v_ta_aktif.tgl_mulai THEN 'MUNDUR' ELSE 'MAJU' END;
+    ELSIF v_sem_aktif.id IS NOT NULL THEN
+      v_arah := CASE WHEN v_sem_tujuan.tgl_mulai < v_sem_aktif.tgl_mulai THEN 'MUNDUR' ELSE 'MAJU' END;
+    ELSE
+      v_arah := 'MAJU';
+    END IF;
+  END IF;
+
+  BEGIN
+    PERFORM set_config('app.naik_semester', 'on', true);
+    -- Nonaktifkan semester lama lebih dulu (memicu trg_semester_nonaktifkan_periode untuk periode ujian aktif).
+    IF v_sem_aktif.id IS NOT NULL AND v_sem_aktif.id <> v_sem_tujuan.id THEN
+      UPDATE semester SET is_active = false WHERE id = v_sem_aktif.id;
+    END IF;
+    UPDATE semester SET is_active = false WHERE is_active AND id <> v_sem_tujuan.id;
+    IF v_ta_aktif.id IS NOT NULL AND v_ta_aktif.id <> v_ta_tujuan.id THEN
+      UPDATE tahun_ajaran SET is_active = false WHERE id = v_ta_aktif.id;
+    END IF;
+    UPDATE tahun_ajaran SET is_active = false WHERE is_active AND id <> v_ta_tujuan.id;
+    UPDATE tahun_ajaran SET is_active = true WHERE id = v_ta_tujuan.id;
+    UPDATE semester SET is_active = true WHERE id = v_sem_tujuan.id;
+    PERFORM set_config('app.naik_semester', '', true);
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('app.naik_semester', '', true);
+    RAISE;
+  END;
+
+  IF v_sem_aktif.id IS NOT NULL THEN
+    SELECT kode INTO v_ta_lama_kode FROM tahun_ajaran WHERE id = v_sem_aktif.id_tahun_ajaran;
+    v_sem_lama_label := coalesce(v_ta_lama_kode, '') || ' · ' || v_sem_aktif.nama;
+  END IF;
+  v_sem_baru_label := v_ta_tujuan.kode || ' · ' || v_sem_tujuan.nama;
+
+  INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sebelum, data_sesudah, ip_address)
+  VALUES (
+    schema_yayasan.fn_actor_id(),
+    'GANTI_TAHUN_AJARAN',
+    current_schema(),
+    'tahun_ajaran',
+    v_ta_tujuan.id,
+    CASE WHEN v_ta_aktif.id IS NULL AND v_sem_aktif.id IS NULL THEN NULL ELSE jsonb_build_object(
+      'id_tahun_ajaran', v_ta_aktif.id,
+      'kode', v_ta_aktif.kode,
+      'id_semester', v_sem_aktif.id,
+      'semester', v_sem_lama_label
+    ) END,
+    jsonb_build_object(
+      'arah', v_arah,
+      'id_tahun_ajaran', v_ta_tujuan.id,
+      'kode', v_ta_tujuan.kode,
+      'id_semester', v_sem_tujuan.id,
+      'semester', v_sem_baru_label,
+      'alasan', NULLIF(v_alasan, '')
+    ),
+    NULLIF(current_setting('app.actor_ip', true), '')
+  );
+
+  RETURN jsonb_build_object(
+    'berubah', true,
+    'arah', v_arah,
+    'id_tahun_ajaran_lama', v_ta_aktif.id,
+    'id_tahun_ajaran_baru', v_ta_tujuan.id,
+    'id_semester_lama', v_sem_aktif.id,
+    'id_semester_baru', v_sem_tujuan.id
+  );
+END $$;
+
+REVOKE ALL ON FUNCTION sp_aktifkan_tahun_ajaran(uuid, uuid, text) FROM PUBLIC;
+
+-- BUG-01 + AUD-02: Aktivasi / pergantian semester dua arah terkontrol.
+-- Mengaktifkan semester tujuan beserta tahun ajaran induknya dalam satu transaksi atomik.
+CREATE OR REPLACE FUNCTION sp_aktifkan_semester(
+  p_id_semester uuid,
+  p_alasan text DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  v_sem_tujuan semester;
+  v_ta_tujuan tahun_ajaran;
+  v_sem_aktif semester;
+  v_ta_aktif tahun_ajaran;
+  v_arah varchar(10);
+  v_alasan text := btrim(coalesce(p_alasan, ''));
+  v_ta_lama_kode varchar;
+  v_sem_lama_label text;
+  v_sem_baru_label text;
+BEGIN
+  IF NOT schema_yayasan.fn_actor_punya_role('SUPER_ADMIN', 'ADMIN_JENJANG') THEN
+    RAISE EXCEPTION 'Hanya admin jenjang atau super admin yang dapat mengganti semester aktif' USING ERRCODE = 'BT403';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('aktivasi-akademik:' || current_schema(), 0));
+
+  SELECT * INTO v_sem_tujuan FROM semester WHERE id = p_id_semester FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Semester tujuan tidak ditemukan' USING ERRCODE = 'BT404';
+  END IF;
+  SELECT * INTO v_ta_tujuan FROM tahun_ajaran WHERE id = v_sem_tujuan.id_tahun_ajaran FOR UPDATE;
+
+  SELECT * INTO v_sem_aktif FROM semester WHERE is_active LIMIT 1 FOR UPDATE;
+  SELECT * INTO v_ta_aktif FROM tahun_ajaran WHERE is_active LIMIT 1 FOR UPDATE;
+
+  IF v_sem_aktif.id = v_sem_tujuan.id AND v_ta_aktif.id = v_ta_tujuan.id THEN
+    RETURN jsonb_build_object(
+      'berubah', false,
+      'arah', 'TETAP',
+      'id_tahun_ajaran_lama', v_ta_aktif.id,
+      'id_tahun_ajaran_baru', v_ta_tujuan.id,
+      'id_semester_lama', v_sem_aktif.id,
+      'id_semester_baru', v_sem_tujuan.id
+    );
+  END IF;
+
+  IF v_sem_aktif.id IS NULL AND v_ta_aktif.id IS NULL THEN
+    v_arah := 'AWAL';
+  ELSE
+    IF length(v_alasan) < 10 OR length(v_alasan) > 500 THEN
+      RAISE EXCEPTION 'Alasan pergantian semester wajib diisi (10-500 karakter)' USING ERRCODE = 'BT422';
+    END IF;
+    IF v_sem_aktif.id IS NOT NULL THEN
+      v_arah := CASE WHEN v_sem_tujuan.tgl_mulai < v_sem_aktif.tgl_mulai THEN 'MUNDUR' ELSE 'MAJU' END;
+    ELSE
+      v_arah := CASE WHEN v_ta_aktif.id IS NOT NULL AND v_ta_tujuan.tgl_mulai < v_ta_aktif.tgl_mulai THEN 'MUNDUR' ELSE 'MAJU' END;
+    END IF;
+  END IF;
+
+  BEGIN
+    PERFORM set_config('app.naik_semester', 'on', true);
+    IF v_sem_aktif.id IS NOT NULL AND v_sem_aktif.id <> v_sem_tujuan.id THEN
+      UPDATE semester SET is_active = false WHERE id = v_sem_aktif.id;
+    END IF;
+    UPDATE semester SET is_active = false WHERE is_active AND id <> v_sem_tujuan.id;
+    IF v_ta_aktif.id IS NOT NULL AND v_ta_aktif.id <> v_ta_tujuan.id THEN
+      UPDATE tahun_ajaran SET is_active = false WHERE id = v_ta_aktif.id;
+    END IF;
+    UPDATE tahun_ajaran SET is_active = false WHERE is_active AND id <> v_ta_tujuan.id;
+    UPDATE tahun_ajaran SET is_active = true WHERE id = v_ta_tujuan.id;
+    UPDATE semester SET is_active = true WHERE id = v_sem_tujuan.id;
+    PERFORM set_config('app.naik_semester', '', true);
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('app.naik_semester', '', true);
+    RAISE;
+  END;
+
+  IF v_sem_aktif.id IS NOT NULL THEN
+    SELECT kode INTO v_ta_lama_kode FROM tahun_ajaran WHERE id = v_sem_aktif.id_tahun_ajaran;
+    v_sem_lama_label := coalesce(v_ta_lama_kode, '') || ' · ' || v_sem_aktif.nama;
+  END IF;
+  v_sem_baru_label := v_ta_tujuan.kode || ' · ' || v_sem_tujuan.nama;
+
+  INSERT INTO schema_yayasan.audit_log (id_user, aksi, modul, tabel_target, id_record_target, data_sebelum, data_sesudah, ip_address)
+  VALUES (
+    schema_yayasan.fn_actor_id(),
+    'GANTI_SEMESTER',
+    current_schema(),
+    'semester',
+    v_sem_tujuan.id,
+    CASE WHEN v_sem_aktif.id IS NULL AND v_ta_aktif.id IS NULL THEN NULL ELSE jsonb_build_object(
+      'id_tahun_ajaran', v_ta_aktif.id,
+      'kode', v_ta_aktif.kode,
+      'id_semester', v_sem_aktif.id,
+      'semester', v_sem_lama_label
+    ) END,
+    jsonb_build_object(
+      'arah', v_arah,
+      'id_tahun_ajaran', v_ta_tujuan.id,
+      'kode', v_ta_tujuan.kode,
+      'id_semester', v_sem_tujuan.id,
+      'semester', v_sem_baru_label,
+      'alasan', NULLIF(v_alasan, '')
+    ),
+    NULLIF(current_setting('app.actor_ip', true), '')
+  );
+
+  RETURN jsonb_build_object(
+    'berubah', true,
+    'arah', v_arah,
+    'id_tahun_ajaran_lama', v_ta_aktif.id,
+    'id_tahun_ajaran_baru', v_ta_tujuan.id,
+    'id_semester_lama', v_sem_aktif.id,
+    'id_semester_baru', v_sem_tujuan.id
+  );
+END $$;
+
+REVOKE ALL ON FUNCTION sp_aktifkan_semester(uuid, text) FROM PUBLIC;
