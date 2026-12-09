@@ -10,8 +10,6 @@ Repositori mandiri untuk situs profil publik statis dan Content Management Syste
 - `apps/admin`: Admin Panel SPA (React 19 + Vite 8 + CoreUI React v5) mengikuti bahasa desain Bina Taruna (`tokens.css` tema Hijau Kalem + aksen per jenjang).
 - `nginx/` & `docker-compose.yml`: Konfigurasi kontainer ringan (total anggaran <= 512 MB RAM).
 
-Rincian isolasi dan anggaran sumber daya: [`docs/ARSITEKTUR_ISOLASI.md`](docs/ARSITEKTUR_ISOLASI.md).
-
 ## Menjalankan Secara Lokal
 
 ```bash

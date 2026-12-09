@@ -1,6 +1,6 @@
 # design/
 
-> **Status dokumen: AKTIF** · aset desain dan token warna (Barik) · diperbarui 2026-11-08 · posisi proyek: [`STATUS.md`](../docs/03_rencana/STATUS.md)
+> Aset desain dan token warna terpusat yang dipakai bersama oleh Figma dan kode antarmuka.
 
 Folder milik Barik (`.github/CODEOWNERS`). Isinya bahan desain yang dipakai bersama oleh Figma dan kode.
 
@@ -19,9 +19,9 @@ Folder milik Barik (`.github/CODEOWNERS`). Isinya bahan desain yang dipakai bers
 
 ## Figma (F1-10): sebagian
 
-File: <https://www.figma.com/design/RelirXwmYPvLMvsno6ZM0N> ("SIAKAD Bina Taruna - Design System"), dibuat 2026-11-05 di tim **ITLC's team** (akun `itlc012026@gmail.com`). Pindahkan ke tim Barik bila perlu.
+File: <https://www.figma.com/design/RelirXwmYPvLMvsno6ZM0N> ("SIAKAD Bina Taruna - Design System").
 
-**Sudah ada** (aturan R1-R20, `docs/04_frontend/PLAN.md` §9.5):
+**Sudah ada:**
 
 | Halaman Figma | Isi |
 |---------------|-----|

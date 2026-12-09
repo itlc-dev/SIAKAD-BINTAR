@@ -1,4 +1,4 @@
-// ESLint 9 (flat config). Aturan menegakkan docs/02_arsitektur/LOG_PERBAIKAN.md §3.2 (lapisan modul) dan §4 (aturan AI).
+// ESLint 9 (flat config). Menegakkan isolasi lapisan modul backend (L1 shared kernel vs L2 modul fitur).
 import importPlugin from 'eslint-plugin-import';
 import tseslint from 'typescript-eslint';
 
@@ -11,7 +11,7 @@ const dir = (m) => `./apps/backend/src/modules/${m}`;
 const zonaFitur = FITUR.map((f) => ({
   target: dir(f),
   from: FITUR.filter((x) => x !== f).map(dir),
-  message: `Modul fitur "${f}" dilarang meng-import modul fitur lain (docs/02_arsitektur/LOG_PERBAIKAN.md LP-06). Baca tabelnya lewat this.tenant.db.`,
+  message: `Modul fitur "${f}" dilarang meng-import modul fitur lain. Baca tabelnya lewat this.tenant.db.`,
 }));
 const zonaKernel = KERNEL.map((k) => ({
   target: dir(k),
@@ -20,7 +20,7 @@ const zonaKernel = KERNEL.map((k) => ({
 }));
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'apps/backend/src/generated/**', 'graphify-out/**'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', 'apps/backend/src/generated/**', 'landing/**'] },
   ...tseslint.configs.recommended,
   {
     files: ['apps/**/*.ts', 'packages/**/*.ts'],

@@ -15,14 +15,7 @@
     "test": "pnpm -r --if-present test",
     "db:deploy": "node database/scripts/deploy.mjs",
     "db:seed": "node database/seeds/seed.mjs",
-    "db:seed:sintetis": "node database/seeds/seed.mjs --sintetis",
-    "docs:bundle-frontend": "node scripts/bundle-frontend-plan.mjs",
-    "docs:cek-tautan": "node scripts/cek-tautan.mjs",
-    "tracker:sync": "node scripts/sync-tracker.mjs",
-    "tracker:sync:apply": "node scripts/sync-tracker.mjs --apply",
-    "tracker:check": "node scripts/cek-tracker.mjs",
-    "tracker:progress": "node scripts/hitung-progress.mjs",
-    "tracker:progress:tulis": "node scripts/hitung-progress.mjs --tulis"
+    "db:seed:sintetis": "node database/seeds/seed.mjs --sintetis"
   },
   "devDependencies": {
     "@prisma/client": "6.19.3",
