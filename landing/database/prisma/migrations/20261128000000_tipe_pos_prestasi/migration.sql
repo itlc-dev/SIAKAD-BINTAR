@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "TipePos" ADD VALUE IF NOT EXISTS 'PRESTASI';

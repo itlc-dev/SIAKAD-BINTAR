@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+apps/api/src/generated/
+storage/uploads/
+storage/site-dist/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

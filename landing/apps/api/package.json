@@ -1,0 +1,45 @@
+{
+  "name": "@bintar-cms/api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NestJS API dan Static Site Generator untuk CMS Landing Page Bina Taruna",
+  "scripts": {
+    "prepare:deps": "pnpm --filter @bintar-cms/types build && pnpm run prisma:generate",
+    "build": "pnpm run prepare:deps && tsc -p tsconfig.json && node scripts/copy-generated.mjs",
+    "typecheck": "pnpm run prepare:deps && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.spec.json",
+    "dev": "tsc -w -p tsconfig.json --preserveWatchOutput",
+    "start": "node dist/main.js",
+    "start:dev": "node --env-file=../../.env --watch dist/main.js",
+    "site:build": "pnpm run prepare:deps && tsc -p tsconfig.json && node --env-file=../../.env dist/scripts/build-site.js",
+    "prisma:generate": "prisma generate --schema ../../database/prisma/schema.prisma",
+    "test": "pnpm run prepare:deps && node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
+  },
+  "dependencies": {
+    "@bintar-cms/types": "workspace:*",
+    "@nestjs/common": "^12.3.2",
+    "@nestjs/core": "^12.3.2",
+    "@nestjs/platform-express": "^12.3.2",
+    "@nestjs/swagger": "12.1.0",
+    "@prisma/client": "6.19.3",
+    "bcryptjs": "^3.0.3",
+    "busboy": "^1.6.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "jsonwebtoken": "^9.0.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^12.3.2",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/busboy": "^1.5.5",
+    "@types/express": "^5.0.0",
+    "@types/jest": "^30.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^20.19.0",
+    "jest": "^30.5.2",
+    "prisma": "6.19.3",
+    "ts-jest": "^29.4.15",
+    "typescript": "~5.9.3"
+  }
+}
