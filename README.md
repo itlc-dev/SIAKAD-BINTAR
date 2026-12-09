@@ -202,13 +202,13 @@ SIAKAD-BINTAR dikembangkan sebagai proyek berbasis masalah (*problem-based learn
 
 ## Team
 
-| Name | Role |
-|------|-------|
-| Nabil Akbar Soufyan | Manajer proyek (*Project Manager*) dan penjaminan mutu |
-| Yosua Valentino Gulo | *Lead Full-Stack Engineer* dan *System/Solution Architect* |
-| M. Vasha Nadar | Basis data per jenjang, pelaporan, pemulihan, dan optimasi |
-| Bayu Pranoto | Pengembang backend, impor dan data contoh |
-| Albariqi Deanda Tarigan | Antarmuka pengguna, desain, dan CMS Landing Page |
+| Name | GitHub | Role |
+|------|--------|------|
+| Nabil Akbar Soufyan | [@DemonAITYX](https://github.com/DemonAITYX) | Manajer proyek (*Project Manager*) dan penjaminan mutu |
+| Yosua Valentino Gulo | [@yopalll](https://github.com/yopalll) | *Lead Full-Stack Engineer* dan *System/Solution Architect* |
+| M. Vasha Nadar | [@vshndrr](https://github.com/vshndrr) | Basis data per jenjang, pelaporan, pemulihan, dan optimasi |
+| Bayu Pranoto | [@byuubub](https://github.com/byuubub) | Pengembang backend, impor dan data contoh |
+| Albariqi Deanda Tarigan | [@albariqitarigan](https://github.com/albariqitarigan) | Antarmuka pengguna, desain, dan CMS Landing Page |
 
 ## License
 
